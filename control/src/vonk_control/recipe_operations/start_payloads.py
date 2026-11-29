@@ -14,7 +14,6 @@ from vonk_agent_protocol.outcome import InvalidRequestError
 from vonk_agent_protocol.recipe_operations import RecipeStartPayload
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.failures.classification import error_detail
-from vonk_control.harnesses.canonical import places_from_environment
 
 
 class RecipeStartPayloadError(InvalidRequestError, ValueError):
@@ -30,11 +29,15 @@ def validate_distributed_start_timeout_seconds(value: object) -> int:
 
 
 def start_peer_addresses(
-    engine: str, world_size: int, fabric_addresses: Mapping[int, str | None]
+    world_size: int, fabric_addresses: Mapping[int, str | None]
 ) -> tuple[str, ...]:
-    """Every rank's fabric address in rank order, or none for other engines."""
+    """Every rank's fabric address in rank order, or none for a single rank.
 
-    if world_size < 2 or not places_from_environment(engine):
+    Every distributed engine gets them: wrappers that read their placement from
+    the environment need them, and an mp launcher's peer watchdog dials them.
+    """
+
+    if world_size < 2:
         return ()
     addresses = tuple(fabric_addresses.get(rank) for rank in range(world_size))
     if not all(isinstance(address, str) for address in addresses):

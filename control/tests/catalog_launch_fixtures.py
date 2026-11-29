@@ -231,7 +231,6 @@ def compile_launch_plan(
         simulated["local_address"] = f"100.100.20.{rank + 2}"
         simulated["master_address"] = "100.100.20.2"
         peers = start_peer_addresses(
-            recipe.runtime.engine,
             world_size,
             {item: f"100.100.20.{item + 2}" for item in range(world_size)},
         )

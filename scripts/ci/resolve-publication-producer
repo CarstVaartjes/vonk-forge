@@ -92,7 +92,6 @@ PRODUCERS = {
             "scripts/agent/materialize-agent-tools",
             "scripts/agent/test-agent-package-native-lifecycle",
             "tests/acceptance/fixtures/nvidia-smi.sh",
-            "tests/scripts/conftest.py",
             "tests/scripts/test_agent_deb.py",
             "tests/scripts/test_docker_firewall.sh",
             "scripts/agent/verify-agent-binaries",

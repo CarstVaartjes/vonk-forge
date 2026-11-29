@@ -52,7 +52,7 @@ from vonk_control.recipe_operations.progress import (
     _role_phases,
     _topology_order,
 )
-from vonk_control.recipe_operations.runtime_specs import recipe_engine, recipe_topology
+from vonk_control.recipe_operations.runtime_specs import recipe_topology
 from vonk_control.recipe_operations.start_payloads import (
     RecipeStartPayloadError,
     RecipeStartPlacement,
@@ -220,7 +220,6 @@ class StartMixin:
             run.updated_at = now
             recipe_digest = revision.content_digest
             assert recipe_digest is not None
-            engine = recipe_engine(document)
             fabric_by_rank = {item.rank: item.fabric_address for item in plan.nodes}
 
             def start_payload(node: RunNodePlan) -> tuple[str, RecipeStartPayload]:
@@ -234,9 +233,7 @@ class StartMixin:
                         raise RecipeRetryLater(
                             f"recipe start endpoint address is unavailable for {node_id}"
                         )
-                    peer_addresses = start_peer_addresses(
-                        engine, world_size, fabric_by_rank
-                    )
+                    peer_addresses = start_peer_addresses(world_size, fabric_by_rank)
                     payload = build_recipe_start_payload(
                         run_id=run_id,
                         installation_id=plan.installation_id,

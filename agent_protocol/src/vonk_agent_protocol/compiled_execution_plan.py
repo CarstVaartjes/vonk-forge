@@ -154,9 +154,9 @@ class CompiledPlacement(_Strict):
     port: int | None = Field(default=..., ge=1, le=65535)
     reserved_memory_bytes: int = Field(gt=0, le=16 * 1024**4)
     memory_floor_bytes: int = Field(ge=0, le=16 * 1024**4)
-    # Every rank's fabric address in rank order, for the engines whose wrapper
-    # reads the whole placement from the environment. Absent for every other
-    # launch, so an existing plan and its wire form are unchanged.
+    # Every rank's fabric address in rank order, for every multi-rank launch.
+    # Absent for a single rank and for a plan bound before every distributed
+    # engine received it, so an existing plan and its wire form are unchanged.
     # Absent from every dump when unset, so a stored plan, its digest and its wire
     # form are the same as before the field existed.
     peer_addresses: list[PeerAddress] | None = Field(
