@@ -177,8 +177,8 @@ sudo systemctl set-default graphical.target
 ## 2. Remove the Controller
 
 Run these on the host where the `vonk-forge/` project runs, in that directory
-(Compose needs `.env` and `secrets/` to resolve the project). Use `sudo` when
-the project is root-owned. Remove or re-enroll the Sparks first; Sparks that
+(Compose needs `.env` and `secrets/` to resolve the project). Use `sudo` when your
+user is not in the `docker` group or the project is root-owned. Remove or re-enroll the Sparks first; Sparks that
 lose their Controller keep running workloads but cannot be managed.
 
 ### 2a. Stop and remove containers, networks and images
@@ -201,15 +201,15 @@ The volumes are `postgres-data` (database), `control-state`, `agent-artifacts`,
 Secure remote, `tailscale-state` and `tailscale-socket`. List yours:
 
 ```sh
-sudo docker volume ls --filter label=com.docker.compose.project=vonk-forge
+docker volume ls --filter label=com.docker.compose.project=vonk-forge
 ```
 
 Installs from before the standing image registry was removed may keep an orphan
 `registry-data` volume. It is unused; remove it with
-`sudo docker volume rm vonk-forge_registry-data`.
+`docker volume rm vonk-forge_registry-data`.
 If a redeploy did not remove the orphan container, check with
-`sudo docker ps -a --filter label=com.docker.compose.service=registry` and
-remove it with `sudo docker rm -f <container>`.
+`docker ps -a --filter label=com.docker.compose.service=registry` and
+remove it with `docker rm -f <container>`.
 
 ### 2b. Optional: remove the data
 
@@ -224,8 +224,8 @@ To keep the model cache (the large part) and remove the rest, remove the other
 volumes one by one instead:
 
 ```sh
-sudo docker volume ls -q --filter label=com.docker.compose.project=vonk-forge \
-  | grep -v '_model-cache$' | xargs -r sudo docker volume rm
+docker volume ls -q --filter label=com.docker.compose.project=vonk-forge \
+  | grep -v '_model-cache$' | xargs -r docker volume rm
 ```
 
 ### 2c. Optional, together with 2b: remove the project directory

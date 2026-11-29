@@ -44,9 +44,7 @@ channel.
 
 Normal main-branch publication updates only the development channel (`:dev`).
 Production (`:latest`) advances only for an explicit signed version tag, after the
-candidate passes NAS and ARM64 Spark installer acceptance. Upstream
-service images are pinned by version and digest, so acceptance and a later pull
-run the same upstream bytes.
+candidate passes NAS and ARM64 Spark installer acceptance.
 
 The release path:
 

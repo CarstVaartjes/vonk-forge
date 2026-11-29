@@ -79,10 +79,10 @@ add test-only Service names or policy to an operator tailnet.
 **Supported Controller hosts:** Linux with Docker Engine and Compose v2
 (amd64 or arm64), including NAS Docker applications; CI tests stock Linux
 Docker and the production fleet runs on a UGREEN NAS. A macOS Controller
-(Docker Desktop, OrbStack) and preparing the project on macOS are untested.
+(Docker Desktop, OrbStack) is untested.
 The host needs port 8443 free; Docker reports a conflict at `docker compose up`.
 
-Prepare on Linux (Intel or ARM; macOS is untested) with `curl`, `openssl` and
+Prepare on Intel or ARM macOS or Linux with `curl`, `openssl` and
 installed `uv`. The verified NAS setup wheel runs in an isolated Python 3.15
 environment managed by `uv`; no native NAS setup compilation is required.
 Then run:
@@ -124,7 +124,7 @@ curl -fsSL https://install.vonkforge.ai/nas | sudo sh
 To remove the Controller or a Spark, follow [Remove Vonk Forge](docs/operations/uninstall.md).
 
 The `/nas` path in the public installer URL is historical; the generated
-project is not NAS-specific. Keep it on this Linux host for a lab, or move the
+project is not NAS-specific. Keep it on this laptop for a lab, or move the
 complete directory to a NAS or local server for an always-on controller.
 
 ### 2. Start it on your chosen Docker Compose host

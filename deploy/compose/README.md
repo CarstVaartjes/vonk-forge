@@ -1,8 +1,7 @@
 # Controller-host deployment
 
-The supported controller installation starts on an ordinary Linux workstation
-(macOS is untested; see the README's supported hosts). The eventual controller
-host can be this same laptop or any local
+The supported controller installation starts on an ordinary Linux or macOS
+workstation. The eventual controller host can be this same laptop or any local
 NAS or server that runs Docker Compose. The installer defaults to Secure
 remote for the existing Tailscale gateway; Lab mode for LAN-only access is an
 explicit choice (answer `lab` at the install mode prompt). Complete
@@ -13,7 +12,7 @@ scoped OAuth client. The [Lab quickstart](../../docs/QUICKSTART.md) covers the
 local CA and LAN DNS requirements.
 
 Provide `curl`, `openssl` and installed `uv` on the Intel or ARM Linux
-preparation workstation. `uv` manages the setup wheel's isolated
+or macOS preparation workstation. `uv` manages the setup wheel's isolated
 Python 3.15 environment. Then run one command as your normal user:
 
 ```sh
