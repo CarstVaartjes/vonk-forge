@@ -95,7 +95,7 @@ SERIES_LABEL = {
 
 
 class MetricSpec(StrictJSONModel):
-    """What one metric is. The page renders it and hard-codes none of it; vonkctl will in M7."""
+    """What one metric is. The page renders it and hard-codes none of it; `vonkctl metrics` reads it too."""
 
     metric: Metric
     title: str

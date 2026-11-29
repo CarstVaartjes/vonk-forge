@@ -79,7 +79,7 @@ add test-only Service names or policy to an operator tailnet.
 **Supported Controller hosts:** Linux with Docker Engine and Compose v2
 (amd64 or arm64), including NAS Docker applications; CI tests stock Linux
 Docker and the production fleet runs on a UGREEN NAS. A macOS Controller
-(Docker Desktop, OrbStack) and preparing the project on macOS are untested.
+(Docker Desktop, OrbStack) is untested.
 The host needs port 8443 free; Docker reports a conflict at `docker compose up`.
 
 Prepare on Intel or ARM macOS or Linux with `curl`, `openssl` and

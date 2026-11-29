@@ -546,7 +546,6 @@ uv run --project control --frozen ruff format --check .
 
 # Python types. Pyright is locked in the control dev group and resolves imports
 # from that same environment.
-scripts/build-control-wheel
 uv sync --project control --frozen
 scripts/dev/check-python-types
 

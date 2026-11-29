@@ -524,12 +524,11 @@ commands and release evidence. Its lifecycle is required:
 
 - Open the scoped PR against remote `main`. Inspect status, run relevant checks,
   and review `git diff --check` before each commit.
-- When merging is authorized and the PR is eligible, enable auto-merge while
-  retaining required checks and reviews. GitHub's merge queue is not available
-  to this user-owned repository; the `merge_group` path stays dormant and
-  supported. Independently reviewed PRs with nonoverlapping changes may
-  be armed concurrently. Account for shared source and generated outputs
-  before merging overlapping work. A schema-changing PR requires an explicit
+- Member PRs land only through an integration PR. When merging is authorized,
+  enable auto-merge on the integration PR once its required checks pass.
+  GitHub's merge queue is not available to this user-owned repository; the
+  `merge_group` path stays dormant. Account for shared source and generated
+  outputs before merging overlapping work. A schema-changing PR requires an explicit
   operator merge decision; see below.
 - If the PR is blocked because its branch is out of date, fetch and merge
   `origin/main` into its worktree branch, deliberately resolve conflicts,
