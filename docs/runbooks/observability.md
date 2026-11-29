@@ -23,8 +23,8 @@ model's tokens across Sparks.
 Trends read two Controller routes. `GET /api/metrics/catalogue` describes every
 metric once: title, unit, scope (`node` or `alias`), basis (`measured` or
 `estimated`), source, whether its summary carries a total (`summary_total`),
-whether it has a fleet line (`fleet_sum`) and a hint; the page renders that and
-hard-codes none of it (vonkctl will in M7). `GET /api/metrics/series?metric&range[&node]`
+whether it has a fleet line (`fleet_sum`) and a hint; the page and `vonkctl metrics` render that and
+hard-code none of it. `GET /api/metrics/series?metric&range[&node]`
 returns, per series, its points and a summary (`latest`, `average`, `peak`, `total`,
 `share`, `coverage`) computed by the Controller. Ranges are 1h, 6h, 24h, 7d and 30d (Prometheus keeps
 a year). Each point averages a window that is never smaller than the step and at

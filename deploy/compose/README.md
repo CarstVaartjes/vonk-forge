@@ -1,7 +1,8 @@
 # Controller-host deployment
 
-The supported controller installation starts on an ordinary Linux or macOS
-workstation. The eventual controller host can be this same laptop or any local
+The supported controller installation starts on an ordinary Linux workstation
+(macOS is untested; see the README's supported hosts). The eventual controller
+host can be this same laptop or any local
 NAS or server that runs Docker Compose. The installer defaults to Secure
 remote for the existing Tailscale gateway; Lab mode for LAN-only access is an
 explicit choice (answer `lab` at the install mode prompt). Complete
@@ -12,7 +13,7 @@ scoped OAuth client. The [Lab quickstart](../../docs/QUICKSTART.md) covers the
 local CA and LAN DNS requirements.
 
 Provide `curl`, `openssl` and installed `uv` on the Intel or ARM Linux
-or macOS preparation workstation. `uv` manages the setup wheel's isolated
+preparation workstation. `uv` manages the setup wheel's isolated
 Python 3.15 environment. Then run one command as your normal user:
 
 ```sh
@@ -125,8 +126,7 @@ Service, in Secure remote; `vonk-forge-litellm.internal:8443` in Lab mode), so i
 scripts never reach the Controller's cookies. The Controller host keeps `/v1`
 and the `/litellm/*` API for clients and sandboxes every LiteLLM response there;
 no LiteLLM route receives a browser Cookie. The installer adds the name to the
-controller certificate, so rerun it once after upgrading to this release for
-the LAN listener to present it. PostgreSQL is the
+controller certificate. PostgreSQL is the
 control authority and Step CA is the agent identity authority. There is no
 runtime Git checkout, host updater, migration helper, or A/B agent supervisor.
 The one setup service is `runtime-init` (below); like every service it stays

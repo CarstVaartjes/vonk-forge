@@ -49,8 +49,7 @@ address comes from the generated command. Tailscale remains on the NAS gateway;
 it is not required on the Sparks.
 
 Rerun the NAS command from the existing bundle's parent directory to prepare a
-NAS upgrade, then follow the [NAS Compose redeployment procedure](../maintainers/operator-cli-access.md#nas-compose-redeployment).
-An approved headless host CLI can apply the bundle without a NAS browser session.
+NAS upgrade, then follow the [upgrade steps](../../deploy/compose/README.md#upgrade).
 After the NAS is running the accepted release, use **Upgrade agents** on the
 Overview page (or `vonkctl fleet upgrade`) for routine Spark package rollouts;
 every eligible Spark upgrades independently over its existing agent connection,

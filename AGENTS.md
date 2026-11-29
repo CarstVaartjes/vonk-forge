@@ -472,7 +472,7 @@ checkout, reset or stash others' work. Never use a bare `git stash` in the
 canonical checkout. Prefer one coherent integrated PR when related results
 arrive together. Follow [the development workflow](docs/runbooks/development-workflow.md);
 its lifecycle is required: open the scoped PR, run relevant checks and
-`git diff --check`, enable auto-merge only when merging is authorized and the PR
+`git diff --check`, enable auto-merge on the integration PR only when merging is authorized and it
 is eligible (GitHub's merge queue is not available here), merge `origin/main`
 into an out-of-date branch and resolve conflicts deliberately, require accepted
 publication before deployment (not before merging the next independent PR),

@@ -1088,8 +1088,7 @@ incompatible database or discard its data.
 Accepted profiles also hold their required serving and rendezvous ports through
 preparation. A workload being replaced keeps its active ports until it stops;
 the accepted replacement prevents another workload taking them in between.
-Restart reconnects to the original start operation. Fleet's reserved-port count
-includes pending profile work and counts an overlapping port once.
+Restart reconnects to the original start operation.
 
 After an uncertain submission, the CLI looks up the original request key before
 considering a bounded identical replay. A changed profile does not redirect that

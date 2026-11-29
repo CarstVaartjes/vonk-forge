@@ -86,7 +86,8 @@ Docker itself is not installed by Vonk Forge and stays.
 ### 1d. Remove the firewall rules (`sudo`)
 
 The firewall unit adds a `VONK-FORGE` chain (jumped to from `DOCKER-USER`) and a
-`VONK-FORGE-HOST` chain (jumped to from `INPUT`). Stopping the unit does not
+`VONK-FORGE-HOST` chain (jumped to from `INPUT`), and a `VONK-FORGE-OUT` chain
+(jumped to from `OUTPUT`, in both `iptables` and `ip6tables`). Stopping the unit does not
 remove them; a reboot does (the unit is `PartOf` Docker, and a Docker restart re-applies
 them). To remove them now:
 
@@ -95,6 +96,10 @@ while sudo iptables -w -D DOCKER-USER -j VONK-FORGE 2>/dev/null; do :; done
 sudo iptables -w -F VONK-FORGE 2>/dev/null; sudo iptables -w -X VONK-FORGE 2>/dev/null
 while sudo iptables -w -D INPUT -j VONK-FORGE-HOST 2>/dev/null; do :; done
 sudo iptables -w -F VONK-FORGE-HOST 2>/dev/null; sudo iptables -w -X VONK-FORGE-HOST 2>/dev/null
+for t in iptables ip6tables; do
+  while sudo $t -w -D OUTPUT -j VONK-FORGE-OUT 2>/dev/null; do :; done
+  sudo $t -w -F VONK-FORGE-OUT 2>/dev/null; sudo $t -w -X VONK-FORGE-OUT 2>/dev/null
+done
 ```
 
 ### 1e. Release the managed swap file and the GPU clock lock (`sudo`)
@@ -180,8 +185,8 @@ lose their Controller keep running workloads but cannot be managed.
 
 ```sh
 cd vonk-forge
-sudo docker compose ls
-sudo docker compose down --remove-orphans --rmi all
+docker compose ls
+docker compose down --remove-orphans --rmi all
 ```
 
 This keeps every named volume. Compose names the project after the directory
@@ -212,7 +217,7 @@ To remove everything including the database, CA state and the Controller model
 cache, run `down` with volumes (this cannot be undone):
 
 ```sh
-sudo docker compose down --remove-orphans --rmi all --volumes
+docker compose down --remove-orphans --rmi all --volumes
 ```
 
 To keep the model cache (the large part) and remove the rest, remove the other

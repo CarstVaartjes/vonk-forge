@@ -25,8 +25,7 @@ so those URLs do not 404. The stable promotion replaces them, and a later dev
 promotion never touches them once `artifacts/stable/current.manifest` exists.
 
 They then transfer the refreshed three-entry directory and redeploy the existing
-Compose project through approved host access. Prefer the configured headless CLI
-and follow the [NAS redeployment procedure](../maintainers/operator-cli-access.md#nas-compose-redeployment);
+Compose project by following the [upgrade steps](../../deploy/compose/README.md#upgrade);
 the NAS Docker UI is not a required authentication or deployment step. The signed
 installer remains the supported NAS upgrade entry point.
 
@@ -45,10 +44,9 @@ channel.
 
 Normal main-branch publication updates only the development channel (`:dev`).
 Production (`:latest`) advances only for an explicit signed version tag, after the
-candidate passes NAS and ARM64 Spark installer acceptance. Public upstream
-`:latest` tags are controlled by their publishers and may change independently
-between acceptance and a later pull; our production release gate cannot freeze
-those images.
+candidate passes NAS and ARM64 Spark installer acceptance. Upstream
+service images are pinned by version and digest, so acceptance and a later pull
+run the same upstream bytes.
 
 The release path:
 
