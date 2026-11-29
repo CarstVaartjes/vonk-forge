@@ -1839,15 +1839,16 @@ def _dual_start_placement(
     return document["compiled_execution_plan"]["runtime"]["placement"]  # type: ignore[index,return-value]
 
 
-def test_a_dual_start_carries_every_rank_fabric_address_only_for_engines_that_read_it():
+def test_every_distributed_start_carries_every_rank_fabric_address():
+    # An mp launcher's peer watchdog dials them, so no engine is left out.
     addresses = {0: "192.0.2.10", 1: "192.0.2.11"}
-    peers = start_peer_addresses("gr8", 2, addresses)
+    peers = start_peer_addresses(2, addresses)
     assert peers == ("192.0.2.10", "192.0.2.11")
     assert _dual_start_placement(peers)["peer_addresses"] == [
         "192.0.2.10",
         "192.0.2.11",
     ]
-    assert start_peer_addresses("vllm", 2, addresses) == ()
+    assert start_peer_addresses(1, {0: "192.0.2.10"}) == ()
     assert "peer_addresses" not in _dual_start_placement(())
     with pytest.raises(RecipeStartPayloadError):
-        start_peer_addresses("gr8", 2, {0: "192.0.2.10", 1: None})
+        start_peer_addresses(2, {0: "192.0.2.10", 1: None})
