@@ -10,6 +10,7 @@ from vonk_forge_contracts import (
     RecipeDefinition,
     document_sha256,
     read_model,
+    read_recipe,
 )
 
 from vonk_agent_protocol.claims import AgentRuntimeIdentity
@@ -413,10 +414,15 @@ def test_a_run_consumes_the_port_its_profile_promised_not_the_first_free_one(
                 created_at=now,
             )
         )
+    served = json.loads(
+        resources.files("vonk_forge_contracts")
+        .joinpath("examples", "recipe-source-build.json")
+        .read_text()
+    )
+    served["interfaces"][0]["port"] = 30000
     demand = run_port_demand(
-        {"interfaces": [{"adapter": "openai", "port": 30000}]},
+        read_recipe(served),
         node_count=1,
-        endpoint_owner=True,
     )
     with sessions() as session:
         others = allocate_service_port(session, node, demand)

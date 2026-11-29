@@ -22,6 +22,10 @@ from vonk_agent_protocol.state_machines import (
     RouteState,
     RunState,
 )
+from vonk_control.catalog.revision_contract import (
+    CatalogRevisionContractError,
+    read_shared_recipe,
+)
 from vonk_control.machine_states import rank_installed
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import (
@@ -60,14 +64,16 @@ class ExecutorVerificationMixin:
                 if plan.recipe_revision_id is not None
                 else None
             )
-            document = revision.document if revision is not None else None
-        # A recipe that cannot be read is not known to be a job recipe: the
-        # ordinary start reports why it cannot run.
-        return isinstance(document, Mapping) and (
+            # A recipe that cannot be read is not known to be a job recipe: the
+            # ordinary start reports why it cannot run.
+            try:
+                recipe = read_shared_recipe(revision) if revision is not None else None
+            except CatalogRevisionContractError:
+                recipe = None
+        return recipe is not None and (
             run_port_demand(
-                document,
+                recipe,
                 node_count=len(plan.spark_group.nodes),
-                endpoint_owner=True,
             ).logical_job
         )
 

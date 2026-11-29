@@ -18,7 +18,7 @@ from vonk_agent_protocol.outcome import InvalidRequestError, UnknownOutcomeError
 from vonk_control.failures.classification import disposition
 from vonk_control.models.execution import RecipeInstallation, RecipeRun
 from vonk_control.models.jobs import Job
-from vonk_control.runs import admission as run_admission
+from vonk_control.recipe_operations import runtime_specs
 
 from .recipe_operations_support import installed_recipe, setup_services
 
@@ -33,7 +33,7 @@ def _start(tmp_path, monkeypatch, read):
         service, mapping_id, build_id, nodes, request_id="1" * 36
     )
     plan = service.preview_run(installed.owner_id, "qwen")
-    monkeypatch.setattr(run_admission, "read_recipe", read)
+    monkeypatch.setattr(runtime_specs, "read_recipe", read)
     try:
         service.start(
             plan, plan_digest=plan.plan_digest, actor="admin", request_id="2" * 36
@@ -60,8 +60,9 @@ def test_start_with_a_damaged_stored_recipe_ends_with_the_cause(tmp_path, monkey
     assert isinstance(error, InvalidRequestError)
     assert not isinstance(error, UnknownOutcomeError)
     assert disposition(error) is Disposition.FAIL
-    assert "run admission" in str(error)
-    assert "ValidationError" in str(error)
+    # The re-plan's dependency check refuses it and names the parse cause.
+    assert "exact recipe dependencies are unavailable" in str(error)
+    assert "recipe does not satisfy the canonical contract" in str(error)
     _nothing_started(sessions)
 
 

@@ -18,7 +18,10 @@ from vonk_agent_protocol.lifecycle_vocabulary import ResourceBlockerCode
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.state_machines import NodeIdentityState, ReservationState
 from vonk_control.attempt_residues import unowned_never_installed
-from vonk_control.catalog.revision_contract import published_steady_peaks
+from vonk_control.catalog.revision_contract import (
+    published_steady_peaks,
+    read_shared_recipe,
+)
 from vonk_control.fleet_profiles.capacity import reservation_visible
 from vonk_control.gpu.health import gpu_health_reason
 from vonk_control.install_admission.contracts import (
@@ -156,9 +159,8 @@ class ResourceFitMixin:
                         session,
                         item.node_id,
                         run_port_demand(
-                            revision.document,
+                            read_shared_recipe(revision),
                             node_count=len(group.nodes),
-                            endpoint_owner=item.endpoint_owner,
                         ),
                         excluded_run_ids=excluded_run_ids,
                         excluded_profile_application_ids=excluded_profile_application_ids,

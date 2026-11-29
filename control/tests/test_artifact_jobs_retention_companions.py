@@ -643,15 +643,15 @@ def test_a_job_on_a_two_node_run_is_one_host_network_order_per_rank(tmp_path) ->
     sessions, _operations, service, run_id, nodes = running_two_rank_artifact_service(
         tmp_path
     )
-    # Admission accepts the job on both nodes and reserves the rendezvous on the
-    # owner alone (main: "artifact job recipes currently require one node").
+    # Admission accepts the job on both nodes and reserves the rendezvous port on
+    # every rank: rank 0's store and an mp launcher's worker beacon bind it.
     with sessions() as session:
         run = session.get(RecipeRun, run_id)
         assert run is not None
         planned = parse_stored_run_plan(run.plan).nodes
     assert [node.endpoint_owner for node in planned].count(True) == 1
     assert {node.node_id for node in planned if node.rendezvous_port} == {
-        node.node_id for node in planned if node.endpoint_owner
+        node.node_id for node in planned
     }
     submitted = submitted_artifact_job(service, run_id, request_suffix=118)
     with sessions() as session:

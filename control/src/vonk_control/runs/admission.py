@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
@@ -12,9 +12,8 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
-from vonk_forge_contracts import read_recipe
 from vonk_forge_contracts.memory_admission import PLATFORM_MEMORY_FLOOR_BYTES
-from vonk_forge_contracts.recipe import RecipeOpenAIInterface
+from vonk_forge_contracts.recipe import RecipeDefinition, RecipeOpenAIInterface
 
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.compiled_execution_plan import MemoryKind
@@ -43,6 +42,7 @@ from vonk_control.admission_locking import (
 )
 from vonk_control.catalog.revision_contract import published_steady_peaks
 from vonk_control.categorized_errors import InvalidType, InvalidValue, MissingRecord
+from vonk_control.failures.classification import error_detail
 from vonk_control.fleet_profiles.capacity import (
     inherited_profile_memory,
     inherited_profile_ports,
@@ -155,39 +155,24 @@ class RunPortDemand:
         return replace(self, service_port=port)
 
 
-def run_port_demand(
-    document: Mapping[str, object], *, node_count: int, endpoint_owner: bool
-) -> RunPortDemand:
-    interfaces = document.get("interfaces")
-    if not isinstance(interfaces, list):
-        raise InvalidType("recipe interfaces are invalid")
+def run_port_demand(recipe: RecipeDefinition, *, node_count: int) -> RunPortDemand:
+    """The ports one rank of the parsed recipe needs on its Spark.
+
+    Every rank of a multi-Spark run reserves the rendezvous port: rank 0's
+    store listens on it, and an mp launcher's worker beacon binds it.
+    """
     interface = next(
-        (
-            item
-            for item in interfaces
-            if isinstance(item, Mapping) and item.get("adapter") == "openai"
-        ),
+        (item for item in recipe.interfaces if isinstance(item, RecipeOpenAIInterface)),
         None,
     )
-    artifact_interfaces = [
-        item
-        for item in interfaces
-        if isinstance(item, Mapping)
-        and item.get("adapter")
-        in {"audio-job", "video-job", "image-job", "mesh-job", "artifact-job"}
-    ]
-    if interface is None and len(artifact_interfaces) == 1:
+    rendezvous = RENDEZVOUS_PORT if node_count > 1 else None
+    if interface is None:
         # A job on several Sparks rendezvous like a service does; it serves no
-        # endpoint, so only the owner reserves the rendezvous port.
-        return RunPortDemand(
-            (), RENDEZVOUS_PORT if node_count > 1 and endpoint_owner else None
-        )
-    port = interface.get("port") if interface is not None else None
-    if type(port) is not int or not 1 <= port <= 65535:
-        raise InvalidType("recipe interface port is invalid")
+        # endpoint.
+        return RunPortDemand((), rendezvous)
     return RunPortDemand(
-        service_host_port_candidates(port, node_count=node_count),
-        RENDEZVOUS_PORT if node_count > 1 and endpoint_owner else None,
+        service_host_port_candidates(interface.port, node_count=node_count),
+        rendezvous,
     )
 
 
@@ -596,7 +581,7 @@ class RunAdmissionService:
                 parsed_models = resolved_entities.models
             except (TypeError, ValueError) as error:  # RecipeRuntimeSpecError too
                 raise InvalidValue(
-                    "exact recipe dependencies are unavailable",
+                    f"exact recipe dependencies are unavailable: {error_detail(error)}",
                     reason=InvalidRequestReason.NOT_FOUND,
                 ) from error
             resolved_models = resolved_entities.model_revisions
@@ -833,9 +818,8 @@ class RunAdmissionService:
                     session,
                     placement.node_id,
                     run_port_demand(
-                        revision.document,
+                        resolved_entities.recipe,
                         node_count=len(ordered),
-                        endpoint_owner=placement.endpoint_owner,
                     ),
                     excluded_run_ids=released,
                     excluded_profile_application_ids=excluded_profiles,
@@ -1146,7 +1130,7 @@ class RunAdmissionService:
                 RunAdmissionCode.PLAN_STALE, reason=InvalidRequestReason.SUPERSEDED
             )
         try:
-            resolve_recipe_entities(session, revision)
+            recipe = resolve_recipe_entities(session, revision).recipe
         except RecipeRuntimeSpecError as error:
             raise RunPlanInvalid(
                 RunAdmissionCode.DEPENDENCIES_STALE,
@@ -1157,9 +1141,8 @@ class RunAdmissionService:
         port_demands = {
             node.node_id: _planned_port_demand(
                 run_port_demand(
-                    revision.document,
+                    recipe,
                     node_count=len(plan.nodes),
-                    endpoint_owner=node.endpoint_owner,
                 ),
                 node,
             )
@@ -1219,14 +1202,13 @@ class RunAdmissionService:
                     "execution_mode": "one-shot-jobs" if logical_job else None,
                     "upstream_provider": (
                         "hosted_vllm"
-                        if read_recipe(revision.document).settings.kind
-                        in _HOSTED_VLLM_KINDS
+                        if recipe.settings.kind in _HOSTED_VLLM_KINDS
                         else "openai"
                     ),
                     "upstream_model": next(
                         (
                             interface.model_aliases[0]
-                            for interface in read_recipe(revision.document).interfaces
+                            for interface in recipe.interfaces
                             if isinstance(interface, RecipeOpenAIInterface)
                             and interface.model_aliases
                         ),
