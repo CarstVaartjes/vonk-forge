@@ -31,6 +31,10 @@ from tests.scripts.install_release_publication_support import (
     _promote_command,
     _publish_accepted,
     _publish_candidate,
+    assembled_publication,
+    channel_publications,
+    publication,
+    version_publications,
 )
 
 pytestmark = pytest.mark.needs_dpkg_deb
