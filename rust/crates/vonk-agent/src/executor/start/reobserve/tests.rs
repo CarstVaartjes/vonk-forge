@@ -26,6 +26,8 @@ enum Seen {
     Absent,
     /// The helper closes the connection without an answer.
     Unread,
+    /// The helper's argument validator refuses the inspection's arguments.
+    Refused,
 }
 
 type Log = Arc<Mutex<Vec<&'static str>>>;
@@ -172,6 +174,7 @@ async fn settle_failed(seen: Seen, failed: Failed) -> Settled {
                 }
                 Seen::Absent => response.error_code = Some(HelperErrorCode::RuntimeRunMissing),
                 Seen::Unread => continue,
+                Seen::Refused => response.error_code = Some(HelperErrorCode::RuntimePlanRefused),
             }
             let body = canonical_generated_json(&response).unwrap();
             stream
@@ -625,4 +628,46 @@ fn a_start_refused_with_a_typed_conflict_ends_with_that_code() {
         failure.helper_error_code,
         Some(HelperErrorCode::GrantUnauthorized)
     );
+}
+
+fn plan_refused() -> HostRuntimeError {
+    HostRuntimeError::HelperRejected {
+        code: HelperErrorCode::RuntimePlanRefused,
+        diagnostic: None,
+        process_logs: None,
+    }
+}
+
+/// The 2026-11-28 sequence: the helper refuses the Start's own arguments, and
+/// every later attempt's retained inspection re-reads the same arguments.
+/// Both attempts end at once with the helper's code; neither waits.
+#[tokio::test]
+async fn a_plan_the_helper_refuses_ends_the_start_and_its_retained_retry() {
+    // Wrong implementation: the refusal read as a temporary inspection gap,
+    // so the order waited until its recovery deadline holding both Sparks.
+    // Attempt 1: the validator refused the Start, and the inspection that reads
+    // it again re-runs the validator; a plan or argv refusal finds it absent.
+    let (validator, validator_asked) = settle(Seen::Refused, plan_refused()).await;
+    let (absent, absent_asked) = settle(Seen::Absent, plan_refused()).await;
+    // Attempt 2: the retained inspection is refused.
+    let (retained, retained_asked, _, _) =
+        settle_failed(Seen::Running, Failed::Retained(plan_refused())).await;
+    for (result, asked) in [
+        (ended(validator), validator_asked),
+        (ended(absent), absent_asked),
+        (ended(retained), retained_asked),
+    ] {
+        let ExecutionResult::Failed(failure) = &result else {
+            panic!("a refused plan ends the attempt: {result:?}");
+        };
+        assert_eq!(failure.failure_kind, None);
+        assert!(failure.retry_after_seconds.is_none());
+        assert!(asked.len() <= 1, "{asked:?}");
+        let wire = serde_json::to_value(result.finish(&start_claim()).result).unwrap();
+        assert_eq!(wire["kind"], "failed");
+        assert_eq!(
+            wire["evidence"]["helper_error_code"],
+            "runtime_plan_refused"
+        );
+    }
 }

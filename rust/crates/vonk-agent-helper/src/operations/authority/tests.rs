@@ -148,12 +148,12 @@ fn every_rank_of_a_multi_rank_job_is_authorized_and_a_rank_beyond_the_world_is_n
     }
     assert!(matches!(
         authorize(&job_rank(1, 1)),
-        Err(OperationError::InvalidOperation)
+        Err(OperationError::RuntimePlanRefused)
     ));
     let mut beyond = job_rank(1, 2);
     beyond.compiled_execution_plan.runtime.placement.rank = 2_u64.into();
     assert!(matches!(
         authorize(&beyond),
-        Err(OperationError::InvalidOperation)
+        Err(OperationError::RuntimePlanRefused)
     ));
 }

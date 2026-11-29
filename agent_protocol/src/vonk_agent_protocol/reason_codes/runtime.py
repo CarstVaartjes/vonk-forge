@@ -180,6 +180,7 @@ class RuntimePreflightFindingCode(WireEnum):
     HELPER_RUNTIME_IMAGE_RECEIPT_FAILED = (
         "preflight_finding.helper_runtime_image_receipt_failed"
     )
+    HELPER_RUNTIME_PLAN_REFUSED = "preflight_finding.helper_runtime_plan_refused"
     HELPER_RUNTIME_PROCESS_EXITED = "preflight_finding.helper_runtime_process_exited"
     HELPER_RUNTIME_RUN_MISSING = "preflight_finding.helper_runtime_run_missing"
     HELPER_SANDBOX_RUN_FAILED = "preflight_finding.helper_sandbox_run_failed"

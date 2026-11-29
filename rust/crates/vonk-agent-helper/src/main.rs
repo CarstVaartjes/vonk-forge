@@ -119,6 +119,7 @@ impl HelperRejection {
         let installation_intent_nonce = match &error {
             OperationError::InstallationIntentObservationRequired { nonce } => Some(nonce.clone()),
             OperationError::InvalidOperation
+            | OperationError::RuntimePlanRefused
             | OperationError::UnsafePath
             | OperationError::InvalidArtifact
             | OperationError::PackagePreparationUnavailable
@@ -186,6 +187,7 @@ impl HelperRejection {
                 evidence.as_ref().and_then(|evidence| evidence.logs.clone()),
             ),
             OperationError::InvalidOperation
+            | OperationError::RuntimePlanRefused
             | OperationError::UnsafePath
             | OperationError::InvalidArtifact
             | OperationError::InstallationIntentObservationRequired { .. }
@@ -212,6 +214,7 @@ impl HelperRejection {
         let detail = match &error {
             OperationError::CommandFailed { .. } => error.to_string(),
             OperationError::InvalidOperation
+            | OperationError::RuntimePlanRefused
             | OperationError::UnsafePath
             | OperationError::InvalidArtifact
             | OperationError::InstallationIntentObservationRequired { .. }
@@ -286,6 +289,11 @@ impl HelperRejection {
                 None,
             ),
             OperationError::InvalidOperation => (HelperErrorCode::OperationInvalid, None),
+            // The same request is refused every time: the caller ends it.
+            OperationError::RuntimePlanRefused
+            | OperationError::RuntimeInvocationLimitExceeded { .. } => {
+                (HelperErrorCode::RuntimePlanRefused, None)
+            }
             OperationError::UnsafePath => (HelperErrorCode::OperationUnsafePath, None),
             OperationError::InvalidArtifact => (HelperErrorCode::OperationInvalidArtifact, None),
             OperationError::CommandFailed { .. } => (HelperErrorCode::OperationCommandFailed, None),
@@ -295,7 +303,6 @@ impl HelperRejection {
             | OperationError::PackagePreflightFailed
             | OperationError::PackageInstallFailed { .. }
             | OperationError::RuntimeJobWaitFailed { .. }
-            | OperationError::RuntimeInvocationLimitExceeded { .. }
             | OperationError::RuntimeInvocationLimitsUnavailable => {
                 (HelperErrorCode::OperationFailed, None)
             }
@@ -572,6 +579,7 @@ fn handle(
             let diagnostic = match &error {
                 OperationError::Io(cause) => cause.to_string(),
                 OperationError::InvalidOperation
+                | OperationError::RuntimePlanRefused
                 | OperationError::UnsafePath
                 | OperationError::InvalidArtifact
                 | OperationError::InstallationIntentObservationRequired { .. }

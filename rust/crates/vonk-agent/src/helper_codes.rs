@@ -8,6 +8,9 @@
 
 use vonk_agent_protocol::generated::HelperErrorCode as Code;
 
+mod retry;
+pub use retry::{HelperRetry, helper_retry};
+
 /// The code a helper reply to a privileged runtime call may name.
 pub fn runtime_rejection(code: Code) -> Option<Code> {
     Some(code).filter(|code| is_runtime_rejection(*code))
@@ -38,6 +41,7 @@ fn is_runtime_rejection(code: Code) -> bool {
             | Code::RuntimeImageReceiptFailed
             | Code::RuntimeProcessExited
             | Code::RuntimeRunMissing
+            | Code::RuntimePlanRefused
             | Code::RuntimeFabricUnavailable
             | Code::RuntimeFabricFirewallRejected
             | Code::RuntimeEndpointFirewallRejected

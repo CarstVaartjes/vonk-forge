@@ -110,6 +110,12 @@ const HELPER_COMMAND_ENV: [(&str, &str); 3] = [
 pub enum OperationError {
     #[error("managed operation is invalid")]
     InvalidOperation,
+    /// The exact runtime plan or the Docker arguments it projects are refused
+    /// by a rule of this helper that judges the request (with the helper's
+    /// fixed roots and host argument limit): the same request is refused on
+    /// every attempt, so the caller ends it instead of asking again.
+    #[error("runtime plan is refused as sent")]
+    RuntimePlanRefused,
     #[error("managed path is unsafe")]
     UnsafePath,
     #[error("artifact verification failed")]
@@ -499,8 +505,9 @@ mod validation;
 #[cfg(test)]
 use validation::validate_docker_run;
 use validation::{
-    runtime_plan_prefix, validate_docker_run_with_archive, validate_runtime_invocation,
-    validate_runtime_job_plan, validate_runtime_start_plan, validate_runtime_stop_plan,
+    refused_as_sent, runtime_plan_prefix, validate_docker_run_with_archive,
+    validate_runtime_invocation, validate_runtime_job_plan, validate_runtime_start_plan,
+    validate_runtime_stop_plan,
 };
 mod model_paths;
 use model_paths::{

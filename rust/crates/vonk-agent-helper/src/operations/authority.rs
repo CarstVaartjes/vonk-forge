@@ -172,7 +172,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 }
                 let (plan, compiled, logical_run_id, target_id, installation_id, generation) =
                     if let Some(plan) = request.start_plan.as_ref() {
-                        validate_runtime_start_plan(plan)?;
+                        validate_runtime_start_plan(plan).map_err(refused_as_sent)?;
                         if plan.compiled_execution_plan.job.is_some() {
                             return Err(OperationError::InvalidOperation);
                         }
@@ -189,7 +189,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                             .job_plan
                             .as_ref()
                             .ok_or(OperationError::InvalidOperation)?;
-                        validate_runtime_job_plan(plan)?;
+                        validate_runtime_job_plan(plan).map_err(refused_as_sent)?;
                         (
                             canonical_json(plan).map_err(|_| OperationError::InvalidOperation)?,
                             &plan.compiled_execution_plan,
@@ -222,7 +222,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 let expected_arguments =
                     self.projected_runtime_arguments(compiled, installation_id, target_id)?;
                 if request.arguments != expected_arguments {
-                    return Err(OperationError::InvalidOperation);
+                    return Err(OperationError::RuntimePlanRefused);
                 }
                 Ok(Some(AuthorizedRuntimeEffect::Start {
                     identity: RuntimeEffectIdentity {

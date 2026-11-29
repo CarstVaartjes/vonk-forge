@@ -691,6 +691,38 @@ fn a_busy_job_start_waits_at_a_pre_launch_stage_for_reissue() {
 }
 
 #[test]
+fn a_job_the_helper_refuses_as_sent_ends_on_its_first_occurrence() {
+    // Wrong implementation: the refusal was re-observed, found no container
+    // and ended as an uncertain effect the Controller re-issued unchanged.
+    let mut job_claim = claim();
+    job_claim.operation = AgentOperation::RecipeJobRunV1;
+    for (error, code) in [
+        (
+            crate::host_runtime::HostRuntimeError::HelperRejected {
+                code: HelperErrorCode::RuntimePlanRefused,
+                diagnostic: None,
+                process_logs: None,
+            },
+            "runtime_plan_refused",
+        ),
+        (
+            crate::host_runtime::HostRuntimeError::HelperProtocol(
+                crate::host_runtime::HelperProtocolCause::RequestPlanBytes,
+            ),
+            "runtime_helper_request_plan_bytes_invalid",
+        ),
+    ] {
+        let refused = refused_job_start(&error).expect("a refused job ends this attempt");
+        let failure = refused.failure().expect("a failure");
+        assert_eq!(failure.failure_kind, None);
+        assert!(failure.retry_after_seconds.is_none());
+        let wire = serde_json::to_value(refused.finish(&job_claim).result).unwrap();
+        assert_eq!(wire["kind"], "failed");
+        assert_eq!(wire["evidence"]["helper_error_code"], code);
+    }
+}
+
+#[test]
 fn job_outputs_leave_out_the_runtime_cache_mountpoint() {
     // The container runtime creates the cache mountpoint in the host output
     // root, because the cache mount nests inside the `/outputs` bind.

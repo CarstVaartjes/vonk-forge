@@ -110,6 +110,17 @@ enrolled roster is unchanged. Missing or degraded assignments are reconciled
 through profile application, run recovery, and route recovery as appropriate;
 this does not change the accepted profile or grant new authority.
 
+## A start the helper refuses as sent
+
+When the helper refuses a Start's or job's own plan or Docker arguments (as it
+did with the `--memory` cap fixed by #2981), the start or job fails at once with
+`helper_error_code=runtime_plan_refused` in its evidence and its Sparks are
+released; neither the start, a job, nor a later attempt's retained inspection
+waits.
+The same request is refused every time, so the fix is a helper or recipe change
+followed by a new request, never a wait or a manual Idle. A changed plan, a
+recipe revision or a newer helper is tried afresh.
+
 ## Cancellation and replacement
 
 A new explicit request on selected Sparks supersedes older overlapping intent.

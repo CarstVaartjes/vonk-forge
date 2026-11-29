@@ -563,20 +563,103 @@ fn a_refused_request_bound_reaches_the_failure_evidence() {
         limit: Some(limit),
         observed: limit + 1,
     };
-    let finished = runtime_failure("container runtime could not start the workload", &error)
-        .finish(&start_claim);
-    assert_eq!(finished.state, AgentResultState::Observing);
-    let AgentResultResult::OutcomeUnknown(outcome) = finished.result else {
-        panic!("local request bookkeeping must remain an unknown outcome");
+    // A request rule refuses the same plan on every attempt: the start ends
+    // on its first occurrence instead of being observed again (2026-11-28,
+    // a refused Start held both Sparks for an hour).
+    let result = runtime_failure("container runtime could not start the workload", &error);
+    let ExecutionResult::Failed(failure) = &result else {
+        panic!("a request the agent cannot send ends the start: {result:?}");
     };
-    let evidence = outcome.evidence.unwrap();
+    assert_eq!(failure.failure_kind, None);
+    assert!(failure.retry_after_seconds.is_none());
+    let wire = serde_json::to_value(result.finish(&start_claim).result).unwrap();
+    assert_eq!(wire["kind"], "failed");
     assert_eq!(
-        evidence.helper_error_code.as_deref(),
-        Some(runtime_helper_code(&error).as_str())
+        wire["evidence"]["helper_error_code"],
+        "runtime_helper_request_bytes_invalid"
     );
-    let diagnostic = evidence.diagnostic.unwrap();
-    assert!(diagnostic.contains(&limit.to_string()));
-    assert!(diagnostic.contains(&format!("observed={}", limit + 1)));
+    // The bound travels with the failure's evidence.
+    let text = wire.to_string();
+    assert!(text.contains(&limit.to_string()), "{text}");
+    assert!(text.contains(&(limit + 1).to_string()), "{text}");
+}
+
+#[test]
+fn each_request_rule_refusal_names_its_own_evidence_code() {
+    use crate::host_runtime::{HelperProtocolCause as Cause, HostRuntimeError};
+    for (cause, code) in [
+        (
+            Cause::RequestDocument,
+            "runtime_helper_request_document_invalid",
+        ),
+        (
+            Cause::RequestArgumentsPresence,
+            "runtime_helper_request_arguments_presence_invalid",
+        ),
+        (
+            Cause::RequestPlanBinding,
+            "runtime_helper_request_plan_binding_invalid",
+        ),
+        (
+            Cause::RequestInstallationIdentity,
+            "runtime_helper_request_installation_identity_invalid",
+        ),
+        (Cause::RequestBytes, "runtime_helper_request_bytes_invalid"),
+        (
+            Cause::RequestPlanBytes,
+            "runtime_helper_request_plan_bytes_invalid",
+        ),
+        (
+            Cause::RequestArgumentNulByte,
+            "runtime_helper_request_argument_nul_byte",
+        ),
+    ] {
+        assert_eq!(
+            runtime_helper_code(&HostRuntimeError::HelperProtocol(cause)).as_str(),
+            code
+        );
+    }
+    let refused = HostRuntimeError::HelperRejected {
+        code: HelperErrorCode::RuntimePlanRefused,
+        diagnostic: None,
+        process_logs: None,
+    };
+    assert_eq!(
+        runtime_helper_code(&refused).as_str(),
+        "runtime_plan_refused"
+    );
+}
+
+#[test]
+fn a_lost_helper_exchange_is_observed_again_but_a_refused_plan_ends_the_start() {
+    use crate::host_runtime::{HelperProtocolCause, HostRuntimeError};
+    let refused = HostRuntimeError::HelperRejected {
+        code: HelperErrorCode::RuntimePlanRefused,
+        diagnostic: None,
+        process_logs: None,
+    };
+    let ExecutionResult::Failed(failure) = runtime_failure("start failed", &refused) else {
+        panic!("the helper refuses this plan every time: the start ends");
+    };
+    assert_eq!(failure.failure_kind, None);
+    assert_eq!(
+        failure.helper_error_code,
+        Some(HelperErrorCode::RuntimePlanRefused)
+    );
+    // The fence of an older Start and a lost reply still clear by themselves.
+    for temporary in [
+        HostRuntimeError::HelperRejected {
+            code: HelperErrorCode::OperationInvalid,
+            diagnostic: None,
+            process_logs: None,
+        },
+        HostRuntimeError::HelperProtocol(HelperProtocolCause::MessageFraming),
+    ] {
+        assert!(matches!(
+            runtime_failure("start failed", &temporary),
+            ExecutionResult::Unknown(_)
+        ));
+    }
 }
 
 #[test]
@@ -627,6 +710,24 @@ fn image_pull_helper_protocol_cause_survives_normalization() {
             state: finished.state,
         };
         wire.validate_for_operation(&pull_claim.operation).unwrap();
+        if matches!(
+            error,
+            crate::host_runtime::HostRuntimeError::HelperProtocol(
+                crate::host_runtime::HelperProtocolCause::RequestDocument
+                    | crate::host_runtime::HelperProtocolCause::RequestArgumentsPresence
+                    | crate::host_runtime::HelperProtocolCause::RequestPlanBinding
+                    | crate::host_runtime::HelperProtocolCause::RequestInstallationIdentity
+                    | crate::host_runtime::HelperProtocolCause::RequestBytes
+                    | crate::host_runtime::HelperProtocolCause::RequestPlanBytes
+                    | crate::host_runtime::HelperProtocolCause::RequestArgumentNulByte
+            )
+        ) {
+            // The agent's own request rule refuses the same pull every time.
+            assert_eq!(wire.state, AgentResultState::Failed, "{code}");
+            let body = serde_json::to_value(&wire.result).unwrap();
+            assert_eq!(body["evidence"]["helper_error_code"], code.as_str());
+            continue;
+        }
         let AgentResultResult::OutcomeUnknown(unknown) = wire.result else {
             panic!("an unavailable helper observation must remain unknown");
         };
@@ -856,9 +957,11 @@ fn local_preparation_loss_waits_and_repaired_preparation_admits_fresh_work() {
             ExecutionResult::Done(_)
         ));
     }
-    // Unverified image bytes still cannot produce an executed success.
+    // Unverified image bytes still cannot produce an executed success, and a
+    // plan the agent cannot project is refused the same way every attempt.
     for error in [
         OciError::ImageDigest,
+        OciError::Runtime,
         OciError::Start {
             stage: FailureStage::BaseImageImport,
             source: Box::new(OciError::ImageDigest),

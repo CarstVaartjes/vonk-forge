@@ -7,6 +7,7 @@ impl OperationError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::InvalidOperation => Code::HelperOperationInvalid.as_str(),
+            Self::RuntimePlanRefused => Code::HelperRuntimePlanRefused.as_str(),
             Self::UnsafePath => Code::HelperUnsafePath.as_str(),
             Self::InvalidArtifact => Code::HelperArtifactInvalid.as_str(),
             Self::PackagePreparationUnavailable => {
@@ -53,6 +54,7 @@ impl OperationError {
     pub fn safe_detail(&self) -> &'static str {
         match self {
             Self::InvalidOperation => "managed operation is invalid",
+            Self::RuntimePlanRefused => "runtime plan is refused as sent",
             Self::UnsafePath => "managed path is unsafe",
             Self::InvalidArtifact => "artifact verification failed",
             Self::PackagePreparationUnavailable => "package preparation observation is unavailable",
