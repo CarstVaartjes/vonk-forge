@@ -146,6 +146,7 @@ pub(super) fn helper_finding_code(code: HelperErrorCode) -> RuntimePreflightFind
             Finding::PreflightFindingHelperRuntimeProcessExited
         }
         HelperErrorCode::RuntimeRunMissing => Finding::PreflightFindingHelperRuntimeRunMissing,
+        HelperErrorCode::RuntimePlanRefused => Finding::PreflightFindingHelperRuntimePlanRefused,
         HelperErrorCode::RuntimeFabricUnavailable => {
             Finding::PreflightFindingHelperRuntimeFabricUnavailable
         }

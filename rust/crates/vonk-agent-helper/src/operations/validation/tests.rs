@@ -305,3 +305,16 @@ fn memory_values_the_controller_admits_are_accepted() {
         validate_docker_run(&arguments, &roots, None).unwrap();
     }
 }
+
+#[test]
+fn refused_arguments_are_final_for_the_request() {
+    // Wrong implementation: the refusal used the generic `operation_invalid`
+    // the agent waits on, so a Start whose `--memory` the helper refused
+    // (2026-11-28) was re-signed and refused for an hour.
+    let (_temp, roots) = runtime_fixture();
+    let arguments = vec!["run".to_owned(), "--not-a-launch-flag".to_owned()];
+    assert!(matches!(
+        validate_docker_run(&arguments, &roots, None),
+        Err(OperationError::RuntimePlanRefused)
+    ));
+}

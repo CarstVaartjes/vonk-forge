@@ -36,6 +36,7 @@ class HelperOperationCode(WireEnum):
     RUNTIME_INVOCATION_STRING_LIMIT_EXCEEDED = (
         "helper.runtime_invocation_string_limit_exceeded"
     )
+    RUNTIME_PLAN_REFUSED = "helper.runtime_plan_refused"
     RUNTIME_PROCESS_EXITED = "helper.runtime_process_exited"
     RUNTIME_RUN_MISSING = "helper.runtime_run_missing"
     STOP_UNCERTAIN = "helper.stop_uncertain"
@@ -141,6 +142,7 @@ class HelperErrorCode(WireEnum):
     RUNTIME_IMAGE_LOAD_FAILED = "runtime_image_load_failed"
     RUNTIME_IMAGE_MISSING = "runtime_image_missing"
     RUNTIME_IMAGE_RECEIPT_FAILED = "runtime_image_receipt_failed"
+    RUNTIME_PLAN_REFUSED = "runtime_plan_refused"
     RUNTIME_PROCESS_EXITED = "runtime_process_exited"
     RUNTIME_RUN_MISSING = "runtime_run_missing"
     SYSTEM_CLOCK_INVALID = "system_clock_invalid"

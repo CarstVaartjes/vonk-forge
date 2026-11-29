@@ -225,6 +225,22 @@ rules with concurrent PostgreSQL/process tests, not mocked locks or SQLite.
 A handler that parks or defers work on a broad exception classifies it with
 `disposition()` first: a deterministic refusal ends the work with its evidence
 instead of repeating on every retry (the `retry-dispositions` added-line guard).
+The agent applies the same rule to the privileged helper. Its answers are
+declared once, per `HelperErrorCode`, in
+`rust/crates/vonk-agent/src/helper_codes/retry.rs` (`helper_retry`): an
+exhaustive match without a wildcard, so a new code fails to compile, and CI,
+until it is declared. `RequestRefused` codes are refusals of the request
+itself (`runtime_plan_refused`: the helper's argument validator, its plan checks
+and the host argument limit; the agent's own `runtime_helper_request_*` rules);
+`Definite` codes are definite observations (an exited process, an absent image)
+and refused identities. Both end the order on its first occurrence with no
+failure kind, so the Controller's disposition ends the order and stops its
+ranks; a start or job carries a `RequestRefused` code as its
+`helper_error_code` evidence. Everything that reads host state at the time (the generation fence,
+the installation intent, storage, paths, the fabric, the firewall) or a lost
+exchange stays temporary. A refused `--memory` on 2026-11-28 waited for an hour
+because the old list named only the definite codes and defaulted the rest to
+temporary.
 
 ## Verification and completion
 

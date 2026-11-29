@@ -317,3 +317,21 @@ fn a_failed_command_journals_its_cause_and_keeps_its_wire_reply() {
         }
     }
 }
+
+#[test]
+fn a_request_refused_as_sent_crosses_as_the_final_plan_refusal() {
+    // Wrong implementation: an argument vector over the host limit crossed as
+    // the generic `operation_failed`, which the agent waits on.
+    for error in [
+        OperationError::RuntimePlanRefused,
+        OperationError::RuntimeInvocationLimitExceeded {
+            string_limit: false,
+            limit_bytes: 4096,
+            observed_bytes: 5000,
+        },
+    ] {
+        let rejection =
+            HelperRejection::for_error("10000000-0000-4000-8000-000000000001", false, error);
+        assert_eq!(rejection.error_code, HelperErrorCode::RuntimePlanRefused);
+    }
+}

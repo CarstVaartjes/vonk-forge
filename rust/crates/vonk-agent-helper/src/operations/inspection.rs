@@ -224,6 +224,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                             logs, exit_summary, ..
                         } => (logs, Some(exit_summary)),
                         OperationError::InvalidOperation
+                        | OperationError::RuntimePlanRefused
                         | OperationError::UnsafePath
                         | OperationError::InvalidArtifact
                         | OperationError::InstallationIntentObservationRequired { .. }

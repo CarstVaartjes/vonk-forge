@@ -853,6 +853,11 @@ pub(super) fn refused_job_start(
     if refused_before_effect(error) {
         return Some(runtime_failure("job start refused before execution", error));
     }
+    if refused_as_sent(error) {
+        // The same job is refused on every attempt: it ends with the code,
+        // never re-observed and re-issued as an uncertain effect.
+        return Some(runtime_failure("job start was refused as sent", error));
+    }
     if refused_without_effect(error) {
         // The helper answered before launching (busy installation lock): the
         // attempt never ran the job, so the Controller issues it again.

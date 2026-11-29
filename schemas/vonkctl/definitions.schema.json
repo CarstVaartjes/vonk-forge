@@ -8241,6 +8241,7 @@
         "runtime_image_load_failed",
         "runtime_image_missing",
         "runtime_image_receipt_failed",
+        "runtime_plan_refused",
         "runtime_process_exited",
         "runtime_run_missing",
         "system_clock_invalid"
@@ -8273,6 +8274,7 @@
         "helper.runtime_invocation_limit_exceeded",
         "helper.runtime_invocation_limits_unavailable",
         "helper.runtime_invocation_string_limit_exceeded",
+        "helper.runtime_plan_refused",
         "helper.runtime_process_exited",
         "helper.runtime_run_missing",
         "helper.stop_uncertain",
@@ -21528,6 +21530,7 @@
         "preflight_finding.helper_runtime_image_load_failed",
         "preflight_finding.helper_runtime_image_missing",
         "preflight_finding.helper_runtime_image_receipt_failed",
+        "preflight_finding.helper_runtime_plan_refused",
         "preflight_finding.helper_runtime_process_exited",
         "preflight_finding.helper_runtime_run_missing",
         "preflight_finding.helper_sandbox_run_failed",

@@ -491,9 +491,11 @@ fn helper_error_code_allowed(operation: &AgentOperation, code: HelperErrorCode) 
             crate::helper_codes::is_distribution_evidence(code)
         }
         // The Controller re-installs the ranks that name an image the Spark
-        // no longer holds.
+        // no longer holds; a request refused as sent names why it ended.
         AgentOperation::RecipeStart | AgentOperation::RecipeJobRunV1 => {
             code == HelperErrorCode::RuntimeImageMissing
+                || crate::helper_codes::helper_retry(code)
+                    == crate::helper_codes::HelperRetry::RequestRefused
         }
         AgentOperation::RuntimePreflightV1
         | AgentOperation::RecipeBuildV1

@@ -11,7 +11,39 @@ pub(super) fn validate_docker_run(
     validate_docker_run_with_archive(arguments, roots, agent_data_owner_uid, None, None)
 }
 
+/// A refusal that reads only the request (its plan or the Docker arguments it
+/// projects) is the same on every attempt; it is reported as such so the
+/// caller ends the request instead of asking again. Any other error, such as
+/// an unsafe path on this host, passes through.
+pub(super) fn refused_as_sent(error: OperationError) -> OperationError {
+    if matches!(error, OperationError::InvalidOperation) {
+        OperationError::RuntimePlanRefused
+    } else {
+        error
+    }
+}
+
+/// The Docker arguments of a Start, accepted only in the exact shape this
+/// helper launches. Both Start and every inspection of the run read them, so a
+/// refusal is final for the request.
 pub(super) fn validate_docker_run_with_archive(
+    arguments: &[String],
+    roots: &ManagedRoots,
+    agent_data_owner_uid: Option<u32>,
+    archive_sha256: Option<&str>,
+    registry_index_digest: Option<&str>,
+) -> Result<ValidatedDockerRun, OperationError> {
+    docker_run_arguments(
+        arguments,
+        roots,
+        agent_data_owner_uid,
+        archive_sha256,
+        registry_index_digest,
+    )
+    .map_err(refused_as_sent)
+}
+
+fn docker_run_arguments(
     arguments: &[String],
     roots: &ManagedRoots,
     agent_data_owner_uid: Option<u32>,

@@ -88,7 +88,7 @@ fn start_authority_binds_generation_plan_identity_and_projected_arguments() {
     caller_argv.arguments.push("--privileged".to_owned());
     assert!(matches!(
         executor.authorize_runtime_effect(&caller_argv, grant),
-        Err(OperationError::InvalidOperation)
+        Err(OperationError::RuntimePlanRefused)
     ));
 
     let mut stale_grant = request.clone();

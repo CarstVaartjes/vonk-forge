@@ -199,25 +199,36 @@ pub(super) fn temporary_observation_error(error: &crate::host_runtime::HostRunti
                 Disposition::Wait | Disposition::Observe
             )
         }
-        // A dead container is a successful observation: the helper inspected it
-        // and found it exited. Retrying would only meet the same corpse. A
-        // missing image is one too: Docker answered without it.
-        HostRuntimeError::HelperRejected { code, .. } => !matches!(
-            code,
-            HelperErrorCode::RuntimeProcessExited
-                | HelperErrorCode::RuntimeImageMissing
-                | HelperErrorCode::GrantInvalid
-                | HelperErrorCode::GrantNodeMismatch
-                | HelperErrorCode::GrantUnauthorized
-                | HelperErrorCode::PeerIdentityInvalid
-                | HelperErrorCode::PackageVerificationFailed
-        ),
-        HostRuntimeError::HelperProtocol(_) => true,
-        // Caller-supplied request bounds and an unbound reply still cannot
-        // authorize any effect. Observation loss never fabricates a receipt.
-        HostRuntimeError::HelperProtocolBound { .. } => true,
+        // Each helper code is declared once, in `helper_codes::helper_retry`.
+        HostRuntimeError::HelperRejected { code, .. } => {
+            crate::helper_codes::helper_retry(*code) == crate::helper_codes::HelperRetry::Temporary
+        }
+        // The agent's own check of the request it built is declared by its
+        // `runtime_helper_*` code: a request rule refuses the same plan every
+        // time; a lost or unreadable exchange is read again. Observation loss
+        // never fabricates a receipt.
+        HostRuntimeError::HelperProtocol(cause)
+        | HostRuntimeError::HelperProtocolBound { cause, .. } => {
+            crate::helper_codes::helper_retry(cause.runtime_helper_code())
+                == crate::helper_codes::HelperRetry::Temporary
+        }
         HostRuntimeError::StopUncertain => true,
     }
+}
+
+/// The helper, or this agent's own request rule, refused the request itself:
+/// the same request is refused on every attempt, so it ends now with its code.
+pub(super) fn refused_as_sent(error: &crate::host_runtime::HostRuntimeError) -> bool {
+    use crate::host_runtime::HostRuntimeError;
+    let code = match error {
+        HostRuntimeError::HelperRejected { code, .. } => *code,
+        HostRuntimeError::HelperProtocol(cause)
+        | HostRuntimeError::HelperProtocolBound { cause, .. } => cause.runtime_helper_code(),
+        HostRuntimeError::Io(_)
+        | HostRuntimeError::Controller(_)
+        | HostRuntimeError::StopUncertain => return false,
+    };
+    crate::helper_codes::helper_retry(code) == crate::helper_codes::HelperRetry::RequestRefused
 }
 
 #[cfg(test)]
@@ -546,6 +557,11 @@ pub(super) fn classify_helper_code(code: HelperErrorCode) -> HelperRefusal {
         | Code::RuntimeImageLoadFailed
         | Code::RuntimeImageMissing
         | Code::RuntimeImageReceiptFailed
+        // Not `BeforeEffect`: the helper's Start validates the arguments after
+        // it has advanced the generation fence and set the GPU clock, and a
+        // before-effect answer found absent is asked again. The start is read
+        // again instead, and `helper_retry` ends it.
+        | Code::RuntimePlanRefused
         | Code::RuntimeProcessExited
         | Code::RuntimeRunMissing
         | Code::SystemClockInvalid
@@ -672,16 +688,6 @@ pub(super) fn runtime_failure(
         limit,
         observed,
     }));
-    let failure = if temporary_observation_error(error) {
-        // Peer observations do not become permanent admission decisions.
-        // The Controller's durable recovery counter owns the retry-to-end
-        // budget; every attempt re-observes through a fresh accepted grant.
-        failure
-            .kind(AgentFailureKind::TemporaryDependency)
-            .retry_after(Some(2))
-    } else {
-        failure
-    };
     ExecutionResult::Failed(failure)
 }
 
@@ -802,11 +808,13 @@ fn retryable_runtime_preparation(error: &OciError) -> bool {
         OciError::Start { source, .. } | OciError::Install { source, .. } => {
             retryable_runtime_preparation(source)
         }
-        // These refuse workload input or bytes at the image ingress.
-        OciError::Workload(_) | OciError::ImageDigest => false,
+        // These refuse workload input or bytes at the image ingress, and the
+        // agent's own projection of this plan (a placement the plan does not
+        // name, arguments it cannot build, a retained record of another
+        // generation or workload): asking again builds the same refusal.
+        OciError::Workload(_) | OciError::ImageDigest | OciError::Runtime => false,
         // Local process, storage, metadata and capacity are observations.
         OciError::Process(_)
-        | OciError::Runtime
         | OciError::Artifact
         | OciError::ModelStoreLayout { .. }
         | OciError::Io(_)

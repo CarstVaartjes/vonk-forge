@@ -184,6 +184,13 @@ before changing persistence. The full rules are in
   Integrity failures and revoked authority stay explicit blockers. Garbage
   collection coordinates with authoritative references; an unavailable database
   or failed scan does not prove an object unused.
+- A refusal that reads only the request (the helper's `runtime_plan_refused`,
+  the agent's own request rules, a plan it cannot project) ends the order on
+  its first occurrence with that code; only answers that can change with host
+  state, a fresh grant or a re-read wait. Every `HelperErrorCode` is declared
+  temporary, request-refused or definite in `vonk-agent/src/helper_codes/retry.rs`,
+  one exhaustive match with no wildcard, so a new code does not compile until it
+  is decided.
 - Test process death, restart, duplicate requests, cancellation, storage loss
   and eventual recovery through the real storage and worker boundaries.
 
