@@ -99,13 +99,22 @@ class StartMixin:
             return existing
         now = service._clock()
         with service._sessions.begin() as session:
-            plan = service._run_admission.plan_run(
-                plan.installation_id,
-                plan.alias,
-                now=now,
-                _session=session,
-                profile_application_id=profile_application_id,
-            )
+            # The re-plan reads the stored recipe as acceptance does, so a fault
+            # there is classified the same way: definite ends, unsettled waits.
+            try:
+                plan = service._run_admission.plan_run(
+                    plan.installation_id,
+                    plan.alias,
+                    now=now,
+                    _session=session,
+                    profile_application_id=profile_application_id,
+                )
+            except SecurityRefusalError, InvalidRequestError, UnknownOutcomeError:
+                raise
+            except (RuntimeError, ValueError, TypeError, OSError) as error:
+                raise retry_later_unless_deterministic(
+                    "run admission", error
+                ) from error
             require_run_admissible(plan)
             require_same_run_execution(reviewed, plan)
             try:

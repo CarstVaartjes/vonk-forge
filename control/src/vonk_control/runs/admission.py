@@ -42,6 +42,7 @@ from vonk_control.admission_locking import (
 )
 from vonk_control.catalog.revision_contract import published_steady_peaks
 from vonk_control.categorized_errors import InvalidType, InvalidValue, MissingRecord
+from vonk_control.failures.classification import error_detail
 from vonk_control.fleet_profiles.capacity import (
     inherited_profile_memory,
     inherited_profile_ports,
@@ -580,7 +581,7 @@ class RunAdmissionService:
                 parsed_models = resolved_entities.models
             except (TypeError, ValueError) as error:  # RecipeRuntimeSpecError too
                 raise InvalidValue(
-                    "exact recipe dependencies are unavailable",
+                    f"exact recipe dependencies are unavailable: {error_detail(error)}",
                     reason=InvalidRequestReason.NOT_FOUND,
                 ) from error
             resolved_models = resolved_entities.model_revisions
