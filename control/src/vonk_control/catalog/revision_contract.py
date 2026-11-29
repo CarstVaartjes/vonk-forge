@@ -405,6 +405,17 @@ def read_shared_catalog_document(
         ) from error
 
 
+def read_shared_recipe(revision: CatalogDocumentRevision) -> RecipeDefinition:
+    """:func:`read_shared_catalog_document` of a recipe revision: never mutate it."""
+
+    document = read_shared_catalog_document(revision)
+    if not isinstance(document, RecipeDefinition):
+        raise CatalogRevisionContractError(
+            f"catalog revision {revision.id} is a {revision.kind}, not a recipe"
+        )
+    return document
+
+
 def read_model_set(value: object) -> dict[str, ModelDefinition]:
     """Return published Model documents keyed by their document digest.
 

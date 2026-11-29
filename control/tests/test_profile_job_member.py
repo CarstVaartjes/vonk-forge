@@ -12,6 +12,8 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from contextlib import nullcontext
+from importlib import resources
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -49,6 +51,9 @@ from vonk_control.recipe_operations.execution_contract import parse_stored_run_p
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
 from vonk_control.run_switch_contract.phase_results import RunSwitchRuntimeInstallResult
 from vonk_control.run_switch_operations.executor import RecipeLifecyclePhaseExecutor
+from vonk_control.run_switch_operations.executor_verification import (
+    ExecutorVerificationMixin,
+)
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
 
 from .artifact_jobs_support import _configure_artifact_recipe, submitted_artifact_job
@@ -934,3 +939,43 @@ def test_a_submission_while_the_spark_is_offline_waits_and_runs_when_it_returns(
         assert attempts == {older.id: 0, newer.id: 1}
     finally:
         world.close()
+
+
+@pytest.mark.parametrize(
+    ("example", "job"),
+    [("recipe-job.json", True), ("recipe-source-build.json", False), (None, False)],
+)
+def test_only_a_readable_job_recipe_is_activated_as_jobs(
+    example: str | None, job: bool
+) -> None:
+    # An unreadable recipe is not known to be a job recipe: the ordinary start
+    # reports why it cannot run, so the check answers False instead of raising.
+    document = (
+        json.loads(
+            resources.files("vonk_forge_contracts")
+            .joinpath("examples", example)
+            .read_text()
+        )
+        if example is not None
+        else {"interfaces": "not a list"}
+    )
+    revision = SimpleNamespace(
+        id="revision",
+        kind="recipe",
+        publisher="vonk-forge",
+        slug="job-check",
+        content_digest=uuid.uuid4().hex,
+        document=document,
+    )
+
+    session = SimpleNamespace(get=lambda *_: revision)
+    checker = SimpleNamespace(_sessions=lambda: nullcontext(session))
+    plan = SimpleNamespace(
+        recipe_revision_id="revision",
+        spark_group=SimpleNamespace(nodes=[SimpleNamespace()]),
+    )
+    is_job = ExecutorVerificationMixin._is_job_recipe(
+        checker,  # pyright: ignore[reportArgumentType]  # a stand-in executor
+        plan,  # pyright: ignore[reportArgumentType]  # a stand-in plan
+    )
+    assert is_job is job

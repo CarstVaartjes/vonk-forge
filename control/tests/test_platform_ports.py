@@ -1,9 +1,14 @@
 """A multi-Spark run serves on the port the Spark firewall authorises."""
 
+import json
 import re
+from importlib import resources
 from pathlib import Path
+from typing import Any
 
 import pytest
+from vonk_forge_contracts import read_recipe
+from vonk_forge_contracts.recipe import RecipeDefinition
 
 from vonk_control.platform_ports import (
     ENDPOINT_HOST_PORTS,
@@ -13,8 +18,17 @@ from vonk_control.platform_ports import (
 from vonk_control.runs.admission import run_port_demand
 
 
-def _document(port: int) -> dict[str, object]:
-    return {"interfaces": [{"adapter": "openai", "port": port}]}
+def _example(name: str) -> dict[str, Any]:
+    return json.loads(
+        resources.files("vonk_forge_contracts").joinpath("examples", name).read_text()
+    )
+
+
+def _document(port: int) -> RecipeDefinition:
+    """A served recipe whose openai interface declares ``port``."""
+    document = _example("recipe-source-build.json")
+    document["interfaces"][0]["port"] = port
+    return read_recipe(document)
 
 
 @pytest.mark.parametrize("declared", [8000, 8080, 30000, HOST_ENDPOINT_PORT])
