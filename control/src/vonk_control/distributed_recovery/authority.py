@@ -317,7 +317,6 @@ def _recovery_authority(
                 master_address=master_address,
                 master_port=master_port,
                 peer_addresses=start_peer_addresses(
-                    recipe.runtime.engine,
                     len(nodes),
                     {item.rank: item.fabric_address for item in plans},
                 ),

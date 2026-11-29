@@ -356,8 +356,8 @@ _PLACED_BY_ENVIRONMENT = frozenset({"diffusers", "ds4", "gr8", "vllm-omni"})
 def places_from_environment(engine: str) -> bool:
     """Whether the engine's wrapper reads the platform's VONK_* placement.
 
-    The compiler adds no rank arguments for such an engine, and its start carries
-    every rank's fabric address. The one owner of the answer.
+    The compiler adds no rank arguments for such an engine. The one owner of the
+    answer.
     """
 
     return engine in _PLACED_BY_ENVIRONMENT

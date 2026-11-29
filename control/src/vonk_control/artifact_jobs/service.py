@@ -96,7 +96,6 @@ from vonk_control.recipe_operations.execution_contract import (
     RecipeExecutionContractError,
 )
 from vonk_control.recipe_operations.observation_helpers import run_takes_jobs
-from vonk_control.recipe_operations.runtime_specs import recipe_engine
 from vonk_control.recipe_operations.start_payloads import (
     RecipeStartPlacement,
     bind_compiled_execution_plan,
@@ -675,7 +674,6 @@ class ArtifactJobService(OutputService):
                 )
             try:
                 peer_addresses = start_peer_addresses(
-                    recipe_engine(revision.document),
                     len(ranks),
                     {rank.node.rank: rank.fabric_address for rank in ranks},
                 )

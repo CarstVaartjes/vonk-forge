@@ -45,13 +45,15 @@ compiler, structural qualification, and Fleet admission must agree.
 
 A distributed rank receives its placement as environment variables: `VONK_RANK`,
 `VONK_WORLD_SIZE`, `VONK_LOCAL_ADDR`, `VONK_MASTER_ADDR` and `VONK_MASTER_PORT`
-(fabric addresses; the port is the platform's reserved rendezvous port). For an
-engine whose wrapper needs every rank's address (the engines that take their
-placement from this environment, today `gr8`, `ds4`, `diffusers` and `vllm-omni`), the start also carries
-`VONK_PEER_ADDRS`: all fabric addresses in rank order, comma separated,
-including this rank's own. The first is `VONK_MASTER_ADDR` and the one at this
-rank's index is `VONK_LOCAL_ADDR`. Other engines never receive it, and a run
-started before it existed has none.
+(fabric addresses; the port is the platform's reserved rendezvous port). Every
+distributed rank, whatever its engine, also receives `VONK_PEER_ADDRS`: all
+fabric addresses in rank order, comma separated, including this rank's own. The
+first is `VONK_MASTER_ADDR` and the one at this rank's index is
+`VONK_LOCAL_ADDR`. The engines that take their placement from this environment
+(`gr8`, `ds4`, `diffusers` and `vllm-omni`) read it, and a vLLM `mp` launcher's
+peer watchdog dials it (the recipe library's authoring guide describes it). A run
+started before every engine received it has none, and a launcher then runs
+without the watchdog.
 
 Cluster listeners may bind any address: the Spark firewall lets a workload's
 replies leave the management interface only toward the NAS endpoint ports, on
