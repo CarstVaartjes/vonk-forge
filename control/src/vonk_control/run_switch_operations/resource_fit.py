@@ -161,7 +161,6 @@ class ResourceFitMixin:
                         run_port_demand(
                             read_shared_recipe(revision),
                             node_count=len(group.nodes),
-                            endpoint_owner=item.endpoint_owner,
                         ),
                         excluded_run_ids=excluded_run_ids,
                         excluded_profile_application_ids=excluded_profile_application_ids,

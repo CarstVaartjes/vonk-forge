@@ -74,7 +74,6 @@ class ExecutorVerificationMixin:
             run_port_demand(
                 recipe,
                 node_count=len(plan.spark_group.nodes),
-                endpoint_owner=True,
             ).logical_job
         )
 

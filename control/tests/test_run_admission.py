@@ -423,7 +423,6 @@ def test_a_run_consumes_the_port_its_profile_promised_not_the_first_free_one(
     demand = run_port_demand(
         read_recipe(served),
         node_count=1,
-        endpoint_owner=True,
     )
     with sessions() as session:
         others = allocate_service_port(session, node, demand)

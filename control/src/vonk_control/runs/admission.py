@@ -154,23 +154,24 @@ class RunPortDemand:
         return replace(self, service_port=port)
 
 
-def run_port_demand(
-    recipe: RecipeDefinition, *, node_count: int, endpoint_owner: bool
-) -> RunPortDemand:
-    """The ports one rank of the parsed recipe needs on its Spark."""
+def run_port_demand(recipe: RecipeDefinition, *, node_count: int) -> RunPortDemand:
+    """The ports one rank of the parsed recipe needs on its Spark.
+
+    Every rank of a multi-Spark run reserves the rendezvous port: rank 0's
+    store listens on it, and an mp launcher's worker beacon binds it.
+    """
     interface = next(
         (item for item in recipe.interfaces if isinstance(item, RecipeOpenAIInterface)),
         None,
     )
+    rendezvous = RENDEZVOUS_PORT if node_count > 1 else None
     if interface is None:
         # A job on several Sparks rendezvous like a service does; it serves no
-        # endpoint, so only the owner reserves the rendezvous port.
-        return RunPortDemand(
-            (), RENDEZVOUS_PORT if node_count > 1 and endpoint_owner else None
-        )
+        # endpoint.
+        return RunPortDemand((), rendezvous)
     return RunPortDemand(
         service_host_port_candidates(interface.port, node_count=node_count),
-        RENDEZVOUS_PORT if node_count > 1 and endpoint_owner else None,
+        rendezvous,
     )
 
 
@@ -818,7 +819,6 @@ class RunAdmissionService:
                     run_port_demand(
                         resolved_entities.recipe,
                         node_count=len(ordered),
-                        endpoint_owner=placement.endpoint_owner,
                     ),
                     excluded_run_ids=released,
                     excluded_profile_application_ids=excluded_profiles,
@@ -1142,7 +1142,6 @@ class RunAdmissionService:
                 run_port_demand(
                     recipe,
                     node_count=len(plan.nodes),
-                    endpoint_owner=node.endpoint_owner,
                 ),
                 node,
             )

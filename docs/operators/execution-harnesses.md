@@ -58,6 +58,11 @@ replies leave the management interface only toward the NAS endpoint ports, on
 IPv4 and IPv6, so the management LAN cannot reach them. An engine must still
 advertise `VONK_LOCAL_ADDR` to its peers, never its default-route address.
 
+Admission reserves the rendezvous port on every rank of a multi-Spark run, not
+only on rank 0. Rank 0's store listens on it, and a vLLM `mp` launcher's peer
+watchdog binds its worker beacon on `VONK_LOCAL_ADDR` and that port, so a second
+multi-Spark run cannot put its rank 0 on another run's worker Spark.
+
 ## Interface publication
 
 An `openai` interface follows the serving path
