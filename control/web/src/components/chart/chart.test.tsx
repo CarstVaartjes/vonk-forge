@@ -151,6 +151,17 @@ test("stacked layers break at a point with a missing layer", () => {
   expect(empty.getByText("None")).toBeVisible();
 });
 
+function Pair({ b }: { b: typeof a }) {
+  const [at, setAt] = useState<number | null>(null);
+  const crosshair = { at, onChange: setAt };
+  return (
+    <>
+      <AreaChart {...base} title="One" label="one" series={[a]} crosshair={crosshair} />
+      <AreaChart {...base} title="Two" label="two" series={[b]} crosshair={crosshair} />
+    </>
+  );
+}
+
 test("charts that share a crosshair follow one cursor time, each at its own nearest sample", () => {
   const b = {
     ...a,
@@ -161,17 +172,7 @@ test("charts that share a crosshair follow one cursor time, each at its own near
       { t: 95, v: 8 },
     ],
   };
-  const Pair = () => {
-    const [at, setAt] = useState<number | null>(null);
-    const crosshair = { at, onChange: setAt };
-    return (
-      <>
-        <AreaChart {...base} title="One" label="one" series={[a]} crosshair={crosshair} />
-        <AreaChart {...base} title="Two" label="two" series={[b]} crosshair={crosshair} />
-      </>
-    );
-  };
-  render(<Pair />);
+  render(<Pair b={b} />);
   const [one] = screen.getAllByRole("img");
   (one as Element).getBoundingClientRect = () => ({ left: 0, width: 600 }) as DOMRect;
   fireEvent.pointerMove(one as Element, { clientX: 580 });
