@@ -171,11 +171,15 @@ enum Field {
     E2eCount,
 }
 
-/// A format's metric-name prefix and its name table (names after the prefix).
+/// A format's metric-name prefix and its name tables (names after the prefix).
 struct Format {
     format: EngineFormat,
     prefix: &'static str,
+    /// `(name, field)`; a name may feed several fields.
     names: &'static [(&'static str, Field)],
+    /// Families whose series feed a field by one label's value:
+    /// `(name, label, value, field)`.
+    by_label: &'static [(&'static str, &'static str, &'static str, Field)],
 }
 
 const TENSORFOLD: Format = Format {
@@ -208,6 +212,7 @@ const TENSORFOLD: Format = Format {
         ("e2e_request_latency_seconds_sum", Field::E2eSum),
         ("e2e_request_latency_seconds_count", Field::E2eCount),
     ],
+    by_label: &[],
 };
 
 /// vLLM (v0.30.0 `PrometheusStatLogger`); gr8 serves the same names.
@@ -241,12 +246,90 @@ const VLLM: Format = Format {
         ("e2e_request_latency_seconds_sum", Field::E2eSum),
         ("e2e_request_latency_seconds_count", Field::E2eCount),
     ],
+    by_label: &[],
+};
+
+/// `SGLang` (v0.5.22 `observability/metrics_collector.py`). Its own
+/// `prompt_tokens_total` and `generation_tokens_total` count a request when it
+/// finishes; `realtime_tokens_total` counts every prefill batch and decode
+/// step by `mode`, so the token fields read that (absent before v0.5.8). Prompt
+/// tokens include cached ones, as the reading's `prompt_tokens` does
+/// everywhere: `prefill_compute` plus `prefill_cache`. Its `token_usage` is
+/// rounded to two decimals, so it is a coarse KV ratio.
+const SGLANG: Format = Format {
+    format: EngineFormat::Sglang,
+    prefix: "sglang:",
+    names: &[
+        ("num_retracted_requests_total", Field::Preemptions),
+        ("num_running_reqs", Field::Running),
+        ("num_queue_reqs", Field::Waiting),
+        ("token_usage", Field::KvRatio),
+        ("time_to_first_token_seconds_sum", Field::TtftSum),
+        ("time_to_first_token_seconds_count", Field::TtftCount),
+        ("request_time_per_output_token_seconds_sum", Field::TpotSum),
+        (
+            "request_time_per_output_token_seconds_count",
+            Field::TpotCount,
+        ),
+        ("e2e_request_latency_seconds_sum", Field::E2eSum),
+        ("e2e_request_latency_seconds_count", Field::E2eCount),
+    ],
+    by_label: &[
+        (
+            "realtime_tokens_total",
+            "mode",
+            "prefill_compute",
+            Field::PromptTokens,
+        ),
+        (
+            "realtime_tokens_total",
+            "mode",
+            "prefill_cache",
+            Field::PromptTokens,
+        ),
+        (
+            "realtime_tokens_total",
+            "mode",
+            "prefill_cache",
+            Field::CachedPromptTokens,
+        ),
+        (
+            "realtime_tokens_total",
+            "mode",
+            "decode",
+            Field::GenerationTokens,
+        ),
+    ],
+};
+
+/// llama.cpp server (`tools/server/server-task.cpp`, `--metrics`). Its
+/// `prompt_tokens_total` excludes cached tokens, so `prompt_tokens` adds
+/// `prompt_tokens_cached_total`. Its token counters move when a slot finishes
+/// or a prompt batch is flushed; only `n_decode_total` moves on every step, and
+/// no reading field carries it.
+const LLAMA_CPP: Format = Format {
+    format: EngineFormat::LlamaCpp,
+    prefix: "llamacpp:",
+    names: &[
+        ("prompt_tokens_total", Field::PromptTokens),
+        ("prompt_tokens_cached_total", Field::PromptTokens),
+        ("prompt_tokens_cached_total", Field::CachedPromptTokens),
+        ("tokens_predicted_total", Field::GenerationTokens),
+        ("spec_decode_num_draft_tokens_total", Field::DraftTokens),
+        (
+            "spec_decode_num_accepted_tokens_total",
+            Field::AcceptedTokens,
+        ),
+        ("requests_processing", Field::Running),
+        ("requests_deferred", Field::Waiting),
+    ],
+    by_label: &[],
 };
 
 /// Recognise the format by the metric-name prefix and read the families its
-/// table names. Other prefixes have no reading yet.
+/// table names. Other prefixes have no reading.
 pub fn parse_engine(body: &str, run_id: Uuid) -> Option<EngineReading> {
-    let format = [TENSORFOLD, VLLM]
+    let format = [TENSORFOLD, VLLM, SGLANG, LLAMA_CPP]
         .into_iter()
         .find(|format| body.lines().any(|line| line.starts_with(format.prefix)))?;
     let mut reading = EngineReading {
@@ -273,13 +356,18 @@ pub fn parse_engine(body: &str, run_id: Uuid) -> Option<EngineReading> {
         e2e_seconds_count: None,
     };
     for line in body.lines().filter(|line| !line.starts_with('#')) {
-        let Some((name, value)) = split_sample(line) else {
+        let Some((name, labels, value)) = split_sample(line) else {
             continue;
         };
         let Some(name) = name.strip_prefix(format.prefix) else {
             continue;
         };
-        if let Some((_, field)) = format.names.iter().find(|(known, _)| *known == name) {
+        for (_, field) in format.names.iter().filter(|(known, _)| *known == name) {
+            add(&mut reading, *field, value);
+        }
+        for (_, _, _, field) in format.by_label.iter().filter(|(known, label, wanted, _)| {
+            *known == name && label_value(labels, label) == Some(*wanted)
+        }) {
             add(&mut reading, *field, value);
         }
     }
@@ -297,15 +385,26 @@ pub fn parse_engine(body: &str, run_id: Uuid) -> Option<EngineReading> {
     Some(reading)
 }
 
-/// `name{labels} value` (labels dropped) into the family name and its number.
-fn split_sample(line: &str) -> Option<(&str, f64)> {
+/// `name{labels} value` into the family name, its label text and its number.
+fn split_sample(line: &str) -> Option<(&str, &str, f64)> {
     let (series, value) = line.trim().rsplit_once(' ')?;
-    let name = series.split('{').next()?;
+    let (name, labels) = series.split_once('{').unwrap_or((series, ""));
     let value = value
         .parse::<f64>()
         .ok()
         .filter(|value| value.is_finite())?;
-    Some((name, value))
+    Some((name, labels.strip_suffix('}').unwrap_or(labels), value))
+}
+
+/// The value of `key` in a label text `a="x",b="y"`. Values the engines use
+/// for the labels read here hold no quote or comma.
+fn label_value<'a>(labels: &'a str, key: &str) -> Option<&'a str> {
+    labels.split(',').find_map(|pair| {
+        let (name, value) = pair.split_once('=')?;
+        (name.trim() == key)
+            .then(|| value.trim().strip_prefix('"')?.strip_suffix('"'))
+            .flatten()
+    })
 }
 
 /// Sum across label sets, as a counter or gauge of the whole engine; the KV

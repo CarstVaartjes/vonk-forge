@@ -30,7 +30,6 @@ from vonk_control.fleet_projection.common import (
     RunPresenceRow,
     _utc,
 )
-from vonk_control.fleet_projection.engine_progress import ENGINE_STALL_WINDOW
 from vonk_control.fleet_projection.model_layout_notice import model_layout_notices
 from vonk_control.fleet_projection.nas_transfer_rate import slow_nas_transfers
 from vonk_control.fleet_projection.nodes import (
@@ -66,6 +65,7 @@ from vonk_control.observation.capture import begin_observation_capture
 from vonk_control.operations.blockers import PHASE_RETRY_CODE, read_blockers
 from vonk_control.owner_liveness import SPARK_PRESENCE_WINDOW
 from vonk_control.recipe_update_batches.notice import newest_active_revisions
+from vonk_control.runs.engine_progress import ENGINE_STALL_WINDOW
 from vonk_control.runs.states import ENDED_RUN_STATES
 from vonk_control.stored.states import CatalogRevisionState
 from vonk_control.swap import selected_swaps
@@ -74,6 +74,7 @@ from vonk_control.telemetry.samples import (
     HOST_OOM_KILL_WINDOW,
     EngineWindow,
     TelemetryRepository,
+    engine_windows_in_session,
 )
 
 
@@ -186,11 +187,10 @@ class FleetProjection:
             oom_kills = self._telemetry.oom_kills_in_session(
                 session, node_ids, current - HOST_OOM_KILL_WINDOW
             )
-            engine_windows = self._telemetry.engine_windows_in_session(
-                session, node_ids, current - ENGINE_STALL_WINDOW
-            )
             windows_by_node: dict[str, dict[str, EngineWindow]] = {}
-            for (window_node, run_id), window in engine_windows.items():
+            for (window_node, run_id), window in engine_windows_in_session(
+                session, node_ids, current - ENGINE_STALL_WINDOW
+            ).items():
                 windows_by_node.setdefault(window_node, {})[run_id] = window
             installation_rows = self._installation_rows(session, node_ids)
             run_rows = self._run_rows(session, node_ids)

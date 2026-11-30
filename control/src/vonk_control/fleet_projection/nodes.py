@@ -39,11 +39,6 @@ from vonk_control.fleet_projection.common import (
     telemetry_point,
 )
 from vonk_control.fleet_projection.display_memory import display_memory_advice
-from vonk_control.fleet_projection.engine_progress import (
-    ENGINE_STALL_WINDOW,
-    not_progressing,
-    not_progressing_warning,
-)
 from vonk_control.fleet_projection.fabric_health import (
     fabric_down_warning,
     fabric_health_warnings,
@@ -58,12 +53,14 @@ from vonk_control.fleet_projection.nas_transfer_rate import (
     NasTransferNotice,
     nas_transfer_detail,
 )
+from vonk_control.fleet_projection.stall_warning import not_progressing_warning
 from vonk_control.gpu.health import gpu_health_reason
 from vonk_control.inventory.items import inventory_items
 from vonk_control.inventory.repository import _validated_inventory
 from vonk_control.models.fleet import AgentCertificate, AgentNode, AgentNodeProfile
 from vonk_control.models.telemetry import NodeInventorySnapshot
 from vonk_control.recipe_update_batches.notice import RECIPE_UPDATE_AVAILABLE
+from vonk_control.runs.engine_progress import unjudged_not_progressing
 from vonk_control.strict_json import warn_unreadable_once
 from vonk_control.telemetry.samples import (
     EngineWindow,
@@ -338,7 +335,6 @@ def _node(
                 severity="warning",
             )
         )
-    stall_since = current - ENGINE_STALL_WINDOW
     warnings.extend(
         not_progressing_warning(
             value.title or value.alias or value.run_id,
@@ -347,7 +343,7 @@ def _node(
         )
         for value in loaded
         if (window := (engine_windows or {}).get(value.run_id)) is not None
-        and not_progressing(window, stall_since)
+        and unjudged_not_progressing(window, current)
     )
     warnings.extend(
         ProjectionReason(

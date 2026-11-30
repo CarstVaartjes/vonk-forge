@@ -121,6 +121,10 @@ SCOPED: tuple[tuple[str, str], ...] = (
         "PostgreSQL due-row redrive, restart, fairness and cancellation behavior; coverage scan belongs to test_wait_owner_coverage.",
     ),
     (
+        "control/tests/test_rank_liveness.py",
+        "One observation's verdict on a running rank (probe grace, request stall latch) and its degraded reason; pure functions, no scan.",
+    ),
+    (
         "control/tests/test_run_group_health.py",
         "A starting group is not degraded and raises no attention; a dropped or missing rank still is; no whole-tree scan.",
     ),

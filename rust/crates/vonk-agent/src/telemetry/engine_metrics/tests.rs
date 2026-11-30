@@ -15,11 +15,11 @@ fn the_captured_tensorfold_metrics_give_the_vector_reading() {
     let reading = parse_engine(body, run_id).unwrap();
     assert_eq!(serde_json::to_value(&reading).unwrap(), *expected);
     // A body in a format without a name table gives no reading.
-    assert!(parse_engine("sglang:num_running_reqs 1\n", run_id).is_none());
+    assert!(parse_engine("ds4:requests_running 1\n", run_id).is_none());
 }
 
 #[test]
-fn the_vllm_and_gr8_samples_give_the_vector_readings() {
+fn the_vllm_gr8_sglang_and_llama_cpp_samples_give_the_vector_readings() {
     let vector: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../../agent_protocol/src/vonk_agent_protocol/vectors/engine-metrics-v1.json"
     ))

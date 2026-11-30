@@ -133,6 +133,7 @@ AUDITED_OUTSIDE_COLUMNS: dict[str, frozenset[str]] = {
             "observation_failure_diagnostics",
             "last_exit_diagnostics",
             "observation_unready_since",
+            "requests_stalled_generation",
             "updated_at",
         ]
     ),

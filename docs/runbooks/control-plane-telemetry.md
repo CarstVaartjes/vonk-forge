@@ -44,10 +44,14 @@ run that is not ready has none, a stop or retirement removes it, and a file olde
 The monitor scrapes `<address>:<port>/metrics` of the targets (eight at a time) under one
 750 ms deadline (2 MiB cap per reply) beside the host readings, so an upload may wait up to 750 ms for it; an engine that is
 late, oversized, not answering 200 or in an unknown format is left out of that
-sample. The format is recognised by the metric-name prefix; only TensorFold's
-names are mapped so far (from a verbatim capture), so vLLM, SGLang and llama.cpp
-runs report no engine reading until their captures add rows. Values are summed
-across label sets, except the KV cache ratio, which is the fullest pool's.
+sample. The format is recognised by the metric-name prefix: `tensorfold:`
+(verbatim capture), `vllm:` (also gr8), `sglang:` and `llamacpp:` (names from
+each engine's source; `engine-metrics-v1.json` holds the vectors). Values are
+summed across label sets, except the KV cache ratio, which is the fullest
+pool's. SGLang's token fields come from `realtime_tokens_total` by `mode`
+(prefill compute, prefill cache, decode), which moves on every engine step; its
+own `prompt_tokens_total` and `generation_tokens_total` count finished requests
+and are not read.
 
 `engines` (one per running endpoint) carries each run's metrics as
 the monitor reads them from the engine's own `/metrics` on loopback. An entry
@@ -61,16 +65,32 @@ token, time per output token, prefill, decode and end to end. The Controller
 stores them in `node_engine_samples` (one row per sample and run, removed with
 the sample after 24 h) and never puts them on the Fleet point.
 
-The Controller also reads these rows to derive `run.not-progressing`
-(`fleet_projection/engine_progress.py`): a warning on the node when a ready run
-had requests running or waiting in every reading of the last 15 minutes, the
-readings cover that whole window, and none of `prompt_tokens`,
-`generation_tokens`, `e2e_seconds_count` or `kv_cache_usage_ratio` changed. It is
-a change test, not a threshold. TensorFold and SGLang count tokens of finished
-requests only, so a long generation keeps the counters flat; the KV ratio moves
-per token (measured on TensorFold: 0.000198 to 0.000935 during one request).
-vLLM's KV gauge is the signal there and is not yet verified on hardware. A format
-without a parser gives no verdict. It is advice: nothing restarts the run.
+The Controller also reads these rows to judge request liveness
+(`runs/engine_progress.py`). On each run observation of a ready endpoint owner
+it reads that run's readings of the last 2 minutes. The run is stalled when the
+readings cover the whole window (15 s slack), requests were running or waiting
+in every reading, and none of `prompt_tokens`, `generation_tokens`,
+`e2e_seconds_count` or `kv_cache_usage_ratio` changed. It is a change test, not
+a threshold, and it is request-led: an idle run is never judged and nothing
+sends traffic of its own. A window is judged only when it carries a field that
+moves on every engine step in that format, so a long prefill reads as progress
+chunk by chunk. The bound: a single engine step (one prefill chunk or one decode
+step) must finish within about 105 s (the window less the coverage slack); a
+step that takes longer is judged a stall.
+
+| Format | Step field | Verdict |
+|---|---|---|
+| vLLM | `kv_cache_usage_ratio` (a block per prefill chunk and per `block_size` tokens) | yes |
+| SGLang (v0.5.8+; the idle gauges are re-published every 30 s from v0.5.8) | `prompt_tokens`, `generation_tokens` from `realtime_tokens_total` | yes |
+| gr8 (vLLM names) | none: it serves no KV ratio | no |
+| TensorFold | none: its KV ratio counts a prompt only once decode starts | no |
+| llama.cpp | none: only `n_decode_total` moves per step, and no field carries it | no |
+
+A stall fails the owner rank and the run is restarted; see
+[workload recovery](../operations/workload-recovery.md#request-stall). A run in
+a format without a step field gets advice instead: the node warning
+`run.not-progressing` when requests stayed pending and nothing moved for 15
+minutes (60 s coverage slack). Nothing restarts it.
 
 Prometheus exports them from control-api `/metrics` as `vonk_node_*` (host) and
 `vonk_engine_*` series with labels `{node_id, alias}`. The alias is the run's

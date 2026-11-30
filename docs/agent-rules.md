@@ -242,6 +242,20 @@ exchange stays temporary. A refused `--memory` on 2026-11-28 waited for an hour
 because the old list named only the definite codes and defaulted the rest to
 temporary.
 
+A running rank's health is decided in one place, `runs/rank_liveness.py`
+(`observe_rank`), for every run observation: the process exited, the first
+observation of a generation came late, the endpoint owner's readiness probe
+failed for two minutes, or its requests stalled (requests pending and the
+engine's own per-step metrics flat for two minutes,
+`runs/engine_progress.py`). `fails_rank` is the one predicate that maps that
+class to the rank's state. Failure is an observation, except a request stall,
+which latches for its run generation (`RunNode.requests_stalled_generation`)
+so a withdrawn route that drains cannot heal a wedged engine; the recovery's
+generation bump clears it. Liveness stays request-led: no synthetic traffic
+and no gateway timeouts, and an engine format without a per-step metric gives
+no verdict, only the 15-minute `run.not-progressing` node advice. A singleton is restarted (Stop first) on a fresh absence or a
+current-generation request stall, never on a failing probe alone.
+
 ## Verification and completion
 
 The [testing policy](testing-and-ci.md) owns verification commands,

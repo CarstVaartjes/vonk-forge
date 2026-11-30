@@ -110,6 +110,40 @@ enrolled roster is unchanged. Missing or degraded assignments are reconciled
 through profile application, run recovery, and route recovery as appropriate;
 this does not change the accepted profile or grant new authority.
 
+## Request stall
+
+A serving workload can pass its readiness probe (`/health` answers 200) and
+still serve nothing: a hung NCCL collective or a wedged engine. The Controller
+reads the endpoint owner's own engine metrics (see
+[engine readings](../runbooks/control-plane-telemetry.md)). When real requests
+stay pending for 2 minutes and nothing the engine counts per step moves, the
+run observation fails the owner rank (`runs/rank_liveness.py`). The fleet shows
+the run degraded with `rank.requests-not-progressing` until the restarted run
+serves again.
+
+- The verdict is request-led. An idle run is never judged, nothing sends
+  synthetic traffic, and the gateway sets no request timeout. A long prefill is
+  legitimate work and reads as progress chunk by chunk; the bound is that a
+  single engine step (one prefill chunk or one decode step) must finish within
+  about 105 s.
+- An engine format without a per-step field gives no verdict (fail-open):
+  TensorFold, gr8, llama.cpp and SGLang before v0.5.8. Those runs get the
+  15-minute node warning `run.not-progressing` instead, which restarts nothing.
+- The rank stays failed for the run generation the stall was seen in, even
+  when the withdrawn route drains and the readings go quiet. The recovery
+  coordinator then stops and re-starts the run, as for a lost rank: a
+  multi-Spark run through its exact Stop and Start, and a singleton through the
+  same Stop-first path as an absent process, whose Stop ends the live process.
+- Recovery bumps the run generation, so a verdict of the old generation can
+  never fail the restarted rank or restart it twice. When the mp watchdog makes
+  rank 0 exit on peer loss in the same generation, the run still gets one
+  recovery: the coordinator skips a run whose recovery is in flight.
+- The recovery budget bounds restarts of a workload that keeps stalling; after
+  it, the run shows "recovery is degraded" and resumes after the cooldown.
+
+A singleton whose process is alive but whose readiness probe fails is not
+restarted; it waits for an absence, as before.
+
 ## A start the helper refuses as sent
 
 When the helper refuses a Start's or job's own plan or Docker arguments (as it

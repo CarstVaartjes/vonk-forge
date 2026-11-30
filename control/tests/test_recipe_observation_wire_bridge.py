@@ -49,6 +49,7 @@ from vonk_control.models.execution import (
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.models.telemetry import NodeEngineSample
 from vonk_control.presence import AgentPresenceService, ManagementAddressPolicy
 from vonk_control.recipe_operations.operation_worker import RecipeOperationWorker
 from vonk_control.recipe_operations.service import RecipeOperationService
@@ -57,6 +58,7 @@ from vonk_control.runs.admission import RunAdmissionService
 from vonk_control.source_bundles import SourceBundleStore
 
 from .agent_fences import fenced_operation
+from .fleet_projection_support import _telemetry
 from .node_contacts import contact_row
 from .recipe_operations_support import (
     NOW,
@@ -403,6 +405,7 @@ def _absent_singleton(
     *,
     recipe_observation_wire_probe: Path,
     engine: Engine,
+    absent: bool = True,
 ):
     now = [NOW]
 
@@ -452,15 +455,16 @@ def _absent_singleton(
     now[0] = NOW + timedelta(seconds=2)
     routes.publish_run(run_id)
     now[0] = NOW + timedelta(seconds=3)
-    _submit_observation(
-        app,
-        sessions,
-        identity=identity,
-        recipe_observation_wire_probe=recipe_observation_wire_probe,
-        observed_at=now[0],
-        process_running=False,
-        endpoint_ready=False,
-    )
+    if absent:
+        _submit_observation(
+            app,
+            sessions,
+            identity=identity,
+            recipe_observation_wire_probe=recipe_observation_wire_probe,
+            observed_at=now[0],
+            process_running=False,
+            endpoint_ready=False,
+        )
     return (
         now,
         app,
@@ -1316,7 +1320,10 @@ def test_stale_singleton_wait_does_not_starve_later_recovery_or_hot_loop(
         recipe_observation_wire_probe=recipe_observation_wire_probe,
         engine=postgres_engine,
     )
-    wait_reason = "singleton recovery waits for a fresh exact absence observation"
+    wait_reason = (
+        "singleton recovery waits for a fresh exact absence or request-stall "
+        "observation"
+    )
     stale_id = str(uuid.uuid4())
     with sessions.begin() as session:
         current = session.get(RecipeRun, run_id)
@@ -1736,3 +1743,110 @@ def test_a_failing_readiness_probe_fails_the_rank_only_after_its_grace_period(
     assert observe(grace + 1, ready=False) == "running"
     assert observe(2 * grace, ready=False) == "running"
     assert observe(2 * grace + 2, ready=False) == "failed"
+
+
+def test_a_live_singleton_whose_requests_stall_fails_and_queues_one_recovery_stop(
+    tmp_path: Path,
+    recipe_observation_wire_probe: Path,
+    postgres_engine,
+) -> None:
+    """F-1: /health answers 200, requests hang: the rank fails, stays failed on
+    the withdrawn route, and recovery queues exactly one Stop of the next
+    generation. The latch clearing on that generation is test_rank_liveness."""
+
+    (
+        now,
+        app,
+        sessions,
+        run_id,
+        _original_start_id,
+        node_id,
+        _grant_public_key,
+        binding,
+        _service,
+        queue,
+        _mapping_id,
+        _node_ids,
+        bound_service,
+        routes,
+    ) = _absent_singleton(
+        tmp_path,
+        recipe_observation_wire_probe=recipe_observation_wire_probe,
+        engine=postgres_engine,
+        absent=False,
+    )
+    identity = {"node_id": node_id, **binding}
+    # vLLM readings every 10 s for 150 s: a request pending, nothing moving.
+    with sessions.begin() as session:
+        for step in range(16):
+            row = _telemetry(
+                node_id,
+                str(uuid.uuid4()),
+                NOW + timedelta(seconds=4 + 10 * step),
+                sequence=step,
+                cpu=0.0,
+            )
+            session.add(row)
+            session.flush()
+            session.add(
+                NodeEngineSample(
+                    sample_id=row.id,
+                    run_id=run_id,
+                    format="vllm",
+                    requests_running=1,
+                    requests_waiting=0,
+                    generation_tokens=40,
+                    kv_cache_usage_ratio=0.001,
+                )
+            )
+
+    def observe(seconds: int) -> RunNode:
+        now[0] = NOW + timedelta(seconds=seconds)
+        _submit_observation(
+            app,
+            sessions,
+            identity=identity,
+            recipe_observation_wire_probe=recipe_observation_wire_probe,
+            observed_at=now[0],
+        )
+        with sessions() as session:
+            return session.query(RunNode).filter_by(run_id=run_id).one()
+
+    stalled = observe(155)
+    assert stalled.state == "failed"
+    assert stalled.requests_stalled_generation == identity["run_generation"]
+    now[0] = NOW + timedelta(seconds=156)
+    routes.withdraw_run(run_id)
+    # Withdrawn and quiet (the readings no longer cover the window): the same
+    # generation stays failed.
+    latched = observe(175)
+    assert latched.state == "failed"
+    assert latched.observation_observed_at == now[0]
+
+    with sessions.begin() as session:
+        presence = session.get(AgentNode, node_id)
+        assert presence is not None
+        contact_row(presence).management_observed_at = now[0]
+    recovery = DistributedRecoveryCoordinator(
+        sessions,
+        routes=routes,
+        agent_jobs=queue,
+        clock=lambda: now[0],
+        recovery_run_stops=bound_service,
+    )
+    for _ in range(3):
+        recovery.tick()
+
+    with sessions() as session:
+        run = session.get(RecipeRun, run_id)
+        stops = session.scalars(
+            select(Job).where(
+                Job.kind == "recipe.stop",
+                Job.payload["owner_id"].as_string() == run_id,
+                Job.payload["recovery"].as_string().is_not(None),
+            )
+        ).all()
+        assert run is not None
+        assert len(stops) == 1
+        assert run.state == "stopping"
+        assert run.run_generation == identity["run_generation"] + 1

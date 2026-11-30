@@ -17980,7 +17980,8 @@
         "run-not-running",
         "rank-not-running",
         "rank-stale",
-        "route-not-published"
+        "route-not-published",
+        "rank.requests-not-progressing"
       ],
       "title": "RunDegradedReason",
       "type": "string"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -179,10 +179,12 @@ class LiveEngineReading:
 class EngineWindow:
     """One run's engine readings received inside a window, aggregated.
 
-    ``progress_ranges`` holds ``(min, max)`` of each progress field, in
-    ``ENGINE_PROGRESS_FIELDS`` order, or None when no reading carried it.
+    ``progress_ranges`` maps each progress field (``ENGINE_PROGRESS_FIELDS``,
+    by column name) that some reading carried to its ``(min, max)``.
     """
 
+    #: The ``EngineFormat`` the readings were taken in.
+    format: str
     oldest_received_at: datetime
     newest_received_at: datetime
     readings: int
@@ -190,18 +192,94 @@ class EngineWindow:
     pending_readings: int
     #: The smallest running plus waiting across the readings.
     pending_min: int
-    progress_ranges: tuple[tuple[float, float] | None, ...]
+    progress_ranges: Mapping[str, tuple[float, float]]
 
 
-#: The fields whose change shows a run is working. TensorFold and SGLang count
-#: tokens of finished requests only, so a long generation keeps the counters
-#: flat; the KV ratio moves per token (measured on TensorFold).
+#: The fields whose change shows a run is working. Which of them move on every
+#: engine step depends on the format (``engine_progress.STEP_FIELDS``).
 ENGINE_PROGRESS_FIELDS = (
     NodeEngineSample.prompt_tokens,
     NodeEngineSample.generation_tokens,
     NodeEngineSample.e2e_seconds_count,
     NodeEngineSample.kv_cache_usage_ratio,
 )
+
+
+def engine_windows_in_session(
+    session: Session,
+    node_ids: Sequence[str],
+    since: datetime,
+    run_ids: Sequence[str] | None = None,
+) -> dict[tuple[str, str], EngineWindow]:
+    """Per ``(node_id, run_id)``, the engine readings received at or after ``since``.
+
+    One grouped query; ``run_ids`` narrows it to those runs. By receive time,
+    the Controller's clock; ``observed_at`` only bounds the scan (a sample is
+    accepted within ``TELEMETRY_ACCEPTANCE_WINDOW`` of its observation, so the
+    bound loses nothing). A run whose readings span more than one format has
+    no window.
+    """
+
+    identities = tuple(dict.fromkeys(node_ids))
+    if not identities or (run_ids is not None and not run_ids):
+        return {}
+    pending = NodeEngineSample.requests_running + NodeEngineSample.requests_waiting
+    query = (
+        select(
+            NodeTelemetrySample.node_id,
+            NodeEngineSample.run_id,
+            NodeEngineSample.format,
+            func.min(NodeTelemetrySample.received_at),
+            func.max(NodeTelemetrySample.received_at),
+            func.count(),
+            func.count(pending),
+            func.min(pending),
+            *(
+                aggregate(field)
+                for field in ENGINE_PROGRESS_FIELDS
+                for aggregate in (func.min, func.max)
+            ),
+        )
+        .join(NodeEngineSample, NodeEngineSample.sample_id == NodeTelemetrySample.id)
+        .where(
+            NodeTelemetrySample.node_id.in_(identities),
+            NodeTelemetrySample.received_at >= since,
+            NodeTelemetrySample.observed_at >= since - TELEMETRY_ACCEPTANCE_WINDOW,
+        )
+        .group_by(
+            NodeTelemetrySample.node_id,
+            NodeEngineSample.run_id,
+            NodeEngineSample.format,
+        )
+    )
+    if run_ids is not None:
+        query = query.where(NodeEngineSample.run_id.in_(tuple(run_ids)))
+    windows: dict[tuple[str, str], EngineWindow] = {}
+    mixed: set[tuple[str, str]] = set()
+    for result in session.execute(query).all():
+        row: tuple[Any, ...] = tuple(result)
+        key = (row[0], row[1])
+        if key in windows:
+            mixed.add(key)
+        ranges = row[8:]
+        windows[key] = EngineWindow(
+            format=row[2],
+            oldest_received_at=_stored_utc(row[3]),
+            newest_received_at=_stored_utc(row[4]),
+            readings=row[5],
+            pending_readings=row[6],
+            pending_min=0 if row[7] is None else int(row[7]),
+            progress_ranges={
+                field.key: (low, high)
+                for field, low, high in zip(
+                    ENGINE_PROGRESS_FIELDS, ranges[0::2], ranges[1::2], strict=True
+                )
+                if low is not None
+            },
+        )
+    for key in mixed:
+        del windows[key]
+    return windows
 
 
 class TelemetryRepository:
@@ -485,66 +563,6 @@ class TelemetryRepository:
             if rise:
                 kills[node_id] = kills.get(node_id, 0) + int(rise)
         return kills
-
-    def engine_windows_in_session(
-        self,
-        session: Session,
-        node_ids: Sequence[str],
-        since: datetime,
-    ) -> dict[tuple[str, str], EngineWindow]:
-        """Per ``(node_id, run_id)``, the engine readings received at or after ``since``.
-
-        By receive time, the Controller's clock; ``observed_at`` only bounds
-        the scan, as in ``live_engine_readings``. No join to the run table: the
-        node's loaded runs name the runs to look up.
-        """
-
-        identities = tuple(dict.fromkeys(node_ids))
-        if not identities:
-            return {}
-        pending = NodeEngineSample.requests_running + NodeEngineSample.requests_waiting
-        rows = session.execute(
-            select(
-                NodeTelemetrySample.node_id,
-                NodeEngineSample.run_id,
-                func.min(NodeTelemetrySample.received_at),
-                func.max(NodeTelemetrySample.received_at),
-                func.count(),
-                func.count(pending),
-                func.min(pending),
-                *(
-                    aggregate(field)
-                    for field in ENGINE_PROGRESS_FIELDS
-                    for aggregate in (func.min, func.max)
-                ),
-            )
-            .join(
-                NodeEngineSample,
-                NodeEngineSample.sample_id == NodeTelemetrySample.id,
-            )
-            .where(
-                NodeTelemetrySample.node_id.in_(identities),
-                NodeTelemetrySample.received_at >= since,
-                NodeTelemetrySample.observed_at >= since - TELEMETRY_ACCEPTANCE_WINDOW,
-            )
-            .group_by(NodeTelemetrySample.node_id, NodeEngineSample.run_id)
-        ).all()
-        windows: dict[tuple[str, str], EngineWindow] = {}
-        for result in rows:
-            row: tuple[Any, ...] = tuple(result)
-            ranges = row[7:]
-            windows[(row[0], row[1])] = EngineWindow(
-                oldest_received_at=_stored_utc(row[2]),
-                newest_received_at=_stored_utc(row[3]),
-                readings=row[4],
-                pending_readings=row[5],
-                pending_min=0 if row[6] is None else int(row[6]),
-                progress_ranges=tuple(
-                    None if low is None else (low, high)
-                    for low, high in zip(ranges[0::2], ranges[1::2], strict=True)
-                ),
-            )
-        return windows
 
     def live_engine_readings(self, now: datetime) -> list[LiveEngineReading]:
         """The newest reading of each (node, run) received within ``ENGINE_LIVE_WINDOW``.

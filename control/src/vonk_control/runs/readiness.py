@@ -35,6 +35,7 @@ def run_not_ready_for_profile(
     route_state: str,
     rank_states: Iterable[str],
     ranks_fresh: bool | None = None,
+    requests_stalled: bool = False,
 ) -> RunDegradedReason | None:
     """Why the run does not serve its profile member; ``None`` when it does.
 
@@ -42,11 +43,17 @@ def run_not_ready_for_profile(
     membership. ``ranks_fresh`` is ``None`` where a reader does not assess
     runtime freshness. A job run whose route is anything but withdrawn is not
     in its serving route state, reported as ``ROUTE_NOT_PUBLISHED``.
+    ``requests_stalled`` says a rank holds a request-stall latch
+    (``runs.rank_liveness``): it names the cause until the ranks run again,
+    through the restart that heals it.
     """
 
+    ranks_running = all(rank_state == RunState.RUNNING for rank_state in rank_states)
+    if requests_stalled and not (state == RunState.RUNNING and ranks_running):
+        return RunDegradedReason.REQUESTS_NOT_PROGRESSING
     if state != RunState.RUNNING:
         return RunDegradedReason.RUN_NOT_RUNNING
-    if any(rank_state != RunState.RUNNING for rank_state in rank_states):
+    if not ranks_running:
         return RunDegradedReason.RANK_NOT_RUNNING
     if one_shot:
         return (
