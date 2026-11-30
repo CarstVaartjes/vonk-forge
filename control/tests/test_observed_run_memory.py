@@ -677,6 +677,10 @@ def test_a_choice_with_its_own_memory_runs_beside_another_workload(
 
     second = service.plan_run(installation, alias="b", now=now)
     assert second.allowed is second_allowed
+    # Refused only for memory: the first run's claim leaves no room for it.
+    assert _codes(second) == (
+        set() if second_allowed else {ResourceBlockerCode.RESIDENT_USAGE_UNKNOWN}
+    )
 
 
 @pytest.mark.parametrize(
