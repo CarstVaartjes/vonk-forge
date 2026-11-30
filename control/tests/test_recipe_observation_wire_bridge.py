@@ -1813,8 +1813,13 @@ def test_a_live_singleton_whose_requests_stall_is_stopped_then_started_once(
     stalled = observe(155)
     assert stalled.state == "failed"
     assert stalled.requests_stalled_generation == identity["run_generation"]
-    # Withdrawn, drained, quiet: the same generation stays failed.
-    assert observe(400).state == "failed"
+    now[0] = NOW + timedelta(seconds=156)
+    routes.withdraw_run(run_id)
+    # Withdrawn and quiet (the readings no longer cover the window): the same
+    # generation stays failed.
+    latched = observe(175)
+    assert latched.state == "failed"
+    assert latched.observation_observed_at == now[0]
 
     with sessions.begin() as session:
         presence = session.get(AgentNode, node_id)
