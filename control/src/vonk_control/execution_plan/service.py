@@ -46,6 +46,10 @@ from vonk_control.recipe_operations.runtime_specs import (
     resolve_recipe_entities,
     split_option_choices,
 )
+from vonk_control.resource_planning.role_memory import (
+    LaunchRoleMemory,
+    launch_role_memory,
+)
 from vonk_control.runtime.spec_contract import RuntimeSpec, SpecArtifact, SpecModelMount
 from vonk_control.runtime_image_preparation.contracts import RuntimeImageReceipt
 from vonk_control.stored.states import CatalogRevisionState, RecipeBuildState
@@ -270,6 +274,12 @@ class ControllerExecutionPlanService:
             ) from error
 
         option_choices, settings = split_option_choices(parameters)
+        try:
+            role_memory = launch_role_memory(recipe, option_choices)
+        except ValueError as error:  # RecipeOptionError
+            raise ExecutionPlanCompilationError(
+                f"recipe option choices are invalid: {error}"
+            ) from error
         document = revision.document
         world_size = _world_size(recipe)
         result: dict[str, WireCompiledExecutionPlan] = {}
@@ -298,7 +308,9 @@ class ControllerExecutionPlanService:
                     model_objects=model_objects,
                     runtime_image=receipt,
                 )
-                placement = _placement(recipe, runtime_spec, node, world_size)
+                placement = _placement(
+                    recipe, runtime_spec, node, world_size, role_memory
+                )
                 result[node.node_id] = compiled.to_compiled_launch_payload(
                     runtime_spec,
                     placement=placement,
@@ -415,16 +427,16 @@ def _placement(
     runtime_spec: RuntimeSpec,
     node: ClusterMappingNode | _PlacementTarget,
     world_size: int,
+    role_memory: Mapping[str, LaunchRoleMemory],
 ) -> CompiledPlacement:
     endpoint = runtime_spec.endpoint
-    role = next(
-        (item for item in recipe.topology.roles if item.name == node.role), None
-    )
-    if role is None:
+    memory = role_memory.get(node.role)
+    if memory is None:
         raise ExecutionPlanCompilationError(
             f"mapped role {node.role!r} is absent from the canonical recipe topology"
         )
-    reserved = role.resources.memory.peak_bytes
+    # The launch's own envelope: an option choice may replace the role's block.
+    reserved = memory.envelope.peak_bytes
     memory_floor = PLATFORM_MEMORY_FLOOR_BYTES
     if recipe.interfaces[0].adapter == "openai":
         if endpoint is None:

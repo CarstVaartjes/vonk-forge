@@ -33,10 +33,6 @@ from vonk_control.load_swap import swap_capacity
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import ResourceReservation
 from vonk_control.models.fleet import AgentNode
-from vonk_control.recipe_operations.runtime_specs import (
-    RecipeRuntimeSpecError,
-    recipe_topology,
-)
 from vonk_control.reservations.disk import (
     describe_disk_charges,
     model_sets_stored_on_node,
@@ -48,6 +44,7 @@ from vonk_control.resource_planning.memory import (
     memory_capacity_snapshot,
     memory_requirement,
 )
+from vonk_control.resource_planning.role_memory import launch_role_memory
 from vonk_control.resource_planning.types import (
     ResourceDemand,
     installation_disk_requirement,
@@ -98,6 +95,7 @@ class ResourceFitMixin:
         now: datetime,
         inventory: PlanInventory,
         excluded_run_ids: Sequence[str],
+        option_choices: Mapping[str, str],
         kept_run_ids: Collection[str] = (),
         effective_settings: object | None = None,
         model_documents: Mapping[tuple[str, str, str], ModelDefinition] | None = None,
@@ -131,18 +129,31 @@ class ResourceFitMixin:
             if revision is not None
             else ()
         )
-        # A recipe the current contract cannot read leaves every role's
-        # envelope unknown (a blocker for new work below); it never refuses
-        # the stop or cleanup plans that only describe this fit.
-        try:
-            roles = recipe_topology(revision.document).roles if revision else ()
-        except RecipeRuntimeSpecError:
-            roles = ()
-        role_by_name = {role.name: role for role in roles}
+        # A recipe the current contract cannot read, or option choices it does
+        # not declare, leave every role's envelope unknown (a blocker for new
+        # work below); it never refuses the stop or cleanup plans that only
+        # describe this fit. Roles carry the launch's own memory: its option
+        # choices merged in, and measured and observed peaks only for roles
+        # running the default launch's envelope.
         observed_peaks = (
             observed_role_peaks(session, revision.content_digest) if revision else {}
         )
-        measured_peaks = published_steady_peaks(revision) if revision else {}
+        try:
+            recipe = read_shared_recipe(revision) if revision else None
+            roles = recipe.topology.roles if recipe else ()
+            role_memory = (
+                launch_role_memory(
+                    recipe,
+                    option_choices,
+                    measured=published_steady_peaks(revision),
+                    observed=observed_peaks,
+                )
+                if recipe and revision
+                else {}
+            )
+        except ValueError:  # an unreadable recipe or an undeclared option choice
+            roles, role_memory = (), {}
+        role_by_name = {role.name: role for role in roles}
         excluded = set(excluded_run_ids)
         for item in group.nodes:
             snapshot, evidence = inventory.read(item.node_id)
@@ -249,7 +260,7 @@ class ResourceFitMixin:
                     )
                 )
             role = role_by_name.get(item.role)
-            memory = None if role is None else role.resources.memory
+            launch_memory = role_memory.get(item.role)
             disk = None if role is None else role.resources.disk
             required_memory: int | None = None
             memory_kind = None
@@ -262,7 +273,7 @@ class ResourceFitMixin:
             disk_free: int | None = None
             disk_free_after: int | None = None
             demand: ResourceDemand | None = None
-            if memory is None or disk is None:
+            if launch_memory is None or disk is None:
                 node_blockers.append(
                     _as_reason(
                         RunSwitchCode.RESOURCE_CONTRACT_INVALID,
@@ -278,13 +289,13 @@ class ResourceFitMixin:
                     try:
                         memory_need = memory_requirement(
                             revision.document if revision is not None else {},
-                            memory,
+                            launch_memory.envelope,
                             item.role,
                             model_documents,
-                            observed_peak_bytes=observed_peaks.get(item.role)
+                            observed_peak_bytes=launch_memory.observed_peak_bytes
                             if snapshot is not None and snapshot.memory_pool == "shared"
                             else None,
-                            measured=measured_peaks.get(item.role),
+                            measured=launch_memory.measured,
                             settings=effective_settings,
                             platform_floor_bytes=service._memory_floor,
                         )

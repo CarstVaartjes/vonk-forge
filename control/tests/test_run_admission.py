@@ -67,7 +67,11 @@ def setup(
     stored_family=False,
     job=False,
     example=None,
+    option_choices=None,
+    choice_peak_bytes=None,
 ):
+    """One Spark with one installed recipe; ``option_choices`` are the mapping's,
+    and ``choice_peak_bytes`` is the peak of every role memory a choice declares."""
     engine = engine or create_engine(f"sqlite:///{tmp_path / 'run.sqlite'}")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine, expire_on_commit=False)
@@ -115,6 +119,11 @@ def setup(
                 "minimum_swap_bytes": minimum_swap_bytes,
             }
         )
+    if choice_peak_bytes is not None:
+        for option in document["options"]:
+            for choice in option["choices"]:
+                for block in choice.get("memory", {}).values():
+                    block.update({"peak_bytes": choice_peak_bytes, "reserve_bytes": 0})
     with sessions.begin() as session:
         session.add(
             AgentNode(
@@ -228,7 +237,12 @@ def setup(
         )
     )
     mappings = ClusterMappingService(sessions)
-    mapping_plan = mappings.preview(revision_id, (node,), {}, "admin")
+    mapping_plan = mappings.preview(
+        revision_id,
+        (node,),
+        {} if option_choices is None else {"option_choices": option_choices},
+        "admin",
+    )
     mapping_id = mappings.materialize(mapping_plan, actor="admin", now=now)
     with sessions.begin() as session:
         build = RecipeBuild(

@@ -4422,6 +4422,30 @@ def test_a_controller_prebuilt_key_read_is_flagged() -> None:
     )
 
 
+def test_a_role_memory_read_outside_the_resolver_is_flagged() -> None:
+    """Catches a placement reading the recipe's own role memory, which ignores
+    an option choice that replaces it."""
+    path = "control/src/vonk_control/runs/admission.py"
+    for source in (
+        "peak = role.resources.memory.peak_bytes\n",
+        'peak = role["resources"]["memory"]["peak_bytes"]\n',
+    ):
+        assert check_source(path, source, {1}, modes=("role-memory",))
+    assert not check_source(
+        path, "peak = memory.envelope.peak_bytes\n", {1}, modes=("role-memory",)
+    )
+    for reader in (
+        "control/src/vonk_control/resource_planning/role_memory.py",
+        "control/src/vonk_control/library_projection/service.py",
+    ):
+        assert not check_source(
+            reader,
+            "envelope = role.resources.memory\n",
+            {1},
+            modes=("role-memory",),
+        )
+
+
 def test_an_inline_live_reservation_test_is_flagged() -> None:
     path = "control/src/vonk_control/other.py"
     source = "q = q.where(ResourceReservation.state != ReservationState.RELEASED)\n"

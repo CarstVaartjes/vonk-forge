@@ -138,7 +138,10 @@ with themselves. A planned stop or terminal row does not prove capacity free.
 Release claims only after reconciling exact effects. Enforce accepted platform
 memory floors and account for unified memory as one physical pool.
 The recipe's `reserve_bytes` is informational; never add it to `peak_bytes`
-or create an additional reservation from it.
+or create an additional reservation from it. A launch's role memory is the
+recipe merged with its option choices, read only through
+`resource_planning.role_memory` (the `role-memory` added-line guard); measured
+and observed peaks apply only to roles on the default launch's envelope.
 
 Derive bounds from bytes, time, disk, memory, or another protected resource.
 Avoid arbitrary structural counts; report the limit and observed value. All

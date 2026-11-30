@@ -190,6 +190,16 @@ admission maximum keeps the declared peak and adds a warning. Admission reads
 it when planning, so work already running keeps the reservation it was admitted
 with: a delivered measurement never re-plans or stops a run.
 
+A recipe option choice may declare its own memory block for a role
+(`RecipeOptionChoice.memory`, contracts 5.10.0): the launch's role envelope is
+the recipe merged with its option choices (`with_option_choices`). The measured
+steady peak and the Controller-observed peak (`measured_role_peaks`) describe
+the default launch, so a role running on a choice's own block is admitted and
+reserved on that declared block alone, an estimate until tried, and its run
+does not raise the observed row. Run admission, the run/switch fit behind
+profile loads, and the compiled placement read role memory only through
+`resource_planning.role_memory` (the `role-memory` added-line guard).
+
 The declared peak must fit observed available memory minus the platform floor,
 including on an idle Spark. A shortfall is a typed capacity refusal through the
 existing wait/recovery path; fresh capacity can make a later attempt admissible.

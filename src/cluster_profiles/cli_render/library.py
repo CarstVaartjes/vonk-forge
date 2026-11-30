@@ -598,8 +598,17 @@ def _recipe_options(document: Mapping[str, object]) -> None:
         for choice in option.get("choices") or []:
             if isinstance(choice, Mapping):
                 marker = " (default)" if choice.get("default") else ""
+                # The roles whose memory this choice replaces, with its own peak.
+                memory = choice.get("memory")
+                peaks = ", ".join(
+                    f"{_text(role)} {_bytes(block.get('peak_bytes'))} peak"
+                    for role, block in (
+                        memory.items() if isinstance(memory, Mapping) else ()
+                    )
+                    if isinstance(block, Mapping)
+                )
                 print(
                     f"  - {_text(choice.get('value'))}{marker}: "
-                    f"{_text(choice.get('label'))}"
+                    f"{_text(choice.get('label'))}" + (f" ({peaks})" if peaks else "")
                 )
         print(f"  Choose with: --option {_text(option.get('name'))}=VALUE")

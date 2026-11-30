@@ -85,6 +85,7 @@ MODES = (
     "contract-constants",
     "rank-installed",
     "prebuilt-key",
+    "role-memory",
     "live-reservation",
     "newest-snapshot",
     "retry-dispositions",
@@ -205,6 +206,27 @@ PREBUILT_KEY_READ = re.compile(
 
 
 PREBUILT_KEY_INGEST = "control/src/vonk_control/catalog/"
+
+
+# A placement's role memory is the recipe merged with the launch's option
+# choices (a choice may replace a role's block), read through the one
+# resolver; the Library shows the declared default envelope.
+ROLE_MEMORY_READ = re.compile(
+    r"\bresources\.memory\b"
+    r"|\[\s*[\"']resources[\"']\s*\]\s*\[\s*[\"']memory[\"']\s*\]"
+)
+
+
+ROLE_MEMORY_READERS = (
+    "control/src/vonk_control/resource_planning/role_memory.py",
+    "control/src/vonk_control/library_projection/",
+)
+
+
+ROLE_MEMORY_KIND = (
+    "role memory read outside resource_planning.role_memory; a launch's "
+    "option choices may replace a role's memory, use launch_role_memory"
+)
 
 
 PREBUILT_KEY_KIND = (

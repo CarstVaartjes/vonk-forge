@@ -130,7 +130,9 @@ Controller derives that run's observed memory peak from the new samples: free
 memory at the run's admission minus the lowest available memory since. The peak
 only rises, on the run's rank and in `measured_role_peaks`. A peak of zero or
 less (the Spark has as much free as at admission: the run has not loaded or has
-exited) records nothing.
+exited) records nothing. The `measured_role_peaks` row speaks for the default
+launch: a run whose option choices give the role its own memory block raises
+only its rank's peak.
 
 Attribution runs in a savepoint inside the sample-ingest transaction. If it
 fails, only the attribution rolls back; the samples still commit, and the
