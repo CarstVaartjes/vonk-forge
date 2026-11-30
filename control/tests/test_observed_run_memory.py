@@ -37,8 +37,11 @@ from vonk_control.models.telemetry import (
     FleetStreamEvent,
     NodeTelemetrySample,
 )
-from vonk_control.run_switch_contract.requests import SparkGroup, SparkGroupNode
-from vonk_control.run_switch_operations.planning_helpers import PlanInventory
+from vonk_control.run_switch_contract.requests import (
+    RunSwitchPreviewRequest,
+    SparkGroup,
+    SparkGroupNode,
+)
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
 from vonk_control.runs.admission import RunAdmissionService
 from vonk_control.runs.observed_memory import observed_role_peaks
@@ -704,29 +707,26 @@ def test_a_measured_peak_speaks_only_for_the_default_launch(
         sessions, clock=lambda: now, memory_floor_bytes=_FLOOR
     )
     revision = _recipe_revision(sessions)
-    with sessions() as session:
-        _model, model_documents, _reasons = switch._resolve_documents(
-            session,
-            revision,
-            read_shared_recipe(revision).models[0].model.content_sha256,
-            requested_recipe_digest=revision.content_digest,
-        )
-        _freshness, fit, _blockers, _warnings, _shortfalls = switch._fit(
-            session,
-            revision,
-            SparkGroup(
+    # The public preview: the request's choices reach the fit through the
+    # production wiring (resource_admission), not a private call.
+    fit = switch.preview(
+        RunSwitchPreviewRequest(
+            model_content_sha256=read_shared_recipe(revision)
+            .models[0]
+            .model.content_sha256,
+            recipe_revision_id=revision.id,
+            spark_group=SparkGroup(
                 nodes=[
                     SparkGroupNode(
                         node_id=node, rank=0, role="entrypoint", endpoint_owner=True
                     )
                 ]
             ),
-            now=now,
-            inventory=PlanInventory(session, now=now, maximum_age_seconds=300),
-            excluded_run_ids=(),
+            alias="qwen-switch",
             option_choices=choices,
-            model_documents=model_documents,
-        )
+        ),
+        actor="admin",
+    ).fit
     assert [item.memory_required_bytes for item in fit.nodes] == [demand]
 
 
