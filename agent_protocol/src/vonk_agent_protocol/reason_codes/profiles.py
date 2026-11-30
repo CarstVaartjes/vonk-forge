@@ -122,6 +122,10 @@ class ProjectionCode(WireEnum):
     PROFILE_RETRYING = "profile.retrying"
     RECIPE_UPDATE_AVAILABLE = "recipe.update_available"
     RUN_DEGRADED = "run.degraded"
+    #: Requests are pending on a ready run whose engine metrics carry no per-step
+    #: signal, yet no engine progress reading changed over 15 minutes. Advice,
+    #: never a restart.
+    RUN_NOT_PROGRESSING = "run.not-progressing"
     TELEMETRY_DELAYED = "telemetry.delayed"
     TELEMETRY_MISSING = "telemetry.missing"
     TELEMETRY_STALE = "telemetry.stale"

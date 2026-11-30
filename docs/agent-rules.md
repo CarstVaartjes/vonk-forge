@@ -253,7 +253,7 @@ which latches for its run generation (`RunNode.requests_stalled_generation`)
 so a withdrawn route that drains cannot heal a wedged engine; the recovery's
 generation bump clears it. Liveness stays request-led: no synthetic traffic
 and no gateway timeouts, and an engine format without a per-step metric gives
-no verdict. A singleton is restarted (Stop first) on a fresh absence or a
+no verdict, only the 15-minute `run.not-progressing` node advice. A singleton is restarted (Stop first) on a fresh absence or a
 current-generation request stall, never on a failing probe alone.
 
 ## Verification and completion

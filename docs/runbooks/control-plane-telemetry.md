@@ -73,18 +73,24 @@ in every reading, and none of `prompt_tokens`, `generation_tokens`,
 `e2e_seconds_count` or `kv_cache_usage_ratio` changed. It is a change test, not
 a threshold, and it is request-led: an idle run is never judged and nothing
 sends traffic of its own. A window is judged only when it carries a field that
-moves on every engine step in that format, so a long prefill is never a stall:
+moves on every engine step in that format, so a long prefill reads as progress
+chunk by chunk. The bound: a single engine step (one prefill chunk or one decode
+step) must finish within about 105 s (the window less the coverage slack); a
+step that takes longer is judged a stall.
 
 | Format | Step field | Verdict |
 |---|---|---|
 | vLLM | `kv_cache_usage_ratio` (a block per prefill chunk and per `block_size` tokens) | yes |
-| SGLang (v0.5.8+) | `prompt_tokens`, `generation_tokens` from `realtime_tokens_total` | yes |
+| SGLang (v0.5.8+; the idle gauges are re-published every 30 s from v0.5.8) | `prompt_tokens`, `generation_tokens` from `realtime_tokens_total` | yes |
 | gr8 (vLLM names) | none: it serves no KV ratio | no |
 | TensorFold | none: its KV ratio counts a prompt only once decode starts | no |
 | llama.cpp | none: only `n_decode_total` moves per step, and no field carries it | no |
 
 A stall fails the owner rank and the run is restarted; see
-[workload recovery](../operations/workload-recovery.md#request-stall).
+[workload recovery](../operations/workload-recovery.md#request-stall). A run in
+a format without a step field gets advice instead: the node warning
+`run.not-progressing` when requests stayed pending and nothing moved for 15
+minutes (60 s coverage slack). Nothing restarts it.
 
 Prometheus exports them from control-api `/metrics` as `vonk_node_*` (host) and
 `vonk_engine_*` series with labels `{node_id, alias}`. The alias is the run's

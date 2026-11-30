@@ -195,7 +195,8 @@ before changing persistence. The full rules are in
   late first observation, a readiness probe failing for two minutes, or a
   request stall (requests pending, per-step engine metrics flat for two
   minutes; latched for its run generation). Liveness is request-led: no
-  synthetic probes, no gateway timeouts, no verdict without a per-step metric.
+  synthetic probes, no gateway timeouts, no verdict without a per-step metric
+  (those formats get the 15-minute `run.not-progressing` advice only).
 - Test process death, restart, duplicate requests, cancellation, storage loss
   and eventual recovery through the real storage and worker boundaries.
 

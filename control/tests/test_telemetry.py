@@ -32,12 +32,16 @@ from vonk_control.models.telemetry import (
     NodeTelemetryLatest,
     NodeTelemetrySample,
 )
-from vonk_control.runs.engine_progress import requests_not_progressing
+from vonk_control.runs.engine_progress import (
+    requests_not_progressing,
+    unjudged_not_progressing,
+)
 from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.telemetry.samples import (
     ENGINE_LIVE_WINDOW,
+    EngineWindow,
     TelemetryRepository,
-    engine_window_in_session,
+    engine_windows_in_session,
 )
 
 NODE_A = "spk_" + "a" * 32
@@ -729,9 +733,9 @@ def _stalled(
         )
     now = clock.now + timedelta(seconds=now_after)
     with sessions() as session:
-        window = engine_window_in_session(
-            session, NODE_A, run, now - timedelta(minutes=2)
-        )
+        window = engine_windows_in_session(
+            session, [NODE_A], now - timedelta(minutes=2), run_ids=[run]
+        ).get((NODE_A, run))
     return requests_not_progressing(window, now)
 
 
@@ -780,3 +784,25 @@ def test_a_window_without_a_per_step_field_is_never_judged(telemetry, reading) -
 def test_sglang_with_its_per_step_token_counter_flat_is_stalled(telemetry) -> None:
     reading = {"format": "sglang", "generation_tokens": 500, "prompt_tokens": 6000}
     assert _stalled(telemetry, reading) is True
+
+
+def _window(format: str, *, kv: float | None) -> EngineWindow:
+    return EngineWindow(
+        format=format,
+        oldest_received_at=NOW - timedelta(minutes=15),
+        newest_received_at=NOW,
+        readings=90,
+        pending_readings=90,
+        pending_min=1,
+        progress_ranges={"generation_tokens": (40, 40)}
+        | ({} if kv is None else {"kv_cache_usage_ratio": (kv, kv)}),
+    )
+
+
+def test_only_a_format_without_a_step_field_gets_the_15_minute_advice() -> None:
+    # TensorFold has no per-step field: advice, never a verdict.
+    assert unjudged_not_progressing(_window("tensorfold", kv=0.001), NOW) is True
+    # vLLM with its KV ratio is judged by the 2-minute verdict instead.
+    assert unjudged_not_progressing(_window("vllm", kv=0.001), NOW) is False
+    # gr8 (vLLM names, no KV ratio) falls back to the advice.
+    assert unjudged_not_progressing(_window("vllm", kv=None), NOW) is True

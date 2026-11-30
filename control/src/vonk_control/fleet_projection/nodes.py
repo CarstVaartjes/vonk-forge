@@ -53,14 +53,17 @@ from vonk_control.fleet_projection.nas_transfer_rate import (
     NasTransferNotice,
     nas_transfer_detail,
 )
+from vonk_control.fleet_projection.stall_warning import not_progressing_warning
 from vonk_control.gpu.health import gpu_health_reason
 from vonk_control.inventory.items import inventory_items
 from vonk_control.inventory.repository import _validated_inventory
 from vonk_control.models.fleet import AgentCertificate, AgentNode, AgentNodeProfile
 from vonk_control.models.telemetry import NodeInventorySnapshot
 from vonk_control.recipe_update_batches.notice import RECIPE_UPDATE_AVAILABLE
+from vonk_control.runs.engine_progress import unjudged_not_progressing
 from vonk_control.strict_json import warn_unreadable_once
 from vonk_control.telemetry.samples import (
+    EngineWindow,
     TelemetrySampleView,
     sustained_low_cpu_clock,
 )
@@ -91,6 +94,7 @@ def _node(
     gpu_clock_desired: GpuClockRange | None = None,
     swap_desired: SwapIntent | None = None,
     oom_kills: int = 0,
+    engine_windows: Mapping[str, EngineWindow] | None = None,
     agent_upgrade_available: bool | None = None,
 ) -> FleetNode:
     warnings: list[ProjectionReason] = list(layout_notices)
@@ -331,6 +335,16 @@ def _node(
                 severity="warning",
             )
         )
+    warnings.extend(
+        not_progressing_warning(
+            value.title or value.alias or value.run_id,
+            None if telemetry is None else telemetry.gpu_utilization_percent,
+            None if telemetry is None else telemetry.gpu_power_watts,
+        )
+        for value in loaded
+        if (window := (engine_windows or {}).get(value.run_id)) is not None
+        and unjudged_not_progressing(window, current)
+    )
     warnings.extend(
         ProjectionReason(
             code=RECIPE_UPDATE_AVAILABLE,

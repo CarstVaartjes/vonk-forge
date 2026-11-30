@@ -58,7 +58,7 @@
       "expected": {
         "run_id": "44444444-4444-4444-8444-444444444444",
         "format": "sglang",
-        "prompt_tokens": 6000,
+        "prompt_tokens": 10000,
         "generation_tokens": 500,
         "cached_prompt_tokens": 4000,
         "preemptions": 2,
@@ -81,7 +81,7 @@
       "expected": {
         "run_id": "66666666-6666-4666-8666-666666666666",
         "format": "llama-cpp",
-        "prompt_tokens": 10000,
+        "prompt_tokens": 14000,
         "generation_tokens": 500,
         "cached_prompt_tokens": 4000,
         "spec_decode_draft_tokens": 300,

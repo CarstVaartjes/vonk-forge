@@ -65,13 +65,16 @@ from vonk_control.observation.capture import begin_observation_capture
 from vonk_control.operations.blockers import PHASE_RETRY_CODE, read_blockers
 from vonk_control.owner_liveness import SPARK_PRESENCE_WINDOW
 from vonk_control.recipe_update_batches.notice import newest_active_revisions
+from vonk_control.runs.engine_progress import ENGINE_STALL_WINDOW
 from vonk_control.runs.states import ENDED_RUN_STATES
 from vonk_control.stored.states import CatalogRevisionState
 from vonk_control.swap import selected_swaps
 from vonk_control.telemetry.samples import (
     CPU_LOW_CLOCK_MIN_SECONDS,
     HOST_OOM_KILL_WINDOW,
+    EngineWindow,
     TelemetryRepository,
+    engine_windows_in_session,
 )
 
 
@@ -184,6 +187,11 @@ class FleetProjection:
             oom_kills = self._telemetry.oom_kills_in_session(
                 session, node_ids, current - HOST_OOM_KILL_WINDOW
             )
+            windows_by_node: dict[str, dict[str, EngineWindow]] = {}
+            for (window_node, run_id), window in engine_windows_in_session(
+                session, node_ids, current - ENGINE_STALL_WINDOW
+            ).items():
+                windows_by_node.setdefault(window_node, {})[run_id] = window
             installation_rows = self._installation_rows(session, node_ids)
             run_rows = self._run_rows(session, node_ids)
             mapping_ids = {row[2].id for row in (*installation_rows, *run_rows)}
@@ -249,6 +257,7 @@ class FleetProjection:
                     telemetry_unreadable=node_id in unreadable_telemetry,
                     recent_telemetry=recent_telemetry.get(node_id, ()),
                     oom_kills=oom_kills.get(node_id, 0),
+                    engine_windows=windows_by_node.get(node_id, {}),
                     installed=installed.get(node_id, ()),
                     loaded=loaded.get(node_id, ()),
                     reservations=reservations.get(node_id, {}),

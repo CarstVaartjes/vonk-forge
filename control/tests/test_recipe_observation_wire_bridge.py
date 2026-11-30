@@ -1745,12 +1745,14 @@ def test_a_failing_readiness_probe_fails_the_rank_only_after_its_grace_period(
     assert observe(2 * grace + 2, ready=False) == "failed"
 
 
-def test_a_live_singleton_whose_requests_stall_is_stopped_then_started_once(
+def test_a_live_singleton_whose_requests_stall_fails_and_queues_one_recovery_stop(
     tmp_path: Path,
     recipe_observation_wire_probe: Path,
     postgres_engine,
 ) -> None:
-    """F-1: /health answers 200, requests hang. One Stop, then the next generation."""
+    """F-1: /health answers 200, requests hang: the rank fails, stays failed on
+    the withdrawn route, and recovery queues exactly one Stop of the next
+    generation. The latch clearing on that generation is test_rank_liveness."""
 
     (
         now,

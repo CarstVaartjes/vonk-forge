@@ -175,6 +175,7 @@ enum Field {
 struct Format {
     format: EngineFormat,
     prefix: &'static str,
+    /// `(name, field)`; a name may feed several fields.
     names: &'static [(&'static str, Field)],
     /// Families whose series feed a field by one label's value:
     /// `(name, label, value, field)`.
@@ -251,8 +252,10 @@ const VLLM: Format = Format {
 /// `SGLang` (v0.5.22 `observability/metrics_collector.py`). Its own
 /// `prompt_tokens_total` and `generation_tokens_total` count a request when it
 /// finishes; `realtime_tokens_total` counts every prefill batch and decode
-/// step by `mode`, so the token fields read that (absent before v0.5.8). Its
-/// `token_usage` is rounded to two decimals, so it is a coarse KV ratio.
+/// step by `mode`, so the token fields read that (absent before v0.5.8). Prompt
+/// tokens include cached ones, as the reading's `prompt_tokens` does
+/// everywhere: `prefill_compute` plus `prefill_cache`. Its `token_usage` is
+/// rounded to two decimals, so it is a coarse KV ratio.
 const SGLANG: Format = Format {
     format: EngineFormat::Sglang,
     prefix: "sglang:",
@@ -282,6 +285,12 @@ const SGLANG: Format = Format {
             "realtime_tokens_total",
             "mode",
             "prefill_cache",
+            Field::PromptTokens,
+        ),
+        (
+            "realtime_tokens_total",
+            "mode",
+            "prefill_cache",
             Field::CachedPromptTokens,
         ),
         (
@@ -293,14 +302,17 @@ const SGLANG: Format = Format {
     ],
 };
 
-/// llama.cpp server (`tools/server/server-task.cpp`, `--metrics`). Its token
-/// counters move when a slot finishes or a prompt batch is flushed; only
-/// `n_decode_total` moves on every step, and no reading field carries it.
+/// llama.cpp server (`tools/server/server-task.cpp`, `--metrics`). Its
+/// `prompt_tokens_total` excludes cached tokens, so `prompt_tokens` adds
+/// `prompt_tokens_cached_total`. Its token counters move when a slot finishes
+/// or a prompt batch is flushed; only `n_decode_total` moves on every step, and
+/// no reading field carries it.
 const LLAMA_CPP: Format = Format {
     format: EngineFormat::LlamaCpp,
     prefix: "llamacpp:",
     names: &[
         ("prompt_tokens_total", Field::PromptTokens),
+        ("prompt_tokens_cached_total", Field::PromptTokens),
         ("prompt_tokens_cached_total", Field::CachedPromptTokens),
         ("tokens_predicted_total", Field::GenerationTokens),
         ("spec_decode_num_draft_tokens_total", Field::DraftTokens),
@@ -310,7 +322,6 @@ const LLAMA_CPP: Format = Format {
         ),
         ("requests_processing", Field::Running),
         ("requests_deferred", Field::Waiting),
-        ("kv_cache_usage_ratio", Field::KvRatio),
     ],
     by_label: &[],
 };
@@ -351,13 +362,12 @@ pub fn parse_engine(body: &str, run_id: Uuid) -> Option<EngineReading> {
         let Some(name) = name.strip_prefix(format.prefix) else {
             continue;
         };
-        if let Some((_, field)) = format.names.iter().find(|(known, _)| *known == name) {
+        for (_, field) in format.names.iter().filter(|(known, _)| *known == name) {
             add(&mut reading, *field, value);
-        } else if let Some((_, _, _, field)) =
-            format.by_label.iter().find(|(known, label, wanted, _)| {
-                *known == name && label_value(labels, label) == Some(*wanted)
-            })
-        {
+        }
+        for (_, _, _, field) in format.by_label.iter().filter(|(known, label, wanted, _)| {
+            *known == name && label_value(labels, label) == Some(*wanted)
+        }) {
             add(&mut reading, *field, value);
         }
     }

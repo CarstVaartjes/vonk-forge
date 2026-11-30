@@ -205,20 +205,29 @@ ENGINE_PROGRESS_FIELDS = (
 )
 
 
-def engine_window_in_session(
-    session: Session, node_id: str, run_id: str, since: datetime
-) -> EngineWindow | None:
-    """The run's engine readings from ``node_id`` received at or after ``since``.
+def engine_windows_in_session(
+    session: Session,
+    node_ids: Sequence[str],
+    since: datetime,
+    run_ids: Sequence[str] | None = None,
+) -> dict[tuple[str, str], EngineWindow]:
+    """Per ``(node_id, run_id)``, the engine readings received at or after ``since``.
 
-    By receive time, the Controller's clock; ``observed_at`` only bounds the
-    scan (a sample is accepted within ``TELEMETRY_ACCEPTANCE_WINDOW`` of its
-    observation, so the bound loses nothing). None without readings, or when
-    they span more than one format.
+    One grouped query; ``run_ids`` narrows it to those runs. By receive time,
+    the Controller's clock; ``observed_at`` only bounds the scan (a sample is
+    accepted within ``TELEMETRY_ACCEPTANCE_WINDOW`` of its observation, so the
+    bound loses nothing). A run whose readings span more than one format has
+    no window.
     """
 
+    identities = tuple(dict.fromkeys(node_ids))
+    if not identities or (run_ids is not None and not run_ids):
+        return {}
     pending = NodeEngineSample.requests_running + NodeEngineSample.requests_waiting
-    rows = session.execute(
+    query = (
         select(
+            NodeTelemetrySample.node_id,
+            NodeEngineSample.run_id,
             NodeEngineSample.format,
             func.min(NodeTelemetrySample.received_at),
             func.max(NodeTelemetrySample.received_at),
@@ -233,32 +242,44 @@ def engine_window_in_session(
         )
         .join(NodeEngineSample, NodeEngineSample.sample_id == NodeTelemetrySample.id)
         .where(
-            NodeTelemetrySample.node_id == node_id,
-            NodeEngineSample.run_id == run_id,
+            NodeTelemetrySample.node_id.in_(identities),
             NodeTelemetrySample.received_at >= since,
             NodeTelemetrySample.observed_at >= since - TELEMETRY_ACCEPTANCE_WINDOW,
         )
-        .group_by(NodeEngineSample.format)
-    ).all()
-    if len(rows) != 1:
-        return None
-    row: tuple[Any, ...] = tuple(rows[0])
-    ranges = row[6:]
-    return EngineWindow(
-        format=row[0],
-        oldest_received_at=_stored_utc(row[1]),
-        newest_received_at=_stored_utc(row[2]),
-        readings=row[3],
-        pending_readings=row[4],
-        pending_min=0 if row[5] is None else int(row[5]),
-        progress_ranges={
-            field.key: (low, high)
-            for field, low, high in zip(
-                ENGINE_PROGRESS_FIELDS, ranges[0::2], ranges[1::2], strict=True
-            )
-            if low is not None
-        },
+        .group_by(
+            NodeTelemetrySample.node_id,
+            NodeEngineSample.run_id,
+            NodeEngineSample.format,
+        )
     )
+    if run_ids is not None:
+        query = query.where(NodeEngineSample.run_id.in_(tuple(run_ids)))
+    windows: dict[tuple[str, str], EngineWindow] = {}
+    mixed: set[tuple[str, str]] = set()
+    for result in session.execute(query).all():
+        row: tuple[Any, ...] = tuple(result)
+        key = (row[0], row[1])
+        if key in windows:
+            mixed.add(key)
+        ranges = row[8:]
+        windows[key] = EngineWindow(
+            format=row[2],
+            oldest_received_at=_stored_utc(row[3]),
+            newest_received_at=_stored_utc(row[4]),
+            readings=row[5],
+            pending_readings=row[6],
+            pending_min=0 if row[7] is None else int(row[7]),
+            progress_ranges={
+                field.key: (low, high)
+                for field, low, high in zip(
+                    ENGINE_PROGRESS_FIELDS, ranges[0::2], ranges[1::2], strict=True
+                )
+                if low is not None
+            },
+        )
+    for key in mixed:
+        del windows[key]
+    return windows
 
 
 class TelemetryRepository:

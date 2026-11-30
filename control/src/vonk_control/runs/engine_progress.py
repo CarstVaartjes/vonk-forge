@@ -11,9 +11,12 @@ The test is a change test, never a threshold: the KV ratio of a short request
 is a fraction of a percent. A run is not progressing only when all of these hold:
 
 - Step signal: the readings carry a field that, in this engine format, moves on
-  every engine step, including the chunks of a long prefill
-  (``STEP_FIELDS``). A format or engine version without one is never judged:
-  a 1M-token prefill is legitimate work, not a hang.
+  every engine step, including each chunk of a long prefill (``STEP_FIELDS``).
+  A 1M-token prefill is legitimate work: it is judged a stall only if a single
+  engine step (one prefill chunk or one decode step) takes longer than about
+  105 s (the window less the coverage slack). A format or engine version
+  without a step field gets no verdict; it gets the 15-minute advice
+  (``unjudged_not_progressing``) instead, which never restarts anything.
 - Coverage: the readings reach both ends of the window, within
   ``REQUEST_STALL_COVERAGE_SLACK``, so a run that only just started reporting,
   or whose readings stopped, is never judged. The monitor reads every 2 s.
@@ -39,6 +42,10 @@ from vonk_control.telemetry.samples import EngineWindow
 #: (owner 2026-11-30).
 REQUEST_STALL_WINDOW = timedelta(minutes=2)
 REQUEST_STALL_COVERAGE_SLACK = timedelta(seconds=15)
+#: The advice for a format without a step field: longer than any healthy
+#: no-progress stretch we know of, since a long prefill reads flat there.
+ENGINE_STALL_WINDOW = timedelta(minutes=15)
+ENGINE_STALL_COVERAGE_SLACK = timedelta(seconds=60)
 
 #: Per format, the fields that move on every engine step; the window is judged
 #: only when it carries one of them. From each engine's source:
@@ -66,18 +73,44 @@ STEP_FIELDS: Mapping[str, frozenset[str]] = {
 }
 
 
-def requests_not_progressing(window: EngineWindow | None, now: datetime) -> bool:
-    """True when ``window`` (readings since ``now - REQUEST_STALL_WINDOW``) shows a stall."""
+def has_step_field(window: EngineWindow) -> bool:
+    """The readings carry a field that moves on every step of this format."""
 
-    if window is None:
-        return False
-    since = now - REQUEST_STALL_WINDOW
+    return not STEP_FIELDS.get(window.format, frozenset()).isdisjoint(
+        window.progress_ranges
+    )
+
+
+def _flat_while_pending(
+    window: EngineWindow, now: datetime, span: timedelta, slack: timedelta
+) -> bool:
     ranges = window.progress_ranges
     return (
-        not STEP_FIELDS.get(window.format, frozenset()).isdisjoint(ranges)
-        and window.oldest_received_at <= since + REQUEST_STALL_COVERAGE_SLACK
-        and window.newest_received_at >= now - REQUEST_STALL_COVERAGE_SLACK
+        bool(ranges)
+        and window.oldest_received_at <= now - span + slack
+        and window.newest_received_at >= now - slack
         and window.pending_readings == window.readings
         and window.pending_min >= 1
         and all(low == high for low, high in ranges.values())
+    )
+
+
+def requests_not_progressing(window: EngineWindow | None, now: datetime) -> bool:
+    """True when ``window`` (readings since ``now - REQUEST_STALL_WINDOW``) shows a stall."""
+
+    return (
+        window is not None
+        and has_step_field(window)
+        and _flat_while_pending(
+            window, now, REQUEST_STALL_WINDOW, REQUEST_STALL_COVERAGE_SLACK
+        )
+    )
+
+
+def unjudged_not_progressing(window: EngineWindow, now: datetime) -> bool:
+    """The advice for a run whose format has no step field: requests pending
+    and nothing moved over ``ENGINE_STALL_WINDOW`` (readings since then)."""
+
+    return not has_step_field(window) and _flat_while_pending(
+        window, now, ENGINE_STALL_WINDOW, ENGINE_STALL_COVERAGE_SLACK
     )

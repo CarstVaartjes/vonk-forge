@@ -92,7 +92,7 @@ from vonk_control.source_bundles import SourceBundleError
 from vonk_control.spark_store_retention import store_retention_request
 from vonk_control.telemetry.samples import (
     TelemetryRepository,
-    engine_window_in_session,
+    engine_windows_in_session,
 )
 from vonk_control.waits.persisted import schedule_wait
 
@@ -365,6 +365,19 @@ def install_observations_routes(
                         session, identity.node_id, observed_at, included
                     )
                 )
+                # One grouped read of this page's engine readings.
+                engine_windows = engine_windows_in_session(
+                    session,
+                    [identity.node_id],
+                    now - REQUEST_STALL_WINDOW,
+                    run_ids=sorted(
+                        node.run_id
+                        for node in assigned
+                        if (evidence := by_run.get(node.run_id)) is not None
+                        and evidence.process_running
+                        and evidence.endpoint_ready is True
+                    ),
+                )
                 for node in assigned:
                     evidence = by_run.get(node.run_id)
                     if evidence is None or node.run_id not in included:
@@ -444,12 +457,7 @@ def install_observations_routes(
                             and evidence.process_running
                             and evidence.endpoint_ready is True
                             and requests_not_progressing(
-                                engine_window_in_session(
-                                    session,
-                                    identity.node_id,
-                                    run.id,
-                                    now - REQUEST_STALL_WINDOW,
-                                ),
+                                engine_windows.get((identity.node_id, run.id)),
                                 now,
                             )
                         ),

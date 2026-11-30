@@ -1,4 +1,4 @@
-"""One observation's verdict on a running rank: probe grace, request stall latch."""
+"""One observation's verdict on a running rank: the request stall latch."""
 
 from __future__ import annotations
 
@@ -60,19 +60,6 @@ def test_an_exit_after_a_stall_is_an_absence_and_keeps_the_cause() -> None:
     assert verdict.liveness is RankLiveness.EXITED
     assert verdict.state is RunState.FAILED
     assert verdict.requests_stalled_generation == 3
-
-
-def test_a_failing_probe_fails_the_rank_only_after_its_grace() -> None:
-    early = _observe(endpoint_ready=False, unready_since=NOW - GRACE / 2)
-    late = _observe(endpoint_ready=False, unready_since=NOW - GRACE)
-
-    assert (early.liveness, early.state) == (
-        RankLiveness.PROBE_FAILING,
-        RunState.RUNNING,
-    )
-    assert (late.liveness, late.state) == (RankLiveness.PROBE_FAILED, RunState.FAILED)
-    assert late.unready_since == NOW - GRACE
-    assert _observe(endpoint_ready=True, unready_since=NOW).unready_since is None
 
 
 def test_the_stall_names_the_cause_until_the_ranks_run_again() -> None:

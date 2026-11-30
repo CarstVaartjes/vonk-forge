@@ -122,10 +122,13 @@ the run degraded with `rank.requests-not-progressing` until the restarted run
 serves again.
 
 - The verdict is request-led. An idle run is never judged, nothing sends
-  synthetic traffic, and the gateway sets no request timeout: a long prefill is
-  legitimate work.
+  synthetic traffic, and the gateway sets no request timeout. A long prefill is
+  legitimate work and reads as progress chunk by chunk; the bound is that a
+  single engine step (one prefill chunk or one decode step) must finish within
+  about 105 s.
 - An engine format without a per-step field gives no verdict (fail-open):
-  TensorFold, gr8, llama.cpp and SGLang before v0.5.8.
+  TensorFold, gr8, llama.cpp and SGLang before v0.5.8. Those runs get the
+  15-minute node warning `run.not-progressing` instead, which restarts nothing.
 - The rank stays failed for the run generation the stall was seen in, even
   when the withdrawn route drains and the readings go quiet. The recovery
   coordinator then stops and re-starts the run, as for a lost rank: a
