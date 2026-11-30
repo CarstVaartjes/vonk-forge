@@ -185,7 +185,10 @@ Sparks into one line with a count (`(x2)`; they may be different revisions,
 `--wide` tells them apart), shows the first ten, and ends with
 `+K more; vonkctl fleet --wide lists every installation`. `--wide` lists every
 installation with its id. A run's route reads in plain words (`taking requests`,
-`not taking requests`); `--json` is unchanged.
+`not taking requests`); `--json` is unchanged. A degraded run names its reason
+on an `Attention:` line; `rank.requests-not-progressing` means its endpoint had
+requests pending with no engine progress for two minutes and the platform is
+restarting it ([request stall](../operations/workload-recovery.md#request-stall)).
 
 ```bash
 vonkctl fleet

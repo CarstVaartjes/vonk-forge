@@ -97,3 +97,6 @@ class RunDegradedReason(WireEnum):
     RANK_NOT_RUNNING = "rank-not-running"
     RANK_STALE = "rank-stale"
     ROUTE_NOT_PUBLISHED = "route-not-published"
+    #: The endpoint owner had requests pending and its engine made no progress
+    #: for two minutes; the rank was failed and the run is restarted.
+    REQUESTS_NOT_PROGRESSING = "rank.requests-not-progressing"

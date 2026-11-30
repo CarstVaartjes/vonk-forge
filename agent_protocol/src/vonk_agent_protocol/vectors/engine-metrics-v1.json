@@ -49,6 +49,46 @@
         "prefill_seconds_sum": 3.0,
         "decode_seconds_sum": 4.5
       }
+    },
+    {
+      "name": "sglang",
+      "source": "source-derived: names verbatim from https://github.com/sgl-project/sglang/blob/v0.5.22/python/sglang/srt/observability/metrics_collector.py (tag v0.5.22); values invented. The finished-request totals (prompt_tokens_total, generation_tokens_total, cached_tokens_total) are present and not read. Swap for a real capture when an SGLang workload first serves.",
+      "run_id": "44444444-4444-4444-8444-444444444444",
+      "metrics": "sglang:num_running_reqs{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"} 2.0\nsglang:num_queue_reqs{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"} 1.0\nsglang:token_usage{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"} 0.25\nsglang:realtime_tokens_total{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\",mode=\"prefill_compute\"} 6000.0\nsglang:realtime_tokens_total{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\",mode=\"prefill_cache\"} 4000.0\nsglang:realtime_tokens_total{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\",mode=\"decode\"} 500.0\nsglang:prompt_tokens_total{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"} 9000.0\nsglang:generation_tokens_total{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"} 400.0\nsglang:cached_tokens_total{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"} 3000.0\nsglang:num_retracted_requests_total{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"} 2.0\nsglang:time_to_first_token_seconds_bucket{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\",is_streaming=\"true\",le=\"1.0\"} 4.0\nsglang:time_to_first_token_seconds_sum{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\",is_streaming=\"true\"} 12.5\nsglang:time_to_first_token_seconds_count{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\",is_streaming=\"true\"} 5.0\nsglang:inter_token_latency_seconds_sum{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"} 1.0\nsglang:request_time_per_output_token_seconds_sum{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\",is_streaming=\"true\"} 2.0\nsglang:request_time_per_output_token_seconds_count{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\",is_streaming=\"true\"} 5.0\nsglang:e2e_request_latency_seconds_sum{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\",is_streaming=\"true\"} 40.0\nsglang:e2e_request_latency_seconds_count{engine_type=\"unified\",model_name=\"m\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\",is_streaming=\"true\"} 5.0\n",
+      "expected": {
+        "run_id": "44444444-4444-4444-8444-444444444444",
+        "format": "sglang",
+        "prompt_tokens": 6000,
+        "generation_tokens": 500,
+        "cached_prompt_tokens": 4000,
+        "preemptions": 2,
+        "requests_running": 2,
+        "requests_waiting": 1,
+        "kv_cache_usage_ratio": 0.25,
+        "ttft_seconds_sum": 12.5,
+        "ttft_seconds_count": 5,
+        "time_per_output_token_seconds_sum": 2.0,
+        "time_per_output_token_seconds_count": 5,
+        "e2e_seconds_sum": 40.0,
+        "e2e_seconds_count": 5
+      }
+    },
+    {
+      "name": "llama-cpp",
+      "source": "source-derived: names verbatim from https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-task.cpp (server_task_result_metrics::to_metrics, read 2026-11-30); values invented. Swap for a real capture when a llama.cpp workload first serves.",
+      "run_id": "66666666-6666-4666-8666-666666666666",
+      "metrics": "# HELP llamacpp:prompt_tokens_total Number of prompt tokens processed, excluding cached tokens\n# TYPE llamacpp:prompt_tokens_total counter\nllamacpp:prompt_tokens_total 10000\nllamacpp:prompt_tokens_cached_total 4000\nllamacpp:prompt_seconds_total 8.5\nllamacpp:tokens_predicted_total 500\nllamacpp:tokens_predicted_seconds_total 20\nllamacpp:n_decode_total 700\nllamacpp:n_tokens_max 4096\nllamacpp:spec_decode_num_draft_tokens_total 300\nllamacpp:spec_decode_num_accepted_tokens_total 180\nllamacpp:spec_decode_num_drafts_total 100\nllamacpp:prompt_tokens_seconds 1200.5\nllamacpp:predicted_tokens_seconds 25\nllamacpp:requests_processing 1\nllamacpp:requests_deferred 2\nllamacpp:n_busy_slots_per_decode 1\n",
+      "expected": {
+        "run_id": "66666666-6666-4666-8666-666666666666",
+        "format": "llama-cpp",
+        "prompt_tokens": 10000,
+        "generation_tokens": 500,
+        "cached_prompt_tokens": 4000,
+        "spec_decode_draft_tokens": 300,
+        "spec_decode_accepted_tokens": 180,
+        "requests_running": 1,
+        "requests_waiting": 2
+      }
     }
   ]
 }

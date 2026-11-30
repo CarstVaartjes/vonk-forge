@@ -66,9 +66,10 @@ the `vonk_engine_*` series the agents report: `decode_throughput` and
 `requests_waiting`, `kv_cache_usage`, `prefix_cache_hit_rate` (cached over
 prompt tokens in the window, not lifetime), `spec_decode_acceptance` and
 `preemption_rate`. Ratios divide rates summed by alias, so a quiet window is
-`None` ("No requests"), never 0. Only engines with verified metric names report
-today (TensorFold and vLLM, including gr8); the others show Not reported and keep their gateway
-estimates. The platform switches the engine metrics endpoint on for every
+`None` ("No requests"), never 0. TensorFold, vLLM (including gr8), SGLang and
+llama.cpp report; names for the last two come from each engine's source until a
+real capture replaces the vector. Another engine shows Not reported and keeps
+its gateway estimates. The platform switches the engine metrics endpoint on for every
 recipe where the engine has it off by default: `LLAMA_ARG_ENDPOINT_METRICS=1`
 for llama.cpp (telemetry environment, platform-owned like `DO_NOT_TRACK`) and
 `--enable-metrics` for SGLang (added to the compiled argv once, skipped when the

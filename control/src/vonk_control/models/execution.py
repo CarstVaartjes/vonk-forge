@@ -353,6 +353,10 @@ class RunNode(Base):
     observation_unready_since: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )
+    #: The run generation in which the endpoint owner had requests pending and
+    #: its engine made no progress; it keeps the rank failed until a newer
+    #: generation serves (``runs.rank_liveness``).
+    requests_stalled_generation: Mapped[int | None] = mapped_column(BigInteger)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )

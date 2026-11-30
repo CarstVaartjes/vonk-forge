@@ -29,7 +29,7 @@ from vonk_control.distributed_recovery.common import (
     _aware,
     _encode_phases,
     _parent,
-    _proves_fresh_absence,
+    _proves_singleton_restart,
     _RecoveryDependencyPending,
     _RecoveryJobQueue,
     _RecoveryRoutes,
@@ -250,12 +250,12 @@ class DistributedRecoveryCoordinator:
                     run.recovery_attempts = 0
                     worked = True
                     continue
-                if singleton and not _proves_fresh_absence(run, run_nodes[0], now):
+                if singleton and not _proves_singleton_restart(run, run_nodes[0], now):
                     worked = (
                         _schedule_recovery_wait(
                             run,
                             "singleton recovery waits for a fresh exact "
-                            "absence observation",
+                            "absence or request-stall observation",
                             now,
                         )
                         or worked

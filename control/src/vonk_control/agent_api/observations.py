@@ -20,7 +20,10 @@ from vonk_agent_protocol.http_failure import TransientReason
 from vonk_agent_protocol.inventory import InventoryRequest, InventoryVerdict
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.outcome import SecurityRefusalError, UnknownOutcomeError
-from vonk_agent_protocol.reason_codes.evidence import AgentEvidenceCode
+from vonk_agent_protocol.reason_codes.evidence import (
+    AgentEvidenceCode,
+    RunDegradedReason,
+)
 from vonk_agent_protocol.recipe_observations import RecipeRunObservationsWire
 from vonk_agent_protocol.state_machines import RouteState, RunState
 from vonk_agent_protocol.telemetry import TelemetryRequest
@@ -80,9 +83,17 @@ from vonk_control.recipe_operations.observation_helpers import (
     prepare_exact_recipe_run_observation_nodes,
 )
 from vonk_control.run_switch_operations.evidence_waits import wake_evidence_waits
+from vonk_control.runs.engine_progress import (
+    REQUEST_STALL_WINDOW,
+    requests_not_progressing,
+)
+from vonk_control.runs.rank_liveness import RankLiveness, observe_rank
 from vonk_control.source_bundles import SourceBundleError
 from vonk_control.spark_store_retention import store_retention_request
-from vonk_control.telemetry.samples import TelemetryRepository
+from vonk_control.telemetry.samples import (
+    TelemetryRepository,
+    engine_window_in_session,
+)
 from vonk_control.waits.persisted import schedule_wait
 
 
@@ -411,67 +422,87 @@ def install_observations_routes(
                         mapping is not None
                         and mapping.endpoint_owner_node_id == identity.node_id
                     )
-                    if initial_observation_late:
-                        # Late first evidence cannot make the run routable, but
-                        # its process result remains valid evidence for
-                        # Controller-owned recovery.
-                        node.state = RunState.FAILED
-                    else:
-                        # Failure is an observation, not a latch: fresh live
-                        # evidence can recover a rank still owned by this run.
-                        # A running process whose own health probe fails is
-                        # failed only once that has lasted the grace period;
-                        # one missed probe never takes a workload down.
-                        unready = (
+                    # Late first evidence cannot make the run routable, but
+                    # its process result remains valid evidence for
+                    # Controller-owned recovery. One missed probe never takes
+                    # a workload down; a request stall fails it at once.
+                    verdict = observe_rank(
+                        run_generation=run.run_generation,
+                        owner=owner,
+                        process_running=evidence.process_running,
+                        endpoint_ready=evidence.endpoint_ready,
+                        observed_at=observed_at,
+                        initial_observation_late=initial_observation_late,
+                        unready_since=(
+                            None
+                            if node.observation_unready_since is None
+                            else _now(node.observation_unready_since).astimezone(UTC)
+                        ),
+                        requests_stalled_generation=node.requests_stalled_generation,
+                        requests_stalled=(
                             owner
                             and evidence.process_running
-                            and evidence.endpoint_ready is not True
-                        )
-                        since = (
-                            _now(node.observation_unready_since).astimezone(UTC)
-                            if unready and node.observation_unready_since is not None
-                            else observed_at
-                        )
-                        node.state = (
-                            RunState.RUNNING
-                            if evidence.process_running
-                            and (
-                                not unready or observed_at - since < RANK_UNREADY_GRACE
-                            )
-                            else RunState.FAILED
-                        )
-                        if unready and node.state == RunState.FAILED:
-                            log_event(
-                                _LOGGER,
-                                "recipe.rank.unhealthy",
-                                service="control-api",
-                                run_id=run.id,
-                                node_id=identity.node_id,
-                                reason="endpoint readiness probe failing",
-                                unready_seconds=int(
-                                    (observed_at - since).total_seconds()
+                            and evidence.endpoint_ready is True
+                            and requests_not_progressing(
+                                engine_window_in_session(
+                                    session,
+                                    identity.node_id,
+                                    run.id,
+                                    now - REQUEST_STALL_WINDOW,
                                 ),
+                                now,
                             )
-                        elif not evidence.process_running:
-                            log_event(
-                                _LOGGER,
-                                "recipe.rank.unhealthy",
-                                service="control-api",
-                                run_id=run.id,
-                                node_id=identity.node_id,
-                                reason=(
-                                    "workload.host_memory_exhausted: ran out of memory on hardware"
-                                    if evidence.failure_diagnostics
-                                    and evidence.failure_diagnostics.host_memory_exhausted
-                                    else "workload process is not running"
-                                ),
-                            )
-                    node.observation_unready_since = (
-                        (node.observation_unready_since or observed_at)
-                        if owner
-                        and evidence.process_running
-                        and evidence.endpoint_ready is not True
-                        else None
+                        ),
+                        unready_grace=RANK_UNREADY_GRACE,
+                    )
+                    if (
+                        verdict.liveness is RankLiveness.REQUESTS_NOT_PROGRESSING
+                        and node.requests_stalled_generation != run.run_generation
+                    ):
+                        log_event(
+                            _LOGGER,
+                            "recipe.rank.unhealthy",
+                            service="control-api",
+                            run_id=run.id,
+                            node_id=identity.node_id,
+                            reason=RunDegradedReason.REQUESTS_NOT_PROGRESSING.value,
+                            stall_seconds=int(REQUEST_STALL_WINDOW.total_seconds()),
+                        )
+                    elif verdict.liveness is RankLiveness.PROBE_FAILED:
+                        log_event(
+                            _LOGGER,
+                            "recipe.rank.unhealthy",
+                            service="control-api",
+                            run_id=run.id,
+                            node_id=identity.node_id,
+                            reason="endpoint readiness probe failing",
+                            unready_seconds=int(
+                                (
+                                    observed_at - (verdict.unready_since or observed_at)
+                                ).total_seconds()
+                            ),
+                        )
+                    elif (
+                        verdict.liveness is RankLiveness.EXITED
+                        and not initial_observation_late
+                    ):
+                        log_event(
+                            _LOGGER,
+                            "recipe.rank.unhealthy",
+                            service="control-api",
+                            run_id=run.id,
+                            node_id=identity.node_id,
+                            reason=(
+                                "workload.host_memory_exhausted: ran out of memory on hardware"
+                                if evidence.failure_diagnostics
+                                and evidence.failure_diagnostics.host_memory_exhausted
+                                else "workload process is not running"
+                            ),
+                        )
+                    node.state = verdict.state
+                    node.observation_unready_since = verdict.unready_since
+                    node.requests_stalled_generation = (
+                        verdict.requests_stalled_generation
                     )
                     # The guard stops every managed container on a Spark: a rank
                     # that was serving is a co-tenant of the run that exhausted

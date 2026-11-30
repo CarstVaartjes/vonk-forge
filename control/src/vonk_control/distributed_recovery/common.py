@@ -342,10 +342,44 @@ def enforce_recovery_deadline(
 def _proves_fresh_absence(run: RecipeRun, node: RunNode, now: datetime) -> bool:
     """Require a current-generation observation that reports no process."""
 
+    return (
+        node.observation_process_running is False
+        and node.observation_endpoint_ready is False
+        and _fresh_singleton_failure(run, node, now)
+    )
+
+
+def _proves_request_stall(run: RecipeRun, node: RunNode, now: datetime) -> bool:
+    """Require a current-generation observation of a live process whose
+    requests stalled in this generation (``runs.rank_liveness``)."""
+
+    return (
+        node.observation_process_running is True
+        and node.requests_stalled_generation == run.run_generation
+        and _fresh_singleton_failure(run, node, now)
+    )
+
+
+def _proves_singleton_restart(run: RecipeRun, node: RunNode, now: datetime) -> bool:
+    """The evidence that lets recovery Stop and re-Start a singleton.
+
+    An absent process, or a live one whose endpoint stalled with requests
+    pending: the recovery Stop ends a live process before the re-Start. A live
+    process whose readiness probe fails is not restarted here; it waits for an
+    absence, or for a request stall once its endpoint serves requests again.
+    """
+
+    return _proves_fresh_absence(run, node, now) or _proves_request_stall(
+        run, node, now
+    )
+
+
+def _fresh_singleton_failure(run: RecipeRun, node: RunNode, now: datetime) -> bool:
+    """A failed singleton rank with a fresh observation of the current plan."""
+
     if (
         node.state != RunState.FAILED
         or node.observed_run_generation != run.run_generation
-        or node.observation_process_running is not False
         or node.observation_observed_at is None
     ):
         return False
@@ -364,8 +398,6 @@ def _proves_fresh_absence(run: RecipeRun, node: RunNode, now: datetime) -> bool:
         or run_nodes[0].role != "entrypoint"
         or run_nodes[0].endpoint_owner is not True
     ):
-        return False
-    if node.observation_endpoint_ready is not False:
         return False
     observed_at = _aware(node.observation_observed_at)
     age = _aware(now) - observed_at

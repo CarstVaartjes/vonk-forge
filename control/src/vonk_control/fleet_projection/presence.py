@@ -241,6 +241,9 @@ def _loaded_presence(
                     route_state=run.route_state,
                     rank_states=(node.state for node in nodes),
                     ranks_fresh=all(freshness[node.id][1] for node in nodes),
+                    requests_stalled=any(
+                        node.requests_stalled_generation is not None for node in nodes
+                    ),
                 )
                 if (
                     reason == RunDegradedReason.ROUTE_NOT_PUBLISHED

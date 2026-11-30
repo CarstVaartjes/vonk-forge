@@ -31,7 +31,7 @@ from vonk_control.distributed_recovery.common import (
     _decode_phases,
     _encode_phases,
     _parent,
-    _proves_fresh_absence,
+    _proves_singleton_restart,
     _RecoveryAuthority,
     _RecoveryDependencyPending,
     _unproven,
@@ -69,9 +69,10 @@ def _singleton_recovery_authority(
     next_run_generation: int,
     start_timeout_seconds: int,
 ) -> _RecoveryAuthority | Residue | None:
-    """Rebuild one exact accepted persistent Start after observed absence."""
+    """Rebuild one exact accepted persistent Start after observed absence or a
+    request stall (the recovery Stop ends a live process first)."""
 
-    if not _proves_fresh_absence(run, run_node, now):
+    if not _proves_singleton_restart(run, run_node, now):
         return None
     installation = session.get(RecipeInstallation, run.installation_id)
     resolved = (

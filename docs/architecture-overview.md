@@ -366,7 +366,11 @@ maintenance pass also converges the bundle on it. A Stop's withdrawal is
 shown with the run ("route withdrawn for a Stop that is not dispatched yet"); if
 no Stop follows within five minutes the Controller restores the route itself,
 and a recovery's withdrawal is restored by the rank-health rule once the ranks
-are healthy. The coordination scanner
+are healthy. Rank health comes from one transition (`runs/rank_liveness.py`)
+applied to every run observation: a process that exited, a readiness probe that
+failed for two minutes, or a request stall (requests pending and the engine's
+own per-step metrics flat for two minutes, latched for its run generation; see
+[workload recovery](operations/workload-recovery.md#request-stall)). The coordination scanner
 refuses a route publication reachable from a transaction.
 
 ```mermaid
