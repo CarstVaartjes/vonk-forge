@@ -10,6 +10,7 @@ from vonk_forge_contracts.memory_admission import (
     PLATFORM_MEMORY_FLOOR_BYTES,
     evaluate_memory_admission,
 )
+from vonk_forge_contracts.qualification_status import PublishedRoleMemory
 
 from vonk_agent_protocol.lifecycle_vocabulary import ResourceBlockerCode
 from vonk_agent_protocol.reason_codes.resources import ResourcePlanningCode
@@ -21,6 +22,7 @@ from vonk_control.resource_planning.memory import (
     memory_requirement,
 )
 from vonk_control.resource_planning.preflight import plan_resource_preflight
+from vonk_control.resource_planning.role_memory import launch_role_memory
 from vonk_control.resource_planning.settings import (
     classify_preparation_effects,
     resolve_effective_settings,
@@ -825,3 +827,38 @@ def test_deepseek_deferral_uses_observed_host_not_recipe_reserve() -> None:
     assert plan.allowed
     (tried,) = _tried(plan)
     assert f"{left + 21_598_208} bytes" in tried
+
+
+def test_measured_and_observed_peaks_apply_only_to_a_roles_own_memory() -> None:
+    """Catches default-launch evidence applied to a choice with its own role
+    memory, or dropped from the default launch it describes.
+
+    The contracts' option-memory vector: the ``images`` choice replaces the
+    entrypoint's 80 MB block with 120 MB; ``text-only`` is the default.
+    """
+    recipe = RecipeDefinition.model_validate(
+        json.loads(
+            resources.files("vonk_forge_contracts")
+            .joinpath("examples", "recipe-option-memory.json")
+            .read_text()
+        )
+    )
+    measured = {
+        "entrypoint": PublishedRoleMemory(
+            role="entrypoint",
+            peak_bytes=90_000_000,
+            measured_peak_bytes=90_000_000,
+            exceeds_admission_maximum=False,
+        )
+    }
+    observed = {"entrypoint": 95_000_000}
+
+    def role(choices: dict[str, str]) -> tuple[int, object, int | None]:
+        memory = launch_role_memory(
+            recipe, choices, measured=measured, observed=observed
+        )["entrypoint"]
+        return memory.envelope.peak_bytes, memory.measured, memory.observed_peak_bytes
+
+    assert role({}) == (80_000_000, measured["entrypoint"], 95_000_000)
+    assert role({"vision": "text-only"}) == role({})
+    assert role({"vision": "images"}) == (120_000_000, None, None)

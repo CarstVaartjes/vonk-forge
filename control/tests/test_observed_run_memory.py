@@ -21,6 +21,7 @@ from vonk_agent_protocol.swap import GIB
 from vonk_agent_protocol.telemetry import TelemetrySample
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.catalog.entities import CatalogEntityService
+from vonk_control.catalog.revision_contract import read_shared_recipe
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import (
     InstallationNode,
@@ -36,6 +37,12 @@ from vonk_control.models.telemetry import (
     FleetStreamEvent,
     NodeTelemetrySample,
 )
+from vonk_control.run_switch_contract.requests import (
+    RunSwitchPreviewRequest,
+    SparkGroup,
+    SparkGroupNode,
+)
+from vonk_control.run_switch_operations.service import RunSwitchOperationService
 from vonk_control.runs.admission import RunAdmissionService
 from vonk_control.runs.observed_memory import observed_role_peaks
 from vonk_control.telemetry.samples import TelemetryRepository
@@ -608,3 +615,138 @@ def test_a_delivered_measurement_leaves_a_running_run_untouched(tmp_path) -> Non
     review = service.plan_run(installation, alias="another", now=now)
     assert review.nodes[0].required_memory_bytes == 280
     assert state() == before
+
+
+# The contracts' option-memory vector: its ``images`` choice replaces the
+# entrypoint's memory block, ``text-only`` (the default) runs on the role's own.
+_OWN_MEMORY = {"vision": "images"}
+_DEFAULT_LAUNCH = {"vision": "text-only"}
+
+
+def _option_world(tmp_path, choices):
+    """The role declares 225 bytes; the ``images`` choice declares 100."""
+
+    return setup(
+        tmp_path,
+        free_memory=_FREE,
+        example="recipe-option-memory.json",
+        option_choices=choices,
+        choice_peak_bytes=100,
+    )
+
+
+def _recipe_revision(sessions) -> CatalogDocumentRevision:
+    with sessions() as session:
+        return session.scalars(
+            select(CatalogDocumentRevision).where(
+                CatalogDocumentRevision.kind == "recipe"
+            )
+        ).one()
+
+
+@pytest.mark.parametrize(
+    ("choices", "demand", "second_allowed"),
+    [(_OWN_MEMORY, 100, True), (_DEFAULT_LAUNCH, 225, False)],
+)
+def test_a_choice_with_its_own_memory_runs_beside_another_workload(
+    tmp_path, choices, demand, second_allowed
+) -> None:
+    """Catches admission charging a choice the role's default envelope.
+
+    inkling's ``shared`` preset ("beside another model") inherited its 1M
+    default's peak, so it was never placed next to another model. With 300
+    bytes free and a 50-byte floor, two 100-byte runs share the Spark and two
+    225-byte ones do not; the running run holds its own choice's demand.
+    """
+    sessions, now, _node, installation = _option_world(tmp_path, choices)
+    service = RunAdmissionService(
+        sessions, inventory_max_age=300, memory_floor_bytes=_FLOOR
+    )
+    first = service.plan_run(installation, alias="a", now=now)
+    assert first.allowed
+    run_id = service.accept_run(first, actor="admin", now=now)
+    with sessions() as session:
+        held = session.scalars(
+            select(ResourceReservation.amount_bytes).where(
+                ResourceReservation.owner_id == run_id,
+                ResourceReservation.kind == "unified-memory",
+            )
+        ).all()
+        reserved = session.scalars(
+            select(RunNode.reserved_memory_bytes).where(RunNode.run_id == run_id)
+        ).all()
+    assert held == [demand]
+    assert reserved == [demand]
+
+    second = service.plan_run(installation, alias="b", now=now)
+    assert second.allowed is second_allowed
+    # Refused only for memory: the first run's claim leaves no room for it.
+    assert _codes(second) == (
+        set() if second_allowed else {ResourceBlockerCode.RESIDENT_USAGE_UNKNOWN}
+    )
+
+
+@pytest.mark.parametrize(
+    ("choices", "demand"), [(_OWN_MEMORY, 100), (_DEFAULT_LAUNCH, 280)]
+)
+def test_a_measured_peak_speaks_only_for_the_default_launch(
+    tmp_path, choices, demand
+) -> None:
+    """Catches the default launch's measurement overriding a choice's own peak.
+
+    The sweep measures the default launch only. Run admission and the
+    run/switch fit (profile loads) both admit the ``images`` choice on its own
+    100 bytes and the default on the measured 280.
+    """
+    sessions, now, node, installation = _option_world(tmp_path, choices)
+    admission = _publish_measured(sessions, installation, now, 280)
+    plan = admission.plan_run(installation, alias="qwen", now=now)
+    assert plan.nodes[0].required_memory_bytes == demand
+
+    switch = RunSwitchOperationService(
+        sessions, clock=lambda: now, memory_floor_bytes=_FLOOR
+    )
+    revision = _recipe_revision(sessions)
+    # The public preview: the request's choices reach the fit through the
+    # production wiring (resource_admission), not a private call.
+    fit = switch.preview(
+        RunSwitchPreviewRequest(
+            model_content_sha256=read_shared_recipe(revision)
+            .models[0]
+            .model.content_sha256,
+            recipe_revision_id=revision.id,
+            spark_group=SparkGroup(
+                nodes=[
+                    SparkGroupNode(
+                        node_id=node, rank=0, role="entrypoint", endpoint_owner=True
+                    )
+                ]
+            ),
+            alias="qwen-switch",
+            option_choices=choices,
+        ),
+        actor="admin",
+    ).fit
+    assert [item.memory_required_bytes for item in fit.nodes] == [demand]
+
+
+@pytest.mark.parametrize(
+    ("choices", "recorded"), [(_OWN_MEMORY, {}), (_DEFAULT_LAUNCH, {"entrypoint": 120})]
+)
+def test_only_a_default_launch_raises_the_contents_observed_peak(
+    tmp_path, choices, recorded
+) -> None:
+    """Catches a choice's own use raising the row every default launch reads.
+
+    The rank keeps what its run used either way; the content's row (keyed by
+    content and role) only ever rises, so one ``images`` run would otherwise
+    bound every later default launch by the choice's use.
+    """
+    sessions, now, node, installation = _option_world(tmp_path, choices)
+    _, observed = _serve(
+        sessions, now, node, installation, lowest_available=_FREE - 120
+    )
+    assert observed == 120
+    with sessions() as session:
+        digest = _recipe_revision(sessions).content_digest
+        assert observed_role_peaks(session, digest) == recorded

@@ -55,6 +55,7 @@ from vonk_control.recipe_operations.start_payloads import (
     RecipeStartPlacement,
     bind_compiled_execution_plan,
 )
+from vonk_control.resource_planning.role_memory import launch_role_memory
 from vonk_control.runtime.adapters import resolve_runtime_adapter
 from vonk_control.runtime.spec_contract import RuntimeSpec
 from vonk_control.runtime_image_preparation.contracts import (
@@ -989,17 +990,23 @@ def test_placement_rejects_unresolved_role_and_endpoint() -> None:
     recipe = RecipeDefinition.model_validate(
         canonical_example("recipe-source-build.json")
     )
+    role_memory = launch_role_memory(recipe, {})
     with pytest.raises(ExecutionPlanCompilationError):
         _placement(
             recipe,
             _typed(_spec()),
             _PlacementTarget(rank=0, role="missing"),
             1,
+            role_memory,
         )
 
     with pytest.raises(ExecutionPlanCompilationError):
         _placement(
-            recipe, _typed(_job_spec()), _PlacementTarget(rank=0, role="entrypoint"), 1
+            recipe,
+            _typed(_job_spec()),
+            _PlacementTarget(rank=0, role="entrypoint"),
+            1,
+            role_memory,
         )
 
 

@@ -44,6 +44,9 @@ from ..scans import (
     PREBUILT_KEY_READ,
     RANK_INSTALLED_COPY,
     RANK_INSTALLED_KIND,
+    ROLE_MEMORY_KIND,
+    ROLE_MEMORY_READ,
+    ROLE_MEMORY_READERS,
     START_BUDGET_VERDICTS,
     TABLE_LOCK_OWNERS,
     TITLE_IDENTITY,
@@ -782,6 +785,21 @@ def check_prebuilt_key(ctx: CheckContext) -> None:
             (number, PREBUILT_KEY_KIND)
             for number, text in enumerate(ctx.source.splitlines(), 1)
             if PREBUILT_KEY_READ.search(text)
+        )
+
+
+def check_role_memory(ctx: CheckContext) -> None:
+    if (
+        ctx.python
+        and not ctx.is_test
+        and "role-memory" in ctx.modes
+        and ctx.path.startswith("control/src/")
+        and not ctx.path.startswith(ROLE_MEMORY_READERS)
+    ):
+        ctx.hits.extend(
+            (number, ROLE_MEMORY_KIND)
+            for number, text in enumerate(ctx.source.splitlines(), 1)
+            if ROLE_MEMORY_READ.search(text)
         )
 
 

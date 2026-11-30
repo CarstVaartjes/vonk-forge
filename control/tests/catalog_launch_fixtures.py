@@ -45,6 +45,7 @@ from vonk_control.execution_plan.service import _bind_runtime_artifacts, _placem
 from vonk_control.models.mapping import ClusterMappingNode
 from vonk_control.recipe_operations.runtime_specs import compile_runtime_spec
 from vonk_control.recipe_operations.start_payloads import start_peer_addresses
+from vonk_control.resource_planning.role_memory import launch_role_memory
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 INPUTS = Path(__file__).resolve().parent / "fixtures" / "catalog_launch"
@@ -222,7 +223,11 @@ def compile_launch_plan(
     )
     world_size = recipe.topology.world_size
     placement = _placement(
-        recipe, runtime, ClusterMappingNode(rank=rank, role=role), world_size
+        recipe,
+        runtime,
+        ClusterMappingNode(rank=rank, role=role),
+        world_size,
+        launch_role_memory(recipe, option_choices or {}),
     )
     simulated = placement.model_dump(mode="json")
     if placement.port is not None:

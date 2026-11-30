@@ -16299,7 +16299,7 @@
       "type": "object"
     },
     "RecipeOptionChoice": {
-      "description": "One named value of an option, with the runtime changes it selects.\n\n``args`` replace a base runtime argument of the same name in place, or are\nappended after the base arguments; ``env`` does the same for environment\nvariables. Both go through the checks of ``runtime.arguments`` and\n``runtime.environment``, and the platform applies its own security, mount\nand port rules to the merged result.",
+      "description": "One named value of an option, with the runtime changes it selects.\n\n``args`` replace a base runtime argument of the same name in place, or are\nappended after the base arguments; ``env`` does the same for environment\nvariables. Both go through the checks of ``runtime.arguments`` and\n``runtime.environment``, and the platform applies its own security, mount\nand port rules to the merged result.\n\n``memory`` gives a topology role its own memory envelope for this choice,\nreplacing the role's whole block; a role it leaves out keeps its own. The\nrole's own block is the default launch's, so a default choice declares none.",
       "properties": {
         "args": {
           "items": {
@@ -16346,6 +16346,14 @@
           "minLength": 1,
           "title": "Label",
           "type": "string"
+        },
+        "memory": {
+          "additionalProperties": {
+            "$ref": "#/$defs/RecipeMemoryResources"
+          },
+          "maxProperties": 32,
+          "title": "Memory",
+          "type": "object"
         },
         "value": {
           "maxLength": 64,

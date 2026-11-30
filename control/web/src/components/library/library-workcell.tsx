@@ -17,6 +17,7 @@ import type {
   LibraryViewSnapshot,
   ModelDisplay,
   VisualFleetSnapshot,
+  RecipeMemory,
   RecipeReadinessState,
 } from "../../api/types";
 import { LibraryPath, type LibraryRoute } from "../../lib/library-route";
@@ -708,20 +709,21 @@ export function LibraryWorkcell({
                       </small>
                       <small>
                         {document.topology.roles
-                          .map(
-                            (role) =>
-                              `${role.name}: ${formatBytes(role.resources.memory.peak_bytes)} peak${
-                                role.resources.memory.load_peak_bytes == null
-                                  ? ""
-                                  : ` · ${formatBytes(role.resources.memory.load_peak_bytes)} load peak`
-                              }${
-                                role.resources.memory.minimum_swap_bytes
-                                  ? ` · ${formatBytes(role.resources.memory.minimum_swap_bytes)} min swap`
-                                  : ""
-                              }`,
-                          )
+                          .map((role) => roleMemoryText(role.name, role.resources.memory))
                           .join(" · ")}
                       </small>
+                      {(document.options ?? []).flatMap((option) =>
+                        option.choices
+                          .filter((choice) => Object.keys(choice.memory ?? {}).length > 0)
+                          .map((choice) => (
+                            <small key={`${option.name}=${choice.value}`}>
+                              {option.label} {choice.label}:{" "}
+                              {Object.entries(choice.memory ?? {})
+                                .map(([role, memory]) => roleMemoryText(role, memory))
+                                .join(" · ")}
+                            </small>
+                          )),
+                      )}
                       <small>{formatBytes(roleBytes)} image + artifact envelope</small>
                     </NavigateLink>
                     <LibraryRecipeActions
@@ -750,6 +752,14 @@ export function LibraryWorkcell({
       </div>
     </section>
   );
+}
+
+// One role's declared memory: the role's own block, or the one an option choice
+// replaces it with for that choice.
+function roleMemoryText(role: string, memory: RecipeMemory): string {
+  return `${role}: ${formatBytes(memory.peak_bytes)} peak${
+    memory.load_peak_bytes == null ? "" : ` · ${formatBytes(memory.load_peak_bytes)} load peak`
+  }${memory.minimum_swap_bytes ? ` · ${formatBytes(memory.minimum_swap_bytes)} min swap` : ""}`;
 }
 
 export function recordCapabilities(record: LibraryRecipeRecord): string[] {

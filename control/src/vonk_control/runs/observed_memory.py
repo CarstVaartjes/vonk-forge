@@ -8,6 +8,9 @@ the run's rank (``RunNode.observed_memory_bytes``) and only ever rises. The
 same write raises the content's row in ``measured_role_peaks``, keyed by
 (recipe content digest, role): the run's history is collected a day after it
 ends and its installation's with the catalog revision, the row is neither.
+The row speaks for the default launch's role envelope: a run whose option
+choices replace the role's memory block does not raise it, and admission
+ignores it for such a launch (``resource_planning.role_memory``).
 
 Admission reads that row by key (``observed_role_peaks``), on shared-pool
 Sparks. The peak spans the whole run, its load included, and ``MemAvailable``
@@ -27,6 +30,8 @@ from sqlalchemy.orm.attributes import set_committed_value
 from vonk_agent_protocol.agent_words import RunSwitchReasonScopeName
 from vonk_agent_protocol.state_machines import ReservationState
 from vonk_agent_protocol.telemetry import HostResourceSample
+from vonk_control.catalog.revision_contract import read_shared_recipe
+from vonk_control.cluster_mappings import mapping_option_choices
 from vonk_control.content_identity import RecipeExecution, runs_identically
 from vonk_control.dialect_insert import dialect_insert
 from vonk_control.fleet_events.outbox import FleetEventRecorder, FleetEventRepository
@@ -38,9 +43,11 @@ from vonk_control.models.execution import (
     ResourceReservation,
     RunNode,
 )
+from vonk_control.models.mapping import ClusterMapping
 from vonk_control.models.telemetry import NodeInventoryResourceSnapshot
 from vonk_control.recipe_operations.execution_contract import parse_stored_run_plan
 from vonk_control.reservations.memory import MEMORY_RESERVATION_KINDS
+from vonk_control.resource_planning.role_memory import overrides_role_memory
 from vonk_control.settings import PROFILE_STALL_WINDOW_SECONDS
 
 
@@ -132,17 +139,34 @@ def record_observed_run_memory(
 def _raise_measured_peak(
     session: Session, run: RecipeRun, role: str, peak: int
 ) -> None:
-    """Raise the content's measured peak for ``role``; it never lowers."""
-    digest = session.scalar(
-        select(CatalogDocumentRevision.content_digest)
+    """Raise the content's measured peak for ``role``; it never lowers.
+
+    The row speaks for the default launch's envelope: a run whose option
+    choices replace this role's memory block records nothing here.
+    """
+    found = session.execute(
+        select(
+            CatalogDocumentRevision.id,
+            CatalogDocumentRevision.content_digest,
+            ClusterMapping.parameters,
+        )
         .join(
             RecipeInstallation,
             RecipeInstallation.recipe_revision_id == CatalogDocumentRevision.id,
         )
+        .outerjoin(ClusterMapping, ClusterMapping.id == RecipeInstallation.mapping_id)
         .where(RecipeInstallation.id == run.installation_id)
-    )
-    if digest is None:
+    ).one_or_none()
+    if found is None:
         return
+    revision_id, digest, parameters = found
+    choices = mapping_option_choices(parameters or {})
+    if choices:
+        revision = session.get(CatalogDocumentRevision, revision_id)
+        if revision is None or overrides_role_memory(
+            read_shared_recipe(revision), choices, role
+        ):
+            return
     insert = dialect_insert(session, MeasuredRolePeak).values(
         content_sha256=digest, role=role, peak_bytes=peak
     )

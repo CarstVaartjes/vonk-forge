@@ -14,6 +14,7 @@ from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_control.admission_locking import admission_attempts
 from vonk_control.categorized_errors import MissingRecord
+from vonk_control.cluster_mappings import mapping_option_choices
 from vonk_control.lifecycle.evidence import Residue, read_or_rebuild
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.execution import (
@@ -136,6 +137,9 @@ class StopPlanningMixin:
                     session, now=now, maximum_age_seconds=service._inventory_max_age
                 ),
                 excluded_run_ids=(run.id,),
+                option_choices=mapping_option_choices(
+                    mapping.parameters if mapping is not None else {}
+                ),
                 artifact_set_sha256=(
                     installation.model_artifact_set_sha256
                     if installation is not None

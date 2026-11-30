@@ -72,6 +72,7 @@ BLOCKS: tuple[Callable[[CheckContext], None], ...] = (
     general.check_git_free_tests,
     control.check_rank_installed,
     control.check_prebuilt_key,
+    control.check_role_memory,
     control.check_live_reservation,
     control.check_newest_snapshot,
     general.check_printed_output,

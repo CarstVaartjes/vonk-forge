@@ -40,6 +40,7 @@ export type SwapShortfallEvidence = components["schemas"]["SwapShortfallEvidence
 export type OperationBlocker = components["schemas"]["OperationBlocker"];
 export type ModelDefinition = components["schemas"]["ModelDefinition"];
 export type RecipeDefinition = components["schemas"]["RecipeDefinition"];
+export type RecipeMemory = components["schemas"]["RecipeMemoryResources"];
 export type ModelDisplay = components["schemas"]["LibraryModelDisplay"];
 export type RecipeDisplay = components["schemas"]["RecipeDisplay"];
 export type ModelLibrary = components["schemas"]["ModelLibraryResponse"];
@@ -78,7 +79,10 @@ export type LibraryViewRecipe = {
   capabilities: string[];
   content_sha256: string;
   description: string;
-  recipe_document: Pick<RecipeDefinition, "identity" | "provenance" | "topology" | "release"> & {
+  recipe_document: Pick<
+    RecipeDefinition,
+    "identity" | "provenance" | "topology" | "release" | "options"
+  > & {
     runtime: Pick<RecipeDefinition["runtime"], "engine">;
     models: { model: RecipeDefinition["models"][number]["model"] }[];
   };

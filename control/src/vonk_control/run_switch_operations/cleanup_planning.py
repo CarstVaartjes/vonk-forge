@@ -15,6 +15,7 @@ from vonk_agent_protocol.reason_codes.admission import UninstallPlanCode
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.reason_codes.vocabulary import run_switch_code
 from vonk_control.categorized_errors import MissingRecord
+from vonk_control.cluster_mappings import mapping_option_choices
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import RecipeInstallation, RecipeRun
@@ -127,6 +128,9 @@ class CleanupPlanningMixin:
                             RecipeRun.installation_id == installation_id
                         )
                     )
+                ),
+                option_choices=mapping_option_choices(
+                    mapping.parameters if mapping is not None else {}
                 ),
                 artifact_set_sha256=installation.model_artifact_set_sha256,
             )

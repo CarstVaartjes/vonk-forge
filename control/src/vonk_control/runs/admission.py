@@ -42,6 +42,7 @@ from vonk_control.admission_locking import (
 )
 from vonk_control.catalog.revision_contract import published_steady_peaks
 from vonk_control.categorized_errors import InvalidType, InvalidValue, MissingRecord
+from vonk_control.cluster_mappings import mapping_option_choices
 from vonk_control.failures.classification import error_detail
 from vonk_control.fleet_profiles.capacity import (
     inherited_profile_memory,
@@ -80,7 +81,6 @@ from vonk_control.recipe_operations.execution_contract import (
 )
 from vonk_control.recipe_operations.runtime_specs import (
     RecipeRuntimeSpecError,
-    recipe_topology,
     resolve_recipe_entities,
 )
 from vonk_control.reservations.memory import memory_reservations
@@ -90,6 +90,7 @@ from vonk_control.resource_planning.memory import (
     memory_requirement,
 )
 from vonk_control.resource_planning.memory_kinds import memory_reservation_kind
+from vonk_control.resource_planning.role_memory import launch_role_memory
 from vonk_control.runs.observed_memory import observed_role_peaks, recent_best_available
 from vonk_control.stored.states import CatalogRevisionState, ClusterMappingState
 from vonk_control.topology import Placement, TopologyError, validate_topology
@@ -594,8 +595,20 @@ class RunAdmissionService:
             }
             model_version = resolved_models[0] if resolved_models else None
             model_display = stored_model_display(session, model_version)
-            observed_peaks = observed_role_peaks(session, revision.content_digest)
-            measured_peaks = published_steady_peaks(revision)
+            try:
+                # The launch's own role envelopes (its option choices merged in);
+                # measured and observed peaks speak only for the default launch.
+                role_memory = launch_role_memory(
+                    resolved_entities.recipe,
+                    mapping_option_choices(mapping.parameters),
+                    measured=published_steady_peaks(revision),
+                    observed=observed_role_peaks(session, revision.content_digest),
+                )
+            except ValueError as error:  # RecipeOptionError
+                raise InvalidValue(
+                    f"recipe option choices are invalid: {error_detail(error)}",
+                    reason=InvalidRequestReason.CONFLICT,
+                ) from error
             legal_admission = territorial_admission(
                 model_display,
                 operation="run",
@@ -677,8 +690,6 @@ class RunAdmissionService:
         except TopologyError as error:
             ordered = tuple(sorted(placements, key=lambda item: item.rank))
             topology_reason = AdmissionReason(error.code, str(error))
-        topology = recipe_topology(revision.document)
-        role_by_name = {role.name: role for role in topology.roles}
         multi_node = len(ordered) > 1
         endpoint_owner = next(
             (item for item in mapping_nodes if item.endpoint_owner), None
@@ -743,18 +754,18 @@ class RunAdmissionService:
                         "GPU node memory inventory is stale.",
                     )
                 )
-            role = role_by_name.get(placement.role)
+            role = role_memory.get(placement.role)
             if role is None:
                 raise InvalidType("topology role memory is invalid")
             memory_need = memory_requirement(
                 revision.document,
-                role.resources.memory,
+                role.envelope,
                 placement.role,
                 model_documents,
-                observed_peak_bytes=observed_peaks.get(placement.role)
+                observed_peak_bytes=role.observed_peak_bytes
                 if snapshot is not None and snapshot.memory_pool == "shared"
                 else None,
-                measured=measured_peaks.get(placement.role),
+                measured=role.measured,
                 platform_floor_bytes=self._floor,
             )
             required = memory_need.demand.total_bytes

@@ -304,7 +304,11 @@ names the replacement in the profile's warnings. `vonkctl profile add
 merges the chosen arguments and environment into the recipe (an argument or
 variable the recipe already sets is replaced in place, otherwise appended) and
 then applies the same platform checks as to authored values, identically on
-every rank. The choices are part of the profile revision and of the run's
+every rank. A choice may also give a role its own memory envelope (for example
+a smaller preset meant to run beside another model); admission and the
+reservation then use that envelope, and the Library and `vonkctl recipe detail`
+show the choice's own peak next to it. The hardware-measured and observed peaks
+describe the default launch only. The choices are part of the profile revision and of the run's
 mapping: changing them needs a reload, which reuses the cached model and image
 (no download or build). A profile always resolves to the newest revision of its
 recipe, so a stored value that revision no longer offers falls back to the
