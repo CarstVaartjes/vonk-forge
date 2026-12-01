@@ -211,7 +211,10 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             return Ok(());
         };
         if *cancellation.borrow() {
-            return Err(Box::new(self.cancel_start_run(claim, run_id).await));
+            return Err(Box::new(
+                self.cancel_launched_start_run(claim, run_id, target, run_generation)
+                    .await,
+            ));
         }
         if inspection_grant_refused(&error) {
             return self

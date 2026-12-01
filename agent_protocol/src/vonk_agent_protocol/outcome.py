@@ -81,7 +81,8 @@ class OutcomeEvidence(WireModel):
     """Typed facts an executor attaches to a failed or unknown outcome.
 
     Every field is bounded and already sanitized by the agent; the Controller
-    sanitizes again at ingress.  ``diagnostics`` holds the bounded diagnostic
+    sanitizes a failed or unknown report again at ingress (a cancellation's
+    evidence is redacted by its readers).  ``diagnostics`` holds the bounded diagnostic
     logs, ``helper_error_code``/``helper_exit_code`` the privileged helper's own
     verdict, ``stage``/``diagnostic`` the phase and a one-line cause.
     """
