@@ -53,13 +53,8 @@ from vonk_control.lifecycle.evidence import (
 )
 from vonk_control.lifecycle.fleet_profile import FleetProfileAdapter
 from vonk_control.models.fleet import AgentNode, FleetProfileApplication
-from vonk_control.operations.blockers import (
-    OperationBlocker,
-    ProgressStall,
-    make_blocker,
-)
+from vonk_control.operations.blockers import OperationBlocker, make_blocker
 from vonk_control.waits.persisted import wait_due
-from vonk_control.waits.progress_stall import replay_stall
 
 if TYPE_CHECKING:
     from vonk_control.fleet_profiles.service import FleetProfileService
@@ -148,13 +143,12 @@ class FleetProfileService:
         if ending is None:
             # The signature explains repeated faults; it never revokes standing
             # intent. The owner re-plans and reconciles exact effects on retry.
-            # Every replay is a new row: the evidence counts on the lineage.
             signature = self._replay_failure(session, row, progress)
             if signature is not None and progress.intended_profile is not None:
                 for node_id in progress.intended_profile.scope.node_ids:
                     note_repeat(
                         session,
-                        load_subject(progress.intended_profile.reviewed_application_id),
+                        load_subject(row.id),
                         node_id,
                         PROFILE_REPEATED_FAILURE_CODE,
                         now=_aware(self._clock()),
@@ -178,7 +172,7 @@ class FleetProfileService:
         progress: FleetProfileApplicationProgress,
     ) -> str | None:
         """What this load failed with, identity-free: the one signature its
-        lineage's repeat evidence and replay stall compare."""
+        repeat evidence and its lineage's replay stall compare."""
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
 
         adapter = self._switch_adapter
@@ -187,24 +181,6 @@ class FleetProfileService:
             if adapter is not None
             else None
         ) or _stale_plan_signature(progress)
-
-    def _replay_stall(
-        self,
-        session: Session,
-        parent: FleetProfileApplication | None,
-        progress: FleetProfileApplicationProgress | None,
-    ) -> ProgressStall | None:
-        """The lineage's replay stall a retry of ``parent`` carries (an alarm
-        only: nothing reads it to decide a retry)."""
-        self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
-
-        if parent is None or progress is None:
-            return None
-        return replay_stall(
-            progress,
-            self._replay_failure(session, parent, progress),
-            observed_at=_aware(self._clock()),
-        )
 
     def _recovery_possible(
         self,

@@ -131,10 +131,9 @@ intent and keeps waiting, and the first movement clears it.
   observation of every row), starts it over. A copy retried from zero on every
   replay is therefore no movement. The lineage keeps being replayed after the
   alarm: standing intent is never ended for it.
-- **Repeat evidence** about a profile load (`profile.failure_repeated`) is kept on
-  the lineage's reviewed application, so it counts every replay. The
-  `replay-lineage` added-line guard refuses a new `load_subject(...)` in
-  `fleet_profiles/` that names anything but the lineage.
+- The replay stall's `repeats` is the lineage's one count of identical
+  replays. Known gap: a lineage that alternates between two failures (A, B, A,
+  B) starts the window over at every admission and never alarms.
 
 ## Request stall
 

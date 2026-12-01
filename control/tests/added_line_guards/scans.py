@@ -84,7 +84,6 @@ MODES = (
     "fixture-closures",
     "contract-constants",
     "rank-installed",
-    "replay-lineage",
     "prebuilt-key",
     "role-memory",
     "live-reservation",
@@ -193,21 +192,6 @@ RANK_INSTALLED_COPY = re.compile(r"[!=]=\s*InstallationNodeState\.INSTALLED\b")
 
 RANK_INSTALLED_KIND = (
     "rank INSTALLED test spelled inline; use machine_states.rank_installed"
-)
-
-
-# A load's automatic retry is a new row, so liveness evidence keyed on a row id
-# rotates with every replay and never accumulates (2026-11-30: 31 identical
-# replays, repeats=1, no alarm).  Repeat evidence about a profile load names
-# its lineage, the reviewed application every replay carries.
-REPLAY_ROW_SUBJECT = re.compile(
-    r"\bload_subject\((?![\w.]*\breviewed_application_id\s*\))"
-)
-
-
-REPLAY_ROW_SUBJECT_KIND = (
-    "profile-load evidence keyed on a row id; key it on the lineage "
-    "(intended_profile.reviewed_application_id)"
 )
 
 

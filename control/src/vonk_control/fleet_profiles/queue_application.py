@@ -106,6 +106,7 @@ from vonk_control.recipe_builds.cancellation import (
     lock_profile_build_dependencies,
 )
 from vonk_control.runs.route_name import rename_run
+from vonk_control.waits.progress_stall import replay_stall
 from vonk_control.workload_intent import allocate_workload_intent, raise_workload_intent
 
 if TYPE_CHECKING:
@@ -124,6 +125,7 @@ class FleetProfileService:
         actor: str,
         operation_kind: FleetProfileOperationKind,
         retry_of_application_id: str | None = None,
+        parent_failure: str | None = None,
         automatic_cache_recovery: bool = False,
         pending_application_id: str | None = None,
         platform_maintenance: bool = False,
@@ -712,8 +714,10 @@ class FleetProfileService:
                 operation_kind=operation_kind,
                 attempt=attempt,
                 retry_of_application_id=retry_of_application_id,
-                replay_stall=self._replay_stall(
-                    session, retry_parent, retry_parent_progress
+                replay_stall=None
+                if retry_parent_progress is None
+                else replay_stall(
+                    retry_parent_progress, parent_failure, observed_at=now
                 ),
                 intended_profile=intended,
                 workload_intent_ordinal=workload_intent_ordinal,

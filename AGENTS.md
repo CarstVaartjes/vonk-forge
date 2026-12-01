@@ -202,9 +202,8 @@ before changing persistence. The full rules are in
   (those formats get the 15-minute `run.not-progressing` advice only).
 - A profile load's stall alarm is an alarm only. A load replayed as a new row
   is judged on its lineage (`intended_profile.reviewed_application_id`), never
-  on the rotating row: `progress.replay_stall` and its repeat evidence carry
-  across replays, and the `replay-lineage` added-line guard refuses a new
-  row-keyed `load_subject(...)` in `fleet_profiles/`. See
+  on the rotating row: `progress.replay_stall` carries across replays and its
+  `repeats` is the lineage's one count. See
   [Load stall](docs/operations/workload-recovery.md#load-stall).
 - Test process death, restart, duplicate requests, cancellation, storage loss
   and eventual recovery through the real storage and worker boundaries.

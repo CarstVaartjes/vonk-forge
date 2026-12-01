@@ -18,7 +18,6 @@ from pathlib import Path
 from sqlalchemy import select
 
 from vonk_agent_protocol.lifecycle_vocabulary import ProgressAlarmCode
-from vonk_control.evidence_repeats import owner_evidence
 from vonk_control.fleet_profile_contract.applications import (
     FleetProfileApplicationProgress,
 )
@@ -110,11 +109,13 @@ def _newest(sessions) -> FleetProfileApplication:
 
 def _replays(
     sessions, service, clock, cause: str, rounds: int
-) -> Iterator[tuple[FleetProfileApplication, ProgressStall | None, bool, set[str]]]:
+) -> Iterator[
+    tuple[FleetProfileApplication, ProgressStall | None, bool, set[str], datetime]
+]:
     """``rounds`` replays a few minutes apart, each child failing with ``cause``.
 
     Yields every observation of the newest row while it waits: (row, its
-    lineage window start, whether it shows the alarm, the platform's ids).
+    lineage record, whether it shows the alarm, the platform's ids, when).
     """
 
     observer = PlatformObserver(sessions, clock=lambda: clock["now"])
@@ -135,46 +136,78 @@ def _replays(
                         item.application_id
                         for item in observer.read().stalled_applications
                     },
+                    clock["now"],
                 )
             _fail_pending_children(sessions, cause)
+
+
+def _first_seen(observations) -> dict[str, ProgressStall]:
+    """Each replay row's lineage record as it was admitted, in admission order."""
+
+    admitted: dict[str, ProgressStall] = {}
+    for row, replay, *_seen in observations:
+        assert replay is not None
+        admitted.setdefault(row.id, replay)
+    return admitted
 
 
 def test_a_lineage_replaying_the_same_failure_is_stalled_after_a_window(
     tmp_path: Path,
 ) -> None:
-    sessions, lifecycle, service, _profile, _desired, first, *_rest = _failed_profile(
-        tmp_path
-    )
+    sessions, lifecycle, service, *_rest = _failed_profile(tmp_path)
     clock = {"now": lifecycle._clock()}
     service._clock = lambda: clock["now"]
-    cause = "run-switch.reason-unclassified: transfer 503"
-    rows: set[str] = set()
+    observations = list(_replays(sessions, service, clock, "transfer 503", 16))
     alarmed_states: set[str] = set()
-    for row, replay, alarm, platform in _replays(sessions, service, clock, cause, 16):
-        rows.add(row.id)
+    for row, replay, alarm, platform, now in observations:
         assert replay is not None
-        stalled = clock["now"] >= replay.first_seen_at + PROGRESS_STALL_WINDOW
+        stalled = now >= replay.first_seen_at + PROGRESS_STALL_WINDOW
         assert alarm is stalled
         assert platform == ({row.id} if stalled else set())
         if stalled:
             alarmed_states.add(row.state)
     # Every replay is a new row, none lives a window, yet the lineage alarms in
     # every state its rows pass, and it keeps being replayed: an alarm only.
-    assert len(rows) == 16
+    admitted = _first_seen(observations)
+    assert len(admitted) == 16
     assert alarmed_states == {"queued", "running", "backoff"}
-    with sessions() as session:
-        root = session.get(FleetProfileApplication, first.id)
-        assert root is not None
-        repeats = {item.repeats for item in owner_evidence(root) or []}
-    # The repeat evidence counts on the lineage, not on each rotating row.
-    assert max(repeats) >= 10
+    # The first replay carries the first load's own failure; from the second on
+    # every replay repeats the same one: the lineage's one count.
+    assert [replay.repeats for replay in admitted.values()] == [1, *range(1, 16)]
 
-    # A different failure is not the same fault repeating: the window starts over.
-    *_earlier, (row, replay, alarm, platform) = _replays(
-        sessions, service, clock, "start: exit 1", 2
-    )
-    assert row.id not in rows
-    assert replay is not None
-    assert replay.first_seen_at > clock["now"] - 2 * REPLAY_EVERY
-    assert not alarm
-    assert platform == set()
+
+def test_a_failure_that_changes_mid_lineage_starts_the_window_over(
+    tmp_path: Path,
+) -> None:
+    sessions, lifecycle, service, *_rest = _failed_profile(tmp_path)
+    clock = {"now": lifecycle._clock()}
+    service._clock = lambda: clock["now"]
+    before = _first_seen(_replays(sessions, service, clock, "transfer 503", 12))
+    *_older, stalled_window = before.values()
+    assert stalled_window.repeats == 11
+    # The newest row fails differently: its retry (the next admission) starts
+    # the window over and the count restarts; the one after counts on.
+    after = _first_seen(_replays(sessions, service, clock, "start: exit 1", 3))
+    carried, reset, counted = after.values()
+    assert carried.signature == stalled_window.signature
+    assert reset.signature != stalled_window.signature
+    assert (reset.repeats, counted.repeats) == (1, 2)
+    assert reset.first_seen_at == counted.first_seen_at > carried.first_seen_at
+
+
+def test_a_rebuilt_progress_document_keeps_the_lineage_window(tmp_path: Path) -> None:
+    sessions, lifecycle, service, *_rest = _failed_profile(tmp_path)
+    clock = {"now": lifecycle._clock()}
+    service._clock = lambda: clock["now"]
+    list(_replays(sessions, service, clock, "transfer 503", 3))
+    newest = _newest(sessions)
+    kept = service.application(newest.id).progress.replay_stall
+    assert kept is not None
+    with sessions.begin() as session:
+        row = session.get(FleetProfileApplication, newest.id)
+        assert row is not None
+        # A writer that builds the document afresh, without the lineage record.
+        row.progress = {
+            key: value for key, value in row.progress.items() if key != "replay_stall"
+        }
+    assert service.application(newest.id).progress.replay_stall == kept

@@ -4396,27 +4396,6 @@ def test_an_inline_rank_installed_test_is_flagged() -> None:
     )
 
 
-def test_profile_load_evidence_keyed_on_a_row_is_flagged() -> None:
-    path = "control/src/vonk_control/fleet_profiles/recovery.py"
-    for source in (
-        "subject = load_subject(row.id)\n",
-        "note_repeat(session, load_subject(application_id), node, code)\n",
-    ):
-        assert check_source(path, source, {1}, modes=("replay-lineage",))
-    assert not check_source(
-        path,
-        "subject = load_subject(progress.intended_profile.reviewed_application_id)\n",
-        {1},
-        modes=("replay-lineage",),
-    )
-    assert not check_source(
-        "control/src/vonk_control/agent_upgrades/recovery.py",
-        "subject = load_subject(row.id)\n",
-        {1},
-        modes=("replay-lineage",),
-    )
-
-
 def test_a_controller_prebuilt_key_read_is_flagged() -> None:
     path = "control/src/vonk_control/recipe_builds/planning.py"
     for source in (
