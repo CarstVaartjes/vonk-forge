@@ -162,6 +162,11 @@ class FleetProfileService:
         if superseded:
             return False
         try:
+            if _adopted_application_scope(session, row):
+                # A continuing executor carries its adopter's decision, never
+                # its own intent: a replay would take the selection back from
+                # the newer load. Its failure is the adopter's to replay.
+                return False
             plan = _persisted_profile_plan(row)
             if isinstance(plan, Residue):
                 return False

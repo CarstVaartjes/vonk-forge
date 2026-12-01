@@ -397,7 +397,15 @@ def _replace_selected_profile_application(
     application_id: str,
     now: datetime,
 ) -> None:
-    """Point the current intent at a retry receipt without changing its intent."""
+    """Point the current intent at a retry receipt without changing its intent.
+
+    The selection's application moves on three edges only: (a) a new
+    admission and (b) a roster replacement, each at the next generation, and
+    (c) here, a retry of the selection's own receipt lineage at the same
+    generation. A continuing (adopted) executor is never on edge (c): its
+    failure is its adopter's to replay. A load the selection no longer names
+    at its generation never gets it back and ends superseded.
+    """
 
     result = session.execute(
         update(FleetProfileSelection)

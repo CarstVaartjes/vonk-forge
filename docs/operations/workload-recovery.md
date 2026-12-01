@@ -162,6 +162,11 @@ Queued old work is cancelled; issued old work receives cancellation and exact
 cleanup where necessary. The replacement proceeds after the old effects are
 resolved. Agent restart or delayed success cannot reactivate the old workload.
 
+An older load whose unchanged assignment a newer load continues is not retried
+when it fails: it ends, and the newer selected load replays its own intent. Only
+the selected load's own retries keep the selection, so a load that has lost it
+ends superseded instead of waiting.
+
 Cancellation of a known invalidated order is an informational no-op. It does not
 fail the replacement or accept an old result as current success. Unrelated
 workloads and shared immutable caches remain outside the cleanup scope.

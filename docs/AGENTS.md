@@ -50,7 +50,9 @@ contract: do not document legacy fallbacks or compatibility aliases.
 Document the whole-fleet membership rule too. Distinguish saved drafts
 and one-shot load applications from one durable selected-profile record in
 PostgreSQL that points to the immutable accepted application snapshot. Do not
-infer it from latest application history. The Controller worker reconciles
+infer it from latest application history. Only a new admission, a roster
+replacement or a retry of the selected receipt's own lineage moves it; a
+continuing executor never retries onto it. The Controller worker reconciles
 that snapshot after enrollment or revocation, without a new operator decision:
 new Sparks are idle; a removed Spark's independent assignment is ignored while
 the snapshot stays intact. If removal leaves a multi-Spark model without a

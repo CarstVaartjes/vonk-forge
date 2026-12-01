@@ -51,6 +51,7 @@ from vonk_control.fleet_profiles.capacity import (
     reserve_profile_ports,
 )
 from vonk_control.fleet_profiles.continuing_effects import (
+    _adopted_application_scope,
     _application_is_current_selection,
     _superseding_intent,
 )
@@ -196,6 +197,13 @@ class FleetProfileService:
                         retry_of_application_id, reason=InvalidRequestReason.NOT_FOUND
                     )
                 retry_parent_progress = _persisted_profile_progress(retry_parent)
+                if _adopted_application_scope(session, retry_parent):
+                    # Only the selection's own receipt lineage retries onto
+                    # the selection (edge (c)); a continuing executor's replay
+                    # would hand the newer load's selection to the older intent.
+                    raise _FleetProfileSupersededIntentConflict(
+                        "A newer selected load continues this executor"
+                    )
                 selected_application = selected_application or (
                     retry_parent_progress.intended_profile is not None
                     and _application_is_current_selection(
