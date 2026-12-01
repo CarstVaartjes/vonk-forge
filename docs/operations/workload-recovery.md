@@ -163,8 +163,9 @@ cleanup where necessary. The replacement proceeds after the old effects are
 resolved. Agent restart or delayed success cannot reactivate the old workload.
 
 An older load whose unchanged assignment a newer load continues is not replayed
-when it fails: after at most one bounded backoff it ends superseded by that newer
-load, which replays its own intent. Only
+when it fails: it backs off, its automatic replay is refused before any resume,
+wait or preparation, and it ends superseded by that newer load, which replays its
+own intent. Only
 the selected load's own retries keep the selection, so a load it neither names
 nor continues ends superseded instead of waiting.
 

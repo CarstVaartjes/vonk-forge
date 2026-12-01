@@ -371,3 +371,46 @@ def test_a_load_that_lost_the_selection_ends_superseded():
         if service.application(second.id).state == "superseded":
             break
     assert service.application(second.id).state == "superseded"
+
+
+def test_a_continuing_executors_refused_replay_ends_superseded_by_its_adopter(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Catches a continuing executor parked by a replay refused before
+    admission (here: current conditions do not admit its plan). Its adopter
+    would wait on it for ever; it ends superseded by the adopter instead, and
+    no preparation is requested for its dead intent."""
+    sessions, service, _adapter, first, _original, second_profile = _world()
+    second = service.apply(second_profile.id, request_key=_uuid(18051), actor="admin")
+    with sessions.begin() as session:
+        # Its child ended and it backs off for a replay.
+        row = session.get_one(FleetProfileApplication, first.id)
+        row.state = "backoff"
+        row.current_operation_id = None
+    review = service.preview
+    monkeypatch.setattr(
+        service,
+        "preview",
+        lambda *args, **kwargs: review(*args, **kwargs).model_copy(
+            update={"allowed": False}
+        ),
+    )
+    requested: list[object] = []
+    monkeypatch.setattr(
+        service,
+        "_request_preparations",
+        lambda *args, **kwargs: requested.append(args) or [],
+    )
+
+    ended = service.retry(
+        first.id,
+        request_key=_uuid(18052),
+        actor="admin",
+        automatic_cache_recovery=True,
+    )
+
+    assert ended.state == "superseded"
+    assert ended.superseded_by == second.id
+    assert not requested
+    with sessions() as session:
+        assert session.get_one(FleetProfileSelection, 1).application_id == second.id

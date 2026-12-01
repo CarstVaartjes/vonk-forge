@@ -320,6 +320,17 @@ class FleetProfileService:
             progress = _persisted_profile_progress(parent)
             if parent.state not in fleet_profile_states.RETRY_FROM:
                 return self._application_view(parent)
+            if _adopted_application_scope(session, parent):
+                # Only the selection's own lineage retries (edge (c)): a
+                # continuing executor's replay is refused before any resume,
+                # wait or preparation, and ends superseded by its adopter.
+                session.close()
+                return self._decline_stale_retry(
+                    application_id,
+                    _FleetProfileSupersededIntentConflict(
+                        "A newer selected load continues this executor"
+                    ),
+                )
             operation_kind = progress.operation_kind or ProfileOperationKind.APPLY.value
             if operation_kind != ProfileOperationKind.APPLY.value:
                 decline = (

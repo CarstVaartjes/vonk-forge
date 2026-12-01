@@ -507,8 +507,9 @@ selected record from latest application or audit history; unselected profiles
 do not drive fleet actions. The record moves only on a new admission or a
 roster replacement, each at the next generation, or on a retry of its own
 receipt lineage at the same generation. A continuing (adopted) executor is never
-retried onto it: after at most one bounded backoff its replay is refused and it
-ends superseded by the load that continues it. An accepted load the record neither names nor continues ends superseded.
+retried onto it: when it fails it backs off, its automatic replay is refused
+before any resume, wait or preparation, and it ends superseded by the load that
+continues it. An accepted load the record neither names nor continues ends superseded.
 
 The Controller worker reconciles this snapshot when Spark enrollment or
 revocation changes membership; a roster event is not a new operator decision.
