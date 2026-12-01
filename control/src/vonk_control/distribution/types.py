@@ -59,8 +59,18 @@ class OpenedObject:
 
 
 class ObjectSource(Protocol):
-    def open_object(self, digest: str, expected_bytes: int) -> OpenedObject:
-        """Open a complete immutable object or raise DistributionError."""
+    def open_object(
+        self,
+        digest: str,
+        expected_bytes: int,
+        *,
+        artifact_set_sha256: str,
+    ) -> OpenedObject:
+        """Open a complete immutable object or raise DistributionError.
+
+        ``artifact_set_sha256`` is the model set the object's grant names; a
+        model object is opened under that set, whichever other set shares it.
+        """
         ...
 
     def verify_artifact_set(

@@ -233,7 +233,7 @@ def test_a_warm_process_reads_a_deleted_set_as_definite() -> None:
     assert source.objects_for_set(digest)
     held["present"] = False
     with pytest.raises(DistributionError) as gone:
-        source.open_object(file_sha, 4)
+        source.open_object(file_sha, 4, artifact_set_sha256=digest)
     assert gone.value.code == DistributionCode.MODEL_SET_IDENTITY_UNAVAILABLE
 
 

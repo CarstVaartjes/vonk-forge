@@ -339,7 +339,11 @@ class DeliveryMixin:
                 "assignment model objects do not match the cache manifest",
             )
         try:
-            opened = service.source.open_object(digest, object_spec.bytes)
+            opened = service.source.open_object(
+                digest,
+                object_spec.bytes,
+                artifact_set_sha256=assignment.model_artifact_set_sha256,
+            )
         except DistributionError:
             raise
         except SecurityRefusalError:

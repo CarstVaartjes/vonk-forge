@@ -35,6 +35,7 @@ from vonk_control.model_cache.errors import (
 )
 from vonk_control.model_cache.progress import cache_progress, progress_document
 from vonk_control.model_cache.service import ModelCacheService
+from vonk_control.models.cache import ModelCacheSet, ModelCacheSetArtifact
 from vonk_control.operation_api.contracts import (
     OperationListPage,
     OperationProvider,
@@ -571,11 +572,14 @@ def test_distribution_manifest_uses_receipts_and_serves_without_hashing(
 
     monkeypatch.setattr(service, "_verify_file", record_check)
     source = ModelCacheObjectSource.from_service(service)
-    objects = source.objects_for_set(operation.artifact_set_sha256)
+    served_set = operation.artifact_set_sha256
+    objects = source.objects_for_set(served_set)
     assert len(objects) == 2
     assert checks == [], "loading descriptors must not scan model bytes"
     digest = str(primary["sha256"])
-    opened = source.open_object(digest, len(b"primary weights"))
+    opened = source.open_object(
+        digest, len(b"primary weights"), artifact_set_sha256=served_set
+    )
     try:
         assert opened.stream.read() == b"primary weights"
     finally:
@@ -586,7 +590,9 @@ def test_distribution_manifest_uses_receipts_and_serves_without_hashing(
     # stored object has the exact recorded size.
     service._object_path(digest).write_bytes(b"truncated")
     with observe_unknown():
-        observed = source.open_object(digest, len(b"primary weights"))
+        observed = source.open_object(
+            digest, len(b"primary weights"), artifact_set_sha256=served_set
+        )
         assert not observed
     fresh = _download(
         service,
@@ -597,11 +603,89 @@ def test_distribution_manifest_uses_receipts_and_serves_without_hashing(
     # The read queued recovery first; drive both admitted requests.
     service.run_pending(limit=16)
     assert service.get_operation(fresh.id).state == LifecycleState.SUCCEEDED
-    available = source.open_object(digest, len(b"primary weights"))
+    available = source.open_object(
+        digest, len(b"primary weights"), artifact_set_sha256=served_set
+    )
     try:
         assert available.stream.read() == b"primary weights"
     finally:
         available.stream.close()
+
+
+def test_a_covered_set_serves_every_object_after_a_sibling_set_is_removed(
+    cache, tmp_path: Path
+) -> None:
+    """Catches serving that resolves a shared file through whichever set the
+    process described last: once that sibling set is removed, a complete set
+    the planner reports as covered must still serve every object it grants.
+    """
+
+    service, sessions = cache
+    target, drafter, sibling = "a" * 64, "d" * 64, "e" * 64
+    card = b"shared model card"
+    granted = _download(
+        service,
+        [
+            _artifact(tmp_path, card, artifact_id="card", path="bias.md"),
+            _artifact(tmp_path, b"target weights"),
+            _artifact(
+                tmp_path,
+                b"drafter weights",
+                artifact_id="drafter",
+                path="drafter.bin",
+                model_content_sha256=drafter,
+            ),
+        ],
+        model_content_sha256=target,
+        request_key=str(uuid.uuid4()),
+    ).artifact_set_sha256
+    other = _download(
+        service,
+        [
+            _artifact(
+                tmp_path,
+                card,
+                artifact_id="sibling-card",
+                path="bias.md",
+                model_content_sha256=sibling,
+            ),
+            _artifact(
+                tmp_path,
+                b"sibling weights",
+                artifact_id="sibling-weights",
+                path="weights.bin",
+                model_content_sha256=sibling,
+            ),
+        ],
+        model_content_sha256=sibling,
+        request_key=str(uuid.uuid4()),
+    ).artifact_set_sha256
+    assert granted is not None
+    assert other is not None
+    source = ModelCacheObjectSource.from_service(service)
+    objects = source.objects_for_set(granted)
+    source.objects_for_set(other)
+    # Removal deletes the sibling's rows and keeps the card the granted set lists.
+    with sessions.begin() as session:
+        session.query(ModelCacheSetArtifact).filter_by(
+            artifact_set_sha256=other
+        ).delete()
+        session.delete(session.get(ModelCacheSet, other))
+
+    assert service._managed_cache_covers(service.manifest_for_artifact_set(granted))
+    assert source.verify_artifact_set(granted, objects)
+    served = {}
+    for item in objects:
+        opened = source.open_object(
+            item.sha256, item.bytes, artifact_set_sha256=granted
+        )
+        with opened.stream as stream:
+            served[item.name] = stream.read()
+    assert served == {
+        "bias.md": card,
+        "weights.bin": b"target weights",
+        "drafter.bin": b"drafter weights",
+    }
 
 
 def test_verified_serving_seam_refuses_incomplete_or_tampered_sets(
