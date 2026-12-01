@@ -221,12 +221,20 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
                 }
             }
         };
-        if *cancellation.borrow() {
-            return self.cancel_start_run(claim, &run_id).await;
-        }
         let arguments = runtime_arguments_for_plan(&plan, &plan.main);
         let runtime_guard_arguments = arguments.clone();
         let runtime_guard_target = container_run_target_for_plan(&plan, &plan.main);
+        // A retained container may already run: its output is read first.
+        if *cancellation.borrow() {
+            return self
+                .cancel_launched_start_run(
+                    claim,
+                    &run_id,
+                    &runtime_guard_target,
+                    request.run_generation,
+                )
+                .await;
+        }
         let mut acl_transition = if collective_readiness || retained_existing {
             None
         } else {

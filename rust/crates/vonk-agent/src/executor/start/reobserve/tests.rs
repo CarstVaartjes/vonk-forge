@@ -47,6 +47,8 @@ enum Failed {
     Loading,
     /// The evidence read before a not-ready start's stop (it ends nothing).
     Evidence,
+    /// A cancelled start: its output is read, then its container is stopped.
+    Cancelled,
 }
 
 /// What one settlement did: its result, what the agent asked, in order, the
@@ -114,7 +116,8 @@ async fn settle_failed(seen: Seen, failed: Failed) -> Settled {
         | Failed::Retained(_)
         | Failed::Collective(_)
         | Failed::Loading
-        | Failed::Evidence => "503 Unavailable",
+        | Failed::Evidence
+        | Failed::Cancelled => "503 Unavailable",
     };
     let grants: Arc<Mutex<Vec<Value>>> = Arc::default();
     let log: Log = Arc::default();
@@ -276,6 +279,11 @@ async fn settle_failed(seen: Seen, failed: Failed) -> Settled {
             let _ = executor.loading_tail(&arguments, GENERATION).await;
             Ok(())
         }
+        Failed::Cancelled => Err(Box::new(
+            executor
+                .cancel_launched_start_run(&start_claim(), RUN_ID, &arguments, GENERATION)
+                .await,
+        )),
         Failed::Evidence => {
             executor
                 .running_workload_evidence(&arguments, GENERATION, "readiness_deadline=true")
@@ -399,6 +407,22 @@ async fn an_exited_container_is_read_before_its_stop() {
     let (settled, asked) = settle(Seen::Exited, lost_reply()).await;
     assert!(settled.is_err());
     assert_eq!(asked, ["inspect", "grant"]);
+}
+
+/// A cancelled start reads the engine's output before the stop removes the
+/// container, and keeps it even when that stop cannot be confirmed.
+#[tokio::test]
+async fn a_cancelled_start_is_read_before_its_stop_and_keeps_the_tail() {
+    let (settled, asked, _, _) = settle_failed(Seen::Exited, Failed::Cancelled).await;
+    assert_eq!(asked, ["inspect", "grant"]);
+    let result = ended(settled);
+    let wire = serde_json::to_value(result.finish(&start_claim()).result).unwrap();
+    assert!(
+        wire["evidence"]["diagnostics"]["stderr"]
+            .to_string()
+            .contains("out of memory"),
+        "{wire}"
+    );
 }
 
 #[tokio::test]

@@ -66,27 +66,40 @@ pub(super) fn failed_with_evidence(
     )
 }
 
-/// A confirmed cancellation that also carries the workload's own output; any
-/// other end of the stop keeps its result unchanged.
+/// A stop that ends a start keeps the workload's own output: a confirmed
+/// cancellation carries it as its evidence, and an unconfirmed stop carries it
+/// as the unknown outcome's diagnostics. A result that already ended otherwise
+/// is unchanged.
 pub(super) fn cancelled_with_evidence(
     result: ExecutionResult,
     evidence: WorkloadEvidence,
 ) -> ExecutionResult {
+    let account = evidence
+        .account
+        .chars()
+        .take(vonk_agent_protocol::failure_evidence::EXIT_SUMMARY_CHARS)
+        .collect::<String>();
     match result {
         ExecutionResult::Failed(failure)
             if failure.code == Some(FailureCode::OperationCancelled) =>
         {
             ExecutionResult::Failed(
                 failure
-                    .diagnostic(
-                        evidence
-                            .account
-                            .chars()
-                            .take(vonk_agent_protocol::failure_evidence::EXIT_SUMMARY_CHARS)
-                            .collect::<String>(),
-                    )
+                    .diagnostic(account)
+                    .exit_summary(evidence.exit_summary.as_deref())
                     .process_logs(evidence.logs),
             )
+        }
+        ExecutionResult::Unknown(mut unconfirmed) if unconfirmed.evidence.diagnostics.is_none() => {
+            let read = Failure::new("start stop unconfirmed")
+                .diagnostic(account)
+                .exit_summary(evidence.exit_summary.as_deref())
+                .process_logs(evidence.logs);
+            unconfirmed.evidence.diagnostics = Some(crate::failure_evidence::from_failure(
+                &AgentOperation::RecipeStart,
+                &read,
+            ));
+            ExecutionResult::Unknown(unconfirmed)
         }
         other @ (ExecutionResult::Done(_)
         | ExecutionResult::Failed(_)
