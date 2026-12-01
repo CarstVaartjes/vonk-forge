@@ -174,6 +174,10 @@ class FleetProfileApplicationProgress(StrictModel):
     blockers: list[OperationBlocker] = Field(default_factory=list, max_length=16)
     #: The wait it keeps repeating with no progress, and how often it was seen.
     stall: ProgressStall | None = None
+    #: The failure its lineage (every replay of one reviewed load) keeps
+    #: repeating with no mark past the lineage's highest: carried from the load
+    #: it retries, so the window spans the rows the replays rotate through.
+    replay_stall: ProgressStall | None = None
 
     @model_validator(mode="after")
     def progress_is_consistent(self) -> FleetProfileApplicationProgress:

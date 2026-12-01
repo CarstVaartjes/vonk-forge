@@ -58,8 +58,8 @@ from vonk_control.run_switch_operations.service import RunSwitchOperationService
 from vonk_control.waits.persisted import read_wait
 from vonk_control.waits.progress_stall import (
     WAITING_STATES,
-    is_stalled,
     stalled_blocker,
+    standing_stall,
 )
 
 if TYPE_CHECKING:
@@ -259,13 +259,14 @@ class FleetProfileService:
             progress.child_progress.operation = project_progress(
                 progress.child_progress.operation, _aware(self._clock())
             )
-        if row.state in WAITING_STATES and is_stalled(
-            progress.stall, now=_aware(self._clock())
-        ):
+        alarm = standing_stall(
+            progress.stall, progress.replay_stall, now=_aware(self._clock())
+        )
+        if row.state in WAITING_STATES and alarm is not None:
             # Shown after the wait it repeats, so that wait stays the lead reason.
             progress.blockers = [
                 *progress.blockers[: MAX_BLOCKERS - 1],
-                stalled_blocker(progress.stall),
+                stalled_blocker(alarm),
             ]
         wait = read_wait(row)
         if wait is not None:

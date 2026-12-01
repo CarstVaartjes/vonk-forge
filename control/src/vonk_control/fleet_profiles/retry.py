@@ -372,6 +372,12 @@ class FleetProfileService:
                 and decline is None
                 and adapter.recoverable_cache_loss(parent.id, session=session)
             )
+            # Read once here, never under the admission's row locks.
+            parent_failure = (
+                None
+                if decline is not None
+                else self._replay_failure(session, parent, progress)
+            )
         if (
             decline is not None
             or persisted_plan is None
@@ -445,6 +451,7 @@ class FleetProfileService:
                     actor=actor,
                     operation_kind=operation_kind,
                     retry_of_application_id=application_id,
+                    parent_failure=parent_failure,
                     automatic_cache_recovery=automatic_cache_recovery,
                     platform_maintenance=automatic_cache_recovery,
                 )

@@ -4265,6 +4265,17 @@
           "default": null,
           "title": "Preparation Progressed At"
         },
+        "replay_stall": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProgressStall"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "residue_since": {
           "anyOf": [
             {

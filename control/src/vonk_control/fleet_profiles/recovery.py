@@ -143,12 +143,7 @@ class FleetProfileService:
         if ending is None:
             # The signature explains repeated faults; it never revokes standing
             # intent. The owner re-plans and reconciles exact effects on retry.
-            adapter = self._switch_adapter
-            signature = (
-                adapter.failure_signature(row.id, session=session)
-                if adapter is not None
-                else None
-            ) or _stale_plan_signature(progress)
+            signature = self._replay_failure(session, row, progress)
             if signature is not None and progress.intended_profile is not None:
                 for node_id in progress.intended_profile.scope.node_ids:
                     note_repeat(
@@ -169,6 +164,23 @@ class FleetProfileService:
             ],
         ).model_dump(mode="json")
         return False
+
+    def _replay_failure(
+        self,
+        session: Session,
+        row: FleetProfileApplication,
+        progress: FleetProfileApplicationProgress,
+    ) -> str | None:
+        """What this load failed with, identity-free: the one signature its
+        repeat evidence and its lineage's replay stall compare."""
+        self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
+
+        adapter = self._switch_adapter
+        return (
+            adapter.failure_signature(row.id, session=session)
+            if adapter is not None
+            else None
+        ) or _stale_plan_signature(progress)
 
     def _recovery_possible(
         self,

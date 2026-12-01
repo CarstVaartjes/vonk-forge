@@ -24,7 +24,7 @@ from vonk_control.observation.capture import begin_observation_capture
 from vonk_control.observation.platform_errors import ObservationCaptureUnavailable
 from vonk_control.strict_json import StrictModel
 from vonk_control.waits.persisted import read_wait
-from vonk_control.waits.progress_stall import WAITING_STATES, is_stalled, read_stall
+from vonk_control.waits.progress_stall import WAITING_STATES, read_stall, standing_stall
 from vonk_control.worker_healthcheck import (
     WORKER_READINESS_WINDOW_SECONDS,
     WORKER_STEP_WINDOW_SECONDS,
@@ -230,10 +230,13 @@ def _stalled_applications(session: Session, now: datetime) -> list[StalledApplic
     )
     stalled: list[StalledApplication] = []
     for application_id, profile_id, state, progress in rows:
-        stall = read_stall(
-            progress.get("stall") if isinstance(progress, Mapping) else None  # pyright: ignore[reportUnnecessaryIsInstance]  # stored JSON may not have the shape its column type names
+        document = progress if isinstance(progress, Mapping) else {}  # pyright: ignore[reportUnnecessaryIsInstance]  # stored JSON may not have the shape its column type names
+        stall = standing_stall(
+            read_stall(document.get("stall")),
+            read_stall(document.get("replay_stall")),
+            now=now,
         )
-        if is_stalled(stall, now=now):
+        if stall is not None:
             stalled.append(
                 StalledApplication(
                     application_id=application_id,

@@ -110,6 +110,31 @@ enrolled roster is unchanged. Missing or degraded assignments are reconciled
 through profile application, run recovery, and route recovery as appropriate;
 this does not change the accepted profile or grant new authority.
 
+## Load stall
+
+A profile load that waits is never ended for waiting, but a load whose wait
+shows no movement (no new phase, wait or Spark, and no byte, item or activity
+counter past its highest) for `PROFILE_STALL_WINDOW_SECONDS` (30 min) shows
+`progress.stalled` and is listed in `platform.stalled_applications`
+(`waits/progress_stall.py`). The alarm decides nothing: the load keeps its
+intent and keeps waiting, and the first movement clears it.
+
+- **Its own wait (`progress.stall`).** A load that keeps waiting in place,
+  however often it is retried there, is judged on its own row.
+- **Its replays (`progress.replay_stall`).** A failure the Controller retries by
+  itself is replayed as a new row, so a row's own stall starts over every few
+  minutes. The replay stall belongs to the lineage, every replay of one
+  reviewed load (`intended_profile.reviewed_application_id`), and each replay
+  carries it from the load it retries. The same identity-free failure
+  signature on every replay keeps its window; a different failure, or a
+  counter or phase past the highest the lineage reached (folded from every
+  observation of every row), starts it over. A copy retried from zero on every
+  replay is therefore no movement. The lineage keeps being replayed after the
+  alarm: standing intent is never ended for it.
+- The replay stall's `repeats` is the lineage's one count of identical
+  replays. Known gap: a lineage that alternates between two failures (A, B, A,
+  B) starts the window over at every admission and never alarms.
+
 ## Request stall
 
 A serving workload can pass its readiness probe (`/health` answers 200) and
