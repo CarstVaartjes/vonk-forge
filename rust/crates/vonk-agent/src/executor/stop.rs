@@ -147,6 +147,25 @@ impl<R> RecipeExecutor<'_, R> {
         }
         ExecutionResult::cancelled("controller cancellation confirmed after exact workload stop")
     }
+
+    /// Cancel a start whose workload may already run: its bounded output is
+    /// read before the stop removes the container and rides the cancelled
+    /// result, so a hung engine's last lines survive its cancellation.
+    pub(super) async fn cancel_launched_start_run(
+        &self,
+        claim: &AgentClaim,
+        run_id: &str,
+        target: &ContainerRunTarget,
+        run_generation: u64,
+    ) -> ExecutionResult
+    where
+        R: ProcessRunner,
+    {
+        let evidence = self
+            .running_workload_evidence(target, run_generation, "start_cancelled=true")
+            .await;
+        cancelled_with_evidence(self.cancel_start_run(claim, run_id).await, evidence)
+    }
 }
 
 impl<R: ProcessRunner> RecipeExecutor<'_, R> {

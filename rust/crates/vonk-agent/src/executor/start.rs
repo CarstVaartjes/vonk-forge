@@ -221,12 +221,20 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
                 }
             }
         };
-        if *cancellation.borrow() {
-            return self.cancel_start_run(claim, &run_id).await;
-        }
         let arguments = runtime_arguments_for_plan(&plan, &plan.main);
         let runtime_guard_arguments = arguments.clone();
         let runtime_guard_target = container_run_target_for_plan(&plan, &plan.main);
+        // A retained container may already run: its output is read first.
+        if *cancellation.borrow() {
+            return self
+                .cancel_launched_start_run(
+                    claim,
+                    &run_id,
+                    &runtime_guard_target,
+                    request.run_generation,
+                )
+                .await;
+        }
         let mut acl_transition = if collective_readiness || retained_existing {
             None
         } else {
@@ -306,7 +314,14 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
         }
         match runtime_result {
             None => {
-                let stopped = self.cancel_start_run(claim, &run_id).await;
+                let stopped = self
+                    .cancel_launched_start_run(
+                        claim,
+                        &run_id,
+                        &runtime_guard_target,
+                        request.run_generation,
+                    )
+                    .await;
                 if let Some(transition) = acl_transition.take()
                     && let Err(error) = self
                         .settle_acl_transition(&installation_id, &transition)
@@ -323,7 +338,14 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             }
             Some(Err(error)) => {
                 if *cancellation.borrow() {
-                    let stopped = self.cancel_start_run(claim, &run_id).await;
+                    let stopped = self
+                        .cancel_launched_start_run(
+                            claim,
+                            &run_id,
+                            &runtime_guard_target,
+                            request.run_generation,
+                        )
+                        .await;
                     if let Some(transition) = acl_transition.take()
                         && let Err(error) = self
                             .settle_acl_transition(&installation_id, &transition)
@@ -374,7 +396,14 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             );
         }
         if *cancellation.borrow() {
-            return self.cancel_start_run(claim, &run_id).await;
+            return self
+                .cancel_launched_start_run(
+                    claim,
+                    &run_id,
+                    &runtime_guard_target,
+                    request.run_generation,
+                )
+                .await;
         }
         if rank_launch {
             // The rank is read on launch and again after it settles; an
@@ -406,7 +435,14 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             }
             if !settled || !before_phase_deadline(&lease_deadline, phase_deadline.as_ref()) {
                 if *cancellation.borrow() {
-                    return self.cancel_start_run(claim, &run_id).await;
+                    return self
+                        .cancel_launched_start_run(
+                            claim,
+                            &run_id,
+                            &runtime_guard_target,
+                            request.run_generation,
+                        )
+                        .await;
                 }
                 // Read before the stop removes the container.
                 let evidence = self
@@ -426,7 +462,14 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             }
             let success = ExecutionResult::done(recipe_start_result(&request));
             if *cancellation.borrow() {
-                return self.cancel_start_run(claim, &run_id).await;
+                return self
+                    .cancel_launched_start_run(
+                        claim,
+                        &run_id,
+                        &runtime_guard_target,
+                        request.run_generation,
+                    )
+                    .await;
             }
             return success;
         }
@@ -486,7 +529,14 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
         };
         if let Some((why, reason)) = not_ready {
             if *cancellation.borrow() {
-                return self.cancel_start_run(claim, &run_id).await;
+                return self
+                    .cancel_launched_start_run(
+                        claim,
+                        &run_id,
+                        &runtime_guard_target,
+                        request.run_generation,
+                    )
+                    .await;
             }
             // Read before any stop removes the container: a workload
             // that never became ready leaves its own account of why.
@@ -502,7 +552,14 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
         }
         let success = ExecutionResult::done(recipe_start_result(&request));
         if *cancellation.borrow() {
-            return self.cancel_start_run(claim, &run_id).await;
+            return self
+                .cancel_launched_start_run(
+                    claim,
+                    &run_id,
+                    &runtime_guard_target,
+                    request.run_generation,
+                )
+                .await;
         }
         success
     }

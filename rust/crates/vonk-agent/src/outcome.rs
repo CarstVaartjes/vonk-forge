@@ -400,14 +400,31 @@ fn bounded_reason(reason: &str) -> String {
 fn finish_failure(operation: &AgentOperation, failure: Failure) -> OutcomeFailed {
     if failure.cancelled() {
         // A confirmed cancellation carries its reason and, for a job, its
-        // receipt as reported: there is nothing to diagnose.
+        // receipt as reported. It diagnoses nothing, but a cancelled start
+        // keeps the workload's own output as the evidence of where it stopped.
+        let evidence =
+            (failure.process_logs.is_some() || failure.diagnostic.is_some()).then(|| {
+                OutcomeEvidence {
+                    diagnostics: Some(failure_evidence::from_failure(operation, &failure)),
+                    diagnostic: failure
+                        .diagnostic
+                        .as_deref()
+                        .map(sanitize_text)
+                        .map(|text| text.chars().take(512).collect::<String>())
+                        .filter(|text| !text.is_empty()),
+                    helper_error_code: None,
+                    helper_exit_code: None,
+                    package_activation: None,
+                    stage: None,
+                }
+            });
         return OutcomeFailed {
             kind: OutcomeFailedKind::Failed,
             code: FailureCode::OperationCancelled,
             reason: bounded_reason(&failure.reason),
             failure_kind: None,
             retry_after_seconds: None,
-            evidence: None,
+            evidence,
             receipt: failure.receipt,
         };
     }

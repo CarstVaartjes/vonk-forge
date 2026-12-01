@@ -121,3 +121,25 @@ async fn damaged_history_never_prevents_exact_stop_from_reaching_current_authori
         b"damaged plan"
     );
 }
+
+#[test]
+fn a_cancelled_start_keeps_the_engines_last_lines_as_evidence() {
+    let evidence = WorkloadEvidence {
+        logs: Some(crate::failure_evidence::FailureProcessLogs {
+            exit_code: None,
+            stdout: crate::failure_evidence::log_tail(b"loading\nkv cache allocated\n"),
+            stderr: crate::failure_evidence::log_tail(b""),
+        }),
+        account: "start_cancelled=true container_running=true".to_owned(),
+        exit_summary: None,
+    };
+    let result = cancelled_with_evidence(
+        ExecutionResult::cancelled("controller cancellation confirmed after exact workload stop"),
+        evidence,
+    );
+    let wire =
+        serde_json::to_value(result.finish_for(&AgentOperation::RecipeStart).result).unwrap();
+    assert_eq!(wire["code"], "operation_cancelled");
+    let stdout = wire["evidence"]["diagnostics"]["stdout"].to_string();
+    assert!(stdout.contains("kv cache allocated"), "{stdout}");
+}
