@@ -712,6 +712,9 @@ class FleetProfileService:
                 operation_kind=operation_kind,
                 attempt=attempt,
                 retry_of_application_id=retry_of_application_id,
+                replay_stall=self._replay_stall(
+                    session, retry_parent, retry_parent_progress
+                ),
                 intended_profile=intended,
                 workload_intent_ordinal=workload_intent_ordinal,
                 completed_steps=0,
