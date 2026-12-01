@@ -85,16 +85,26 @@ class CompositeObjectSource:
     def verify_runtime_image(self, image_digest: str, archive_sha256: str) -> bool:
         return self.oci_source.verify_runtime_image(image_digest, archive_sha256)
 
-    def open_object(self, digest: str, expected_bytes: int) -> OpenedObject:
+    def open_object(
+        self,
+        digest: str,
+        expected_bytes: int,
+        *,
+        artifact_set_sha256: str,
+    ) -> OpenedObject:
         # Both sources are content addressed. Probe the model cache first so a
         # shared NAS object is never copied into a second Controller store.
         try:
-            return self.model_source.open_object(digest, expected_bytes)
+            return self.model_source.open_object(
+                digest, expected_bytes, artifact_set_sha256=artifact_set_sha256
+            )
         except SecurityRefusalError:
             raise
         except DistributionError as model_error:
             try:
-                return self.oci_source.open_object(digest, expected_bytes)
+                return self.oci_source.open_object(
+                    digest, expected_bytes, artifact_set_sha256=artifact_set_sha256
+                )
             except SecurityRefusalError:
                 raise
             except DistributionError:
@@ -142,7 +152,13 @@ class MemoryObjectSource:
         declared = self.artifact_manifests.get(artifact_set_sha256)
         return declared is not None and contained_content(declared, objects)
 
-    def open_object(self, digest: str, expected_bytes: int) -> OpenedObject:
+    def open_object(
+        self,
+        digest: str,
+        expected_bytes: int,
+        *,
+        artifact_set_sha256: str | None = None,  # noqa: ARG002 -- ObjectSource declares the keyword
+    ) -> OpenedObject:
         payload = self.objects.get(digest)
         if payload is None:
             raise DistributionUnknown(

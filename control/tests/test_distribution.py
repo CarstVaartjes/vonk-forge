@@ -367,7 +367,7 @@ def test_model_cache_adapter_consumes_service_manifest_identity(tmp_path) -> Non
         name="weights/model.bin", sha256=digest, bytes=len(payload), kind="model"
     )
     assert source.verify_artifact_set("b" * 64, (obj,))
-    opened = source.open_object(digest, len(payload))
+    opened = source.open_object(digest, len(payload), artifact_set_sha256="b" * 64)
     assert opened.stream.read() == payload
 
 
@@ -417,13 +417,13 @@ def test_model_cache_manifest_publication_is_atomic_across_readers(tmp_path):
         try:
             assert descriptor_ready.wait(30)
             with pytest.raises(DistributionError):
-                source.open_object(digest, 5)
+                source.open_object(digest, 5, artifact_set_sha256="b" * 64)
         finally:
             finish.set()
         with pytest.raises(DistributionError):
             loading.result(timeout=30)
     with pytest.raises(DistributionError):
-        source.open_object(digest, 5)
+        source.open_object(digest, 5, artifact_set_sha256="b" * 64)
 
 
 def test_authorization_is_decided_once_per_assignment_not_per_range(
@@ -470,7 +470,7 @@ def test_object_location_is_resolved_once_per_window_and_follows_the_file(
     class CountingSource(MemoryObjectSource):
         opened = 0
 
-        def open_object(self, digest, expected_bytes):
+        def open_object(self, digest, expected_bytes, *, artifact_set_sha256=None):
             self.opened += 1
             if not (self.root / digest).exists():
                 raise DistributionUnknown(
@@ -544,16 +544,9 @@ def test_denied_nas_source_cannot_fall_back_then_recovers_after_access_restored(
 
     nas = ModelCacheObjectSource.from_service(Cache())
     nas._manifests[assignment.model_artifact_set_sha256] = assignment.objects
-    nas._paths.update(
-        {
-            item.sha256: (
-                assignment.model_artifact_set_sha256,
-                item.name,
-                files[item.sha256],
-            )
-            for item in assignment.objects
-        }
-    )
+    nas._paths[assignment.model_artifact_set_sha256] = {
+        item.sha256: item.name for item in assignment.objects
+    }
     service = DistributionService(CompositeObjectSource(nas, fallback), clock=clock)
     service.register(assignment)
     object.__setattr__(services, "distribution", service)
@@ -574,7 +567,7 @@ def test_denied_nas_source_cannot_fall_back_then_recovers_after_access_restored(
 def test_secondary_source_refusal_is_not_masked_by_primary_cache_miss():
 
     class DeniedSource(MemoryObjectSource):
-        def open_object(self, digest, expected_bytes):
+        def open_object(self, digest, expected_bytes, *, artifact_set_sha256=None):
             raise DistributionRefused(
                 "permission_denied",
                 "OCI access denied",
@@ -583,4 +576,4 @@ def test_secondary_source_refusal_is_not_masked_by_primary_cache_miss():
 
     source = CompositeObjectSource(MemoryObjectSource(), DeniedSource())
     with pytest.raises(DistributionRefused):
-        source.open_object("a" * 64, 13)
+        source.open_object("a" * 64, 13, artifact_set_sha256="b" * 64)
