@@ -35,6 +35,7 @@ from vonk_control.fleet_profiles.assessment_support import (
     _progress_with_blockers,
     _require_recovery_preparations,
 )
+from vonk_control.fleet_profiles.continuing_effects import _adopted_application_scope
 from vonk_control.fleet_profiles.contracts import (
     FleetProfileAdmissionDefect,
     FleetProfileConflict,
@@ -57,7 +58,7 @@ from vonk_control.lifecycle.evidence import (
     retire_as_unknown,
 )
 from vonk_control.lifecycle.fleet_profile import FleetProfileAdapter
-from vonk_control.models.fleet import FleetProfileApplication
+from vonk_control.models.fleet import FleetProfileApplication, FleetProfileSelection
 from vonk_control.operations.blockers import (
     OperationBlocker,
     bound_blockers,
@@ -229,14 +230,23 @@ class FleetProfileService:
                     application_id, reason=InvalidRequestReason.NOT_FOUND
                 )
             intended = _persisted_profile_progress(row).intended_profile
+            # A continuing executor's adopter owns its work: the replay ends it,
+            # superseded by the adopter that carries its assignments on.
+            selection = session.get(FleetProfileSelection, 1)
+            adopter: str | None = None
             try:
+                if selection is not None and _adopted_application_scope(session, row):
+                    adopter = selection.application_id
                 taken = (
                     self._lifecycle.retry_pending(row)
                     and intended is not None
-                    and _newer_profile_intent_overlaps(
-                        session,
-                        _application_order_key(session, row),
-                        set(intended.scope.node_ids),
+                    and (
+                        adopter is not None
+                        or _newer_profile_intent_overlaps(
+                            session,
+                            _application_order_key(session, row),
+                            set(intended.scope.node_ids),
+                        )
                     )
                 )
             except FleetProfileConflict:
@@ -252,6 +262,7 @@ class FleetProfileService:
                 str(error),
                 _aware(self._clock()),
                 code=SupersedeCode.SUPERSEDED_BY_INTENT,
+                by=adopter,
                 session=session,
             )
             return self._application_view(row)

@@ -162,8 +162,9 @@ Queued old work is cancelled; issued old work receives cancellation and exact
 cleanup where necessary. The replacement proceeds after the old effects are
 resolved. Agent restart or delayed success cannot reactivate the old workload.
 
-An older load whose unchanged assignment a newer load continues is not retried
-when it fails: it ends, and the newer selected load replays its own intent. Only
+An older load whose unchanged assignment a newer load continues is not replayed
+when it fails: after at most one bounded backoff it ends superseded by that newer
+load, which replays its own intent. Only
 the selected load's own retries keep the selection, so a load it neither names
 nor continues ends superseded instead of waiting.
 

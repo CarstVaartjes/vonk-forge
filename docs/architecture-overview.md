@@ -739,8 +739,9 @@ the adopted effects converge. Cancellation fences and observes both sets of exac
 issued effects. An older executor receipt cannot cancel effects now owned by a
 newer selection: the refusal names the currently selected application to cancel.
 The original executor carries the newer decision, never its own intent: when it
-fails it ends instead of retrying (a replay would hand the selection back to the
-older intent), and the newer application replays its own accepted intent. Only
+fails, its replay is refused (it would hand the selection back to the older
+intent) and it ends superseded by the newer application after at most one
+bounded backoff; the newer application replays its own accepted intent. Only
 a retry of the selected receipt's own lineage keeps the selection at its
 generation; an accepted load the selection neither names nor continues ends
 superseded.

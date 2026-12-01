@@ -11,6 +11,8 @@ from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.profiles import ProfileReasonCode
+from vonk_agent_protocol.reason_codes.runs import SupersedeCode
+from vonk_control.evidence_repeats import owner_evidence
 from vonk_control.fleet_profile_contract.definitions import (
     FleetProfileAssignmentInput,
     FleetProfileInput,
@@ -32,9 +34,9 @@ def test_superseded_replay_ends_and_selected_load_replans(
     """Catches generic retry_conflict parking an adopted executor forever.
 
     A owns one lane; A+B adopts A and executes B; C+B adopts B and replaces A.
-    B's executor fails transiently. B continues only under C+B's decision, so
-    it ends instead of replaying its own intent (which would restore A),
-    letting the selected C+B load re-plan B under its own accepted intent.
+    B's executor fails transiently. Its whole-profile replay would restore A,
+    so admission refuses it as superseded. That receipt must end, letting the
+    selected C+B load re-plan B under its own accepted intent.
     """
     world = build_world(tmp_path, postgres_engine)
     try:
@@ -85,19 +87,34 @@ def test_superseded_replay_ends_and_selected_load_replans(
             child.status_reason = "temporary runtime dependency unavailable"
         for _ in range(8):
             profiles.tick()
-            if profiles.application(older.id).state == LifecycleState.FAILED:
+            if profiles.application(older.id).state == LifecycleState.BACKOFF:
                 break
-        # A continuing executor is not the selected intent: it ends at once
-        # instead of backing off for a replay that would restore A.
-        ended = profiles.application(older.id)
-        assert ended.state == LifecycleState.FAILED, ended.blockers
-        unavailable = ProfileReasonCode.RETRY_INTENT_UNAVAILABLE
-        assert any(item.code == unavailable for item in ended.blockers)
-        assert ended.next_attempt_at is None
+        assert profiles.application(older.id).state == LifecycleState.BACKOFF
 
-        # Reconstruct the worker over durable state: nothing replays B.
+        # Reconstruct the worker over durable state before its automatic retry.
         world.restart()
         profiles = world.controller.profiles
+        # The normal worker retries the accepted load; no new operator request.
+        for _ in range(8):
+            world.advance(ROUND_SECONDS)
+            world.tick()
+            sim.sparks.round()
+            if profiles.application(older.id).state == LifecycleState.SUPERSEDED:
+                break
+        ended = profiles.application(older.id)
+        assert ended.state == LifecycleState.SUPERSEDED, ended.blockers
+        assert ended.progress.supersede_code == SupersedeCode.SUPERSEDED_BY_INTENT
+        assert ended.next_attempt_at is None
+        with world.sessions() as session:
+            owner = session.get(FleetProfileApplication, older.id)
+            assert owner is not None
+            repeats = [
+                item.repeats
+                for item in owner_evidence(owner) or []
+                if item.code == ProfileReasonCode.RETRY_CONFLICT
+            ]
+        assert all(count <= 1 for count in repeats)
+
         selected = None
         for _ in range(60):
             world.advance(ROUND_SECONDS)
@@ -135,7 +152,8 @@ def test_a_continuing_executors_retry_never_takes_the_selection(
     superseding O. E finished its own lane while N still loaded and failed on
     its superseded owner. Its retry replayed E's older intent (X and Y both
     served, so nothing to do) and took the selection at N's generation: N was
-    neither selected nor superseded and waited for ever.
+    neither selected nor superseded and waited for ever. Only the selection's
+    own lineage retries onto it: E's replay ends E, superseded by N.
     """
     world = build_world(tmp_path, postgres_engine)
     try:
@@ -204,15 +222,7 @@ def test_a_continuing_executors_retry_never_takes_the_selection(
             world.advance(ROUND_SECONDS)
             world.tick()
             sim.sparks.round()
-            state = profiles.application(executor.id).state
-            if (
-                state == LifecycleState.FAILED
-                and LifecycleState.FAILED not in executor_states
-            ):
-                # A replay asked of the ended executor while N still adopts it:
-                # only the selection's own lineage may retry onto it.
-                profiles.retry(executor.id, request_key=str(uuid4()), actor="admin")
-            executor_states.add(state)
+            executor_states.add(profiles.application(executor.id).state)
             with world.sessions() as session:
                 selection = session.get_one(FleetProfileSelection, 1)
                 assert selection.application_id is not None
@@ -220,11 +230,14 @@ def test_a_continuing_executors_retry_never_takes_the_selection(
                 selected = profiles.application(selection.application_id)
             if selected.state == LifecycleState.SUCCEEDED:
                 break
-        assert LifecycleState.BACKOFF not in executor_states
+        # E ends superseded by the load that continues it, after one bounded
+        # backoff, so a client following ``superseded_by`` reaches N.
+        assert LifecycleState.FAILED not in executor_states
         ended = profiles.application(executor.id)
-        assert ended.state == LifecycleState.FAILED, ended.blockers
-        unavailable = ProfileReasonCode.RETRY_INTENT_UNAVAILABLE
-        assert any(item.code == unavailable for item in ended.blockers)
+        assert ended.state == LifecycleState.SUPERSEDED, ended.blockers
+        assert ended.progress.supersede_code == SupersedeCode.SUPERSEDED_BY_INTENT
+        assert ended.superseded_by == newest.id
+        assert ended.next_attempt_at is None
         with world.sessions() as session:
             executor_retries = set(
                 session.scalars(
