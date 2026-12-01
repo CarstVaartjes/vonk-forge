@@ -67,7 +67,9 @@ class ModelCacheObjectSource:
     # the literal-dispatch edge used by the retry proof.
     _service: ModelCacheService
     _manifests: dict[str, tuple[DistributionObject, ...]]
-    _paths: dict[str, tuple[str, str, object]]
+    # Per memoised set: each object's path in that set. A file several sets
+    # share is opened under the set its grant names, never another set's entry.
+    _paths: dict[str, dict[str, str]]
     _open_object: Callable[[str, int], OpenedObject]
 
     def __init__(
@@ -80,9 +82,15 @@ class ModelCacheObjectSource:
         self._paths = {}
         self._manifests = dict(manifests)
 
-    def open_object(self, digest: str, expected_bytes: int) -> OpenedObject:
+    def open_object(
+        self,
+        digest: str,
+        expected_bytes: int,
+        *,
+        artifact_set_sha256: str | None = None,
+    ) -> OpenedObject:
         if hasattr(self, "_service"):
-            return self._open_cache_object(digest, expected_bytes)
+            return self._open_cache_object(digest, expected_bytes, artifact_set_sha256)
         return self._open_object(digest, expected_bytes)
 
     def verify_runtime_image(self, _image_digest: str, _archive_sha256: str) -> bool:
@@ -108,23 +116,19 @@ class ModelCacheObjectSource:
         # protects only process-local metadata; cache/SQL/file IO occurs outside.
         with self._metadata_guard:
             self._manifests.pop(digest, None)
-            self._paths.update(paths)
+            self._paths[digest] = paths
             self._manifests[digest] = objects
             # Newest sets stay; the oldest set's authorization is re-derived
             # from the stored manifest the next time it is asked for.
             while len(self._manifests) > _MEMOISED_SETS:
                 oldest = next(iter(self._manifests))
-                for evicted in self._manifests.pop(oldest):
-                    if self._paths.get(evicted.sha256, ("",))[0] == oldest:
-                        del self._paths[evicted.sha256]
+                del self._manifests[oldest]
+                self._paths.pop(oldest, None)
         return objects
 
     def _describe(
         self, digest: str
-    ) -> tuple[
-        tuple[DistributionObject, ...],
-        dict[str, tuple[str, str, object]],
-    ]:
+    ) -> tuple[tuple[DistributionObject, ...], dict[str, str]]:
         try:
             # ModelCacheService validates its opaque digest against the full
             # canonical ArtifactSetManifest before exposing descriptors.
@@ -168,9 +172,8 @@ class ModelCacheObjectSource:
                     bytes=int(descriptor["bytes"]),
                     kind="model",
                 )
-                path = descriptor["file"]
                 objects.append(item)
-                paths[item.sha256] = (digest, item.name, path)
+                paths[item.sha256] = item.name
             except (KeyError, TypeError, ValueError) as error:
                 raise DistributionUnknown(
                     DistributionCode.OBJECT_UNAVAILABLE,
@@ -178,15 +181,16 @@ class ModelCacheObjectSource:
                 ) from error
         return tuple(objects), paths
 
-    def _open_cache_object(self, digest: str, expected_bytes: int) -> OpenedObject:
+    def _open_cache_object(
+        self, digest: str, expected_bytes: int, set_digest: str | None
+    ) -> OpenedObject:
         with self._metadata_guard:
-            entry = self._paths.get(digest)
-        if entry is None:
+            path = self._paths.get(set_digest or "", {}).get(digest)
+        if set_digest is None or path is None:
             raise DistributionUnknown(
                 DistributionCode.OBJECT_UNAVAILABLE,
                 "NAS cache object was not authorized",
             )
-        set_digest, path, _ = entry
         try:
             file_provider = getattr(self._service, "cached_artifact_file", None)
             if not isinstance(file_provider, Callable):

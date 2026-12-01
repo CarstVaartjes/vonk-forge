@@ -53,7 +53,13 @@ class FilesystemObjectSource:
             declared, objects
         ) and artifact_set_sha256 == _artifact_set_digest(declared)
 
-    def open_object(self, digest: str, expected_bytes: int) -> OpenedObject:
+    def open_object(
+        self,
+        digest: str,
+        expected_bytes: int,
+        *,
+        artifact_set_sha256: str | None = None,  # noqa: ARG002 -- ObjectSource declares the keyword
+    ) -> OpenedObject:
         if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
             raise DistributionError(
                 DistributionCode.OBJECT_INVALID, "object digest is invalid"
@@ -155,7 +161,13 @@ class RecipeBuildObjectSource(FilesystemObjectSource):
         )
 
     @override
-    def open_object(self, digest: str, expected_bytes: int) -> OpenedObject:
+    def open_object(
+        self,
+        digest: str,
+        expected_bytes: int,
+        *,
+        artifact_set_sha256: str | None = None,
+    ) -> OpenedObject:
         raise DistributionUnknown(
             DistributionCode.OBJECT_UNAVAILABLE,
             "runtime images are pulled from the layered store, not downloaded",

@@ -177,7 +177,7 @@ def test_local_distribution_identity_miss_does_not_poison_a_new_request(damage):
     class Source(MemoryObjectSource):
         damaged = False
 
-        def open_object(self, digest, expected_bytes):
+        def open_object(self, digest, expected_bytes, *, artifact_set_sha256=None):
             opened = super().open_object(digest, expected_bytes)
             return replace(opened, sha256="f" * 64) if self.damaged else opened
 

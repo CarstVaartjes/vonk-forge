@@ -633,7 +633,9 @@ invalid contract and never removes anything the agent does not own.
 
 A distribution order whose Controller answers `distribution.model_set_identity_unavailable`
 (the cache no longer holds the set the Spark lacks; any other read failure answers
-`distribution.object_unavailable` and stays a wait) is not retried in place: the agent ends it
+`distribution.object_unavailable` and stays a wait) is not retried in place. Every object is
+served under the set its grant names, so a file that several sets share is never refused
+because another of those sets was removed. The agent ends such an order
 as `artifact_source_unavailable` with `failure_kind: invalid-contract`. A failed target-copy
 reads as an uncertain effect, so the load replays and plans again, which adds the model
 download for the evicted files. A standalone install keeps waiting. Older agents keep waiting
