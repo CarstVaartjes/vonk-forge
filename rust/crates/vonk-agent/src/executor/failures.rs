@@ -66,6 +66,34 @@ pub(super) fn failed_with_evidence(
     )
 }
 
+/// A confirmed cancellation that also carries the workload's own output; any
+/// other end of the stop keeps its result unchanged.
+pub(super) fn cancelled_with_evidence(
+    result: ExecutionResult,
+    evidence: WorkloadEvidence,
+) -> ExecutionResult {
+    match result {
+        ExecutionResult::Failed(failure)
+            if failure.code == Some(FailureCode::OperationCancelled) =>
+        {
+            ExecutionResult::Failed(
+                failure
+                    .diagnostic(
+                        evidence
+                            .account
+                            .chars()
+                            .take(vonk_agent_protocol::failure_evidence::EXIT_SUMMARY_CHARS)
+                            .collect::<String>(),
+                    )
+                    .process_logs(evidence.logs),
+            )
+        }
+        other @ (ExecutionResult::Done(_)
+        | ExecutionResult::Failed(_)
+        | ExecutionResult::Unknown(_)) => other,
+    }
+}
+
 pub(super) fn failed(reason: &'static str) -> ExecutionResult {
     ExecutionResult::failed(reason)
 }
