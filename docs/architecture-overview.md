@@ -738,6 +738,14 @@ reports its continuing dependency and completes after both its own effects and
 the adopted effects converge. Cancellation fences and observes both sets of exact
 issued effects. An older executor receipt cannot cancel effects now owned by a
 newer selection: the refusal names the currently selected application to cancel.
+The original executor carries the newer decision, never its own intent: when it
+fails it backs off; its automatic replay is then refused before any resume,
+wait or preparation (it would hand the selection back to the older intent), and
+it ends superseded by the newer application, which replays its own accepted
+intent. Only
+a retry of the selected receipt's own lineage keeps the selection at its
+generation; an accepted load the selection neither names nor continues ends
+superseded.
 Repeating the entire same profile remains a fresh explicit load.
 
 Profile authoring resolves every choice to the exact active head revision of
