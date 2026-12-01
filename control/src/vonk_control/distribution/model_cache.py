@@ -58,8 +58,8 @@ _MEMOISED_SETS = 64
 class ModelCacheObjectSource:
     """Narrow adapter for the NAS model-cache verified-object service.
 
-    ``manifests`` is keyed by the cache service's own artifact-set digest and
-    contains the complete ordered model manifest.  This adapter never derives
+    The memo is keyed by the cache service's own artifact-set digest and
+    holds the complete ordered model manifest.  This adapter never derives
     or rewrites that digest; the cache worker remains its authority.
     """
 
@@ -70,28 +70,17 @@ class ModelCacheObjectSource:
     # Per memoised set: each object's path in that set. A file several sets
     # share is opened under the set its grant names, never another set's entry.
     _paths: dict[str, dict[str, str]]
-    _open_object: Callable[[str, int], OpenedObject]
 
-    def __init__(
-        self,
-        open_object: Callable[[str, int], OpenedObject],
-        manifests: dict[str, tuple[DistributionObject, ...]],
-    ) -> None:
-        self._open_object = open_object
+    def __init__(self, service: object) -> None:
+        self._service = cast("ModelCacheService", service)
         self._metadata_guard = Lock()
+        self._manifests = {}
         self._paths = {}
-        self._manifests = dict(manifests)
 
     def open_object(
-        self,
-        digest: str,
-        expected_bytes: int,
-        *,
-        artifact_set_sha256: str | None = None,
+        self, digest: str, expected_bytes: int, *, artifact_set_sha256: str
     ) -> OpenedObject:
-        if hasattr(self, "_service"):
-            return self._open_cache_object(digest, expected_bytes, artifact_set_sha256)
-        return self._open_object(digest, expected_bytes)
+        return self._open_cache_object(digest, expected_bytes, artifact_set_sha256)
 
     def verify_runtime_image(self, _image_digest: str, _archive_sha256: str) -> bool:
         return False
@@ -99,16 +88,7 @@ class ModelCacheObjectSource:
     @classmethod
     def from_service(cls, service: object) -> ModelCacheObjectSource:
         """Construct directly from the NAS worker's verified-object service."""
-        return cls._from_cache_service(service)
-
-    @classmethod
-    def _from_cache_service(cls, service: object) -> ModelCacheObjectSource:
-        adapter = cls.__new__(cls)
-        adapter._service = cast("ModelCacheService", service)
-        adapter._metadata_guard = Lock()
-        adapter._manifests = {}
-        adapter._paths = {}
-        return adapter
+        return cls(service)
 
     def _load_manifest(self, digest: str) -> tuple[DistributionObject, ...]:
         objects, paths = self._describe(digest)
@@ -182,11 +162,11 @@ class ModelCacheObjectSource:
         return tuple(objects), paths
 
     def _open_cache_object(
-        self, digest: str, expected_bytes: int, set_digest: str | None
+        self, digest: str, expected_bytes: int, set_digest: str
     ) -> OpenedObject:
         with self._metadata_guard:
-            path = self._paths.get(set_digest or "", {}).get(digest)
-        if set_digest is None or path is None:
+            path = self._paths.get(set_digest, {}).get(digest)
+        if path is None:
             raise DistributionUnknown(
                 DistributionCode.OBJECT_UNAVAILABLE,
                 "NAS cache object was not authorized",
@@ -239,8 +219,6 @@ class ModelCacheObjectSource:
         # stored manifest's paths that repeat a digest are not a mismatch.
         if contained_content(self.objects_for_set(artifact_set_sha256), objects):
             return True
-        if not hasattr(self, "_service"):
-            return False
         # The stored manifest decides, never this process's copy of it.
         return contained_content(self._load_manifest(artifact_set_sha256), objects)
 

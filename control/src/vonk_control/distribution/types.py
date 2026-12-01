@@ -64,7 +64,7 @@ class ObjectSource(Protocol):
         digest: str,
         expected_bytes: int,
         *,
-        artifact_set_sha256: str | None = None,
+        artifact_set_sha256: str,
     ) -> OpenedObject:
         """Open a complete immutable object or raise DistributionError.
 

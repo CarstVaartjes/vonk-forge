@@ -637,8 +637,10 @@ A distribution order whose Controller answers `distribution.model_set_identity_u
 served under the set its grant names, so a file that several sets share is never refused
 because another of those sets was removed. The agent ends such an order
 as `artifact_source_unavailable` with `failure_kind: invalid-contract`. A failed target-copy
-reads as an uncertain effect, so the load replays and plans again, which adds the model
-download for the evicted files. A standalone install keeps waiting. Older agents keep waiting
+reads as an uncertain effect, so the load replays and plans again. The plan adds a model
+download only for files the NAS no longer stores. Known gap: when the set's row is gone but
+every file is still stored for other sets, the plan sees full coverage, adds no download and
+nothing records the set again, so the replay meets the same answer. A standalone install keeps waiting. Older agents keep waiting
 out the observation window.
 `rust/crates/vonk-agent/tests/wait_actions.rs` requires an advertised action
 for every wait reason the agent constructs.

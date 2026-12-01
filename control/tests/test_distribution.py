@@ -576,4 +576,4 @@ def test_secondary_source_refusal_is_not_masked_by_primary_cache_miss():
 
     source = CompositeObjectSource(MemoryObjectSource(), DeniedSource())
     with pytest.raises(DistributionRefused):
-        source.open_object("a" * 64, 13)
+        source.open_object("a" * 64, 13, artifact_set_sha256="b" * 64)

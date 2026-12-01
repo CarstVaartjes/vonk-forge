@@ -90,7 +90,7 @@ class CompositeObjectSource:
         digest: str,
         expected_bytes: int,
         *,
-        artifact_set_sha256: str | None = None,
+        artifact_set_sha256: str,
     ) -> OpenedObject:
         # Both sources are content addressed. Probe the model cache first so a
         # shared NAS object is never copied into a second Controller store.
@@ -102,7 +102,9 @@ class CompositeObjectSource:
             raise
         except DistributionError as model_error:
             try:
-                return self.oci_source.open_object(digest, expected_bytes)
+                return self.oci_source.open_object(
+                    digest, expected_bytes, artifact_set_sha256=artifact_set_sha256
+                )
             except SecurityRefusalError:
                 raise
             except DistributionError:
