@@ -164,8 +164,8 @@ resolved. Agent restart or delayed success cannot reactivate the old workload.
 
 An older load whose unchanged assignment a newer load continues is not retried
 when it fails: it ends, and the newer selected load replays its own intent. Only
-the selected load's own retries keep the selection, so a load that has lost it
-ends superseded instead of waiting.
+the selected load's own retries keep the selection, so a load it neither names
+nor continues ends superseded instead of waiting.
 
 Cancellation of a known invalidated order is an informational no-op. It does not
 fail the replacement or accept an old result as current success. Unrelated
