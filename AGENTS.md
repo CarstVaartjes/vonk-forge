@@ -200,6 +200,11 @@ before changing persistence. The full rules are in
   minutes; latched for its run generation). Liveness is request-led: no
   synthetic probes, no gateway timeouts, no verdict without a per-step metric
   (those formats get the 15-minute `run.not-progressing` advice only).
+- A profile load's stall alarm is an alarm only. A load replayed as a new row
+  is judged on its lineage (`intended_profile.reviewed_application_id`), never
+  on the rotating row: `progress.replay_stall` carries across replays and its
+  `repeats` is the lineage's one count. See
+  [Load stall](docs/operations/workload-recovery.md#load-stall).
 - Test process death, restart, duplicate requests, cancellation, storage loss
   and eventual recovery through the real storage and worker boundaries.
 
@@ -472,7 +477,10 @@ One durable selected-profile record in PostgreSQL points to the immutable
 accepted application snapshot, which is standing desired state for the whole
 enrolled, non-revoked fleet; the worker reconciles it when enrollment or
 revocation changes membership, without a new operator decision. Never infer the
-selected record from application or audit history. Report cleanup only when the
+selected record from application or audit history. The record moves only on a
+new admission or roster replacement (next generation) or a retry of its own
+receipt lineage; a continuing executor never retries onto it, and a load it
+neither names nor continues ends superseded. Report cleanup only when the
 exact effect is confirmed. Keep readiness evidence separate from CI,
 deployment and physical Spark acceptance, and never make SSH an alternative
 rollout path. Full text: [Profile cache contract](docs/agent-rules.md#profile-cache-contract) and

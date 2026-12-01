@@ -51,6 +51,17 @@ The stall is stored with the progress (``stall``).  Whether it is an alarm is
 decided when it is read, against :data:`PROGRESS_STALL_WINDOW` since the wait
 last moved: nothing is cancelled or paused, and the alarm clears with the first
 movement.
+
+A load the Controller replays as a new row (a retry of its failure) starts a
+new ``stall`` on every row, so a lineage that fails the same way every few
+minutes would never show one.  Its *replay stall* (``replay_stall``) is the
+lineage's: every replay of one reviewed load carries it from the load it
+retries.  Its signature is the failure the replays repeat (identity-free); the
+same failure keeps the window and counts the replay, a different one starts it
+over.  Its marks are the lineage's highest, folded from every observation of
+every row whatever its state or wait, so only a counter or phase past them
+restarts the window: a copy retried from zero on every replay does not.  It is
+an alarm like the other: it never ends the standing intent.
 """
 
 from __future__ import annotations
@@ -161,7 +172,10 @@ def progress_signature(
 
 
 def _advance(
-    previous: Sequence[StallMark], progress: FleetProfileApplicationProgress
+    previous: Sequence[StallMark],
+    progress: FleetProfileApplicationProgress,
+    *,
+    restarts: bool = True,
 ) -> tuple[list[StallMark], bool]:
     """The marks raised by the child's current phase, and whether that moved.
 
@@ -170,7 +184,9 @@ def _advance(
     operation's counters count within one checkpoint key: a new key under the
     attempt that first showed the old one re-executes it and starts its
     counters over; a new key under a later attempt is a retry and must pass
-    the old marks.  An unkeyed sample keeps the key it does not name.
+    the old marks.  An unkeyed sample keeps the key it does not name.  Without
+    ``restarts`` (a lineage, whose every replay numbers its attempts afresh)
+    every sample must pass the old marks.
     """
 
     child = progress.child_progress
@@ -185,7 +201,7 @@ def _advance(
         if operation is None or operation.checkpoint is None
         else operation.checkpoint.key
     )
-    if key is not None and key != base.checkpoint_key:
+    if restarts and key is not None and key != base.checkpoint_key:
         if base.checkpoint_key is not None and base.key_attempt == child.retry_attempt:
             base = base.model_copy(
                 update={"operation_bytes": 0, "operation_items": 0, "activity": 0}
@@ -317,6 +333,73 @@ def next_stall(
     )
 
 
+def replay_stall(
+    parent: FleetProfileApplicationProgress,
+    failure: str | None,
+    *,
+    observed_at: datetime,
+) -> ProgressStall | None:
+    """The replay stall a retry of ``parent`` carries: the lineage's window.
+
+    ``failure`` is what ``parent`` failed with, identity-free.  The same failure
+    as the lineage's keeps its window and counts one more replay; a different
+    one starts the window over and keeps the lineage's marks.  Without a
+    signature (a cache loss its replay repairs) the parent's is carried as it
+    is.  A first replay takes the marks the parent's own wait reached.
+    """
+
+    carried = parent.replay_stall
+    if failure is None:
+        return carried
+    seen_at = _aware(observed_at)
+    signature = hashlib.sha256(failure.encode()).hexdigest()
+    if carried is not None and carried.signature == signature:
+        return carried.model_copy(
+            update={"last_seen_at": seen_at, "repeats": carried.repeats + 1}
+        )
+    reached = (
+        carried.marks
+        if carried is not None
+        else ()
+        if parent.stall is None
+        else parent.stall.marks
+    )
+    marks, _ = _advance(reached, parent, restarts=False)
+    return ProgressStall(
+        signature=signature,
+        detail=f"every replay fails the same way: {failure}"[:512],
+        first_seen_at=seen_at,
+        last_seen_at=seen_at,
+        repeats=1,
+        marks=marks,
+    )
+
+
+def next_replay_stall(
+    previous: ProgressStall | None,
+    progress: FleetProfileApplicationProgress,
+    *,
+    observed_at: datetime,
+) -> ProgressStall | None:
+    """The replay stall after one more observation: a mark past the lineage's
+    highest restarts its window, in any state, wait or child."""
+
+    if previous is None:
+        return None
+    marks, moved = _advance(previous.marks, progress, restarts=False)
+    if not moved:
+        return previous.model_copy(update={"marks": marks})
+    seen_at = _aware(observed_at)
+    return previous.model_copy(
+        update={
+            "marks": marks,
+            "first_seen_at": seen_at,
+            "last_seen_at": seen_at,
+            "repeats": 1,
+        }
+    )
+
+
 def _read_progress(value: object) -> FleetProfileApplicationProgress | None:
     if not isinstance(value, dict):
         return None
@@ -390,11 +473,22 @@ def observe_application_progress(
             waiting=() if wait is None else wait.blockers,
         )
     )
-    stored = None if stall is None else stall.model_dump(mode="json")
-    if current.get("stall") != stored:
-        document = {key: value for key, value in current.items() if key != "stall"}
-        if stored is not None:
-            document["stall"] = stored
+    # The lineage's window survives a writer that rebuilt the document.
+    carried = progress.replay_stall or (
+        read_stall(old.get("replay_stall")) if isinstance(old, dict) else None
+    )
+    replay = (
+        carried
+        if observed_at is None  # pyright: ignore[reportUnnecessaryComparison]  # a None check pyright narrows away is kept unchanged
+        else next_replay_stall(carried, progress, observed_at=observed_at)
+    )
+    stored = {
+        key: None if value is None else value.model_dump(mode="json")
+        for key, value in (("stall", stall), ("replay_stall", replay))
+    }
+    if any(current.get(key) != value for key, value in stored.items()):
+        document = {key: value for key, value in current.items() if key not in stored}
+        document.update({key: value for key, value in stored.items() if value})
         target.progress = document
 
 
@@ -421,6 +515,14 @@ def is_stalled(
     )
 
 
+def standing_stall(
+    *stalls: ProgressStall | None, now: datetime
+) -> ProgressStall | None:
+    """A load's alarm: its own wait's stall, else its lineage's replay stall."""
+
+    return next((stall for stall in stalls if is_stalled(stall, now=now)), None)
+
+
 def stalled_blocker(stall: ProgressStall) -> OperationBlocker:
     """The alarm a stalled load shows next to the wait it keeps repeating."""
 
@@ -435,9 +537,12 @@ __all__ = [
     "PROGRESS_STALL_WINDOW",
     "WAITING_STATES",
     "is_stalled",
+    "next_replay_stall",
     "next_stall",
     "observe_application_progress",
     "progress_signature",
     "read_stall",
+    "replay_stall",
     "stalled_blocker",
+    "standing_stall",
 ]

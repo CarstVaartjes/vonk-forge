@@ -51,6 +51,7 @@ from vonk_control.fleet_profiles.capacity import (
     reserve_profile_ports,
 )
 from vonk_control.fleet_profiles.continuing_effects import (
+    _adopted_application_scope,
     _application_is_current_selection,
     _superseding_intent,
 )
@@ -106,6 +107,7 @@ from vonk_control.recipe_builds.cancellation import (
     lock_profile_build_dependencies,
 )
 from vonk_control.runs.route_name import rename_run
+from vonk_control.waits.progress_stall import replay_stall
 from vonk_control.workload_intent import allocate_workload_intent, raise_workload_intent
 
 if TYPE_CHECKING:
@@ -124,6 +126,7 @@ class FleetProfileService:
         actor: str,
         operation_kind: FleetProfileOperationKind,
         retry_of_application_id: str | None = None,
+        parent_failure: str | None = None,
         automatic_cache_recovery: bool = False,
         pending_application_id: str | None = None,
         platform_maintenance: bool = False,
@@ -196,6 +199,13 @@ class FleetProfileService:
                         retry_of_application_id, reason=InvalidRequestReason.NOT_FOUND
                     )
                 retry_parent_progress = _persisted_profile_progress(retry_parent)
+                if _adopted_application_scope(session, retry_parent):
+                    # Only the selection's own receipt lineage retries onto
+                    # the selection (edge (c)); a continuing executor's replay
+                    # would hand the newer load's selection to the older intent.
+                    raise _FleetProfileSupersededIntentConflict(
+                        "A newer selected load continues this executor"
+                    )
                 selected_application = selected_application or (
                     retry_parent_progress.intended_profile is not None
                     and _application_is_current_selection(
@@ -712,6 +722,11 @@ class FleetProfileService:
                 operation_kind=operation_kind,
                 attempt=attempt,
                 retry_of_application_id=retry_of_application_id,
+                replay_stall=None
+                if retry_parent_progress is None
+                else replay_stall(
+                    retry_parent_progress, parent_failure, observed_at=now
+                ),
                 intended_profile=intended,
                 workload_intent_ordinal=workload_intent_ordinal,
                 completed_steps=0,

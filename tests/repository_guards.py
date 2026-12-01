@@ -718,4 +718,8 @@ SCOPED: tuple[tuple[str, str], ...] = (
         "tests/test_tailscale_acceptance_tailnet.py",
         "tailscale acceptance tailnet: fixed entrypoint/fixture behavior.",
     ),
+    (
+        "control/tests/test_replay_lineage_stall.py",
+        "A load replayed as a new row with the same failure is stalled on its lineage after a stall window; a mark past the lineage highest or a different failure starts it over, and a rebuilt progress keeps it.",
+    ),
 )

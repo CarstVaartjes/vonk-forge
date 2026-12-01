@@ -35,6 +35,7 @@ from vonk_control.fleet_profiles.assessment_support import (
     _progress_with_blockers,
     _require_recovery_preparations,
 )
+from vonk_control.fleet_profiles.continuing_effects import _adopted_application_scope
 from vonk_control.fleet_profiles.contracts import (
     FleetProfileAdmissionDefect,
     FleetProfileConflict,
@@ -57,7 +58,7 @@ from vonk_control.lifecycle.evidence import (
     retire_as_unknown,
 )
 from vonk_control.lifecycle.fleet_profile import FleetProfileAdapter
-from vonk_control.models.fleet import FleetProfileApplication
+from vonk_control.models.fleet import FleetProfileApplication, FleetProfileSelection
 from vonk_control.operations.blockers import (
     OperationBlocker,
     bound_blockers,
@@ -229,14 +230,23 @@ class FleetProfileService:
                     application_id, reason=InvalidRequestReason.NOT_FOUND
                 )
             intended = _persisted_profile_progress(row).intended_profile
+            # A continuing executor's adopter owns its work: the replay ends it,
+            # superseded by the adopter that carries its assignments on.
+            selection = session.get(FleetProfileSelection, 1)
+            adopter: str | None = None
             try:
+                if selection is not None and _adopted_application_scope(session, row):
+                    adopter = selection.application_id
                 taken = (
                     self._lifecycle.retry_pending(row)
                     and intended is not None
-                    and _newer_profile_intent_overlaps(
-                        session,
-                        _application_order_key(session, row),
-                        set(intended.scope.node_ids),
+                    and (
+                        adopter is not None
+                        or _newer_profile_intent_overlaps(
+                            session,
+                            _application_order_key(session, row),
+                            set(intended.scope.node_ids),
+                        )
                     )
                 )
             except FleetProfileConflict:
@@ -252,6 +262,7 @@ class FleetProfileService:
                 str(error),
                 _aware(self._clock()),
                 code=SupersedeCode.SUPERSEDED_BY_INTENT,
+                by=adopter,
                 session=session,
             )
             return self._application_view(row)
@@ -309,6 +320,17 @@ class FleetProfileService:
             progress = _persisted_profile_progress(parent)
             if parent.state not in fleet_profile_states.RETRY_FROM:
                 return self._application_view(parent)
+            if _adopted_application_scope(session, parent):
+                # Only the selection's own lineage retries (edge (c)): a
+                # continuing executor's replay is refused before any resume,
+                # wait or preparation, and ends superseded by its adopter.
+                session.close()
+                return self._decline_stale_retry(
+                    application_id,
+                    _FleetProfileSupersededIntentConflict(
+                        "A newer selected load continues this executor"
+                    ),
+                )
             operation_kind = progress.operation_kind or ProfileOperationKind.APPLY.value
             if operation_kind != ProfileOperationKind.APPLY.value:
                 decline = (
@@ -371,6 +393,12 @@ class FleetProfileService:
                 adapter is not None
                 and decline is None
                 and adapter.recoverable_cache_loss(parent.id, session=session)
+            )
+            # Read once here, never under the admission's row locks.
+            parent_failure = (
+                None
+                if decline is not None
+                else self._replay_failure(session, parent, progress)
             )
         if (
             decline is not None
@@ -445,6 +473,7 @@ class FleetProfileService:
                     actor=actor,
                     operation_kind=operation_kind,
                     retry_of_application_id=application_id,
+                    parent_failure=parent_failure,
                     automatic_cache_recovery=automatic_cache_recovery,
                     platform_maintenance=automatic_cache_recovery,
                 )

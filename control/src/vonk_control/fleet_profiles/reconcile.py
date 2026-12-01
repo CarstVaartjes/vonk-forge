@@ -65,7 +65,7 @@ from vonk_control.lifecycle.evidence import Residue
 from vonk_control.lifecycle.fleet_profile import FleetProfileAdapter
 from vonk_control.lifecycle.types import Effect as _LifecycleEffect
 from vonk_control.lifecycle.types import State as _LifecycleState
-from vonk_control.models.fleet import FleetProfileApplication
+from vonk_control.models.fleet import FleetProfileApplication, FleetProfileSelection
 from vonk_control.operations.blockers import (
     PHASE_RETRY_CODE,
     BlockingOperation,
@@ -269,13 +269,23 @@ class FleetProfileService:
                 # Defensive parity with the SQL exclusion above. Never let a
                 # malformed query or dialect quirk monopolize ordinary work.
                 return cancellation_observed
-            if not _application_is_current_selection(
-                session, row, progress
-            ) and not _superseding_intent(session, row, progress):
+            selection = session.get(FleetProfileSelection, 1)
+            if (
+                not _application_is_current_selection(session, row, progress)
+                and not _superseding_intent(session, row, progress)
+                and (
+                    row.selection_generation is None
+                    or selection is None
+                    or selection.application_id in {None, row.id}
+                )
+            ):
                 self._defer_exact_step(
                     row, progress, "Selected intent observation is unavailable", now
                 )
                 return True
+            # An accepted row the selection no longer names (nor continues) has
+            # lost it for good: the selection only moves forward, so it ends
+            # superseded below and the newest request steers.
             if not _application_is_current_selection(session, row, progress):
                 self._lifecycle.supersede(
                     row,
