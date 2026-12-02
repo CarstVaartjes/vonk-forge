@@ -933,5 +933,7 @@ def check_github_api_auth(ctx: CheckContext) -> None:
             and _GITHUB_API.search(text)
             and "Authorization:" not in text
         ):
-            ctx.hits.extend((line_number, GITHUB_API_CURL_KIND) for line_number in block)
+            ctx.hits.extend(
+                (line_number, GITHUB_API_CURL_KIND) for line_number in block
+            )
         block, text = [], ""

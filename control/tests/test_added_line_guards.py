@@ -2151,8 +2151,10 @@ def test_an_anonymous_github_api_curl_fails(source):
 @pytest.mark.parametrize(
     "source",
     [
-        'curl --fail \\\n  --header "Authorization: Bearer $GITHUB_TOKEN" \\\n'
-        '  "$GITHUB_API_URL/repos/o/r/releases"\n',
+        (
+            'curl --fail \\\n  --header "Authorization: Bearer $GITHUB_TOKEN" \\\n'
+            '  "$GITHUB_API_URL/repos/o/r/releases"\n'
+        ),
         'gh api "repos/$GITHUB_REPOSITORY/releases"\n',
         "curl --fail https://github.com/o/r/releases/download/v1/x\n",
     ],
