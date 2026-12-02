@@ -214,7 +214,12 @@ Forge channel ships: each leg (dev, stable) fetches that channel's signed
 recipe-tools bundle (built by `scripts/recipes/build-recipe-tools-bundle` and
 attested by this repository's release workflow) and runs its entry point; there
 is no pinned forge commit. Publication is GitHub Actions-only and has no access
-to runtime secrets.
+to runtime secrets. The validator compiles every recipe, with or without
+options, at every option combination through the Controller's own argv and
+environment compile steps (platform engine defaults included) and checks the
+result against the compiled launch plan's rules, so a recipe the Controller
+would refuse at install fails here. The plan bounds argv and environment by
+bytes, not by entry count.
 
 ## Validate a checkout locally
 

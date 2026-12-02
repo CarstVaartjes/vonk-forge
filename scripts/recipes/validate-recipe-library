@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import importlib.util
 import io
+import itertools
 import json
 import re
 import sys
@@ -475,17 +476,18 @@ def _validate_v2_package(
                 )
 
 
-def _validate_recipe_option_policy(
-    recipe: Any, path: Path, platform_root: Path
-) -> None:
-    """Every option choice, merged into its recipe, passes the platform policy.
+def _validate_recipe_runtime(recipe: Any, path: Path, platform_root: Path) -> None:
+    """Every recipe, at every option combination, compiles to a valid runtime.
 
     Choices are trusted recipe data like authored arguments and environment, so
     they get the same platform-owned security, path and environment checks.
+    Each combination runs the Controller's own compile steps and then the
+    agent launch plan's argv and environment rules, platform entries included,
+    so a recipe the compiled plan would refuse at install time fails here.
+    Every combination is cheap (the whole catalog compiles in under a second),
+    so none is skipped: a user may pick any of them.
     """
 
-    if not recipe.options:
-        return
     source = platform_root / "control" / "src"
     if str(source) not in sys.path:
         sys.path.insert(0, str(source))
@@ -496,17 +498,21 @@ def _validate_recipe_option_policy(
         HarnessCompileError,
     )
 
-    for option in recipe.options:
-        for choice in option.choices:
-            try:
-                validate_runtime_policy(
-                    recipe.with_option_choices({option.name: choice.value})
-                )
-            except (HarnessCompileError, ValueError) as error:
-                raise LibraryValidationError(
-                    f"{path}: option {option.name}={choice.value} is refused by "
-                    f"the platform: {error}"
-                ) from error
+    names = [option.name for option in recipe.options]
+    for values in itertools.product(
+        *([choice.value for choice in option.choices] for option in recipe.options)
+    ):
+        choices = dict(zip(names, values, strict=True))
+        try:
+            validate_runtime_policy(
+                recipe.with_option_choices(choices) if choices else recipe
+            )
+        except (HarnessCompileError, ValueError) as error:
+            chosen = ", ".join(f"{name}={value}" for name, value in choices.items())
+            raise LibraryValidationError(
+                f"{path}: the compiled runtime [{chosen}] is refused by the "
+                f"platform: {error}"
+            ) from error
 
 
 def _launcher_error(entrypoint: str, wrapper: str, engine: str) -> str | None:
@@ -724,7 +730,7 @@ def _validate_v2(library_root: Path, platform_root: Path) -> dict[str, Any]:
         )
         if launcher is not None:
             raise LibraryValidationError(f"{path}: {launcher}")
-        _validate_recipe_option_policy(recipe, path, platform_root)
+        _validate_recipe_runtime(recipe, path, platform_root)
         row = indexed.get(key)
         digest = document_sha256(recipe_document)
         if row is None or row.get("content_sha256") != digest:

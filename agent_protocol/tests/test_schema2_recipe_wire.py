@@ -264,6 +264,22 @@ def test_python_compiled_plan_producer_crosses_rust_parser(
     assert not _rust_compiled_plan_accepts(compiled_plan_wire_probe, value)
 
 
+def test_a_long_compiled_environment_crosses_both_parsers(
+    compiled_plan_wire_probe: Path,
+) -> None:
+    """Wrong implementation: ``env`` had ``max_length=128`` (and a generated
+    Rust ``maxItems``), so a creator recipe compiling to 135 entries was
+    refused although every byte budget had room. Bytes are the size bound."""
+
+    value = copy.deepcopy(PLAN)
+    value["runtime"]["env"] = [
+        {"name": f"CREATOR_FLAG_{index:03}", "value": "1"} for index in range(200)
+    ]
+    authored = CompiledExecutionPlan.parse(value).model_dump(mode="json")
+    assert len(authored["runtime"]["env"]) == 200
+    assert _rust_compiled_plan_accepts(compiled_plan_wire_probe, authored)
+
+
 def test_compiled_job_input_is_typed_and_round_trips_both_wire_directions(
     compiled_plan_wire_probe: Path,
 ) -> None:
