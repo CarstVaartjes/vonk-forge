@@ -150,8 +150,10 @@ The owner then approves two deployments in the Actions run of the tag:
    endpoints flip from dev to stable and stay stable. Use the `/dev/` endpoints
    for dev from then on.
 
-Release notes are the GitHub Release body, generated from the merged PR titles.
-Announce deprecations there.
+Release notes are the GitHub Release body, generated from the merged PR titles
+since the previous published stable release. The first stable release has no
+previous one; its body links the commit history instead. Announce deprecations
+there.
 
 ## When a run fails
 
@@ -165,6 +167,9 @@ Announce deprecations there.
   reconciles an already accepted set.
 - **A code fix after anything immutable is public:** bump the patch and release
   that version. Never move a published tag.
+- **The stable apt job failed:** acceptance and promotion go on without it,
+  because nothing reads the apt repository, and the run still ends green. Fix
+  the `apt-release` settings, then rerun that one job.
 
 ## Switching a deployment between channels
 

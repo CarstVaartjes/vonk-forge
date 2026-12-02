@@ -44,8 +44,21 @@ if gh release view "$tag" --repo "$repository" \
     '(.tagName == $tag) and (.targetCommitish == $source)
      and (.name == $title) and (.isPrerelease == false)' "$release_json" >/dev/null
 elif [[ "$(<"$scratch/view-error")" == 'release not found' ]]; then
+  # Notes cover the changes since the previous published stable release; the
+  # first release has none, and notes over the whole history exceed GitHub's
+  # body limit, so it links the history instead.
+  published=$(gh release list --repo "$repository" --exclude-drafts \
+    --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')
+  previous=$(printf '%s\n' "$published" "$tag" \
+    | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' \
+    | LC_ALL=C sort -uV | grep -Fx -B1 -- "$tag" | grep -Fxv -- "$tag" || true)
+  if [[ -n "$previous" ]]; then
+    notes=(--generate-notes --notes-start-tag "$previous")
+  else
+    notes=(--notes "Changes: https://github.com/$repository/commits/$tag")
+  fi
   gh release create "$tag" --repo "$repository" --verify-tag \
-    --target "$source_sha" --title "$title" --draft --generate-notes
+    --target "$source_sha" --title "$title" --draft "${notes[@]}"
   printf '%s\n' \
     '{"tagName":"new","targetCommitish":"new","name":"new","isDraft":true,"isImmutable":false,"isPrerelease":false,"assets":[]}' \
     > "$release_json"

@@ -37,7 +37,10 @@ def _github_tool(tmp_path: Path) -> tuple[Path, Path]:
         "  print(os.environ['VONK_RELEASE_VIEW_ERROR'], file=sys.stderr); raise SystemExit(1)\n"
         " if not state: print('release not found', file=sys.stderr); raise SystemExit(1)\n"
         " print(json.dumps({**{k:v for k,v in state.items() if k != 'assets'}, 'assets':[{'name':n} for n in state['assets']]})); raise SystemExit(0)\n"
+        "if command == 'list':\n"
+        " print(os.environ.get('VONK_PUBLISHED_TAGS', '')); raise SystemExit(0)\n"
         "if command == 'create':\n"
+        " Path(os.environ['VONK_RELEASE_CREATE_ARGS']).write_text(json.dumps(args))\n"
         " target=args[args.index('--target')+1]; title=args[args.index('--title')+1]\n"
         " state={'tagName':args[2],'targetCommitish':target,'name':title,'isDraft':True,'isImmutable':False,'isPrerelease':False,'assets':{}}\n"
         "if command == 'upload':\n"
@@ -65,6 +68,7 @@ def _run_release(
     view_error: str = "",
     reject_published_edit: bool = False,
     immutable_after_edit: bool = True,
+    published_tags: str = "",
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         (
@@ -82,6 +86,8 @@ def _run_release(
             "VONK_RELEASE_VIEW_ERROR": view_error,
             "VONK_REJECT_PUBLISHED_EDIT": "1" if reject_published_edit else "",
             "VONK_RELEASE_IMMUTABLE_AFTER_EDIT": "1" if immutable_after_edit else "0",
+            "VONK_PUBLISHED_TAGS": published_tags,
+            "VONK_RELEASE_CREATE_ARGS": str(state.parent / "create-args.json"),
         },
         check=False,
         capture_output=True,
@@ -112,6 +118,33 @@ def test_github_release_reconciler_creates_then_replays_the_exact_asset_set(
     assert {
         name: base64.b64decode(content) for name, content in release["assets"].items()
     } == {"one.txt": b"first\n", "two.txt": b"second\n"}
+
+
+def _create_notes(tmp_path: Path, published_tags: str) -> list[str]:
+    tools, state = _github_tool(tmp_path)
+    asset = tmp_path / "one.txt"
+    asset.write_bytes(b"one\n")
+    result = _run_release(tools, state, (asset,), published_tags=published_tags)
+    assert result.returncode == 0, result.stderr
+    args = json.loads((tmp_path / "create-args.json").read_text(encoding="utf-8"))
+    return args[args.index("--draft") + 1 :]
+
+
+def test_github_release_notes_start_at_the_previous_stable_release(
+    tmp_path: Path,
+) -> None:
+    notes = _create_notes(tmp_path, "v2.0.0\nv1.2.10\nv1.2.2\nv1.1.0\nnightly")
+
+    assert notes[:3] == ["--generate-notes", "--notes-start-tag", "v1.2.2"]
+
+
+def test_first_github_release_does_not_generate_notes_over_all_history(
+    tmp_path: Path,
+) -> None:
+    notes = _create_notes(tmp_path, "")
+
+    assert "--generate-notes" not in notes
+    assert notes[0] == "--notes"
 
 
 def test_github_release_reconciler_rejects_a_conflicting_existing_asset(
