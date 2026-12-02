@@ -907,3 +907,33 @@ def check_site_identifiers(ctx: CheckContext) -> None:
             (line, site_identifiers.KIND)
             for line in site_identifiers.scan_source(ctx.source)
         )
+
+
+GITHUB_API_CURL_KIND = (
+    "curl to the GitHub API without an Authorization header (anonymous calls hit "
+    "the shared runner rate limit, HTTP 403); send the workflow token or use gh api"
+)
+_GITHUB_API = re.compile(r"GITHUB_API_URL|api\.github\.com")
+
+
+def check_github_api_auth(ctx: CheckContext) -> None:
+    """One curl command, joined over its backslash continuations, that names
+    the GitHub API must carry an Authorization header."""
+    if "github-api-auth" not in ctx.modes or ctx.is_test:
+        return
+    block: list[int] = []
+    text = ""
+    for number, line in enumerate(ctx.source.splitlines(), 1):
+        block.append(number)
+        text += line + "\n"
+        if line.rstrip().endswith("\\"):
+            continue
+        if (
+            re.search(r"\bcurl\b", text)
+            and _GITHUB_API.search(text)
+            and "Authorization:" not in text
+        ):
+            ctx.hits.extend(
+                (line_number, GITHUB_API_CURL_KIND) for line_number in block
+            )
+        block, text = [], ""

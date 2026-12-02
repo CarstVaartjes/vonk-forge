@@ -94,6 +94,7 @@ MODES = (
     "printed-output",
     "shared-id-patterns",
     "site-identifiers",
+    "github-api-auth",
     "maintainershim",
 )
 
