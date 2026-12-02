@@ -82,4 +82,5 @@ BLOCKS: tuple[Callable[[CheckContext], None], ...] = (
     general.check_clocks,
     general.check_shared_id_patterns,
     general.check_site_identifiers,
+    general.check_github_api_auth,
 )

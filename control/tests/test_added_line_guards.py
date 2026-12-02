@@ -2132,6 +2132,36 @@ def test_interruptible_or_untrapped_sleeps_pass(source):
     assert not check_source(TRAP_PATH, source, lines, modes=("trap-waits",))
 
 
+_GITHUB_API_PATH = "scripts/images/example"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # The stable promotion's anonymous release list (HTTP 403, run 46748368643).
+        'curl --fail \\\n  "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases"\n',
+        "curl -s https://api.github.com/repos/o/r/releases\n",
+    ],
+)
+def test_an_anonymous_github_api_curl_fails(source):
+    lines = set(range(1, len(source.splitlines()) + 1))
+    assert check_source(_GITHUB_API_PATH, source, lines, modes=("github-api-auth",))
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'curl --fail \\\n  --header "Authorization: Bearer $GITHUB_TOKEN" \\\n'
+        '  "$GITHUB_API_URL/repos/o/r/releases"\n',
+        'gh api "repos/$GITHUB_REPOSITORY/releases"\n',
+        "curl --fail https://github.com/o/r/releases/download/v1/x\n",
+    ],
+)
+def test_authenticated_or_non_api_calls_pass(source):
+    lines = set(range(1, len(source.splitlines()) + 1))
+    assert not check_source(_GITHUB_API_PATH, source, lines, modes=("github-api-auth",))
+
+
 def test_background_owners_may_not_add_request_retry_calls():
     source = "def scan(cache):\n    return cache.resolve_artifact_set(model_content_sha256=d)\n"
     modes = ("background-retries",)
