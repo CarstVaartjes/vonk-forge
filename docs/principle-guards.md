@@ -193,6 +193,8 @@ A shared id type is defined once. The `shared-id-patterns` added-line guard refu
 
 Examples, fixtures and docs never name one real site. The `site-identifiers` added-line guard refuses an added line, in any file, with an address in the owner's home LAN (`192.168.1.<n>`) or either real Spark hostname. Use RFC 5737 TEST-NET addresses (`192.0.2.0/24`, `198.51.100.0/24`), `10.0.0.0/8` where Rust needs a private address (`Ipv4Addr::is_private` excludes TEST-NET), and neutral Spark names such as `spark-aaaa` and `spark-bbbb` (`control/tests/site_identifiers.py`).
 
+A curl to the GitHub API carries an Authorization header. The `github-api-auth` added-line guard refuses a non-test line of one curl command (joined over backslash continuations) that names `GITHUB_API_URL` or `api.github.com` without `Authorization:`: anonymous calls hit the shared runner rate limit (HTTP 403). Send the workflow token or use `gh api` (`control/tests/added_line_guards/modes/general.py`).
+
 ## Stored rows are not re-hashed
 
 A row records its digest when it is written; comparing a stored `*_digest` /

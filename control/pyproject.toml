@@ -1,6 +1,6 @@
 [project]
 name = "vonk-control"
-version = "1.0.0"
+version = "1.0.1"
 requires-python = ">=3.15"
 dependencies = [
   "alembic>=1.20.0",
