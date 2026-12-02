@@ -30,7 +30,7 @@ the tagged commit.
 
 ## Support statement
 
-- From 1.0.0 the stable channel answers the previous stable `vonkctl` and agent
+- Since 1.0.0 the stable channel answers the previous stable `vonkctl` and agent
   for one minor release (N-1); for the agent, while `AGENT_PROTOCOL_VERSION` is
   unchanged. What CI proves of this: the release acceptance's upgrade carry
   installs the previously promoted release of the same channel, keeps a
@@ -38,7 +38,7 @@ the tagged commit.
   through the installer. It does not prove sustained N-1 operation (new claims
   or loads on the old agent), the no-sudo relay upgrade (`vonkctl fleet
   upgrade`) from N-1, or real Spark hardware (the lane uses synthetic arm
-  runners). The first stable carry is v1.0.0 from v0.1.1.
+  runners). The first stable carry was v1.0.0 from v0.1.1.
 - A deprecated API field or CLI flag keeps working for one minor and is announced
   in the release notes.
 - Database tables a release no longer declares are kept for one minor.
@@ -146,9 +146,8 @@ The owner then approves two deployments in the Actions run of the tag:
 3. At promotion, last: `:latest` and the signed installer pointer
    `artifacts/stable/current.manifest`. `:latest` never moves before
    acceptance.
-4. At the first stable promotion, the unqualified `/nas`, `/spark` and `/vonkctl`
-   endpoints flip from dev to stable and stay stable. Use the `/dev/` endpoints
-   for dev from then on.
+4. Since the first stable promotion (v1.0.0), the unqualified `/nas`, `/spark` and
+   `/vonkctl` endpoints are stable. Use the `/dev/` endpoints for dev.
 
 Release notes are the GitHub Release body, generated from the merged PR titles
 since the previous published stable release. The first stable release has no
