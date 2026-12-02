@@ -48,7 +48,9 @@ release for the current tip. Each run is one fan-in:
    and a failed or cancelled one blocks it. `apt` also runs beside it but
    never blocks promotion, because nothing reads the apt repository. The
    stable apt job (`publish-apt` in `stable-release.yml`) runs inside `ci`, so
-   it is `continue-on-error`: its failure leaves `ci` successful.
+   it is `continue-on-error`: its failure is expected to leave `ci` green (and
+   flag a warning in the run summary). The next stable tag is the first run
+   that proves this.
 
 A development producer is skipped when the newest release run that completed
 it, on an ancestor of the source, saw the same producer inputs and its

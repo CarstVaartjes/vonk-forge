@@ -1065,6 +1065,7 @@ def test_apt_publication_consumes_the_unified_release_artifact() -> None:
     assert "if: needs.release-manifest.result == 'success'" in apt
     # Nothing reads apt; its failure must not fail ci and skip promotion.
     assert "continue-on-error: true" in apt
+    assert "if: failure()" in apt
     assert "uses: ./.github/actions/agent-apt-publish" in apt
     assert "channel: stable" in apt
     assert "version: ${{ needs.build-agent-package.outputs.version }}" in apt

@@ -167,9 +167,12 @@ there.
   reconciles an already accepted set.
 - **A code fix after anything immutable is public:** bump the patch and release
   that version. Never move a published tag.
-- **The stable apt job failed:** acceptance and promotion go on without it,
-  because nothing reads the apt repository, and the run still ends green. Fix
-  the `apt-release` settings, then rerun that one job.
+- **The stable apt job failed:** acceptance and promotion are expected to go
+  on without it, because nothing reads the apt repository; the run should end
+  green with a "Stable apt not published" warning. Fix the `apt-release`
+  settings, then rerun that one job. The next stable tag is the first run that
+  proves this path; if promotion is skipped anyway, rerun the failed jobs
+  after the fix as before.
 
 ## Switching a deployment between channels
 

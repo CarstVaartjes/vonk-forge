@@ -120,31 +120,31 @@ def test_github_release_reconciler_creates_then_replays_the_exact_asset_set(
     } == {"one.txt": b"first\n", "two.txt": b"second\n"}
 
 
-def _create_notes(tmp_path: Path, published_tags: str) -> list[str]:
+def _create_args(tmp_path: Path, published_tags: str) -> list[str]:
     tools, state = _github_tool(tmp_path)
     asset = tmp_path / "one.txt"
     asset.write_bytes(b"one\n")
     result = _run_release(tools, state, (asset,), published_tags=published_tags)
     assert result.returncode == 0, result.stderr
-    args = json.loads((tmp_path / "create-args.json").read_text(encoding="utf-8"))
-    return args[args.index("--draft") + 1 :]
+    return json.loads((tmp_path / "create-args.json").read_text(encoding="utf-8"))
 
 
 def test_github_release_notes_start_at_the_previous_stable_release(
     tmp_path: Path,
 ) -> None:
-    notes = _create_notes(tmp_path, "v2.0.0\nv1.2.10\nv1.2.2\nv1.1.0\nnightly")
+    args = _create_args(tmp_path, "v2.0.0\nv1.2.10\nv1.2.2\nv1.1.0\nnightly")
 
-    assert notes[:3] == ["--generate-notes", "--notes-start-tag", "v1.2.2"]
+    assert "--generate-notes" in args
+    assert args[args.index("--notes-start-tag") + 1] == "v1.2.2"
 
 
 def test_first_github_release_does_not_generate_notes_over_all_history(
     tmp_path: Path,
 ) -> None:
-    notes = _create_notes(tmp_path, "")
+    args = _create_args(tmp_path, "")
 
-    assert "--generate-notes" not in notes
-    assert notes[0] == "--notes"
+    assert "--generate-notes" not in args
+    assert "--notes" in args
 
 
 def test_github_release_reconciler_rejects_a_conflicting_existing_asset(

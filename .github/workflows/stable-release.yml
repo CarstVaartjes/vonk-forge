@@ -653,3 +653,6 @@ jobs:
           r2_secret_access_key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           r2_apt_public_bucket: ${{ vars.R2_APT_PUBLIC_BUCKET }}
           r2_apt_state_bucket: ${{ vars.R2_APT_STATE_BUCKET }}
+      - name: Flag the unpublished stable apt package in the run summary
+        if: failure()
+        run: echo "::warning title=Stable apt not published::publish-apt failed; the run stays green. Fix apt-release, then rerun this job."
