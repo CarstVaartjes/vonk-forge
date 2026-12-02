@@ -1329,18 +1329,16 @@ jobs:
     timeout-minutes: 20
     env:
       VONK_RECIPE_LIBRARY_ROOT: ${{ github.workspace }}/.recipe-library
-      # The N-1 stable vonkctl: the v1.0.0 tag commit. Move it to the newest
-      # promoted stable tag when a release supersedes it.
-      VONK_PRIOR_STABLE_SOURCE_SHA: 1c3a97a78e7d13ad3298b1a6a1a7731e5f3e2853
+      VONK_PRIOR_STABLE_SOURCE_SHA: aeefc93a96fd2bf9c209bbe8d2f3e1bded1b87f8
       VONK_PRIOR_STABLE_CLI_ROOT: ${{ github.workspace }}/.prior-stable-cli
       VONK_TRANSITION_SOURCE_SHA: ${{ github.sha }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check out the current stable (v1.0.0) CLI source
+      - name: Check out the frozen prior stable CLI source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 1c3a97a78e7d13ad3298b1a6a1a7731e5f3e2853
+          ref: aeefc93a96fd2bf9c209bbe8d2f3e1bded1b87f8
           path: .prior-stable-cli
           persist-credentials: false
       - name: Verify exact proof checkouts
