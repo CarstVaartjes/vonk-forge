@@ -1,4 +1,4 @@
-package = "vonk-forge-public-contracts==5.10.0"
-release = "https://github.com/CarstVaartjes/vonk-forge-recipes/releases/tag/v5.10.0"
-wheel = "inventory/wheels/vonk_forge_public_contracts-5.10.0-py3-none-any.whl"
-sha256 = "5a53ec98ecf53d4c2df89de098c5068d644e9e6e30e91540ef1078e9cce9174e"
+package = "vonk-forge-public-contracts==5.11.0"
+release = "https://github.com/CarstVaartjes/vonk-forge-recipes/releases/tag/v5.11.0"
+wheel = "inventory/wheels/vonk_forge_public_contracts-5.11.0-py3-none-any.whl"
+sha256 = "99ad01bc91d533cf9680ed551b985f95af7263507b09d6b81953f5ae7237e36a"

@@ -9,10 +9,12 @@ import subprocess
 import sys
 import tarfile
 import types
+from collections.abc import Sequence
 from importlib.machinery import SourceFileLoader
 from importlib.resources import files
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
+from typing import Any
 
 import pytest
 from vonk_forge_contracts import read_recipe
@@ -239,14 +241,21 @@ def test_contract_recipe_library_rejects_an_archive_without_recipe_entrypoint(
     assert "exactly one recipe.json entrypoint" in result.stderr
 
 
-def _recipe(environment: dict[str, str], *choices: dict[str, str]):
-    """The example recipe with one plain/tuned option per tuned env."""
+def _recipe(
+    environment: dict[str, str],
+    *choices: Any,
+    key: str = "env",
+    arguments: Sequence[dict[str, str]] = (),
+):
+    """The example recipe with one plain/tuned option per tuned env (or, with
+    ``key="args"``, per tuned argument list), plus extra base ``arguments``."""
 
     document = json.loads(
         files("vonk_forge_contracts")
         .joinpath("examples", "recipe-source-build.json")
         .read_text(encoding="utf-8")
     )
+    document["runtime"]["arguments"].extend(arguments)
     document["runtime"]["environment"] = [
         {"name": name, "value": value} for name, value in environment.items()
     ]
@@ -257,7 +266,7 @@ def _recipe(environment: dict[str, str], *choices: dict[str, str]):
             "help": "How it runs.",
             "choices": [
                 {"value": "plain", "label": "Plain", "help": "Stock.", "default": True},
-                {"value": "tuned", "label": "Tuned", "help": "Tuned.", "env": env},
+                {"value": "tuned", "label": "Tuned", "help": "Tuned.", key: env},
             ],
         }
         for index, env in enumerate(choices)
@@ -284,16 +293,24 @@ def test_a_recipe_without_options_gets_the_compiled_runtime_check() -> None:
 def test_option_choices_are_checked_in_combination() -> None:
     """Wrong implementation: choices were tried one at a time, so a pair that
     is valid alone but refused together reached the Controller untested. The
-    worst combination (each option's largest choice) catches it."""
+    worst combination (each option's largest choice) catches it: here the
+    merged runtime's argument cap (128), which each choice stays under alone."""
 
     path = Path("recipes/example.json")
-    base = {f"BASE_{index:03}": "1" for index in range(70)}
-    first = {f"FIRST_{index:02}": "1" for index in range(32)}
-    second = {f"SECOND_{index:02}": "1" for index in range(32)}
-    _VALIDATOR._validate_recipe_runtime(_recipe(base, first), path, ROOT)
-    _VALIDATOR._validate_recipe_runtime(_recipe(base, second), path, ROOT)
+
+    def arguments(prefix: str) -> list[dict[str, str]]:
+        return [{"name": f"{prefix}-{index:02}", "value": "1"} for index in range(32)]
+
+    def recipe(*choices: list[dict[str, str]]):
+        base = [{"name": f"base-{index:03}", "value": "1"} for index in range(70)]
+        return _recipe({}, *choices, key="args", arguments=base)
+
+    _VALIDATOR._validate_recipe_runtime(recipe(arguments("first")), path, ROOT)
+    _VALIDATOR._validate_recipe_runtime(recipe(arguments("second")), path, ROOT)
     with pytest.raises(_VALIDATOR.LibraryValidationError):
-        _VALIDATOR._validate_recipe_runtime(_recipe(base, first, second), path, ROOT)
+        _VALIDATOR._validate_recipe_runtime(
+            recipe(arguments("first"), arguments("second")), path, ROOT
+        )
 
 
 def test_a_launcher_under_another_name_fails_validation_with_the_fix() -> None:
