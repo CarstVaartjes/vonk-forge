@@ -175,13 +175,15 @@ def test_debian_ordering_promotes_development_to_final() -> None:
 
 
 @pytest.mark.needs_dpkg
-def test_current_development_line_is_newer_than_last_stable() -> None:
+def test_current_development_line_is_newer_than_previous_stable() -> None:
     result = run_metadata("development", "branch", "main", SHA, "417")
 
     assert result.returncode == 0, result.stderr
     current = result.stdout.splitlines()[0].removeprefix("version=")
+    # The workspace version is the next release, so its dev builds sit below
+    # the stable of that version and above the stable before it (v0.1.1).
     ordered = subprocess.run(
-        ["/usr/bin/dpkg", "--compare-versions", current, "gt", "0.1.0"],
+        ["/usr/bin/dpkg", "--compare-versions", current, "gt", "0.1.1"],
         check=False,
         capture_output=True,
         text=True,
