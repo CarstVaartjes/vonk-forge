@@ -475,17 +475,19 @@ def _validate_v2_package(
                 )
 
 
-def _validate_recipe_option_policy(
-    recipe: Any, path: Path, platform_root: Path
-) -> None:
-    """Every option choice, merged into its recipe, passes the platform policy.
+def _validate_recipe_runtime(recipe: Any, path: Path, platform_root: Path) -> None:
+    """Every recipe compiles to a valid runtime at each choice and its worst case.
 
     Choices are trusted recipe data like authored arguments and environment, so
     they get the same platform-owned security, path and environment checks.
+    Each check runs the Controller's own compile steps and then the agent
+    launch plan's argv and environment rules, platform entries included, so a
+    recipe the compiled plan would refuse at install time fails here. The work
+    is linear: the default choices, every single choice, and one combination that
+    takes for each option the choice adding the most environment entries
+    (then the most argument bytes), which is where the size rules bite first.
     """
 
-    if not recipe.options:
-        return
     source = platform_root / "control" / "src"
     if str(source) not in sys.path:
         sys.path.insert(0, str(source))
@@ -496,17 +498,35 @@ def _validate_recipe_option_policy(
         HarnessCompileError,
     )
 
+    def check(choices: dict[str, str]) -> Any:
+        try:
+            merged = recipe.with_option_choices(choices)
+            validate_runtime_policy(merged)
+        except (HarnessCompileError, ValueError) as error:
+            chosen = ", ".join(f"{name}={value}" for name, value in choices.items())
+            raise LibraryValidationError(
+                f"{path}: the compiled runtime [{chosen}] is refused by the "
+                f"platform: {error}"
+            ) from error
+        return merged
+
+    check({})
+    worst: dict[str, str] = {}
     for option in recipe.options:
+        sizes = {}
         for choice in option.choices:
-            try:
-                validate_runtime_policy(
-                    recipe.with_option_choices({option.name: choice.value})
-                )
-            except (HarnessCompileError, ValueError) as error:
-                raise LibraryValidationError(
-                    f"{path}: option {option.name}={choice.value} is refused by "
-                    f"the platform: {error}"
-                ) from error
+            runtime = check({option.name: choice.value}).runtime
+            sizes[choice.value] = (
+                len(runtime.environment),
+                len(
+                    json.dumps(
+                        [item.model_dump(mode="json") for item in runtime.arguments]
+                    )
+                ),
+            )
+        worst[option.name] = max(sizes, key=sizes.__getitem__)
+    if len(worst) > 1:
+        check(worst)
 
 
 def _launcher_error(entrypoint: str, wrapper: str, engine: str) -> str | None:
@@ -724,7 +744,7 @@ def _validate_v2(library_root: Path, platform_root: Path) -> dict[str, Any]:
         )
         if launcher is not None:
             raise LibraryValidationError(f"{path}: {launcher}")
-        _validate_recipe_option_policy(recipe, path, platform_root)
+        _validate_recipe_runtime(recipe, path, platform_root)
         row = indexed.get(key)
         digest = document_sha256(recipe_document)
         if row is None or row.get("content_sha256") != digest:

@@ -237,6 +237,26 @@ fn runtime_accepts_signed_bridge_endpoint_and_exact_cdi_gpu() {
 }
 
 #[test]
+fn runtime_accepts_an_environment_bounded_by_bytes_not_a_count() {
+    // Wrong implementation: `--env` was admitted only 160 times, a hidden wall
+    // behind the plan's own bound that refused a long creator environment as
+    // an opaque invalid operation. The request byte budget bounds it instead.
+    let (_temp, roots) = runtime_fixture();
+    let model = artifact_path(&roots, 'a');
+    fs::create_dir_all(&model).unwrap();
+    let mut arguments = runtime_arguments(&roots, &[(model, "/models/model", true)]);
+    let image = arguments
+        .iter()
+        .position(|value| value.starts_with("localhost/vonk/"))
+        .unwrap();
+    arguments.splice(
+        image..image,
+        (0..200).flat_map(|index| ["--env".to_owned(), format!("CREATOR_FLAG_{index:03}=1")]),
+    );
+    assert!(validate_docker_run(&arguments, &roots, None).is_ok());
+}
+
+#[test]
 fn runtime_cache_rejects_other_installations_and_symlinked_ancestors() {
     for case in [
         "other-installation",

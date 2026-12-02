@@ -143,6 +143,17 @@ class CompiledEnvironmentEntry(_Strict):
         return value
 
 
+# The runtime's argv and environment, named so the Controller can check a
+# compiled runtime against exactly these rules before any placement exists.
+# Bytes are the size authority (the argv byte budget here, the helper's execve
+# accounting and the helper request budget); the environment has no count cap
+# and ``MAX_ARGV_ITEMS`` is only the structural mirror the generated schema carries.
+CompiledArgv = Annotated[
+    list[str], Field(max_length=MAX_ARGV_ITEMS), AfterValidator(_validate_argv)
+]
+CompiledEnvironment = list[CompiledEnvironmentEntry]
+
+
 class CompiledPlacement(_Strict):
     endpoint_address: str | None = Field(json_schema_extra={"format": "ip"})
     rank: int = Field(ge=0)
@@ -170,8 +181,8 @@ class CompiledPlacement(_Strict):
 
 class CompiledRuntime(_Strict):
     executable: str = Field(min_length=1, max_length=65536)
-    argv: list[str] = Field(max_length=MAX_ARGV_ITEMS)
-    env: list[CompiledEnvironmentEntry] = Field(max_length=128)
+    argv: CompiledArgv
+    env: CompiledEnvironment
     placement: CompiledPlacement
 
     @field_validator("executable")
@@ -186,8 +197,6 @@ class CompiledRuntime(_Strict):
         ):
             raise ValueError("executable is unsafe")
         return value
-
-    _argv_is_safe = field_validator("argv")(_validate_argv)
 
 
 class CompiledArtifactMount(_Strict):
@@ -565,9 +574,11 @@ def validate_compiled_execution_plan(value: object) -> CompiledExecutionPlan:
 
 
 __all__ = [
+    "CompiledArgv",
     "CompiledArtifact",
     "CompiledArtifactMount",
     "CompiledEndpoint",
+    "CompiledEnvironment",
     "CompiledEnvironmentEntry",
     "CompiledExecutionPlan",
     "CompiledExecutionPlanError",

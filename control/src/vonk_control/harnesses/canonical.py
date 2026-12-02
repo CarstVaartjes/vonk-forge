@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 from math import isfinite
 from pathlib import Path
 
+from pydantic import TypeAdapter, ValidationError
 from vonk_forge_contracts import ModelDefinition, RecipeDefinition
 from vonk_forge_contracts.recipe import MAX_RUNTIME_ARGV_TOKEN_BYTES
 from vonk_forge_contracts.resolver import (
@@ -22,6 +23,10 @@ from vonk_forge_contracts.resolver import (
     validate_recipe_models,
 )
 
+from vonk_agent_protocol.compiled_execution_plan import (
+    CompiledArgv,
+    CompiledEnvironment,
+)
 from vonk_agent_protocol.document_limits import MAX_ARGV_BYTES
 from vonk_agent_protocol.telemetry import EngineFormat
 from vonk_control.harnesses.canonical_metadata import (
@@ -64,6 +69,10 @@ _MAX_ARGV_BYTES = MAX_ARGV_BYTES
 # so only the first character is held to upper case.
 _SAFE_ENV_NAME = re.compile(r"^[A-Z][A-Za-z0-9_]{0,127}$")
 _DIGEST = re.compile(r"^[a-f0-9]{64}$")
+# The agent launch plan's own argv and environment rules, so the recipe edge
+# refuses exactly what the compiled plan would refuse at install time.
+_WIRE_ARGV: TypeAdapter[list[str]] = TypeAdapter(CompiledArgv)
+_WIRE_ENVIRONMENT: TypeAdapter[CompiledEnvironment] = TypeAdapter(CompiledEnvironment)
 _PLATFORM_ENV_NAMES = frozenset(
     {
         "PATH",
@@ -455,12 +464,23 @@ def validate_runtime_policy(recipe: RecipeDefinition) -> None:
     """Apply the platform's argument and environment policy to a runtime.
 
     This is the check ``compile_canonical_harness`` makes on the arguments and
-    environment; the recipe library also runs it on every recipe option choice
-    merged into its recipe, so a choice can never carry what a recipe cannot.
+    environment, followed by the agent launch plan's own argv and environment
+    rules on the compiled result (platform entries included). The recipe
+    library runs it on every recipe at its option combinations, so a recipe
+    the compiled plan would refuse fails in recipes CI, not at install time.
     """
 
-    _environment(recipe)
-    _argv(recipe, _settings(recipe, None))
+    environment, _paths = _environment(recipe)
+    argv = _argv(recipe, _settings(recipe, None))
+    try:
+        _WIRE_ENVIRONMENT.validate_python(
+            [{"name": name, "value": value} for name, value in environment]
+        )
+        _WIRE_ARGV.validate_python(list(argv))
+    except ValidationError as error:
+        raise HarnessCompileError(
+            f"compiled runtime is refused by the launch plan contract: {error}"
+        ) from error
 
 
 def compile_canonical_harness(

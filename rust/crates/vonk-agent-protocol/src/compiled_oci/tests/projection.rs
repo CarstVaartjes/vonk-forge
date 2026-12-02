@@ -260,3 +260,38 @@ fn previous_release_plan_retains_identity_and_projects_the_fixed_cache() {
         read_only: false,
     }));
 }
+
+#[test]
+fn a_long_environment_is_admitted_projected_and_framed() {
+    // Wrong implementation: `CompiledRuntime::validate` refused more than 128
+    // environment entries, so a creator recipe compiling to 135 (119 authored
+    // plus the platform's engine defaults) never launched although every byte
+    // budget had room. The request byte budget stays the size bound
+    // (`host_runtime_request_bound_tests`).
+    use crate::{HostRuntimeAction, HostRuntimeRequest};
+    use uuid::Uuid;
+
+    let mut value = fixture();
+    value["runtime"]["env"] = (0..200)
+        .map(|index| json!({"name": format!("CREATOR_FLAG_{index:03}"), "value": "1"}))
+        .collect();
+    let plan: CompiledExecutionPlan = serde_json::from_value(value).unwrap();
+    plan.validate().unwrap();
+    let podman = project(&plan, &paths()).unwrap().podman_arguments();
+    assert!(podman.iter().filter(|item| *item == "--env").count() > 200);
+
+    let start_plan = crate::recipe_start_tests::valid_start_plan();
+    let request = HostRuntimeRequest {
+        inspect_target: None,
+        action: HostRuntimeAction::Start,
+        fence: Uuid::new_v4(),
+        arguments: podman,
+        job_plan: None,
+        installation_id: None,
+        reconciliation_identity: None,
+        run_generation: Some(start_plan.run_generation),
+        start_plan: Some(start_plan),
+        stop_plan: None,
+    };
+    assert_eq!(request.validate(), Ok(()));
+}
