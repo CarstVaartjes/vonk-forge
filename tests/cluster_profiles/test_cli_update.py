@@ -937,7 +937,7 @@ def test_installed_cli_signed_update_replaces_actual_uv_tool(
     """Catch verified bytes followed by a fake success or wrong-environment install."""
     workspace, environment, executable, python, wheel = signed_update_tool
     key, objects = _signed_publication(
-        workspace, source_sha="b" * 40, wheel=wheel.read_bytes()
+        workspace, source_sha="b" * 40, wheel=wheel.read_bytes(), wheel_name=wheel.name
     )
     cert_path, tls_key_path = _proof_tls_files(workspace)
     responses = {
