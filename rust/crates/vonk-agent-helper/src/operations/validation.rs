@@ -254,7 +254,7 @@ fn docker_run_arguments(
                 published_host_ports.push((host_port, container_port));
                 publishes += 1;
             }
-            // No count cap: the helper request byte budget and the agent's
+            // No count cap: the helper request byte budget and the helper's
             // execve accounting bound the environment, as they bound argv.
             "--env" => {
                 index += 1;

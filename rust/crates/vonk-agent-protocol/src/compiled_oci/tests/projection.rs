@@ -262,12 +262,13 @@ fn previous_release_plan_retains_identity_and_projects_the_fixed_cache() {
 }
 
 #[test]
-fn a_long_environment_is_admitted_and_framed_but_not_one_byte_over_the_request() {
+fn a_long_environment_is_admitted_projected_and_framed() {
     // Wrong implementation: `CompiledRuntime::validate` refused more than 128
     // environment entries, so a creator recipe compiling to 135 (119 authored
     // plus the platform's engine defaults) never launched although every byte
-    // budget had room. The request byte budget stays the size bound.
-    use crate::{HostRuntimeAction, HostRuntimeRequest, HostRuntimeRequestRule};
+    // budget had room. The request byte budget stays the size bound
+    // (`host_runtime_request_bound_tests`).
+    use crate::{HostRuntimeAction, HostRuntimeRequest};
     use uuid::Uuid;
 
     let mut value = fixture();
@@ -280,7 +281,7 @@ fn a_long_environment_is_admitted_and_framed_but_not_one_byte_over_the_request()
     assert!(podman.iter().filter(|item| *item == "--env").count() > 200);
 
     let start_plan = crate::recipe_start_tests::valid_start_plan();
-    let mut request = HostRuntimeRequest {
+    let request = HostRuntimeRequest {
         inspect_target: None,
         action: HostRuntimeAction::Start,
         fence: Uuid::new_v4(),
@@ -293,17 +294,4 @@ fn a_long_environment_is_admitted_and_framed_but_not_one_byte_over_the_request()
         stop_plan: None,
     };
     assert_eq!(request.validate(), Ok(()));
-
-    let length = crate::canonical_json(&request).unwrap().len();
-    // A new JSON string element adds its two quotes and a separating comma.
-    request
-        .arguments
-        .push("x".repeat(crate::MAX_HOST_RUNTIME_REQUEST_BYTES - length - 3 + 1));
-    assert_eq!(
-        request.validate(),
-        Err(HostRuntimeRequestRule::RequestBytes {
-            limit: crate::MAX_HOST_RUNTIME_REQUEST_BYTES as u64,
-            observed: crate::MAX_HOST_RUNTIME_REQUEST_BYTES as u64 + 1,
-        })
-    );
 }

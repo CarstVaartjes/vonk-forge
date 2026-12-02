@@ -145,9 +145,9 @@ class CompiledEnvironmentEntry(_Strict):
 
 # The runtime's argv and environment, named so the Controller can check a
 # compiled runtime against exactly these rules before any placement exists.
-# Neither list has a count cap: bytes are the size authority (the argv byte
-# budget here, the agent's execve accounting and the helper request budget).
-# ``MAX_ARGV_ITEMS`` is only the structural mirror the generated schema carries.
+# Bytes are the size authority (the argv byte budget here, the helper's execve
+# accounting and the helper request budget); the environment has no count cap
+# and ``MAX_ARGV_ITEMS`` is only the structural mirror the generated schema carries.
 CompiledArgv = Annotated[
     list[str], Field(max_length=MAX_ARGV_ITEMS), AfterValidator(_validate_argv)
 ]

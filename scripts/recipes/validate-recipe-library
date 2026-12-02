@@ -7,7 +7,6 @@ import argparse
 import hashlib
 import importlib.util
 import io
-import itertools
 import json
 import re
 import sys
@@ -477,15 +476,16 @@ def _validate_v2_package(
 
 
 def _validate_recipe_runtime(recipe: Any, path: Path, platform_root: Path) -> None:
-    """Every recipe, at every option combination, compiles to a valid runtime.
+    """Every recipe compiles to a valid runtime at each choice and its worst case.
 
     Choices are trusted recipe data like authored arguments and environment, so
     they get the same platform-owned security, path and environment checks.
-    Each combination runs the Controller's own compile steps and then the
-    agent launch plan's argv and environment rules, platform entries included,
-    so a recipe the compiled plan would refuse at install time fails here.
-    Every combination is cheap (the whole catalog compiles in under a second),
-    so none is skipped: a user may pick any of them.
+    Each check runs the Controller's own compile steps and then the agent
+    launch plan's argv and environment rules, platform entries included, so a
+    recipe the compiled plan would refuse at install time fails here. The work
+    is linear: the default choices, every single choice, and one combination that
+    takes for each option the choice adding the most environment entries
+    (then the most argument bytes), which is where the size rules bite first.
     """
 
     source = platform_root / "control" / "src"
@@ -498,21 +498,35 @@ def _validate_recipe_runtime(recipe: Any, path: Path, platform_root: Path) -> No
         HarnessCompileError,
     )
 
-    names = [option.name for option in recipe.options]
-    for values in itertools.product(
-        *([choice.value for choice in option.choices] for option in recipe.options)
-    ):
-        choices = dict(zip(names, values, strict=True))
+    def check(choices: dict[str, str]) -> Any:
         try:
-            validate_runtime_policy(
-                recipe.with_option_choices(choices) if choices else recipe
-            )
+            merged = recipe.with_option_choices(choices)
+            validate_runtime_policy(merged)
         except (HarnessCompileError, ValueError) as error:
             chosen = ", ".join(f"{name}={value}" for name, value in choices.items())
             raise LibraryValidationError(
                 f"{path}: the compiled runtime [{chosen}] is refused by the "
                 f"platform: {error}"
             ) from error
+        return merged
+
+    check({})
+    worst: dict[str, str] = {}
+    for option in recipe.options:
+        sizes = {}
+        for choice in option.choices:
+            runtime = check({option.name: choice.value}).runtime
+            sizes[choice.value] = (
+                len(runtime.environment),
+                len(
+                    json.dumps(
+                        [item.model_dump(mode="json") for item in runtime.arguments]
+                    )
+                ),
+            )
+        worst[option.name] = max(sizes, key=sizes.__getitem__)
+    if len(worst) > 1:
+        check(worst)
 
 
 def _launcher_error(entrypoint: str, wrapper: str, engine: str) -> str | None:

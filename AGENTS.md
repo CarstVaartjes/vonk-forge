@@ -147,11 +147,13 @@ Derive bounds from bytes, time, disk, memory, or another protected resource.
 Avoid arbitrary structural counts; report the limit and observed value. All
 layers must accept values permitted by the canonical plan contract, including
 empty or multiline arguments, or reject them at the owning compile/admission
-boundary before effects. The compiled plan's argv and environment have no
-count cap: the argv byte budget, the agent's `execve` accounting and the helper
-request budget bound them. `scripts/recipes/validate-recipe-library` compiles
-every recipe at every option combination against the plan's own argv and
-environment rules, so a plan the Controller would refuse fails recipes CI.
+boundary before effects. The compiled plan's environment has no count cap:
+the helper's `execve` accounting and the helper request budget bound it, as
+the argv byte budget bounds argv (`MAX_ARGV_ITEMS` is only the schema's
+structural mirror). `scripts/recipes/validate-recipe-library` compiles every
+recipe at each option choice and at its worst combination against the plan's
+own argv and environment rules, so a plan the Controller would refuse fails
+recipes CI.
 
 ## State ownership and resilient recovery
 
