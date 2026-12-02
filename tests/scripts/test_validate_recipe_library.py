@@ -239,16 +239,20 @@ def test_contract_recipe_library_rejects_an_archive_without_recipe_entrypoint(
     assert "exactly one recipe.json entrypoint" in result.stderr
 
 
-def _option_recipe(env: dict[str, str]):
+def _recipe(environment: dict[str, str], *choices: dict[str, str]):
+    """The example recipe with one plain/tuned option per tuned env."""
 
     document = json.loads(
         files("vonk_forge_contracts")
         .joinpath("examples", "recipe-source-build.json")
         .read_text(encoding="utf-8")
     )
+    document["runtime"]["environment"] = [
+        {"name": name, "value": value} for name, value in environment.items()
+    ]
     document["options"] = [
         {
-            "name": "mode",
+            "name": f"mode{index}",
             "label": "Mode",
             "help": "How it runs.",
             "choices": [
@@ -256,19 +260,40 @@ def _option_recipe(env: dict[str, str]):
                 {"value": "tuned", "label": "Tuned", "help": "Tuned.", "env": env},
             ],
         }
+        for index, env in enumerate(choices)
     ]
     return read_recipe(document)
 
 
 def test_a_recipe_option_choice_gets_the_platform_environment_policy() -> None:
     path = Path("recipes/example.json")
-    _VALIDATOR._validate_recipe_option_policy(
-        _option_recipe({"TUNED_MODE": "1"}), path, ROOT
-    )
+    _VALIDATOR._validate_recipe_runtime(_recipe({}, {"TUNED_MODE": "1"}), path, ROOT)
     with pytest.raises(_VALIDATOR.LibraryValidationError):
-        _VALIDATOR._validate_recipe_option_policy(
-            _option_recipe({"HOME": "/tmp"}), path, ROOT
+        _VALIDATOR._validate_recipe_runtime(_recipe({}, {"HOME": "/tmp"}), path, ROOT)
+
+
+def test_a_recipe_without_options_gets_the_compiled_runtime_check() -> None:
+    """Wrong implementation: an option-less recipe returned before compiling."""
+
+    with pytest.raises(_VALIDATOR.LibraryValidationError):
+        _VALIDATOR._validate_recipe_runtime(
+            _recipe({"HOME": "/tmp"}), Path("recipes/example.json"), ROOT
         )
+
+
+def test_option_choices_are_checked_in_combination() -> None:
+    """Wrong implementation: choices were tried one at a time, so a pair that
+    is valid alone but refused together reached the Controller untested. The
+    worst combination (each option's largest choice) catches it."""
+
+    path = Path("recipes/example.json")
+    base = {f"BASE_{index:03}": "1" for index in range(70)}
+    first = {f"FIRST_{index:02}": "1" for index in range(32)}
+    second = {f"SECOND_{index:02}": "1" for index in range(32)}
+    _VALIDATOR._validate_recipe_runtime(_recipe(base, first), path, ROOT)
+    _VALIDATOR._validate_recipe_runtime(_recipe(base, second), path, ROOT)
+    with pytest.raises(_VALIDATOR.LibraryValidationError):
+        _VALIDATOR._validate_recipe_runtime(_recipe(base, first, second), path, ROOT)
 
 
 def test_a_launcher_under_another_name_fails_validation_with_the_fix() -> None:

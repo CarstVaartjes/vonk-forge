@@ -248,7 +248,6 @@ impl CompiledRuntime {
             || self.executable.len() > MAX_ARGV_ITEM_BYTES
             || self.executable.contains(['\0', '\r', '\n'])
             || !valid_opaque_argv(&self.argv)
-            || self.env.len() > 128
         {
             return Err(WorkloadError::Invalid("compiled runtime"));
         }
