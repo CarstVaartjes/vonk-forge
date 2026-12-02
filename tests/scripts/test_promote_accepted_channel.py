@@ -209,3 +209,46 @@ def test_production_uses_latest_and_checks_release_authority_twice(
         "pointer",
         "recipe-tools:refs/tags/v1.2.3",
     ]
+
+
+def test_production_postcondition_reads_releases_with_the_workflow_token(
+    tmp_path: Path,
+) -> None:
+    """Anonymous release-list calls hit the shared runner rate limit (HTTP 403)."""
+    (tmp_path / "scripts/release").mkdir(parents=True)
+    authority = tmp_path / "scripts/release/verify-release-tag-authority"
+    authority.write_text("#!/usr/bin/env bash\n")
+    authority.chmod(0o755)
+    binary = tmp_path / "bin"
+    binary.mkdir()
+    curl = binary / "curl"
+    # Answers only an authenticated call, like the API under the runner limit.
+    curl.write_text(
+        """#!/usr/bin/env bash
+[[ " $* " == *" Authorization: Bearer token "* ]] || exit 22
+echo '[{"tag_name":"v1.2.3","draft":false,"prerelease":false,"immutable":true}]'
+"""
+    )
+    curl.chmod(0o755)
+    environment = {
+        **os.environ,
+        "PATH": f"{binary}:{os.environ['PATH']}",
+        "GITHUB_API_URL": "https://api.github.example",
+        "GITHUB_REPOSITORY": "owner/repo",
+        "GITHUB_TOKEN": "token",
+        "RUNNER_TEMP": str(tmp_path),
+    }
+    command = [
+        str(ROOT / "scripts/images/verify-production-alias-postconditions"),
+        "v1.2.3",
+        "e" * 40,
+        SOURCE,
+    ]
+
+    def run(env: dict[str, str]) -> int:
+        return subprocess.run(
+            command, cwd=tmp_path, env=env, capture_output=True, check=False
+        ).returncode
+
+    assert run(environment) == 0
+    assert run({**environment, "GITHUB_TOKEN": ""}) != 0

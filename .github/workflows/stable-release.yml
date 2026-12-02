@@ -615,6 +615,10 @@ jobs:
     name: Publish verified ARM64 Spark agent package to apt
     needs: [release-metadata, build-agent-package, release-manifest]
     if: needs.release-manifest.result == 'success'
+    # Nothing reads the apt repository (Sparks install the digest-verified
+    # package), so a failed apt publication never fails the release run and
+    # never blocks acceptance or promotion; rerun this job to retry it.
+    continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: apt-release
@@ -649,3 +653,6 @@ jobs:
           r2_secret_access_key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           r2_apt_public_bucket: ${{ vars.R2_APT_PUBLIC_BUCKET }}
           r2_apt_state_bucket: ${{ vars.R2_APT_STATE_BUCKET }}
+      - name: Flag the unpublished stable apt package in the run summary
+        if: failure()
+        run: echo "::warning title=Stable apt not published::publish-apt failed; the run stays green. Fix apt-release, then rerun this job."

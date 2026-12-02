@@ -1,6 +1,6 @@
 [project]
 name = "vonk-control"
-version = "0.1.1"
+version = "1.0.0"
 requires-python = ">=3.15"
 dependencies = [
   "alembic>=1.20.0",
@@ -29,7 +29,7 @@ vonk-nas-setup = { workspace = true }
 # under inventory/wheels and recorded in control/packaging/public-contracts.lock;
 # uv, the image build and CI install those same bytes
 # (scripts/dev/refresh-public-contracts moves it).
-vonk-forge-public-contracts = { path = "../inventory/wheels/vonk_forge_public_contracts-5.10.0-py3-none-any.whl" }
+vonk-forge-public-contracts = { path = "../inventory/wheels/vonk_forge_public_contracts-5.11.0-py3-none-any.whl" }
 
 [tool.uv]
 required-version = ">=0.13.7"

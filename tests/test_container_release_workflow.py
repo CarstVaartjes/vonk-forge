@@ -1063,6 +1063,9 @@ def test_apt_publication_consumes_the_unified_release_artifact() -> None:
 
     assert "needs: [release-metadata, build-agent-package, release-manifest]" in apt
     assert "if: needs.release-manifest.result == 'success'" in apt
+    # Nothing reads apt; its failure must not fail ci and skip promotion.
+    assert "continue-on-error: true" in apt
+    assert "if: failure()" in apt
     assert "uses: ./.github/actions/agent-apt-publish" in apt
     assert "channel: stable" in apt
     assert "version: ${{ needs.build-agent-package.outputs.version }}" in apt
@@ -1258,6 +1261,7 @@ def test_accepted_installer_promotion_binds_authority_and_pointer_last() -> None
     assert '"$CHANNEL" "$AUTHORITY_REF" "$SOURCE_SHA" "$TAG_OID"' in evidence
     assert "r2:$R2_INSTALLER_PUBLIC_BUCKET" in evidence
     assert "promotion-receipt.jsonl" in evidence
+    assert "GITHUB_TOKEN: ${{ github.token }}" in evidence
     assert "advance installer pointer last" in evidence.lower()
 
 

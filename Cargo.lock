@@ -2545,7 +2545,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vonk-agent"
-version = "0.1.1"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "base64",
@@ -2578,7 +2578,7 @@ dependencies = [
 
 [[package]]
 name = "vonk-agent-helper"
-version = "0.1.1"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "hex",
@@ -2599,7 +2599,7 @@ dependencies = [
 
 [[package]]
 name = "vonk-agent-protocol"
-version = "0.1.1"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "jsonschema",
@@ -2615,14 +2615,14 @@ dependencies = [
 
 [[package]]
 name = "vonk-build-egress"
-version = "0.1.1"
+version = "1.0.0"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "vonk-monitor"
-version = "0.1.1"
+version = "1.0.0"
 dependencies = [
  "clap",
  "tokio",
@@ -2631,7 +2631,7 @@ dependencies = [
 
 [[package]]
 name = "vonk-spark-setup"
-version = "0.1.1"
+version = "1.0.0"
 dependencies = [
  "clap",
  "hex",
@@ -2653,7 +2653,7 @@ dependencies = [
 
 [[package]]
 name = "vonk-wire-codegen"
-version = "0.1.1"
+version = "1.0.0"
 dependencies = [
  "prettyplease",
  "quote",

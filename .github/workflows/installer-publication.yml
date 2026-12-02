@@ -656,6 +656,9 @@ jobs:
           AUTHORITY_REF: ${{ needs.authority.outputs.authority_ref }}
           SOURCE_SHA: ${{ needs.authority.outputs.source_sha }}
           TAG_OID: ${{ needs.authority.outputs.tag_oid }}
+          # The stable release-list postcondition reads the API authenticated;
+          # anonymous calls hit the shared runner's rate limit (HTTP 403).
+          GITHUB_TOKEN: ${{ github.token }}
           RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
           RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"

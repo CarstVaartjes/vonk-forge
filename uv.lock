@@ -1366,7 +1366,7 @@ dev = [{ name = "pytest", specifier = ">=9.1.1" }]
 
 [[package]]
 name = "vonk-cluster-profiles"
-version = "0.1.1"
+version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "argon2-cffi" },
@@ -1409,7 +1409,7 @@ dev = [
 
 [[package]]
 name = "vonk-control"
-version = "0.1.1"
+version = "1.0.0"
 source = { editable = "control" }
 dependencies = [
     { name = "alembic" },
@@ -1458,7 +1458,7 @@ requires-dist = [
     { name = "sqlalchemy", specifier = ">=2.1.1" },
     { name = "uvicorn", specifier = ">=0.54.0" },
     { name = "vonk-agent-protocol", editable = "agent_protocol" },
-    { name = "vonk-forge-public-contracts", path = "inventory/wheels/vonk_forge_public_contracts-5.10.0-py3-none-any.whl" },
+    { name = "vonk-forge-public-contracts", path = "inventory/wheels/vonk_forge_public_contracts-5.11.0-py3-none-any.whl" },
 ]
 
 [package.metadata.requires-dev]
@@ -1478,13 +1478,13 @@ dev = [
 
 [[package]]
 name = "vonk-forge-public-contracts"
-version = "5.10.0"
-source = { path = "inventory/wheels/vonk_forge_public_contracts-5.10.0-py3-none-any.whl" }
+version = "5.11.0"
+source = { path = "inventory/wheels/vonk_forge_public_contracts-5.11.0-py3-none-any.whl" }
 dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { filename = "vonk_forge_public_contracts-5.10.0-py3-none-any.whl", hash = "sha256:5a53ec98ecf53d4c2df89de098c5068d644e9e6e30e91540ef1078e9cce9174e" },
+    { filename = "vonk_forge_public_contracts-5.11.0-py3-none-any.whl", hash = "sha256:99ad01bc91d533cf9680ed551b985f95af7263507b09d6b81953f5ae7237e36a" },
 ]
 
 [package.metadata]
@@ -1492,7 +1492,7 @@ requires-dist = [{ name = "pydantic", specifier = ">=2.13,<3" }]
 
 [[package]]
 name = "vonk-nas-setup"
-version = "0.1.1"
+version = "1.0.0"
 source = { editable = "nas_setup" }
 dependencies = [
     { name = "asn1crypto" },
