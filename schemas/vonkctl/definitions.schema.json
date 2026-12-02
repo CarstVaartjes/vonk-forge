@@ -16342,7 +16342,6 @@
               }
             ]
           },
-          "maxProperties": 32,
           "title": "Env",
           "type": "object"
         },
@@ -17205,7 +17204,6 @@
           "items": {
             "$ref": "#/$defs/RecipeRuntimeEnvironment"
           },
-          "maxItems": 128,
           "title": "Environment",
           "type": "array"
         },
