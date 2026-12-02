@@ -180,10 +180,10 @@ def test_current_development_line_is_newer_than_previous_stable() -> None:
 
     assert result.returncode == 0, result.stderr
     current = result.stdout.splitlines()[0].removeprefix("version=")
-    # The workspace version is the next release, so its dev builds sit below
-    # the stable of that version and above the stable before it (v0.1.1).
+    # The workspace version is the next release, so its dev builds sit above
+    # the previous stable (v1.0.0) and below the stable of their own version.
     ordered = subprocess.run(
-        ["/usr/bin/dpkg", "--compare-versions", current, "gt", "0.1.1"],
+        ["/usr/bin/dpkg", "--compare-versions", current, "gt", "1.0.0"],
         check=False,
         capture_output=True,
         text=True,
