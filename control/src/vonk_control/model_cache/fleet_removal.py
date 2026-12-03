@@ -558,12 +558,11 @@ class FleetRemovalMixin:
     ) -> tuple[CacheRemovalReview, ModelCacheRemovalScope]:
         """The sealed review and the scope it read."""
         cache = cast("ModelCacheService", self)
-        review, scope = cache._review_model_removal(selector)
         shared: set[str] = set()
-        with cache._session() as session:
-            effects = cache._fleet_effects(
-                session, review.target_identity, shared_objects=shared
-            )
+        review, scope, effects = cache._review_model_removal(
+            selector, fleet_shared=shared
+        )
+        assert effects is not None
         assets = [
             asset.model_copy(
                 update={

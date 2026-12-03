@@ -41,7 +41,11 @@ from vonk_control.model_cache.fleet_removal_contract import (
 from vonk_control.model_cache.persistence import _store_operation_payload
 from vonk_control.model_cache.service import ModelCacheService
 from vonk_control.model_primitives import Base
-from vonk_control.models.cache import ArtifactLifecycleGate, ModelCacheOperation
+from vonk_control.models.cache import (
+    ArtifactLifecycleGate,
+    ModelCacheOperation,
+    ModelCacheSet,
+)
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import RecipeInstallation
 from vonk_control.models.fleet import AgentNode
@@ -517,6 +521,118 @@ def test_removal_waits_for_an_uninstall_that_waits_and_finishes_once_it_ends(
             cache.advance_removals()
         result = cache.get_operation(accepted.id)
         assert result.state == LifecycleState.SUCCEEDED, result.last_error
+        submit_model_download(cache, tmp_path)
+    finally:
+        cache.close()
+
+
+@pytest.mark.parametrize("holder", ["idle", "profile", "running"])
+def test_idle_installation_goes_with_its_cached_model(
+    postgres_engine, tmp_path: Path, holder: str
+) -> None:
+    """Catches ``model remove --unused`` keeping a cached model only because an
+    idle installation (a finished sweep try) still records its NAS set.
+
+    The fleet review offers the removal and lists the uninstall; applying it
+    uninstalls first, then removes the NAS set. A saved profile or a running
+    workload still keeps both.
+    """
+    sessions, lifecycle, _, mapping_id, build_id, nodes = setup_services(
+        tmp_path, engine=postgres_engine
+    )
+    installed = installed_recipe(
+        lifecycle, mapping_id, build_id, nodes, request_id=str(uuid4())
+    )
+    now = [NOW + timedelta(seconds=1)]
+    cache = ModelCacheService(
+        sessions,
+        tmp_path / "nas",
+        free_fraction=0,
+        fixture_sources=True,
+        clock=lambda: now[0],
+    )
+    cache._fleet_lifecycle = lifecycle
+    try:
+        with sessions() as session:
+            installation = session.get(RecipeInstallation, installed.owner_id)
+            assert installation is not None
+            digest = installation.model_content_sha256
+            assert digest is not None
+            revision = session.get(
+                CatalogDocumentRevision, installation.recipe_revision_id
+            )
+            assert revision is not None
+            recipe_selector = f"{revision.publisher}/{revision.slug}"
+        source = tmp_path / "source"
+        source.mkdir()
+        cached = _download(
+            cache,
+            [_artifact(source, b"swept weights", model_content_sha256=digest)],
+            model_content_sha256=digest,
+            request_key=str(uuid4()),
+        )
+        assert cached.state == LifecycleState.SUCCEEDED, cached.last_error
+        with sessions.begin() as session:
+            set_digest = session.scalar(
+                select(ModelCacheSet.artifact_set_sha256).where(
+                    ModelCacheSet.model_content_sha256 == digest
+                )
+            )
+            assert set_digest is not None
+            # The installation records the NAS set it was installed from.
+            row = session.get(RecipeInstallation, installed.owner_id)
+            assert row is not None
+            row.model_artifact_set_sha256 = set_digest
+        if holder == "profile":
+            world = object.__new__(Catalog)
+            world.sessions = sessions
+            _profile(world, recipe_selector, list(nodes))
+        elif holder == "running":
+            started_recipe(
+                sessions, lifecycle, installed.owner_id, nodes, request_id=str(uuid4())
+            )
+        inventory(sessions, nodes[0], now[0], [])
+        review = cache.review_fleet_model_removal(digest)
+        assert review.fleet is not None
+        effect = review.fleet.targets[0].installations[0]
+        assert effect.installation_id == installed.owner_id
+        if holder != "idle":
+            assert effect.disposition == FleetRemovalDisposition.RETAIN
+            assert not review.fleet.nas_remove
+            assert not review.submittable
+            return
+        assert effect.disposition == FleetRemovalDisposition.REMOVE
+        assert review.fleet.nas_remove, review.fleet.nas_detail
+        assert not review.blockers, review.blockers
+        assert review.submittable
+        accepted = cache.remove_fleet_model_selector(
+            digest,
+            actor="admin",
+            request_key=str(uuid4()),
+            review_digest=review.review_digest,
+        )
+        cache.advance_removals()
+        with sessions() as session:
+            # The NAS set waits for the uninstall it depends on.
+            assert session.get(ModelCacheSet, set_digest) is not None
+            child = session.scalar(
+                select(Job).where(Job.kind == AgentOperation.RECIPE_UNINSTALL)
+            )
+            assert child is not None, cache.get_operation(accepted.id).last_error
+            child_id = child.id
+        for node in lifecycle.get(child_id).nodes:
+            lifecycle.record_node_result(child_id, node, succeeded=True, evidence={})
+        now[0] += timedelta(seconds=60)
+        inventory(sessions, nodes[0], now[0], [])
+        for _ in range(6):
+            cache.advance_removals()
+        result = cache.get_operation(accepted.id)
+        assert result.state == LifecycleState.SUCCEEDED, result.last_error
+        with sessions() as session:
+            gone = session.get(RecipeInstallation, installed.owner_id)
+            assert gone is not None
+            assert gone.state == InstallationState.UNINSTALLED
+            assert session.get(ModelCacheSet, set_digest) is None
         submit_model_download(cache, tmp_path)
     finally:
         cache.close()

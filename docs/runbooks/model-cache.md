@@ -284,7 +284,12 @@ reported instead of retried in a loop.
 `vonkctl model remove --unused --review` asks that same fleet review for every
 cached model and shows one combined answer: the models it would remove, the
 bytes freed on the NAS and on each Spark, the models it keeps (with the
-Controller's reason) and any model it could not review. `--unused --yes`
+Controller's reason) and any model it could not review. An installation
+alone does not keep a model: an idle one (no saved or loaded profile names its
+recipe on its Sparks, no workload runs or starts from it, no live operation or
+pin names it, and it is installed rather than mid-install) is listed under the
+model as an uninstall, and the removal performs it first, then removes the
+model on the NAS and every Spark. `--unused --yes`
 submits the per-model fleet removals for the removable ones and lists their
 operations (follow each with `vonkctl model progress`). A removal whose scope
 moved because an earlier one ran is reviewed again and submitted only if the
