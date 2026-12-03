@@ -51,7 +51,7 @@ pub(super) use vonk_agent_protocol::{AgentDirective, AgentProgress, canonical_js
 
 pub(super) struct NoProcess;
 
-pub(super) fn valid_inventory() -> InventoryRequest {
+pub(crate) fn valid_inventory() -> InventoryRequest {
     InventoryRequest {
         schema_version: 1,
         observed_at: Utc::now().into(),
@@ -94,6 +94,8 @@ pub(super) fn interface(
         frequency_mhz: None,
         tx_bitrate_mbps: None,
         rx_bitrate_mbps: None,
+        ipv4: None,
+        pci_port: None,
     }
 }
 

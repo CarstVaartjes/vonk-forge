@@ -24,6 +24,8 @@ fn interface() -> NetworkInterface {
         frequency_mhz: Some(2412),
         tx_bitrate_mbps: None,
         rx_bitrate_mbps: None,
+        ipv4: None,
+        pci_port: None,
     }
 }
 

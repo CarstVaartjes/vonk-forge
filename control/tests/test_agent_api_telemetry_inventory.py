@@ -434,6 +434,77 @@ def test_agent_posts_authenticated_runtime_and_fabric_inventory(
     )
 
 
+def test_fabric_link_facts_are_stored_typed_and_one_bad_report_drops_only_the_group(
+    agent_system,
+) -> None:
+    client, services, _, clock = agent_system
+    vector = json.loads(
+        files("vonk_agent_protocol")
+        .joinpath("vectors/fabric-links-v1.json")
+        .read_text()
+    )
+    sample = vector["agent_samples"][0]["expected"]
+    payload = {
+        "schema_version": 1,
+        "observed_at": clock.now.isoformat(),
+        "disk_total_bytes": 1000,
+        "disk_free_bytes": 700,
+        "host_memory_total_bytes": 2000,
+        "host_memory_free_bytes": 1500,
+        "gpu_memory_total_bytes": 1000,
+        "gpu_memory_free_bytes": 800,
+        "gpu_count": 1,
+        "memory_pool": "separate",
+        "artifact_store_read_only": False,
+        "capabilities": [],
+        "nvidia_driver_version": "580.65.06",
+        "container_runtime_version": "28.3.3",
+        "network_interfaces": sample,
+    }
+    assert (
+        client.post(
+            "/agent/inventory", headers=agent_headers(NODE_A, "serial-a"), json=payload
+        ).status_code
+        == 204
+    )
+    # The stored JSON keeps the facts; an interface without them (an older
+    # agent's, or a wired port) has none: unknown, never empty.
+    with services.sessions() as session:
+        row = session.scalar(
+            select(NodeInventorySnapshot).where(NodeInventorySnapshot.node_id == NODE_A)
+        )
+        assert row is not None
+        assert row.network_interfaces is not None
+        stored = {item["name"]: item for item in row.network_interfaces}
+        assert stored["enp1s0f1np1"]["ipv4"] == ["192.168.100.11/24"]
+        assert stored["enp1s0f1np1"]["pci_port"] == "01:00.1"
+        assert stored["enp1s0f0np0"]["ipv4"] == []
+        assert stored["enP7s7"]["ipv4"] is None
+
+    # An address on a wired port (an agent bug) loses the NIC group, not the
+    # capacity report: the evidence group is optional.
+    later = (clock.now + timedelta(seconds=1)).isoformat()
+    bad = [dict(item) for item in sample]
+    next(item for item in bad if item["name"] == "enP7s7")["ipv4"] = ["10.0.0.211/24"]
+    assert (
+        client.post(
+            "/agent/inventory",
+            headers=agent_headers(NODE_A, "serial-a"),
+            json=payload | {"network_interfaces": bad, "observed_at": later},
+        ).status_code
+        == 204
+    )
+    with services.sessions() as session:
+        row = session.scalar(
+            select(NodeInventorySnapshot)
+            .where(NodeInventorySnapshot.node_id == NODE_A)
+            .order_by(NodeInventorySnapshot.observed_at.desc())
+        )
+        assert row is not None
+        assert row.network_interfaces is None
+        assert row.disk_free_bytes == 700
+
+
 def test_an_inventory_naming_installations_gets_the_controllers_verdict(
     agent_system,
 ) -> None:
