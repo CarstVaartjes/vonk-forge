@@ -84,7 +84,7 @@ The control/runtime contract stays the same as nodes are added:
 | --- | --- | --- |
 | **One Spark** | A single-node runtime owns its model endpoint and all local artifacts. No fabric fields are required. | The agent calls `agents.<control hostname>:8443`; after health evidence, the controller publishes one accepted route. |
 | **Two Sparks** | A tensor-parallel gang assigns an entrypoint rank and a worker rank on the direct fabric. Only the entrypoint serves the model API. | Both certificate-bound ranks must acknowledge the same run before `mia-deepseek-v4-flash` is published. One stale or failed rank withdraws the whole route. |
-| **Many Sparks** | The planner places independent workloads and gangs across compatible nodes. A gang can use any accepted subset; other nodes remain available for other work. | Each node still pulls only its fenced operations. The controller publishes each healthy entrypoint independently; it does not broadcast Docker commands or turn IP addresses into authority. |
+| **Many Sparks** | The planner places independent workloads and gangs across compatible nodes. A gang can use any accepted subset; other nodes remain available for other work. Sparks share a Sparks-only fabric subnet (a switch, or a 3-node ring), which each Spark's firewall admits. | Each node still pulls only its fenced operations. The controller publishes each healthy entrypoint independently; it does not broadcast Docker commands or turn IP addresses into authority. |
 
 For every shape, user inference follows **Tailscale → Caddy → LiteLLM → one
 accepted recipe entrypoint**. Caddy knows paths, LiteLLM knows controller-published

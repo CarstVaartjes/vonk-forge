@@ -335,3 +335,24 @@ fn a_request_refused_as_sent_crosses_as_the_final_plan_refusal() {
         assert_eq!(rejection.error_code, HelperErrorCode::RuntimePlanRefused);
     }
 }
+
+#[test]
+fn a_fabric_firewall_refusal_crosses_with_its_code_and_reason() {
+    // Wrong implementation: the refusal collapsed to a generic code the agent
+    // waits on, or lost the firewall's reason before the operator saw it.
+    let rejection = HelperRejection::for_error(
+        "10000000-0000-4000-8000-000000000001",
+        false,
+        OperationError::RuntimeFabricFirewallRejected {
+            reason: "check-fabric-run master=10.0.0.1".to_owned(),
+        },
+    );
+    assert_eq!(
+        rejection.error_code,
+        HelperErrorCode::RuntimeFabricFirewallRejected
+    );
+    assert_eq!(
+        rejection.diagnostic.as_deref(),
+        Some("check-fabric-run master=10.0.0.1")
+    );
+}

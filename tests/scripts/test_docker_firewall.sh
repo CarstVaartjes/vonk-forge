@@ -32,6 +32,11 @@ if $helper --config "$config" apply >/dev/null 2>&1; then
     echo "policy accepted node addresses absent from the host" >&2
     exit 1
 fi
+# A check that cannot run is not a refusal: exit status 1, never 3.
+status=0
+$helper --config "$config" check-fabric-run 192.168.100.10 192.168.100.11 29500 none \
+    >/dev/null 2>&1 || status=$?
+test "$status" = 1
 /usr/sbin/ip link add vonk-mgmt type dummy
 /usr/sbin/ip link add vonk-fabric type dummy
 /usr/sbin/ip address add 192.0.2.211/24 dev vonk-mgmt
@@ -58,6 +63,16 @@ $helper --config "$config" check-endpoint-port 8888 >/dev/null 2>&1 || status=$?
 test "$status" = 3
 test "$($helper --config "$config" check-fabric-run 192.168.100.10 192.168.100.10 29500 8888)" = vonk-fabric
 test "$($helper --config "$config" check-fabric-run 192.168.100.10 192.168.100.11 29500 none)" = vonk-fabric
+# Any master in the fabric subnet passes, not only the configured old peer.
+test "$($helper --config "$config" check-fabric-run 192.168.100.10 192.168.100.12 29500 none)" = vonk-fabric
+# A master outside the fabric subnet is a positive refusal (exit status 3): the
+# helper fails the start instead of launching into a rendezvous that hangs.
+for outside in 192.0.2.231 192.168.101.11 10.0.0.1; do
+    status=0
+    $helper --config "$config" check-fabric-run 192.168.100.10 "$outside" 29500 none \
+        >/dev/null 2>&1 || status=$?
+    test "$status" = 3
+done
 # A multi-rank job's rendezvous owner serves no endpoint port and passes 0.
 test "$($helper --config "$config" check-fabric-run 192.168.100.10 192.168.100.10 29500 0)" = vonk-fabric
 for invalid in \
@@ -105,22 +120,24 @@ $iptables -C VONK-FORGE-HOST -i lo -s 192.168.100.10 \
 $iptables -C VONK-FORGE-HOST -i vonk-mgmt -p tcp -s 192.0.2.231 \
     --dport 8888 -j RETURN
 $iptables -C VONK-FORGE-HOST -p tcp --dport 8888 -j DROP
-$iptables -C VONK-FORGE-HOST -i vonk-fabric -s 192.168.100.11 \
+# The old-shape configuration (with the peer line) admits the on-link fabric
+# subnet: same counts as before, the peer's /32 widened to its network.
+$iptables -C VONK-FORGE-HOST -i vonk-fabric -s 192.168.100.0/24 \
     -d 192.168.100.10 -p tcp -j RETURN
-$iptables -C VONK-FORGE-HOST -i vonk-fabric -s 192.168.100.11 \
+$iptables -C VONK-FORGE-HOST -i vonk-fabric -s 192.168.100.0/24 \
     -d 192.168.100.10 -p udp -j RETURN
 $iptables -C VONK-FORGE-HOST -d 192.168.100.10 -p tcp -j DROP
 $iptables -C VONK-FORGE-HOST -d 192.168.100.10 -p udp -j DROP
 peer_tcp_position=$($iptables -S VONK-FORGE-HOST | awk \
-    '/-i vonk-fabric/ && /-s 192\.168\.100\.11/ && /-p tcp/ && /-j RETURN/ { print NR }')
+    '/-i vonk-fabric/ && /-s 192\.168\.100\.0\/24/ && /-p tcp/ && /-j RETURN/ { print NR }')
 endpoint_drop_position=$($iptables -S VONK-FORGE-HOST | awk \
     '/-p tcp/ && /--dport 8888/ && /-j DROP/ { print NR }')
 test -n "$peer_tcp_position"
 test -n "$endpoint_drop_position"
 test "$peer_tcp_position" -lt "$endpoint_drop_position"
-$iptables -D VONK-FORGE-HOST -i vonk-fabric -s 192.168.100.11 \
+$iptables -D VONK-FORGE-HOST -i vonk-fabric -s 192.168.100.0/24 \
     -d 192.168.100.10 -p tcp -j RETURN
-$iptables -A VONK-FORGE-HOST -i vonk-fabric -s 192.168.100.11 \
+$iptables -A VONK-FORGE-HOST -i vonk-fabric -s 192.168.100.0/24 \
     -d 192.168.100.10 -p tcp -j RETURN
 if $helper --config "$config" check >/dev/null 2>&1; then
     echo "host endpoint drop shadowed peer traffic without detection" >&2
@@ -130,7 +147,7 @@ $helper --config "$config" apply
 $helper --config "$config" check
 $iptables -C VONK-FORGE -i vonk-mgmt -p tcp -s 192.0.2.231 \
     -m conntrack --ctorigdst 192.0.2.211 --ctorigdstport 8000 -j RETURN
-$iptables -C VONK-FORGE -i vonk-fabric -p tcp -s 192.168.100.11 \
+$iptables -C VONK-FORGE -i vonk-fabric -p tcp -s 192.168.100.0/24 \
     -m conntrack --ctorigdst 192.168.100.10 --ctorigdstport 29500 -j RETURN
 $iptables -C VONK-FORGE -p tcp -m conntrack \
     --ctorigdst 192.0.2.211 -j DROP
@@ -180,6 +197,11 @@ if $helper --config "$config" check >/dev/null 2>&1; then
     echo "markerless chains were accepted" >&2
     exit 1
 fi
+# Unapplied rules are not a refusal of the placement: exit status 1.
+status=0
+$helper --config "$config" check-fabric-run 192.168.100.10 192.168.100.11 29500 none \
+    >/dev/null 2>&1 || status=$?
+test "$status" = 1
 $helper --config "$config" apply
 $helper --config "$config" check
 $ip6tables -I VONK-FORGE-OUT 1 -j RETURN
@@ -206,6 +228,78 @@ $iptables -A VONK-FORGE -j RETURN
 # The chain name is ours, so a markerless leftover is rebuilt.
 $helper --config "$config" apply
 $helper --config "$config" check
+
+# Configuration variants. The old peer key is optional and its value ignored;
+# VONK_FABRIC_CIDRS is optional and refused when unsafe.
+variant=$(dirname "$config")/variant.conf
+write_variant() {
+    install -o root -g root -m 0600 /dev/null "$variant"
+    printf '%s\n' \
+        'VONK_NAS_MANAGEMENT_IP=192.0.2.231' \
+        'VONK_NODE_MANAGEMENT_IP=192.0.2.211' \
+        'VONK_NODE_FABRIC_IP=192.168.100.10' \
+        "$@" \
+        'VONK_ENDPOINT_HOST_PORTS=8000,8101' \
+        'VONK_HOST_ENDPOINT_PORTS=8888' \
+        'VONK_RENDEZVOUS_PORT=29500' > "$variant"
+}
+chain_count() { $iptables -S "$1" | awk '$1 == "-A" { count++ } END { print count+0 }'; }
+for extra in '# no peer line' 'VONK_PEER_FABRIC_IP=not-an-address' \
+    'VONK_PEER_FABRIC_IP=10.9.9.9' 'VONK_FABRIC_CIDRS=192.168.100.0/24'; do
+    write_variant "$extra"
+    $helper --config "$variant" apply 2>/dev/null
+    $helper --config "$variant" check
+    test "$(chain_count VONK-FORGE)" = 12
+    test "$(chain_count VONK-FORGE-HOST)" = 11
+    test "$($helper --config "$variant" check-fabric-run 192.168.100.10 192.168.100.12 29500 none)" = vonk-fabric
+done
+for unsafe in 'VONK_FABRIC_CIDRS=10.0.0.0/8' \
+    'VONK_FABRIC_CIDRS=192.0.2.0/24,192.168.100.0/24' \
+    'VONK_FABRIC_CIDRS=192.168.100.1/24' \
+    'VONK_FABRIC_CIDRS=192.168.101.0/24,192.168.100.0/24' \
+    'VONK_FABRIC_CIDRS=192.168.100.0/7' \
+    'VONK_FABRIC_CIDRS='; do
+    write_variant "$unsafe"
+    status=0
+    $helper --config "$variant" apply >/dev/null 2>&1 || status=$?
+    test "$status" = 1
+done
+write_variant 'VONK_PEER_FABRIC_IP=192.168.100.11' 'VONK_PEER_FABRIC_IP=192.168.100.12'
+if $helper --config "$variant" apply >/dev/null 2>&1; then
+    echo "a duplicate peer line was accepted" >&2
+    exit 1
+fi
+# Two fabric interfaces (the Spark's PCIe twin) and two addresses, named by
+# VONK_FABRIC_CIDRS: every interface x network x address is admitted.
+/usr/sbin/ip link add vonk-twin type dummy
+/usr/sbin/ip address add 192.168.101.10/24 dev vonk-twin
+/usr/sbin/ip link set vonk-twin up
+write_variant 'VONK_FABRIC_CIDRS=192.168.100.0/24,192.168.101.0/24'
+$helper --config "$variant" apply
+$helper --config "$variant" check
+# 3 + ports x (2 + addresses) + interfaces x networks x addresses + 2 x addresses
+test "$(chain_count VONK-FORGE)" = 23
+# 2 + 4 x addresses + 2 x interfaces x networks x addresses + 3 x host ports
+test "$(chain_count VONK-FORGE-HOST)" = 29
+$iptables -C VONK-FORGE-HOST -i vonk-twin -s 192.168.100.0/24 \
+    -d 192.168.101.10 -p tcp -j RETURN
+test "$($helper --config "$variant" check-fabric-run 192.168.100.10 192.168.101.11 29500 none)" = vonk-fabric
+status=0
+$helper --config "$variant" check-fabric-run 192.168.100.10 10.0.0.1 29500 none \
+    >/dev/null 2>&1 || status=$?
+test "$status" = 3
+# An address leaving the fabric is drift: check fails until the next apply.
+/usr/sbin/ip address del 192.168.101.10/24 dev vonk-twin
+if $helper --config "$variant" check >/dev/null 2>&1; then
+    echo "a removed fabric address was not seen as drift" >&2
+    exit 1
+fi
+/usr/sbin/ip address add 192.168.101.10/24 dev vonk-twin
+# Without the key the twin stays unmanaged, exactly as before.
+$helper --config "$config" apply
+$helper --config "$config" check
+test "$(chain_count VONK-FORGE)" = 12
+test "$(chain_count VONK-FORGE-HOST)" = 11
 EOF
 
 
@@ -321,5 +415,204 @@ workload connect 6 fd00:2::50 7001
 inlan python3 -I "$probe" connect 4 192.0.2.211 9000
 # The workload's own connection to the LAN is not a reply.
 workload connect 4 192.0.2.50 7000
+EOF
+
+# Fabric topologies on a real kernel, one network namespace per Spark. The
+# firewall admits the Sparks-only fabric subnet(s) on the fabric interface(s):
+# every Spark of a switched fleet or a 3-node ring reaches every other one, a
+# host outside the subnet(s) is dropped, and a master outside them is refused.
+unshare --net -- /bin/sh -seu -- "$helper" "$temporary" "$temporary/probe.py" <<'EOF'
+helper=$1
+directory=$2
+probe=$3
+ip=/usr/sbin/ip
+$ip link set lo up
+trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+wait_for() {
+    for _ in $(seq 100); do
+        "$@" && return 0
+        sleep 0.1
+    done
+    echo "timed out waiting for: $*" >&2
+    exit 1
+}
+# A new network namespace per node, held by a sleeping process; its pid is
+# left in $node.
+own_netns() { [ "$(readlink "/proc/$node/ns/net")" != "$(readlink /proc/self/ns/net)" ]; }
+new_node() {
+    unshare --net sleep 600 &
+    node=$!
+    wait_for own_netns
+}
+in_node() { target=$1; shift; nsenter -t "$target" -n "$@"; }
+# Loopback, a management interface and Docker's chain, as on a Spark.
+prepare_node() {
+    in_node "$1" $ip link set lo up
+    in_node "$1" $ip link add vonk-mgmt type dummy
+    in_node "$1" $ip address add "$2/24" dev vonk-mgmt
+    in_node "$1" $ip link set vonk-mgmt up
+    in_node "$1" /usr/sbin/iptables -N DOCKER-USER
+}
+configure() {
+    # $1 file, $2 management address, $3 fabric address, then extra lines.
+    file=$1; management=$2; fabric=$3; shift 3
+    install -o root -g root -m 0600 /dev/null "$file"
+    printf '%s\n' "VONK_NAS_MANAGEMENT_IP=192.0.2.231" \
+        "VONK_NODE_MANAGEMENT_IP=$management" "VONK_NODE_FABRIC_IP=$fabric" "$@" \
+        'VONK_ENDPOINT_HOST_PORTS=8000' 'VONK_RENDEZVOUS_PORT=29500' > "$file"
+}
+firewall() { target=$1; shift; nsenter -t "$target" -n "$helper" --config "$@"; }
+listen() {
+    # A host listener on every address of the node, on the rendezvous port
+    # and an arbitrary one.
+    for port in 29500 7000; do
+        : > "$directory/listen.$1.$port"
+        in_node "$1" python3 -I "$probe" listen 4 0.0.0.0 "$port" > "$directory/listen.$1.$port" &
+    done
+    wait_for grep -q ready "$directory/listen.$1.29500"
+    wait_for grep -q ready "$directory/listen.$1.7000"
+}
+connects() {
+    # $1 client node, then the probe's address, port and optional source.
+    client=$1; shift
+    nsenter -t "$client" -n python3 -I "$probe" connect 4 "$@" 2>/dev/null
+}
+refused_with() {
+    # The exit status of check-fabric-run.
+    status=0
+    firewall "$@" >/dev/null 2>&1 || status=$?
+    echo "$status"
+}
+
+# 1. A switched fleet: three Sparks and one non-Spark host on one bridge.
+$ip link add switch type bridge
+$ip link set switch up
+new_node; a=$node
+new_node; b=$node
+new_node; c=$node
+new_node; d=$node
+number=1
+for pid in "$a" "$b" "$c" "$d"; do
+    $ip link add "port$number" type veth peer name fabric netns "$pid"
+    $ip link set "port$number" master switch up
+    in_node "$pid" $ip link set fabric up
+    number=$((number + 1))
+done
+prepare_node "$a" 192.0.2.211
+prepare_node "$b" 192.0.2.212
+prepare_node "$c" 192.0.2.213
+in_node "$a" $ip address add 192.168.100.10/24 dev fabric
+in_node "$b" $ip address add 192.168.100.11/24 dev fabric
+in_node "$c" $ip address add 192.168.100.12/24 dev fabric
+in_node "$d" $ip link set lo up
+in_node "$d" $ip address add 192.168.200.5/24 dev fabric
+in_node "$d" $ip route add 192.168.100.0/24 dev fabric
+for pid in "$a" "$b" "$c"; do
+    in_node "$pid" $ip route add 192.168.200.0/24 dev fabric
+    listen "$pid"
+done
+# Control: before any policy the non-Spark host reaches a Spark.
+connects "$d" 192.168.100.10 7000
+connects "$d" 192.168.100.10 29500
+# A keeps the old-shape configuration: its single configured peer is B.
+configure "$directory/a.conf" 192.0.2.211 192.168.100.10 'VONK_PEER_FABRIC_IP=192.168.100.11'
+configure "$directory/b.conf" 192.0.2.212 192.168.100.11
+configure "$directory/c.conf" 192.0.2.213 192.168.100.12
+firewall "$a" "$directory/a.conf" apply
+firewall "$b" "$directory/b.conf" apply
+firewall "$c" "$directory/c.conf" apply
+# Every Spark reaches every other one; C is not A's configured peer.
+for pair in "$a 192.168.100.11" "$a 192.168.100.12" "$b 192.168.100.10" \
+    "$b 192.168.100.12" "$c 192.168.100.10" "$c 192.168.100.11"; do
+    set -- $pair
+    for port in 29500 7000; do
+        connects "$1" "$2" "$port" || {
+            echo "fabric member could not reach $2:$port" >&2
+            exit 1
+        }
+    done
+done
+for target in 192.168.100.10 192.168.100.11 192.168.100.12; do
+    for port in 29500 7000; do
+        if connects "$d" "$target" "$port"; then
+            echo "a host outside the fabric subnet reached $target:$port" >&2
+            exit 1
+        fi
+    done
+done
+test "$(firewall "$c" "$directory/c.conf" check-fabric-run 192.168.100.12 192.168.100.11 29500 none)" = fabric
+test "$(refused_with "$c" "$directory/c.conf" check-fabric-run 192.168.100.12 192.168.200.5 29500 none)" = 3
+
+# 2. A 3-node ring (triangle): a /30 per link, one routed /32 per Spark on a
+# dummy interface, and VONK_FABRIC_CIDRS naming both ranges.
+new_node; r1=$node
+new_node; r2=$node
+new_node; r3=$node
+new_node; outsider=$node
+prepare_node "$r1" 192.0.2.221
+prepare_node "$r2" 192.0.2.222
+prepare_node "$r3" 192.0.2.223
+link() {
+    # $1 $2 nodes, $3 $4 their /30 addresses.
+    $ip link add "l$1" type veth peer name "l$2"
+    $ip link set "l$1" netns "$1" name "to$2"
+    $ip link set "l$2" netns "$2" name "to$1"
+    in_node "$1" $ip address add "$3/30" dev "to$2"
+    in_node "$2" $ip address add "$4/30" dev "to$1"
+    in_node "$1" $ip link set "to$2" up
+    in_node "$2" $ip link set "to$1" up
+}
+link "$r1" "$r2" 10.53.1.1 10.53.1.2
+link "$r2" "$r3" 10.53.2.1 10.53.2.2
+link "$r3" "$r1" 10.53.3.1 10.53.3.2
+host=1
+for pid in "$r1" "$r2" "$r3"; do
+    in_node "$pid" $ip link add vonkhost0 type dummy
+    in_node "$pid" $ip address add "10.40.0.$host/32" dev vonkhost0
+    in_node "$pid" $ip link set vonkhost0 up
+    host=$((host + 1))
+done
+in_node "$r1" $ip route add 10.40.0.2/32 via 10.53.1.2
+in_node "$r1" $ip route add 10.40.0.3/32 via 10.53.3.1
+in_node "$r2" $ip route add 10.40.0.1/32 via 10.53.1.1
+in_node "$r2" $ip route add 10.40.0.3/32 via 10.53.2.2
+in_node "$r3" $ip route add 10.40.0.1/32 via 10.53.3.2
+in_node "$r3" $ip route add 10.40.0.2/32 via 10.53.2.1
+# A fourth host on its own link to r1, with a source outside the subnets.
+link "$r1" "$outsider" 172.16.0.1 172.16.0.2
+in_node "$outsider" $ip link set lo up
+in_node "$outsider" $ip route add 10.40.0.0/24 via 172.16.0.1
+for pid in "$r1" "$r2" "$r3"; do listen "$pid"; done
+connects "$outsider" 10.40.0.1 7000
+host=1
+for pid in "$r1" "$r2" "$r3"; do
+    configure "$directory/ring$host.conf" "192.0.2.22$host" "10.40.0.$host" \
+        'VONK_FABRIC_CIDRS=10.40.0.0/24,10.53.0.0/16'
+    firewall "$pid" "$directory/ring$host.conf" apply
+    firewall "$pid" "$directory/ring$host.conf" check
+    host=$((host + 1))
+done
+# Client, its own /32, and the target /32.
+for pair in "$r1 10.40.0.1 10.40.0.2" "$r1 10.40.0.1 10.40.0.3" \
+    "$r2 10.40.0.2 10.40.0.1" "$r2 10.40.0.2 10.40.0.3" \
+    "$r3 10.40.0.3 10.40.0.1" "$r3 10.40.0.3 10.40.0.2"; do
+    set -- $pair
+    for port in 29500 7000; do
+        # Unbound (the link address is the source) and bound to the /32.
+        connects "$1" "$3" "$port" || { echo "ring member could not reach $3:$port" >&2; exit 1; }
+        connects "$1" "$3" "$port" "$2" \
+            || { echo "ring member could not reach $3:$port from $2" >&2; exit 1; }
+    done
+done
+for port in 29500 7000; do
+    if connects "$outsider" 10.40.0.1 "$port"; then
+        echo "a source outside the ring subnets reached 10.40.0.1:$port" >&2
+        exit 1
+    fi
+done
+test "$(firewall "$r2" "$directory/ring2.conf" check-fabric-run 10.40.0.2 10.40.0.1 29500 none)" = vonkhost0
+# The same ring node without the key derives only its own /32: refused.
+configure "$directory/ring2-derived.conf" 192.0.2.222 10.40.0.2
+test "$(refused_with "$r2" "$directory/ring2-derived.conf" check-fabric-run 10.40.0.2 10.40.0.1 29500 none)" = 3
 EOF
 echo "Docker firewall namespace acceptance: passed"

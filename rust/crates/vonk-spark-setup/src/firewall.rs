@@ -96,7 +96,8 @@ impl FirewallConfig {
             nas_management_ip,
             node_management_ip,
             node_fabric_ip,
-            peer_fabric_ip,
+            peer_fabric_ip: Some(peer_fabric_ip),
+            fabric_cidrs: Vec::new(),
             endpoint_host_ports: ports.endpoint_host_ports,
             host_endpoint_ports: ports.host_endpoint_ports,
             rendezvous_port: ports.rendezvous_port,
@@ -110,12 +111,24 @@ impl FirewallConfig {
 
     pub(super) fn valid(&self) -> bool {
         let addresses = [
-            self.nas_management_ip,
-            self.node_management_ip,
-            self.node_fabric_ip,
+            Some(self.nas_management_ip),
+            Some(self.node_management_ip),
+            Some(self.node_fabric_ip),
             self.peer_fabric_ip,
         ];
-        addresses.iter().all(|address| valid_site_ipv4(*address))
+        let addresses = addresses.into_iter().flatten().collect::<Vec<_>>();
+        // The same rules as the firewall script: canonical, ascending, at
+        // most eight, holding the node and neither management address.
+        let cidrs = &self.fabric_cidrs;
+        let cidrs_valid = cidrs.is_empty()
+            || (cidrs.len() <= 8
+                && cidrs.windows(2).all(|pair| pair[0] < pair[1])
+                && cidrs.iter().any(|cidr| cidr.contains(self.node_fabric_ip))
+                && !cidrs.iter().any(|cidr| {
+                    cidr.contains(self.nas_management_ip) || cidr.contains(self.node_management_ip)
+                }));
+        cidrs_valid
+            && addresses.iter().all(|address| valid_site_ipv4(*address))
             && addresses
                 .iter()
                 .enumerate()
@@ -137,16 +150,72 @@ impl FirewallConfig {
                 .collect::<Vec<_>>()
                 .join(",")
         };
+        let peer = self
+            .peer_fabric_ip
+            .map_or_else(String::new, |peer| format!("VONK_PEER_FABRIC_IP={peer}\n"));
+        let cidrs = if self.fabric_cidrs.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "VONK_FABRIC_CIDRS={}\n",
+                self.fabric_cidrs
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+        };
         format!(
-            "VONK_NAS_MANAGEMENT_IP={}\nVONK_NODE_MANAGEMENT_IP={}\nVONK_NODE_FABRIC_IP={}\nVONK_PEER_FABRIC_IP={}\nVONK_ENDPOINT_HOST_PORTS={}\nVONK_HOST_ENDPOINT_PORTS={}\nVONK_RENDEZVOUS_PORT={}\n",
+            "VONK_NAS_MANAGEMENT_IP={}\nVONK_NODE_MANAGEMENT_IP={}\nVONK_NODE_FABRIC_IP={}\n{peer}{cidrs}VONK_ENDPOINT_HOST_PORTS={}\nVONK_HOST_ENDPOINT_PORTS={}\nVONK_RENDEZVOUS_PORT={}\n",
             self.nas_management_ip,
             self.node_management_ip,
             self.node_fabric_ip,
-            self.peer_fabric_ip,
             ports(&self.endpoint_host_ports),
             ports(&self.host_endpoint_ports),
             self.rendezvous_port,
         )
+    }
+}
+
+/// One Sparks-only fabric network of `VONK_FABRIC_CIDRS`: canonical (no host
+/// bits), prefix 8 to 32. Ordered by network, then prefix, as the file lists
+/// them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct FabricCidr {
+    network: Ipv4Addr,
+    prefix: u8,
+}
+
+impl FabricCidr {
+    fn mask(prefix: u8) -> u32 {
+        u32::MAX.checked_shl(32 - u32::from(prefix)).unwrap_or(0)
+    }
+
+    pub(super) fn contains(self, address: Ipv4Addr) -> bool {
+        u32::from(address) & Self::mask(self.prefix) == u32::from(self.network)
+    }
+}
+
+impl std::str::FromStr for FabricCidr {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, ()> {
+        let (network, prefix) = value.split_once('/').ok_or(())?;
+        let network = network.parse::<Ipv4Addr>().map_err(|_| ())?;
+        let prefix = prefix.parse::<u8>().map_err(|_| ())?;
+        let cidr = Self { network, prefix };
+        // Byte-stable: the text is exactly the canonical rendering.
+        ((8..=32).contains(&prefix)
+            && u32::from(network) & Self::mask(prefix) == u32::from(network)
+            && cidr.to_string() == value)
+            .then_some(cidr)
+            .ok_or(())
+    }
+}
+
+impl std::fmt::Display for FabricCidr {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}/{}", self.network, self.prefix)
     }
 }
 

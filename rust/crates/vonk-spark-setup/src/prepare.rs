@@ -303,7 +303,12 @@ pub fn prepare_setup_with_authority(
                 nas_management_ip: firewall.nas_management_ip.into(),
                 node_management_ip: firewall.node_management_ip.into(),
                 node_fabric_ip: firewall.node_fabric_ip.into(),
-                peer_fabric_ip: firewall.peer_fabric_ip.into(),
+                peer_fabric_ip: firewall.peer_fabric_ip.map(Into::into),
+                fabric_cidrs: firewall
+                    .fabric_cidrs
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect(),
                 endpoint_host_ports: firewall.endpoint_host_ports,
                 host_endpoint_ports: firewall.host_endpoint_ports,
                 rendezvous_port: firewall.rendezvous_port,

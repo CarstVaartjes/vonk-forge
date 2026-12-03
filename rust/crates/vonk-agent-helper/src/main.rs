@@ -138,6 +138,7 @@ impl HelperRejection {
             | OperationError::RuntimeProcessExited { .. }
             | OperationError::RuntimeRunMissing
             | OperationError::RuntimeFabricUnavailable
+            | OperationError::RuntimeFabricFirewallRejected { .. }
             | OperationError::StopUncertain
             | OperationError::InstallationReconciliationBusy
             | OperationError::InstallationReconciliationStorageUnavailable
@@ -172,6 +173,11 @@ impl HelperRejection {
                 )),
                 logs.clone(),
             ),
+            // The firewall's refusal names the master and the fabric subnet(s),
+            // so it travels as the diagnostic instead of only the stable code.
+            OperationError::RuntimeFabricFirewallRejected { reason } => {
+                (Some(reason.clone()), None)
+            }
             OperationError::RuntimeJobWaitFailed { evidence } => (
                 Some(
                     evidence
@@ -233,6 +239,7 @@ impl HelperRejection {
             | OperationError::RuntimeProcessExited { .. }
             | OperationError::RuntimeRunMissing
             | OperationError::RuntimeFabricUnavailable
+            | OperationError::RuntimeFabricFirewallRejected { .. }
             | OperationError::StopUncertain
             | OperationError::InstallationReconciliationBusy
             | OperationError::InstallationReconciliationStorageUnavailable
@@ -280,6 +287,9 @@ impl HelperRejection {
             OperationError::RuntimeRunMissing => (HelperErrorCode::RuntimeRunMissing, None),
             OperationError::RuntimeFabricUnavailable => {
                 (HelperErrorCode::RuntimeFabricUnavailable, None)
+            }
+            OperationError::RuntimeFabricFirewallRejected { .. } => {
+                (HelperErrorCode::RuntimeFabricFirewallRejected, None)
             }
             OperationError::InstallationReconciliationBusy => {
                 (HelperErrorCode::InstallationReconciliationBusy, None)
@@ -599,6 +609,7 @@ fn handle(
                 | OperationError::RuntimeProcessExited { .. }
                 | OperationError::RuntimeRunMissing
                 | OperationError::RuntimeFabricUnavailable
+                | OperationError::RuntimeFabricFirewallRejected { .. }
                 | OperationError::StopUncertain
                 | OperationError::InstallationReconciliationBusy
                 | OperationError::InstallationReconciliationStorageUnavailable => {

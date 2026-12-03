@@ -137,13 +137,14 @@ log access. Startup failures also preserve the helper's stable rejection code
 when no container output is available. These diagnostics do not alter launch
 timing, authorization, or cleanup behavior.
 
-Native fabric launch failures preserve `runtime_fabric_firewall_rejected` when
-the configured firewall does not authorize the placement. The rejection carries
-the firewall's own refusal (which argument, which authorised value) and the
-checked request as its diagnostic: it appears in the operation's failure text
-and in the helper journal as
-`run <id> native fabric firewall rejected: ...`. A firewall check that could
-not run (timeout, missing binary) is reported the same way. A single-Spark start
+A distributed start whose master lies outside the node's fabric subnet(s) (the
+firewall's `check-fabric-run` exits 3) fails with
+`runtime_fabric_firewall_rejected`. It is refused as sent: the agent ends the
+start at once, and the rejection carries the checked request and the
+firewall's own refusal as its diagnostic, also in the helper journal as
+`run <id> native fabric firewall rejected: ...`. Any other `check-fabric-run`
+failure (an unapplied or drifted firewall, a check that could not run) is not a
+refusal: the helper re-applies the firewall and binds from kernel sysfs. A single-Spark start
 whose published endpoint host port the firewall positively refuses (exit status 3)
 fails the same way with `runtime_endpoint_firewall_rejected`; a firewall that is
 absent or not applied cannot answer, so that start proceeds and the helper

@@ -243,6 +243,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                         | OperationError::RuntimeImageReceiptFailed
                         | OperationError::RuntimeRunMissing
                         | OperationError::RuntimeFabricUnavailable
+                        | OperationError::RuntimeFabricFirewallRejected { .. }
                         | OperationError::StopUncertain
                         | OperationError::InstallationReconciliationBusy
                         | OperationError::InstallationReconciliationStorageUnavailable

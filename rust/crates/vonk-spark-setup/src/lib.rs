@@ -109,7 +109,7 @@ use enrollment::{
     discover_enrollment, required_origin, required_sha256, valid_host_mapping, valid_origin,
     valid_package_version, valid_sha256, valid_token, verify_ca, verify_reenroll_controller_ca,
 };
-use firewall::valid_site_ipv4;
+use firewall::{FabricCidr, valid_site_ipv4};
 use handoff::authenticate_sudo_foreground;
 pub use handoff::{handoff_to_root, handoff_to_root_with_authority};
 use installation::{

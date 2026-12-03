@@ -15,8 +15,9 @@ pub enum HelperRetry {
     /// fresh grant or nonce is issued, a lost reply is read again. The order
     /// waits or is observed again.
     Temporary,
-    /// A rule that reads only the request refused it: the same request gets
-    /// the same answer. The order ends on its first occurrence and carries
+    /// A rule that reads only the request (or the node's fabric
+    /// configuration, which no retry changes) refused it: the same request
+    /// gets the same answer. The order ends on its first occurrence and carries
     /// this code as its evidence; a new request, or a changed plan, is tried
     /// afresh.
     RequestRefused,
@@ -47,6 +48,11 @@ pub fn helper_retry(code: HelperErrorCode) -> HelperRetry {
         Code::RuntimeHelperRequestPlanBytesInvalid => RequestRefused,
         Code::RuntimeHelperRequestArgumentNulByte => RequestRefused,
         Code::RuntimeHelperRequestDocumentInvalid => RequestRefused,
+        // The node's fabric firewall positively refused the placement (a master
+        // outside its fabric subnet): the same placement meets the same
+        // refusal until the operator changes the fabric configuration, so the
+        // start ends now instead of holding the Sparks for a rendezvous.
+        Code::RuntimeFabricFirewallRejected => RequestRefused,
         // A successful observation: asking again meets the same answer.
         Code::RuntimeProcessExited => Definite,
         Code::RuntimeImageMissing => Definite,
@@ -78,7 +84,6 @@ pub fn helper_retry(code: HelperErrorCode) -> HelperRetry {
         Code::RuntimeImageReceiptFailed => Temporary,
         Code::RuntimeRunMissing => Temporary,
         Code::RuntimeFabricUnavailable => Temporary,
-        Code::RuntimeFabricFirewallRejected => Temporary,
         Code::RuntimeEndpointFirewallRejected => Temporary,
         Code::RequestReplayed => Temporary,
         Code::SystemClockInvalid => Temporary,

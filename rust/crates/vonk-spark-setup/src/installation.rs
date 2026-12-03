@@ -88,6 +88,15 @@ fn parse_firewall_configuration(
             return Err(SetupError::ExistingInstall);
         }
     }
+    // The old single-peer line is optional: the firewall ignores it.
+    let peer_fabric_ip = values
+        .remove("VONK_PEER_FABRIC_IP")
+        .map(|value| {
+            value
+                .parse::<Ipv4Addr>()
+                .map_err(|_| SetupError::ExistingInstall)
+        })
+        .transpose()?;
     let mut parse_ip = |name| {
         values
             .remove(name)
@@ -124,7 +133,15 @@ fn parse_firewall_configuration(
         nas_management_ip: parse_ip("VONK_NAS_MANAGEMENT_IP")?,
         node_management_ip: parse_ip("VONK_NODE_MANAGEMENT_IP")?,
         node_fabric_ip: parse_ip("VONK_NODE_FABRIC_IP")?,
-        peer_fabric_ip: parse_ip("VONK_PEER_FABRIC_IP")?,
+        peer_fabric_ip,
+        fabric_cidrs: values
+            .remove("VONK_FABRIC_CIDRS")
+            .map_or(Ok(Vec::new()), |value| {
+                value
+                    .split(',')
+                    .map(|cidr| cidr.parse().map_err(|()| SetupError::ExistingInstall))
+                    .collect()
+            })?,
         endpoint_host_ports: parse_ports(
             values
                 .remove("VONK_ENDPOINT_HOST_PORTS")

@@ -633,19 +633,23 @@ fn each_request_rule_refusal_names_its_own_evidence_code() {
 #[test]
 fn a_lost_helper_exchange_is_observed_again_but_a_refused_plan_ends_the_start() {
     use crate::host_runtime::{HelperProtocolCause, HostRuntimeError};
-    let refused = HostRuntimeError::HelperRejected {
-        code: HelperErrorCode::RuntimePlanRefused,
-        diagnostic: None,
-        process_logs: None,
-    };
-    let ExecutionResult::Failed(failure) = runtime_failure("start failed", &refused) else {
-        panic!("the helper refuses this plan every time: the start ends");
-    };
-    assert_eq!(failure.failure_kind, None);
-    assert_eq!(
-        failure.helper_error_code,
-        Some(HelperErrorCode::RuntimePlanRefused)
-    );
+    // A refused plan, and a master outside the node's fabric subnet, are
+    // refused every time: the start ends with the code as its evidence.
+    for code in [
+        HelperErrorCode::RuntimePlanRefused,
+        HelperErrorCode::RuntimeFabricFirewallRejected,
+    ] {
+        let refused = HostRuntimeError::HelperRejected {
+            code,
+            diagnostic: None,
+            process_logs: None,
+        };
+        let ExecutionResult::Failed(failure) = runtime_failure("start failed", &refused) else {
+            panic!("the helper refuses this plan every time: the start ends");
+        };
+        assert_eq!(failure.failure_kind, None);
+        assert_eq!(failure.helper_error_code, Some(code));
+    }
     // The fence of an older Start and a lost reply still clear by themselves.
     for temporary in [
         HostRuntimeError::HelperRejected {

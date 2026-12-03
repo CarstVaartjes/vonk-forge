@@ -2,9 +2,8 @@
 use super::*;
 use tempfile::tempdir;
 
-#[test]
-fn unprivileged_upgrade_detection_defers_private_state_reads_to_root() {
-    let temporary = tempdir().unwrap();
+/// A paired installation's agent configuration and CA, without the firewall.
+fn paired_paths(temporary: &TempDir) -> InstallPaths {
     let configuration = temporary.path().join("etc/vonk-forge-agent");
     let library = temporary.path().join("usr/lib/vonk-forge");
     fs::create_dir_all(&configuration).unwrap();
@@ -32,6 +31,13 @@ fn unprivileged_upgrade_detection_defers_private_state_reads_to_root() {
         )
         .unwrap();
     fs::write(&paths.ca, b"controller CA\n").unwrap();
+    paths
+}
+
+#[test]
+fn unprivileged_upgrade_detection_defers_private_state_reads_to_root() {
+    let temporary = tempdir().unwrap();
+    let paths = paired_paths(&temporary);
     fs::write(
             &paths.firewall_config,
             "VONK_NAS_MANAGEMENT_IP=10.0.0.231\nVONK_NODE_MANAGEMENT_IP=10.0.0.211\nVONK_NODE_FABRIC_IP=192.168.100.10\nVONK_PEER_FABRIC_IP=192.168.100.11\nVONK_ENDPOINT_HOST_PORTS=8000,8101\nVONK_HOST_ENDPOINT_PORTS=8888\nVONK_RENDEZVOUS_PORT=29500\n",
@@ -44,4 +50,42 @@ fn unprivileged_upgrade_detection_defers_private_state_reads_to_root() {
 
     assert!(matches!(install_state(&paths), Ok(InstallState::PairedV1)));
     assert!(matches!(install_state(&paths), Ok(InstallState::PairedV1)));
+}
+
+#[test]
+fn existing_firewall_files_round_trip_without_repair() {
+    // Wrong implementation: a file without the old peer line, or with an
+    // operator's VONK_FABRIC_CIDRS, is seen as damaged, so setup re-collects,
+    // prompts and rewrites it (dropping the key or re-adding the peer).
+    let temporary = tempdir().unwrap();
+    let paths = paired_paths(&temporary);
+    let head = "VONK_NAS_MANAGEMENT_IP=10.0.0.231\nVONK_NODE_MANAGEMENT_IP=10.0.0.211\nVONK_NODE_FABRIC_IP=192.168.100.10\n";
+    let tail = "VONK_ENDPOINT_HOST_PORTS=8000,8101\nVONK_HOST_ENDPOINT_PORTS=8888\nVONK_RENDEZVOUS_PORT=29500\n";
+    for middle in [
+        "VONK_PEER_FABRIC_IP=192.168.100.11\n",
+        "",
+        "VONK_PEER_FABRIC_IP=192.168.100.11\nVONK_FABRIC_CIDRS=192.168.100.0/24,192.168.101.0/24\n",
+        "VONK_FABRIC_CIDRS=10.40.0.0/24,192.168.100.0/24\n",
+    ] {
+        let raw = format!("{head}{middle}{tail}");
+        let config = parse_firewall_configuration(&paths, &raw).unwrap();
+        assert_eq!(config.render(), raw);
+    }
+    // The same rules the firewall script refuses: missing the node address,
+    // holding a management address, not canonical, not ascending, empty.
+    for middle in [
+        "VONK_FABRIC_CIDRS=10.0.0.0/8\n",
+        "VONK_FABRIC_CIDRS=10.0.0.0/24,192.168.100.0/24\n",
+        "VONK_FABRIC_CIDRS=192.168.100.1/24\n",
+        "VONK_FABRIC_CIDRS=192.168.101.0/24,192.168.100.0/24\n",
+        "VONK_FABRIC_CIDRS=192.168.100.0/24,192.168.100.0/24\n",
+        "VONK_FABRIC_CIDRS=192.0.0.0/7\n",
+        "VONK_FABRIC_CIDRS=\n",
+    ] {
+        let raw = format!("{head}{middle}{tail}");
+        assert!(
+            parse_firewall_configuration(&paths, &raw).is_err(),
+            "{middle}"
+        );
+    }
 }

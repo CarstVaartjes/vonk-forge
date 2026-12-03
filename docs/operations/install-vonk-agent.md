@@ -20,7 +20,9 @@ endpoint and controller CA fingerprint, so the installer asks only for the
 one-use pairing token. It detects the Spark's own addresses: the management
 address is the one the kernel uses to reach the NAS, the fabric address is the
 only IPv4 address on an active RoCE interface, and the peer is the other end of
-a point-to-point fabric subnet or the fabric link's only known neighbour. It
+a point-to-point fabric subnet or the fabric link's only known neighbour (the
+firewall no longer uses the peer: it admits the whole fabric subnet, which must
+contain only Sparks; see [Fabric subnet and topologies](../runbooks/fabric.md#fabric-subnet-and-topologies)). It
 asks for any of them only when detection finds none or more than one, and for
 the enrollment values only when they are missing from the command. The endpoint
 ports (`8000,8101` and `8888`), rendezvous port (`29500`), and fabric bandwidth

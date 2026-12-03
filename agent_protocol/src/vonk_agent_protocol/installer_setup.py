@@ -316,11 +316,28 @@ class SparkInstallationObservation(WireModel):
     state: SparkInstallationState
 
 
+#: One Sparks-only fabric network in canonical ``a.b.c.d/n`` form.
+FabricCidr = Annotated[
+    str, Field(pattern=r"^[0-9]{1,3}(?:\.[0-9]{1,3}){3}/[0-9]{1,2}$")
+]
+
+
 class SparkFirewallConfig(WireModel):
+    """``/etc/vonk-forge-agent/docker-firewall.conf``.
+
+    The firewall admits the fabric subnet(s) on the fabric interface(s):
+    ``fabric_cidrs`` when set (``VONK_FABRIC_CIDRS``), else the on-link network
+    of ``node_fabric_ip``.  ``peer_fabric_ip`` is the old single-peer key, still
+    written so an older firewall script reads the file, and ignored.
+    """
+
     nas_management_ip: Annotated[str, Field(json_schema_extra={"format": "ip"})]
     node_management_ip: Annotated[str, Field(json_schema_extra={"format": "ip"})]
     node_fabric_ip: Annotated[str, Field(json_schema_extra={"format": "ip"})]
-    peer_fabric_ip: Annotated[str, Field(json_schema_extra={"format": "ip"})]
+    peer_fabric_ip: Annotated[str, Field(json_schema_extra={"format": "ip"})] | None = (
+        None
+    )
+    fabric_cidrs: list[FabricCidr] = Field(default_factory=list, max_length=8)
     endpoint_host_ports: list[U16]
     host_endpoint_ports: list[U16]
     rendezvous_port: U16

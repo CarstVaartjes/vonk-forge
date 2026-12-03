@@ -440,7 +440,11 @@ mechanism that keeps cluster listeners off the management LAN: it carries INPUT
 rules plus an OUTPUT chain, `VONK-FORGE-OUT`, in `iptables` and `ip6tables`, that
 drops replies of the workload uid (`workload_uid`, equal to the adapter image
 user) leaving the management interface unless they are endpoint replies to the
-NAS. Do not add per-engine bind options for it. The rules need `xt_owner`, which
+NAS. On the fabric it admits the Sparks-only fabric subnet(s) on the fabric
+interface(s) (on-link network of `VONK_NODE_FABRIC_IP`, or `VONK_FABRIC_CIDRS`;
+the old `VONK_PEER_FABRIC_IP` line is ignored), see
+[Fabric subnet and topologies](docs/runbooks/fabric.md#fabric-subnet-and-topologies).
+Do not add per-engine bind options for it. The rules need `xt_owner`, which
 the firewall unit loads itself (`ExecStartPre`/`ExecReload` with `+`); the
 package ships no modules-load file, because dpkg runs in a read-only helper
 sandbox. An apply cut short leaves a chain the next apply rebuilds. A change to the script must keep `apply`,
