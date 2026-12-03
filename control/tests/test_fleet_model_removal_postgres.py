@@ -541,7 +541,9 @@ def test_removal_waits_for_an_uninstall_that_waits_and_finishes_once_it_ends(
 _RUNNABLE = ("runtime.vonk.v1", "recipe.image.pull.v1", "recipe.operations.v1")
 
 
-@pytest.mark.parametrize("case", ["idle", "failed-run", "run-after-accept"])
+@pytest.mark.parametrize(
+    "case", ["idle", "failed-run", "run-after-accept", "profile-after-accept"]
+)
 def test_idle_installation_goes_with_its_cached_model(
     postgres_engine, tmp_path: Path, case: str
 ) -> None:
@@ -553,7 +555,8 @@ def test_idle_installation_goes_with_its_cached_model(
     an uninstall owner). The review offers the removal and lists the uninstall;
     applying it uninstalls first, then removes the NAS set. A sweep try whose
     run ended failed is idle too: its exact Stop lands first. A run started
-    after acceptance makes the removal wait, never fail or uninstall.
+    or a profile saved after acceptance makes the removal wait, never fail or
+    uninstall.
     """
     sessions, lifecycle, _, mapping_id, build_id, nodes = setup_services(
         tmp_path, engine=postgres_engine
@@ -635,6 +638,17 @@ def test_idle_installation_goes_with_its_cached_model(
             started_recipe(
                 sessions, lifecycle, installed.owner_id, nodes, request_id=str(uuid4())
             )
+        elif case == "profile-after-accept":
+            world = object.__new__(Catalog)
+            world.sessions = sessions
+            with sessions() as session:
+                row = session.get(RecipeInstallation, installed.owner_id)
+                assert row is not None
+                revision = session.get(CatalogDocumentRevision, row.recipe_revision_id)
+                assert revision is not None
+                recipe_selector = f"{revision.publisher}/{revision.slug}"
+            _profile(world, recipe_selector, list(nodes))
+        if case.endswith("-after-accept"):
             for _ in range(2):
                 cache.advance_removals()
             waiting = cache.get_operation(accepted.id)
