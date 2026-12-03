@@ -167,6 +167,8 @@ before changing persistence. The full rules are in
   model files, image archives, verification manifests and download/build
   checkpoints. Never maintain one fact in both SQL and files; a derived index is
   disposable and never a second admission authority.
+- A capability-guarded service is a lazy proxy: bind its dependencies through
+  its factory, never by writing on the proxy (its `__slots__` refuse that).
 - Each periodic background loop runs in exactly one process (key-free loops in
   the worker, gateway-key loops in the API). See
   [Background loops](docs/controller-startup-inventory.md#background-loops).

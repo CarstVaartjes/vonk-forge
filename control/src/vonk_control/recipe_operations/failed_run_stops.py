@@ -9,7 +9,7 @@ uninstall on a later pass.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import Protocol
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -17,12 +17,26 @@ from sqlalchemy.orm import Session, sessionmaker
 from vonk_agent_protocol.state_machines import RunState
 from vonk_control.models.execution import RecipeRun
 from vonk_control.models.fleet import AgentNode
-
-if TYPE_CHECKING:
-    from vonk_control.recipe_operations.service import RecipeOperationService
+from vonk_control.recipe_operations.impact_plans import StopPlan
 
 #: Runs nothing wants whose process only a Stop proves gone.
 ENDED_UNPROVEN: tuple[RunState, ...] = (RunState.FAILED, RunState.LOST)
+
+
+class RunStopper(Protocol):
+    """The recipe lifecycle's exact Stop, as an unattended removal uses it."""
+
+    def preview_stop(self, run_id: str) -> StopPlan: ...
+
+    def stop(
+        self,
+        run_id: str,
+        *,
+        plan_digest: str,
+        actor: str,
+        request_id: str,
+        workload_intent_ordinal: int | None = None,
+    ) -> object: ...
 
 
 class FailedRunStopRefused(Exception):
@@ -31,7 +45,7 @@ class FailedRunStopRefused(Exception):
 
 def stop_failed_runs(
     sessions: sessionmaker[Session],
-    lifecycle: RecipeOperationService,
+    lifecycle: RunStopper,
     installation_id: str,
     *,
     actor: str,
