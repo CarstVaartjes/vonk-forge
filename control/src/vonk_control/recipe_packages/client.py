@@ -102,11 +102,6 @@ MAX_RELEASE_BYTES = 2 * 1024 * 1024
 MAX_RELEASE_LIST_BYTES = 16 * 1024 * 1024
 
 
-# The signed index grows with every Model file row; the public site bounds the
-# same document at 64 MiB (vonk-forge-web recipe-release.mjs MAX_SMALL_BYTES).
-MAX_INDEX_BYTES = 64 * 1024 * 1024
-
-
 MAX_PACKAGE_BYTES = 256 * 1024 * 1024
 
 
@@ -575,7 +570,9 @@ class RecipePackageClient:
                 bundle_raw = read(RELEASE_BUNDLE, MAX_BUNDLE_BYTES)
                 commit = verify_release_checksums(checksums_raw, bundle_raw)
                 checksums = parse_release_checksums(checksums_raw)
-                raw = read(RELEASE_INDEX, MAX_INDEX_BYTES)
+                # The index has no cap of its own (owner 2026-12-03): it grows with every
+                # Model file row; the library bound and SHA256SUMS gate it.
+                raw = read(RELEASE_INDEX, MAX_LIBRARY_BYTES)
                 if _sha256(raw) != checksums[RELEASE_INDEX]:
                     raise RecipePackageError(
                         RecipePackageCode.DIGEST_MISMATCH,
