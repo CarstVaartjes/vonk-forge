@@ -82,42 +82,44 @@ fn nas_route(controller_url: &Url, runner: &impl ProcessRunner) -> Option<String
     route
 }
 
-/// `ip -o -4 addr show`: the IPv4 addresses, `a.b.c.d/p`, per interface name.
-/// `None` when the probe failed or a line is not the expected shape, so the
-/// addresses are unknown rather than empty.
+/// `ip -j -4 addr show`: the IPv4 addresses, `a.b.c.d/p`, per interface name.
+/// One entry or address that does not read is skipped, the rest are kept.
+/// `None` when the probe failed, so the addresses are unknown rather than empty.
 fn local_ipv4(runner: &impl ProcessRunner) -> Option<BTreeMap<String, BTreeSet<String>>> {
     let output = runner
         .run(
             Program::Ip,
-            &["-o".into(), "-4".into(), "addr".into(), "show".into()],
+            &["-j".into(), "-4".into(), "addr".into(), "show".into()],
             Duration::from_millis(500),
         )
         .ok()
         .filter(|output| output.success)?;
-    parse_ipv4(&String::from_utf8(output.stdout).ok()?)
+    Some(group_ipv4(vonk_agent_protocol::ip_addr::interfaces(
+        &output.stdout,
+    )?))
 }
 
-/// One address per line: `3: enp1s0f1np1    inet 192.168.100.11/24 brd ...`.
-fn parse_ipv4(text: &str) -> Option<BTreeMap<String, BTreeSet<String>>> {
+fn group_ipv4(
+    entries: Vec<vonk_agent_protocol::ip_addr::InterfaceEntry>,
+) -> BTreeMap<String, BTreeSet<String>> {
     let mut addresses = BTreeMap::<String, BTreeSet<String>>::new();
-    for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        let mut fields = line.split_whitespace().skip(1);
-        let (name, family, cidr) = (fields.next()?, fields.next()?, fields.next()?);
-        let (address, prefix) = cidr.split_once('/')?;
-        if family != "inet" || !valid_name(name) {
-            return None;
+    for entry in entries {
+        let Some(name) = entry.ifname.filter(|name| valid_name(name)) else {
+            continue;
+        };
+        let found = addresses.entry(name).or_default();
+        for info in entry.addr_info {
+            let (Some(address), Some(prefix)) = (info.local, info.prefixlen) else {
+                continue;
+            };
+            if let (Ok(address), Ok(prefix)) = (address.parse::<Ipv4Addr>(), u8::try_from(prefix))
+                && prefix <= 32
+            {
+                found.insert(format!("{address}/{prefix}"));
+            }
         }
-        let canonical = format!(
-            "{}/{}",
-            address.parse::<Ipv4Addr>().ok()?,
-            prefix.parse::<u8>().ok()?
-        );
-        addresses
-            .entry(name.to_owned())
-            .or_default()
-            .insert(canonical);
     }
-    Some(addresses)
+    addresses
 }
 
 fn collect_interfaces(
@@ -164,8 +166,13 @@ pub async fn collect_optional(controller_url: Url) -> NetworkEvidence {
     bounded_probe_with_slot(
         move || {
             let runner = SystemProcessRunner;
-            let route = nas_route(&controller_url, &runner);
-            let addresses = local_ipv4(&runner);
+            // Each probe has its own timeouts: run side by side, so the address
+            // read never eats the route's share of the budget.
+            let (route, addresses) = std::thread::scope(|scope| {
+                let addresses = scope.spawn(|| local_ipv4(&runner));
+                let route = nas_route(&controller_url, &runner);
+                (route, addresses.join().ok().flatten())
+            });
             let mut evidence =
                 collect_interfaces(Path::new("/sys/class/net"), route, addresses.as_ref());
             if let Some(interface) = evidence.interfaces.as_mut().and_then(|interfaces| {
@@ -318,7 +325,7 @@ fn interface(
             .get(&name)
             .map_or_else(Vec::new, |set| set.iter().cloned().collect())
     });
-    let pci_port = pci_function(path).filter(|_| fabric);
+    let pci_port = pci_function(path).filter(|port| fabric && valid_pci_port(port));
     NetworkInterface {
         name,
         kind,
@@ -355,22 +362,12 @@ pub(crate) fn clamp_network_evidence(
             {
                 interface.link_speed_mbps = None;
             }
-            // A bad link fact costs that fact, not the interface or the report.
-            let facts = (interface.ipv4.clone(), interface.pci_port.clone());
-            interface.pci_port = interface
-                .pci_port
-                .take()
-                .filter(|port| valid_pci_port(port));
+            // A prefix the contract refuses costs that address, not the interface.
             if let Some(addresses) = interface.ipv4.as_mut() {
-                let mut unique = BTreeSet::new();
-                addresses.retain(|address| {
-                    valid_ipv4_interface(address) && unique.insert(address.clone())
-                });
+                let reported = addresses.len();
+                addresses.retain(|address| valid_ipv4_interface(address));
+                trimmed |= addresses.len() != reported;
             }
-            if interface.kind != NetworkInterfaceKind::Fabric {
-                interface.ipv4 = None;
-            }
-            trimmed |= facts != (interface.ipv4.clone(), interface.pci_port.clone());
             true
         });
         if interfaces.len() > MAX_INTERFACES {

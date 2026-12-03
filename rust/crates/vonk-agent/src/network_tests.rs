@@ -410,15 +410,26 @@ fn fabric_links_vector() -> serde_json::Value {
 fn sysfs_from_vector(root: &Path, netdevs: &[serde_json::Value]) {
     for netdev in netdevs {
         let text = |key: &str| netdev[key].as_str().map(str::to_owned);
-        let (name, pci, driver) = (
-            text("name").unwrap(),
-            text("pci").unwrap(),
-            text("driver").unwrap(),
-        );
+        let (name, pci) = (text("name").unwrap(), text("pci").unwrap());
         let pci_device = root.join("pci").join(&pci);
         fs::create_dir_all(&pci_device).unwrap();
-        std::os::unix::fs::symlink(root.join("drivers").join(driver), pci_device.join("driver"))
+        if let Some(driver) = text("driver") {
+            std::os::unix::fs::symlink(
+                root.join("drivers").join(driver),
+                pci_device.join("driver"),
+            )
             .unwrap();
+        }
+        // The RDMA device that names this netdev, as `infiniband/*/device/net/*`.
+        if let Some(rdma) = text("rdma") {
+            fs::create_dir_all(
+                root.join("infiniband")
+                    .join(rdma)
+                    .join("device/net")
+                    .join(&name),
+            )
+            .unwrap();
+        }
         let path = root.join("net").join(&name);
         fs::create_dir_all(&path).unwrap();
         std::os::unix::fs::symlink(&pci_device, path.join("device")).unwrap();
@@ -438,9 +449,11 @@ fn fabric_link_facts_match_the_shared_vector() {
     for sample in vector["agent_samples"].as_array().unwrap() {
         let directory = tempdir().unwrap();
         sysfs_from_vector(directory.path(), sample["netdevs"].as_array().unwrap());
-        let addresses = sample["ip_addr"].as_array().map(|lines| {
-            let text: Vec<_> = lines.iter().map(|line| line.as_str().unwrap()).collect();
-            parse_ipv4(&text.join("\n")).unwrap()
+        let addresses = (!sample["ip_addr"].is_null()).then(|| {
+            group_ipv4(
+                vonk_agent_protocol::ip_addr::interfaces(sample["ip_addr"].to_string().as_bytes())
+                    .unwrap(),
+            )
         });
         let evidence = collect_interfaces(&directory.path().join("net"), None, addresses.as_ref());
         assert_eq!(
@@ -452,11 +465,37 @@ fn fabric_link_facts_match_the_shared_vector() {
     }
 }
 
+struct AddressRunner(bool);
+
+impl ProcessRunner for AddressRunner {
+    fn run(
+        &self,
+        program: Program,
+        arguments: &[String],
+        _: Duration,
+    ) -> Result<crate::process::ProcessOutput, crate::process::ProcessError> {
+        assert_eq!(program, Program::Ip);
+        assert_eq!(&arguments[..2], &["-j", "-4"]);
+        Ok(crate::process::ProcessOutput {
+            exit_code: None,
+            success: self.0,
+            stdout:
+                br#"[{"ifname":"enp1s0f1np1","addr_info":[{"local":"10.0.0.1","prefixlen":24}]}]"#
+                    .to_vec(),
+            stderr: vec![],
+        })
+    }
+}
+
 #[test]
-fn an_address_probe_that_fails_is_unknown() {
-    assert!(parse_ipv4("not an address line").is_none());
-    assert!(parse_ipv4("3: enp1s0f1np1 inet 300.1.1.1/24").is_none());
-    assert!(parse_ipv4("").unwrap().is_empty());
+fn a_failed_address_probe_is_unknown_and_a_working_one_is_read() {
+    assert!(local_ipv4(&AddressRunner(false)).is_none());
+    assert!(vonk_agent_protocol::ip_addr::interfaces(b"not json").is_none());
+    let found = local_ipv4(&AddressRunner(true)).unwrap();
+    assert_eq!(
+        found["enp1s0f1np1"].iter().collect::<Vec<_>>(),
+        ["10.0.0.1/24"]
+    );
 }
 
 #[test]

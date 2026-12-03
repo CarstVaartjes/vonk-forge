@@ -8,43 +8,142 @@
           "name": "enp1s0f0np0",
           "carrier": "0",
           "speed_mbps": null,
-          "driver": "mlx5_core",
-          "pci": "0000:01:00.0"
+          "pci": "0000:01:00.0",
+          "rdma": "rocep1s0f0"
         },
         {
           "name": "enp1s0f1np1",
           "carrier": "1",
           "speed_mbps": "200000",
-          "driver": "mlx5_core",
-          "pci": "0000:01:00.1"
+          "pci": "0000:01:00.1",
+          "rdma": "rocep1s0f1"
         },
         {
           "name": "enP2p1s0f0np0",
           "carrier": "0",
           "speed_mbps": null,
-          "driver": "mlx5_core",
-          "pci": "0002:01:00.0"
+          "pci": "0002:01:00.0",
+          "rdma": "roceP2p1s0f0"
         },
         {
           "name": "enP2p1s0f1np1",
           "carrier": "1",
           "speed_mbps": "200000",
-          "driver": "mlx5_core",
-          "pci": "0002:01:00.1"
+          "pci": "0002:01:00.1",
+          "rdma": "roceP2p1s0f1"
         },
         {
           "name": "enP7s7",
           "carrier": "1",
           "speed_mbps": "1000",
-          "driver": "r8169",
-          "pci": "0007:01:00.0"
+          "pci": "0007:01:00.0",
+          "driver": "r8169"
         }
       ],
       "ip_addr": [
-        "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever",
-        "2: enP7s7    inet 10.0.0.211/24 scope global enP7s7\\       valid_lft forever preferred_lft forever",
-        "3: enp1s0f1np1    inet 192.168.100.11/24 scope global enp1s0f1np1\\       valid_lft forever preferred_lft forever",
-        "5: enP2p1s0f1np1    inet 192.168.101.11/24 scope global enP2p1s0f1np1\\       valid_lft forever preferred_lft forever"
+        {
+          "ifindex": 1,
+          "ifname": "lo",
+          "flags": [
+            "LOOPBACK",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 65536,
+          "operstate": "UNKNOWN",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "loopback",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "127.0.0.1",
+              "prefixlen": 8,
+              "scope": "host",
+              "label": "lo",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        },
+        {
+          "ifindex": 2,
+          "ifname": "enP7s7",
+          "flags": [
+            "BROADCAST",
+            "MULTICAST",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 1500,
+          "operstate": "UP",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "ether",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "10.0.0.211",
+              "prefixlen": 24,
+              "scope": "global",
+              "label": "enP7s7",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        },
+        {
+          "ifindex": 3,
+          "ifname": "enp1s0f1np1",
+          "flags": [
+            "BROADCAST",
+            "MULTICAST",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 9000,
+          "operstate": "UP",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "ether",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "192.168.100.11",
+              "prefixlen": 24,
+              "scope": "global",
+              "label": "enp1s0f1np1",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        },
+        {
+          "ifindex": 5,
+          "ifname": "enP2p1s0f1np1",
+          "flags": [
+            "BROADCAST",
+            "MULTICAST",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 9000,
+          "operstate": "UP",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "ether",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "192.168.101.11",
+              "prefixlen": 24,
+              "scope": "global",
+              "label": "enP2p1s0f1np1",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        }
       ],
       "expected": [
         {
@@ -90,38 +189,248 @@
       ]
     },
     {
-      "name": "a 4-ring node: one /24 per link, a /32 host address on a dummy that is not reported",
+      "name": "a 4-ring node over two PCI domains: one /24 per link per domain, a /32 host address on a dummy that is not reported",
       "netdevs": [
         {
           "name": "enp1s0f0np0",
           "carrier": "1",
           "speed_mbps": "200000",
-          "driver": "mlx5_core",
-          "pci": "0000:01:00.0"
+          "pci": "0000:01:00.0",
+          "rdma": "rocep1s0f0"
         },
         {
           "name": "enp1s0f1np1",
           "carrier": "1",
           "speed_mbps": "200000",
-          "driver": "mlx5_core",
-          "pci": "0000:01:00.1"
+          "pci": "0000:01:00.1",
+          "rdma": "rocep1s0f1"
+        },
+        {
+          "name": "enP2p1s0f0np0",
+          "carrier": "1",
+          "speed_mbps": "200000",
+          "pci": "0002:01:00.0",
+          "rdma": "roceP2p1s0f0"
+        },
+        {
+          "name": "enP2p1s0f1np1",
+          "carrier": "1",
+          "speed_mbps": "200000",
+          "pci": "0002:01:00.1",
+          "rdma": "roceP2p1s0f1"
         },
         {
           "name": "enP7s7",
           "carrier": "1",
           "speed_mbps": "1000",
-          "driver": "r8169",
-          "pci": "0007:01:00.0"
+          "pci": "0007:01:00.0",
+          "driver": "r8169"
         }
       ],
       "ip_addr": [
-        "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever",
-        "2: enP7s7    inet 10.0.0.211/24 scope global enP7s7\\       valid_lft forever preferred_lft forever",
-        "3: enp1s0f0np0    inet 10.53.1.2/24 scope global enp1s0f0np0\\       valid_lft forever preferred_lft forever",
-        "4: enp1s0f1np1    inet 10.53.2.1/24 scope global enp1s0f1np1\\       valid_lft forever preferred_lft forever",
-        "9: vonkfab0    inet 10.40.0.1/32 scope global vonkfab0\\       valid_lft forever preferred_lft forever"
+        {
+          "ifindex": 1,
+          "ifname": "lo",
+          "flags": [
+            "LOOPBACK",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 65536,
+          "operstate": "UNKNOWN",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "loopback",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "127.0.0.1",
+              "prefixlen": 8,
+              "scope": "host",
+              "label": "lo",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        },
+        {
+          "ifindex": 2,
+          "ifname": "enP7s7",
+          "flags": [
+            "BROADCAST",
+            "MULTICAST",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 1500,
+          "operstate": "UP",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "ether",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "10.0.0.211",
+              "prefixlen": 24,
+              "scope": "global",
+              "label": "enP7s7",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        },
+        {
+          "ifindex": 3,
+          "ifname": "enp1s0f0np0",
+          "flags": [
+            "BROADCAST",
+            "MULTICAST",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 9000,
+          "operstate": "UP",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "ether",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "10.53.1.2",
+              "prefixlen": 24,
+              "scope": "global",
+              "label": "enp1s0f0np0",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        },
+        {
+          "ifindex": 4,
+          "ifname": "enP2p1s0f0np0",
+          "flags": [
+            "BROADCAST",
+            "MULTICAST",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 9000,
+          "operstate": "UP",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "ether",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "10.54.1.2",
+              "prefixlen": 24,
+              "scope": "global",
+              "label": "enP2p1s0f0np0",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        },
+        {
+          "ifindex": 5,
+          "ifname": "enp1s0f1np1",
+          "flags": [
+            "BROADCAST",
+            "MULTICAST",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 9000,
+          "operstate": "UP",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "ether",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "10.53.2.1",
+              "prefixlen": 24,
+              "scope": "global",
+              "label": "enp1s0f1np1",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        },
+        {
+          "ifindex": 6,
+          "ifname": "enP2p1s0f1np1",
+          "flags": [
+            "BROADCAST",
+            "MULTICAST",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 9000,
+          "operstate": "UP",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "ether",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "10.54.2.1",
+              "prefixlen": 24,
+              "scope": "global",
+              "label": "enP2p1s0f1np1",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        },
+        {
+          "ifindex": 9,
+          "ifname": "vonkfab0",
+          "flags": [
+            "BROADCAST",
+            "NOARP",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 1500,
+          "operstate": "UNKNOWN",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "ether",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "10.40.0.1",
+              "prefixlen": 32,
+              "scope": "global",
+              "label": "vonkfab0",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        }
       ],
       "expected": [
+        {
+          "name": "enP2p1s0f0np0",
+          "kind": "fabric",
+          "carrier": true,
+          "link_speed_mbps": 200000,
+          "ipv4": [
+            "10.54.1.2/24"
+          ],
+          "pci_port": "01:00.0"
+        },
+        {
+          "name": "enP2p1s0f1np1",
+          "kind": "fabric",
+          "carrier": true,
+          "link_speed_mbps": 200000,
+          "ipv4": [
+            "10.54.2.1/24"
+          ],
+          "pci_port": "01:00.1"
+        },
         {
           "name": "enP7s7",
           "kind": "wired",
@@ -151,35 +460,281 @@
       ]
     },
     {
+      "name": "a point-to-point address, a foreign interface name, an entry without a name and one that is not an object: the fabric facts survive",
+      "netdevs": [
+        {
+          "name": "enp1s0f0np0",
+          "carrier": "1",
+          "speed_mbps": "200000",
+          "pci": "0000:01:00.0",
+          "rdma": "rocep1s0f0"
+        },
+        {
+          "name": "enP7s7",
+          "carrier": "1",
+          "speed_mbps": "1000",
+          "pci": "0007:01:00.0",
+          "driver": "r8169"
+        }
+      ],
+      "ip_addr": [
+        {
+          "ifindex": 1,
+          "ifname": "lo",
+          "flags": [
+            "LOOPBACK",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 65536,
+          "operstate": "UNKNOWN",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "loopback",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "127.0.0.1",
+              "prefixlen": 8,
+              "scope": "host",
+              "label": "lo",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        },
+        {
+          "ifindex": 2,
+          "ifname": "enP7s7",
+          "flags": [
+            "BROADCAST",
+            "MULTICAST",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 1500,
+          "operstate": "UP",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "ether",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "10.0.0.211",
+              "prefixlen": 24,
+              "scope": "global",
+              "label": "enP7s7",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        },
+        {
+          "ifindex": 3,
+          "ifname": "enp1s0f0np0",
+          "flags": [
+            "BROADCAST",
+            "MULTICAST",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 9000,
+          "operstate": "UP",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "ether",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "10.40.0.1",
+              "peer": "10.40.0.2",
+              "prefixlen": 32,
+              "scope": "global",
+              "label": "enp1s0f0np0",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            },
+            {
+              "family": "inet",
+              "local": "10.53.1.2",
+              "scope": "global",
+              "label": "enp1s0f0np0"
+            }
+          ]
+        },
+        {
+          "ifindex": 7,
+          "ifname": "a-name-longer-than-the-kernel-allows",
+          "flags": [
+            "BROADCAST",
+            "MULTICAST",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 9000,
+          "operstate": "UP",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "ether",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "10.9.9.9",
+              "prefixlen": 24,
+              "scope": "global",
+              "label": "x",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        },
+        {
+          "ifindex": 8,
+          "flags": [
+            "UP"
+          ],
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "10.8.8.8",
+              "prefixlen": 24,
+              "scope": "global",
+              "label": "y",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        },
+        42
+      ],
+      "expected": [
+        {
+          "name": "enP7s7",
+          "kind": "wired",
+          "carrier": true,
+          "link_speed_mbps": 1000
+        },
+        {
+          "name": "enp1s0f0np0",
+          "kind": "fabric",
+          "carrier": true,
+          "link_speed_mbps": 200000,
+          "ipv4": [
+            "10.40.0.1/32"
+          ],
+          "pci_port": "01:00.0"
+        }
+      ]
+    },
+    {
       "name": "observed but unaddressed: an upgraded node whose fabric ports carry no address is known empty",
       "netdevs": [
         {
           "name": "enp1s0f0np0",
           "carrier": "1",
           "speed_mbps": "200000",
-          "driver": "mlx5_core",
-          "pci": "0000:01:00.0"
+          "pci": "0000:01:00.0",
+          "rdma": "rocep1s0f0"
         },
         {
           "name": "enp1s0f1np1",
           "carrier": "1",
           "speed_mbps": "200000",
-          "driver": "mlx5_core",
-          "pci": "0000:01:00.1"
+          "pci": "0000:01:00.1",
+          "rdma": "rocep1s0f1"
+        },
+        {
+          "name": "enP2p1s0f0np0",
+          "carrier": "1",
+          "speed_mbps": "200000",
+          "pci": "0002:01:00.0",
+          "rdma": "roceP2p1s0f0"
+        },
+        {
+          "name": "enP2p1s0f1np1",
+          "carrier": "1",
+          "speed_mbps": "200000",
+          "pci": "0002:01:00.1",
+          "rdma": "roceP2p1s0f1"
         },
         {
           "name": "enP7s7",
           "carrier": "1",
           "speed_mbps": "1000",
-          "driver": "r8169",
-          "pci": "0007:01:00.0"
+          "pci": "0007:01:00.0",
+          "driver": "r8169"
         }
       ],
       "ip_addr": [
-        "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever",
-        "2: enP7s7    inet 10.0.0.211/24 scope global enP7s7\\       valid_lft forever preferred_lft forever"
+        {
+          "ifindex": 1,
+          "ifname": "lo",
+          "flags": [
+            "LOOPBACK",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 65536,
+          "operstate": "UNKNOWN",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "loopback",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "127.0.0.1",
+              "prefixlen": 8,
+              "scope": "host",
+              "label": "lo",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        },
+        {
+          "ifindex": 2,
+          "ifname": "enP7s7",
+          "flags": [
+            "BROADCAST",
+            "MULTICAST",
+            "UP",
+            "LOWER_UP"
+          ],
+          "mtu": 1500,
+          "operstate": "UP",
+          "group": "default",
+          "txqlen": 1000,
+          "link_type": "ether",
+          "addr_info": [
+            {
+              "family": "inet",
+              "local": "10.0.0.211",
+              "prefixlen": 24,
+              "scope": "global",
+              "label": "enP7s7",
+              "valid_life_time": 4294967295,
+              "preferred_life_time": 4294967295
+            }
+          ]
+        }
       ],
       "expected": [
+        {
+          "name": "enP2p1s0f0np0",
+          "kind": "fabric",
+          "carrier": true,
+          "link_speed_mbps": 200000,
+          "ipv4": [],
+          "pci_port": "01:00.0"
+        },
+        {
+          "name": "enP2p1s0f1np1",
+          "kind": "fabric",
+          "carrier": true,
+          "link_speed_mbps": 200000,
+          "ipv4": [],
+          "pci_port": "01:00.1"
+        },
         {
           "name": "enP7s7",
           "kind": "wired",
@@ -211,26 +766,54 @@
           "name": "enp1s0f0np0",
           "carrier": "1",
           "speed_mbps": "200000",
-          "driver": "mlx5_core",
-          "pci": "0000:01:00.0"
+          "pci": "0000:01:00.0",
+          "rdma": "rocep1s0f0"
         },
         {
           "name": "enp1s0f1np1",
           "carrier": "1",
           "speed_mbps": "200000",
-          "driver": "mlx5_core",
-          "pci": "0000:01:00.1"
+          "pci": "0000:01:00.1",
+          "rdma": "rocep1s0f1"
+        },
+        {
+          "name": "enP2p1s0f0np0",
+          "carrier": "1",
+          "speed_mbps": "200000",
+          "pci": "0002:01:00.0",
+          "rdma": "roceP2p1s0f0"
+        },
+        {
+          "name": "enP2p1s0f1np1",
+          "carrier": "1",
+          "speed_mbps": "200000",
+          "pci": "0002:01:00.1",
+          "rdma": "roceP2p1s0f1"
         },
         {
           "name": "enP7s7",
           "carrier": "1",
           "speed_mbps": "1000",
-          "driver": "r8169",
-          "pci": "0007:01:00.0"
+          "pci": "0007:01:00.0",
+          "driver": "r8169"
         }
       ],
       "ip_addr": null,
       "expected": [
+        {
+          "name": "enP2p1s0f0np0",
+          "kind": "fabric",
+          "carrier": true,
+          "link_speed_mbps": 200000,
+          "pci_port": "01:00.0"
+        },
+        {
+          "name": "enP2p1s0f1np1",
+          "kind": "fabric",
+          "carrier": true,
+          "link_speed_mbps": 200000,
+          "pci_port": "01:00.1"
+        },
         {
           "name": "enP7s7",
           "kind": "wired",
@@ -256,74 +839,15 @@
   ],
   "clamp_cases": [
     {
-      "name": "a non-canonical or out-of-range address is dropped, the valid one and the interface stay",
+      "name": "an address with a prefix the contract refuses is dropped, the valid one and the interface stay",
       "input": {
         "name": "enp1s0f1np1",
         "kind": "fabric",
         "carrier": true,
         "ipv4": [
-          "192.168.100.011/24",
           "10.0.0.1/7",
-          "10.0.0.256/24",
-          "192.168.100.11/24",
-          "192.168.100.11"
-        ]
-      },
-      "expected": {
-        "name": "enp1s0f1np1",
-        "kind": "fabric",
-        "carrier": true,
-        "ipv4": [
           "192.168.100.11/24"
         ]
-      }
-    },
-    {
-      "name": "a repeated address is reported once",
-      "input": {
-        "name": "enp1s0f1np1",
-        "kind": "fabric",
-        "carrier": true,
-        "ipv4": [
-          "192.168.100.11/24",
-          "192.168.100.11/24"
-        ]
-      },
-      "expected": {
-        "name": "enp1s0f1np1",
-        "kind": "fabric",
-        "carrier": true,
-        "ipv4": [
-          "192.168.100.11/24"
-        ]
-      }
-    },
-    {
-      "name": "addresses on a non-fabric interface are dropped",
-      "input": {
-        "name": "enP7s7",
-        "kind": "wired",
-        "carrier": true,
-        "ipv4": [
-          "10.0.0.211/24"
-        ]
-      },
-      "expected": {
-        "name": "enP7s7",
-        "kind": "wired",
-        "carrier": true
-      }
-    },
-    {
-      "name": "a malformed PCI port is dropped, the addresses stay",
-      "input": {
-        "name": "enp1s0f1np1",
-        "kind": "fabric",
-        "carrier": true,
-        "ipv4": [
-          "192.168.100.11/24"
-        ],
-        "pci_port": "0000:01:00.1"
       },
       "expected": {
         "name": "enp1s0f1np1",

@@ -93,6 +93,7 @@ def test_fabric_link_facts_vector_is_what_the_agent_sends_and_ingress_keeps() ->
     # The Rust agent builds `expected` from a fake sysfs and `ip -j -4 addr`
     # output, and clamps `input` to `expected`; ingress must accept the one
     # and refuse the other, or a fact the agent kept would cost the group.
+    # `ip_addr` is recorded `ip -j -4 addr show` output.
     vector = _vector("fabric-links-v1.json")
     for sample in vector["agent_samples"]:
         for item in sample["expected"]:

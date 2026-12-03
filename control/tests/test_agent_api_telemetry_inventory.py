@@ -467,8 +467,8 @@ def test_fabric_link_facts_are_stored_typed_and_one_bad_report_drops_only_the_gr
         ).status_code
         == 204
     )
-    # Not strict-typed on the way back: the stored JSON keeps the facts, and an
-    # interface an older agent reported has none (unknown, never empty).
+    # The stored JSON keeps the facts; an interface without them (an older
+    # agent's, or a wired port) has none: unknown, never empty.
     with services.sessions() as session:
         row = session.scalar(
             select(NodeInventorySnapshot).where(NodeInventorySnapshot.node_id == NODE_A)
@@ -481,8 +481,8 @@ def test_fabric_link_facts_are_stored_typed_and_one_bad_report_drops_only_the_gr
         assert stored["enp1s0f0np0"]["ipv4"] == []
         assert stored["enP7s7"]["ipv4"] is None
 
-    # An agent that reports an address on a wired port loses the NIC group, not
-    # the capacity report (the evidence group is optional).
+    # An address on a wired port (an agent bug) loses the NIC group, not the
+    # capacity report: the evidence group is optional.
     later = (clock.now + timedelta(seconds=1)).isoformat()
     bad = [dict(item) for item in sample]
     next(item for item in bad if item["name"] == "enP7s7")["ipv4"] = ["10.0.0.211/24"]
