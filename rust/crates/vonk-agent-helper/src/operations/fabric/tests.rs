@@ -91,6 +91,46 @@ fn signed_endpoint_placement_is_not_vetoed_by_stale_firewall_observation() {
     assert!(run_for(Answer::Policy, "8101").0.is_ok());
 }
 
+/// A rank-0 host-network fabric run on `192.168.100.10`.
+fn fabric_run_arguments(roots: &ManagedRoots) -> Vec<String> {
+    let model = artifact_path(roots, 'a');
+    fs::create_dir_all(&model).unwrap();
+    let mut arguments = runtime_arguments(roots, &[(model, "/models/model", true)]);
+    let network = arguments.iter().position(|value| value == "none").unwrap();
+    arguments[network] = "host".to_owned();
+    let image = arguments
+        .iter()
+        .position(|value| value.starts_with("localhost/vonk/"))
+        .unwrap();
+    arguments.splice(
+        image..image,
+        [
+            "--device",
+            "nvidia.com/gpu=all",
+            "--device",
+            "/dev/infiniband:/dev/infiniband",
+            "--ulimit",
+            "memlock=-1:-1",
+            "--ulimit",
+            "stack=67108864:67108864",
+            "--env",
+            "VONK_MASTER_PORT=29500",
+            "--env",
+            "VONK_RANK=0",
+            "--env",
+            "VONK_WORLD_SIZE=2",
+            "--env",
+            "VONK_LOCAL_ADDR=192.168.100.10",
+            "--env",
+            "VONK_MASTER_ADDR=192.168.100.10",
+            "--env",
+            "VONK_LISTEN_PORT=8000",
+        ]
+        .map(str::to_owned),
+    );
+    arguments
+}
+
 #[test]
 fn firewall_unknown_ends_boundedly_then_kernel_repair_admits_fresh_binding() {
     // Wrong implementation: nonzero/malformed firewall observations become
@@ -122,41 +162,7 @@ fn firewall_unknown_ends_boundedly_then_kernel_repair_admits_fresh_binding() {
     }
     let observe = |behavior| {
         let (temp, roots) = runtime_fixture();
-        let model = artifact_path(&roots, 'a');
-        fs::create_dir_all(&model).unwrap();
-        let mut arguments = runtime_arguments(&roots, &[(model, "/models/model", true)]);
-        let network = arguments.iter().position(|value| value == "none").unwrap();
-        arguments[network] = "host".to_owned();
-        let image = arguments
-            .iter()
-            .position(|value| value.starts_with("localhost/vonk/"))
-            .unwrap();
-        arguments.splice(
-            image..image,
-            [
-                "--device",
-                "nvidia.com/gpu=all",
-                "--device",
-                "/dev/infiniband:/dev/infiniband",
-                "--ulimit",
-                "memlock=-1:-1",
-                "--ulimit",
-                "stack=67108864:67108864",
-                "--env",
-                "VONK_MASTER_PORT=29500",
-                "--env",
-                "VONK_RANK=0",
-                "--env",
-                "VONK_WORLD_SIZE=2",
-                "--env",
-                "VONK_LOCAL_ADDR=192.168.100.10",
-                "--env",
-                "VONK_MASTER_ADDR=192.168.100.10",
-                "--env",
-                "VONK_LISTEN_PORT=8000",
-            ]
-            .map(str::to_owned),
-        );
+        let arguments = fabric_run_arguments(&roots);
         let applications = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let executor = OperationExecutor::new(
             roots.clone(),
@@ -479,4 +485,72 @@ fn only_the_rendezvous_owner_of_a_job_asks_the_firewall_for_no_endpoint_port() {
     assert_eq!(argument(Some(8000), "192.168.100.10"), "8000");
     assert_eq!(argument(None, "192.168.100.10"), "0");
     assert_eq!(argument(None, "192.168.100.11"), "none");
+}
+
+#[test]
+fn a_firewall_refusal_of_the_master_ends_the_start_without_reapplying() {
+    // Wrong implementation: exit status 3 (master outside the fabric subnet)
+    // is treated like an unapplied firewall, re-applied and launched into a
+    // rendezvous that never completes. A running workload's observation is
+    // never refused by it.
+    struct RefusingRunner(Arc<std::sync::atomic::AtomicUsize>);
+    impl CommandRunner for RefusingRunner {
+        fn run(&self, executable: &Path, arguments: &[String]) -> Result<CommandOutput, String> {
+            assert_eq!(executable, Path::new(DOCKER_FIREWALL));
+            if arguments[2] == "apply" {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                return Ok(docker_output(true, "", 0));
+            }
+            assert_eq!(arguments[2], "check-fabric-run");
+            Ok(CommandOutput {
+                success: false,
+                stdout: Vec::new(),
+                stderr:
+                    b"vonk-forge-docker-firewall: runtime master is outside the fabric subnet(s)\n"
+                        .to_vec(),
+                exit_code: Some(FIREWALL_REFUSED),
+            })
+        }
+    }
+    let (temp, roots) = runtime_fixture();
+    let arguments = fabric_run_arguments(&roots);
+    let sysfs = temp.path().join("sysfs");
+    // The kernel binding is observable: only the refusal can stop the start.
+    crate::runtime_fabric::tests::gid(
+        &sysfs,
+        "rocep1s0f1",
+        "3",
+        "::ffff:192.168.100.10",
+        "RoCE v2",
+    );
+    let applications = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let executor = OperationExecutor::new(
+        roots.clone(),
+        &[0; 32],
+        RefusingRunner(Arc::clone(&applications)),
+        None,
+    )
+    .unwrap();
+    let mut run = validate_docker_run(&arguments, &roots, None).unwrap();
+    let refused = executor.bind_native_fabric(&mut run, &sysfs);
+    assert!(matches!(
+        refused,
+        Err(OperationError::RuntimeFabricFirewallRejected { .. })
+    ));
+    assert_eq!(applications.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(
+        !run.arguments
+            .iter()
+            .any(|argument| argument.starts_with("NCCL_SOCKET_IFNAME="))
+    );
+    let mut inspected = validate_docker_run(&arguments, &roots, None).unwrap();
+    executor
+        .observe_native_fabric(&mut inspected, &sysfs)
+        .unwrap();
+    assert!(
+        inspected
+            .arguments
+            .iter()
+            .any(|argument| argument == "NCCL_SOCKET_IFNAME==enp1s0f1np1")
+    );
 }

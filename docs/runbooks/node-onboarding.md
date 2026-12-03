@@ -13,7 +13,9 @@
    address, enrollment endpoint and CA fingerprint, and the installer detects
    the Spark's management and fabric addresses and its peer's fabric address
    (it asks only when detection is ambiguous). Service ports and 200 Gbit/s
-   fabric bandwidth are fixed. The token authorizes that enrollment and is
+   fabric bandwidth are fixed. The firewall admits the Spark's whole fabric
+   subnet, so that subnet must contain only Sparks
+   ([topologies](fabric.md#fabric-subnet-and-topologies)). The token authorizes that enrollment and is
    exchanged directly for the Spark identity.
 
 The command finishes only after the direct Rust agent is paired, running, and

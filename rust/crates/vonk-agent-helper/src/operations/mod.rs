@@ -171,6 +171,15 @@ pub enum OperationError {
     RuntimeRunMissing,
     #[error("native fabric is unavailable or ambiguous")]
     RuntimeFabricUnavailable,
+    /// The node's fabric firewall positively refused the placement (its exit
+    /// status 3): the master lies outside the fabric subnet(s), so the ranks
+    /// could never meet. The same placement meets the same refusal until the
+    /// node's fabric configuration changes.
+    #[error("native fabric firewall rejected the placement")]
+    RuntimeFabricFirewallRejected {
+        /// The checked request and the firewall's own refusal.
+        reason: String,
+    },
     #[error("one-shot runtime could not be stopped safely")]
     StopUncertain,
     #[error("installation runtime reconciliation is busy")]

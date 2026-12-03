@@ -63,6 +63,11 @@ impl<R: CommandRunner> OperationExecutor<R> {
     }
 }
 
+/// The firewall's exit status for a placement it positively refuses: a master
+/// outside the node's fabric subnet(s). Any other failure means the check could
+/// not run (an unapplied or drifted firewall) and is never a refusal.
+const FIREWALL_REFUSED: i32 = 3;
+
 /// The firewall's endpoint argument for a rendezvous owner that serves no
 /// endpoint port. Validation admits no such owner but a job rank 0, so `0`
 /// (never a port) tells the firewall it is a job; a worker passes `none`.
@@ -129,6 +134,27 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 &arguments,
                 Duration::from_secs(5).min(remaining),
             );
+            // A master outside the fabric subnet(s) can never meet this rank:
+            // re-applying cannot change that, and launching would only wait
+            // for a rendezvous that never completes. The start ends with the
+            // firewall's reason. Observing a running workload is never refused.
+            if reconcile
+                && let Ok(refusal) = &output
+                && refusal.exit_code == Some(FIREWALL_REFUSED)
+            {
+                let reason = format!(
+                    "check-fabric-run local={} master={} rendezvous={}: {}",
+                    fabric.local,
+                    fabric.master,
+                    fabric.port,
+                    CommandFailure::exit(refusal)
+                );
+                eprintln!(
+                    "vonk-agent-helper: run {} native fabric firewall rejected: {reason}",
+                    run.run_id
+                );
+                return Err(OperationError::RuntimeFabricFirewallRejected { reason });
+            }
             isolated |= matches!(&output, Ok(output) if output.success);
             observed = match output {
                 Ok(output) if output.success => std::str::from_utf8(&output.stdout)

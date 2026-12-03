@@ -80,14 +80,21 @@ fn parse_firewall_configuration(
     }
     let mut values = BTreeMap::new();
     for line in raw.lines() {
+        // Blank lines and comments are skipped, as the firewall script does.
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
         let (name, value) = line.split_once('=').ok_or(SetupError::ExistingInstall)?;
-        if value.is_empty() && name != "VONK_HOST_ENDPOINT_PORTS" {
+        if value.is_empty() && !matches!(name, "VONK_HOST_ENDPOINT_PORTS" | "VONK_PEER_FABRIC_IP") {
             return Err(SetupError::ExistingInstall);
         }
         if values.insert(name, value).is_some() {
             return Err(SetupError::ExistingInstall);
         }
     }
+    // The old single-peer line is optional and kept as written: the firewall
+    // ignores it, so the setup does not judge it either.
+    let peer_fabric_ip = values.remove("VONK_PEER_FABRIC_IP").map(str::to_owned);
     let mut parse_ip = |name| {
         values
             .remove(name)
@@ -124,7 +131,15 @@ fn parse_firewall_configuration(
         nas_management_ip: parse_ip("VONK_NAS_MANAGEMENT_IP")?,
         node_management_ip: parse_ip("VONK_NODE_MANAGEMENT_IP")?,
         node_fabric_ip: parse_ip("VONK_NODE_FABRIC_IP")?,
-        peer_fabric_ip: parse_ip("VONK_PEER_FABRIC_IP")?,
+        peer_fabric_ip,
+        fabric_cidrs: values
+            .remove("VONK_FABRIC_CIDRS")
+            .map_or(Ok(Vec::new()), |value| {
+                value
+                    .split(',')
+                    .map(|cidr| cidr.parse().map_err(|()| SetupError::ExistingInstall))
+                    .collect()
+            })?,
         endpoint_host_ports: parse_ports(
             values
                 .remove("VONK_ENDPOINT_HOST_PORTS")
@@ -144,10 +159,7 @@ fn parse_firewall_configuration(
             .map_err(|_| SetupError::ExistingInstall)?,
         fabric_bandwidth_mbps: agent_config.fabric_bandwidth_mbps,
     };
-    if !values.is_empty()
-        || !config.valid()
-        || config.node_fabric_ip != agent_config.fabric_address
-        || config.render() != raw
+    if !values.is_empty() || !config.valid() || config.node_fabric_ip != agent_config.fabric_address
     {
         return Err(SetupError::ExistingInstall);
     }
