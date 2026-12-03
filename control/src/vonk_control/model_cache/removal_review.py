@@ -453,10 +453,7 @@ class RemovalReviewMixin:
                 )
             for entries in by_set.values():
                 for entry in entries:
-                    if (
-                        entry.owner_kind == "recipe-installation"
-                        and entry.owner_id in uninstalled_first
-                    ):
+                    if entry.owner_id in uninstalled_first:
                         continue
                     finding = CacheRemovalFinding(
                         classification=entry.classification,

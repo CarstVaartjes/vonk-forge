@@ -10,18 +10,28 @@ from sqlalchemy import select
 from vonk_forge_contracts import ModelDefinition, document_sha256
 
 from vonk_agent_protocol.agent_operations import AgentOperation
+from vonk_agent_protocol.capability_reply import ControllerCapability
 from vonk_agent_protocol.inventory import ModelStoreObject
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
-from vonk_agent_protocol.state_machines import InstallationState, NodeIdentityState
+from vonk_agent_protocol.state_machines import (
+    InstallationState,
+    NodeIdentityState,
+    RunState,
+)
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.artifact_jobs.lifecycle import (
     ArtifactIdentity,
     require_reference_open,
 )
 from vonk_control.cache_removal_review import CacheAssetDisposition
+from vonk_control.capabilities import CapabilityRegistry
 from vonk_control.catalog.entities import CatalogEntityService
 from vonk_control.cluster_mappings import ClusterMappingService
+from vonk_control.distributed_recovery.common import (
+    _settle_unrecoverable,
+    release_inactive_run_claims_in_session,
+)
 from vonk_control.fleet_profile_contract.definitions import (
     FleetProfileAssignmentInput,
     FleetProfileInput,
@@ -39,7 +49,7 @@ from vonk_control.model_cache.fleet_removal_contract import (
     FleetRemovalDisposition,
 )
 from vonk_control.model_cache.persistence import _store_operation_payload
-from vonk_control.model_cache.service import ModelCacheService
+from vonk_control.model_cache.service import FleetUninstaller, ModelCacheService
 from vonk_control.model_primitives import Base
 from vonk_control.models.cache import (
     ArtifactLifecycleGate,
@@ -47,7 +57,7 @@ from vonk_control.models.cache import (
     ModelCacheSet,
 )
 from vonk_control.models.catalog import CatalogDocumentRevision
-from vonk_control.models.execution import RecipeInstallation
+from vonk_control.models.execution import RecipeInstallation, RecipeRun, RunNode
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.operations.contract import AvailabilityOperationFailure
@@ -75,7 +85,7 @@ from .test_model_removal_reference_lifecycle import (
     _removal_service,
 )
 from .test_model_removal_worker_postgres import _prepare_removal_target
-from .unused_storage_collection_support import _profile
+from .unused_storage_collection_support import _agents_succeed, _profile
 
 
 def submit_model_download(cache: ModelCacheService, tmp_path: Path) -> None:
@@ -403,7 +413,7 @@ def test_unused_installation_uninstalls_through_existing_job(
         fixture_sources=True,
         clock=lambda: now[0],
     )
-    cache._fleet_lifecycle = lifecycle
+    cache._fleet_uninstaller.lifecycle = lifecycle
     try:
         for node in nodes:
             inventory(sessions, node, now[0], [])
@@ -481,7 +491,7 @@ def test_removal_waits_for_an_uninstall_that_waits_and_finishes_once_it_ends(
         fixture_sources=True,
         clock=lambda: now[0],
     )
-    cache._fleet_lifecycle = lifecycle
+    cache._fleet_uninstaller.lifecycle = lifecycle
     try:
         inventory(sessions, nodes[0], now[0], [])
         review = cache.review_fleet_model_removal(selector)
@@ -526,16 +536,19 @@ def test_removal_waits_for_an_uninstall_that_waits_and_finishes_once_it_ends(
         cache.close()
 
 
-@pytest.mark.parametrize("holder", ["idle", "profile", "running"])
+@pytest.mark.parametrize("case", ["idle", "failed-run", "run-after-accept"])
 def test_idle_installation_goes_with_its_cached_model(
-    postgres_engine, tmp_path: Path, holder: str
+    postgres_engine, tmp_path: Path, case: str
 ) -> None:
     """Catches ``model remove --unused`` keeping a cached model only because an
     idle installation (a finished sweep try) still records its NAS set.
 
-    The fleet review offers the removal and lists the uninstall; applying it
-    uninstalls first, then removes the NAS set. A saved profile or a running
-    workload still keeps both.
+    The cache is built behind its capability guard and bound as production
+    assembly binds it (a binding written on the proxy left production without
+    an uninstall owner). The review offers the removal and lists the uninstall;
+    applying it uninstalls first, then removes the NAS set. A sweep try whose
+    run ended failed is idle too: its exact Stop lands first. A run started
+    after acceptance makes the removal wait, never fail or uninstall.
     """
     sessions, lifecycle, _, mapping_id, build_id, nodes = setup_services(
         tmp_path, engine=postgres_engine
@@ -544,25 +557,26 @@ def test_idle_installation_goes_with_its_cached_model(
         lifecycle, mapping_id, build_id, nodes, request_id=str(uuid4())
     )
     now = [NOW + timedelta(seconds=1)]
-    cache = ModelCacheService(
-        sessions,
-        tmp_path / "nas",
-        free_fraction=0,
-        fixture_sources=True,
-        clock=lambda: now[0],
+    uninstaller = FleetUninstaller()
+    cache = CapabilityRegistry(clock=lambda: now[0]).guard(
+        ControllerCapability.MODEL_CACHE,
+        ModelCacheService,
+        lambda: ModelCacheService(
+            sessions,
+            tmp_path / "nas",
+            free_fraction=0,
+            fixture_sources=True,
+            clock=lambda: now[0],
+            fleet_uninstaller=uninstaller,
+        ),
     )
-    cache._fleet_lifecycle = lifecycle
+    uninstaller.lifecycle = lifecycle
     try:
         with sessions() as session:
             installation = session.get(RecipeInstallation, installed.owner_id)
             assert installation is not None
             digest = installation.model_content_sha256
             assert digest is not None
-            revision = session.get(
-                CatalogDocumentRevision, installation.recipe_revision_id
-            )
-            assert revision is not None
-            recipe_selector = f"{revision.publisher}/{revision.slug}"
         source = tmp_path / "source"
         source.mkdir()
         cached = _download(
@@ -583,25 +597,26 @@ def test_idle_installation_goes_with_its_cached_model(
             row = session.get(RecipeInstallation, installed.owner_id)
             assert row is not None
             row.model_artifact_set_sha256 = set_digest
-        if holder == "profile":
-            world = object.__new__(Catalog)
-            world.sessions = sessions
-            _profile(world, recipe_selector, list(nodes))
-        elif holder == "running":
-            started_recipe(
+        if case == "failed-run":
+            run_id = started_recipe(
                 sessions, lifecycle, installed.owner_id, nodes, request_id=str(uuid4())
-            )
+            ).owner_id
+            with sessions.begin() as session:
+                run = session.get(RecipeRun, run_id)
+                assert run is not None
+                ranks = session.scalars(
+                    select(RunNode).where(RunNode.run_id == run_id)
+                ).all()
+                for rank in ranks:
+                    rank.state = RunState.FAILED
+                _settle_unrecoverable(run, ranks, "fault: sweep try failed", now[0])
+                release_inactive_run_claims_in_session(session, now[0])
         inventory(sessions, nodes[0], now[0], [])
         review = cache.review_fleet_model_removal(digest)
         assert review.fleet is not None
         effect = review.fleet.targets[0].installations[0]
         assert effect.installation_id == installed.owner_id
-        if holder != "idle":
-            assert effect.disposition == FleetRemovalDisposition.RETAIN
-            assert not review.fleet.nas_remove
-            assert not review.submittable
-            return
-        assert effect.disposition == FleetRemovalDisposition.REMOVE
+        assert effect.disposition == FleetRemovalDisposition.REMOVE, effect.detail
         assert review.fleet.nas_remove, review.fleet.nas_detail
         assert not review.blockers, review.blockers
         assert review.submittable
@@ -611,6 +626,43 @@ def test_idle_installation_goes_with_its_cached_model(
             request_key=str(uuid4()),
             review_digest=review.review_digest,
         )
+        if case == "run-after-accept":
+            started_recipe(
+                sessions, lifecycle, installed.owner_id, nodes, request_id=str(uuid4())
+            )
+            for _ in range(2):
+                cache.advance_removals()
+            waiting = cache.get_operation(accepted.id)
+            assert waiting.state not in {
+                LifecycleState.FAILED,
+                LifecycleState.SUCCEEDED,
+            }, waiting.last_error
+            assert "in use" in (waiting.last_error or "")
+            with sessions() as session:
+                assert session.get(ModelCacheSet, set_digest) is not None
+                assert (
+                    session.scalar(
+                        select(Job).where(Job.kind == AgentOperation.RECIPE_UNINSTALL)
+                    )
+                    is None
+                )
+            return
+        if case == "failed-run":
+            cache.advance_removals()
+            with sessions() as session:
+                stop = session.scalar(
+                    select(Job).where(Job.kind == AgentOperation.RECIPE_STOP)
+                )
+                assert stop is not None, cache.get_operation(accepted.id).last_error
+                stop_id = stop.id
+                assert (
+                    session.scalar(
+                        select(Job).where(Job.kind == AgentOperation.RECIPE_UNINSTALL)
+                    )
+                    is None
+                )
+            _agents_succeed(sessions, lifecycle, stop_id)
+            now[0] += timedelta(seconds=60)
         cache.advance_removals()
         with sessions() as session:
             # The NAS set waits for the uninstall it depends on.
@@ -671,7 +723,7 @@ def test_profile_or_running_workload_retains_model_and_installation(
         fixture_sources=True,
         clock=lambda: now,
     )
-    cache._fleet_lifecycle = lifecycle
+    cache._fleet_uninstaller.lifecycle = lifecycle
     try:
         inventory(sessions, nodes[0], now, [])
         review = cache.review_fleet_model_removal(digest)
@@ -800,7 +852,7 @@ def test_profile_added_after_review_replans_without_fencing_or_deleting(
         fixture_sources=True,
         clock=lambda: now,
     )
-    cache._fleet_lifecycle = lifecycle
+    cache._fleet_uninstaller.lifecycle = lifecycle
     try:
         inventory(sessions, nodes[0], now, [])
         old = cache.review_fleet_model_removal(digest)
@@ -1144,7 +1196,7 @@ def test_offline_spark_with_an_installation_of_the_model_blocks_removal(
         fixture_sources=True,
         clock=lambda: NOW + timedelta(seconds=1),
     )
-    cache._fleet_lifecycle = lifecycle
+    cache._fleet_uninstaller.lifecycle = lifecycle
     try:
         review = cache.review_fleet_model_removal(selector)
         assert review.fleet is not None

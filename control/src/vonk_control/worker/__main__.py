@@ -43,7 +43,7 @@ if __name__ == "__main__":
         FileSupervisorAcknowledger,
     )
     from vonk_control.logging import configure_controller_logging
-    from vonk_control.model_cache.service import ModelCacheService
+    from vonk_control.model_cache.service import FleetUninstaller, ModelCacheService
     from vonk_control.presence import ManagementAddressPolicy
     from vonk_control.runtime_image_preparation.preparation import (
         make_runtime_image_receipt_preparer,
@@ -122,6 +122,9 @@ if __name__ == "__main__":
         lambda: FilesystemRuntimeImageStorage(settings.agent_artifact_root),
     )
 
+    # assemble_production_worker fills it once the recipe lifecycle exists.
+    fleet_uninstaller = FleetUninstaller()
+
     def build_cache() -> ModelCacheService:
         return ModelCacheService(
             sessions,
@@ -132,6 +135,7 @@ if __name__ == "__main__":
             clock=clock,
             huggingface_token_path=settings.huggingface_token_path,
             runtime_archive_available=runtime_image_storage.build_archive_available,
+            fleet_uninstaller=fleet_uninstaller,
         )
 
     model_cache = capabilities.guard(
@@ -217,6 +221,7 @@ if __name__ == "__main__":
         artifact_job_reconcile_interval_seconds=ARTIFACT_JOB_RECONCILE_INTERVAL_SECONDS,
         artifact_job_reconcile_batch_limit=ARTIFACT_JOB_RECONCILE_BATCH_LIMIT,
         model_cache=model_cache,
+        fleet_uninstaller=fleet_uninstaller,
         model_cache_root=settings.model_cache_root,
         agent_artifact_root=settings.agent_artifact_root,
         recipe_image_artifact_root=settings.agent_artifact_root,

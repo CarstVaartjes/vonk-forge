@@ -85,7 +85,7 @@ def _small(tmp_path: Path) -> Small:
     cache = ModelCacheService(
         sessions, tmp_path / "nas", free_fraction=0, clock=lambda: now
     )
-    cache._fleet_lifecycle = lifecycle
+    cache._fleet_uninstaller.lifecycle = lifecycle
     return Small(
         sessions,
         cache,

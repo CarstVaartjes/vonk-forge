@@ -13,7 +13,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.reason_codes.evidence import ArtifactLifecycleCode
-from vonk_agent_protocol.state_machines import RunState
 from vonk_control.artifact_jobs.lifecycle import (
     ArtifactIdentity,
     ArtifactReferenceUnverified,
@@ -31,8 +30,10 @@ from vonk_control.artifact_reference_scan.model_references import (
 from vonk_control.capabilities import CapabilityUnavailableError
 from vonk_control.image_store.oci import DAMAGED_MANIFEST_CODES, OciImageStoreError
 from vonk_control.models.cache import ModelCacheSet
-from vonk_control.models.execution import RecipeRun
-from vonk_control.models.fleet import AgentNode
+from vonk_control.recipe_operations.failed_run_stops import (
+    FailedRunStopRefused,
+    stop_failed_runs,
+)
 from vonk_control.runtime_image_preparation.contracts import (
     RuntimeImagePreparationError,
 )
@@ -91,46 +92,20 @@ def _uninstall(
 
 
 def _stop_failed_runs(self: UnusedStorageCollector, installation_id: str) -> None:
-    """Queue the exact Stop of each failed or lost run of the installation.
+    """Queue the exact Stop of each failed or lost run of the installation
+    (:func:`stop_failed_runs`); the removal itself follows on a later pass."""
 
-    Such a run is not wanted, but only its Spark can prove the process gone,
-    and uninstall waits for that proof (the run recorded stopped). The Stop
-    joins the workload intent its Sparks already share, so it supersedes no
-    order and costs no recovery; a load admitted since takes a newer intent and
-    the Stop is refused. The removal itself follows on a later pass.
-    """
-
-    with self._sessions() as session:
-        failed = tuple(
-            session.scalars(
-                select(RecipeRun.id).where(
-                    RecipeRun.installation_id == installation_id,
-                    RecipeRun.state.in_((RunState.FAILED, RunState.LOST)),
-                )
-            )
-        )
-    for run_id in failed:
-        plan = self._lifecycle.preview_stop(run_id)
-        if not plan.allowed:  # a refused plan always names why
-            raise _Kept(f"failed run stop blocked ({plan.blockers[0].code})")
-        with self._sessions() as session:
-            intents = set(
-                session.scalars(
-                    select(AgentNode.workload_intent_ordinal).where(
-                        AgentNode.node_id.in_(plan.target_node_ids)
-                    )
-                )
-            )
-        if len(intents) != 1:
-            raise _Kept("workload intent differs across its Sparks")
-        self._lifecycle.stop(
-            run_id,
-            plan_digest=plan.plan_digest,
+    try:
+        stopping = stop_failed_runs(
+            self._sessions,
+            self._lifecycle,
+            installation_id,
             actor=ACTOR,
-            request_id=str(uuid.uuid4()),
-            workload_intent_ordinal=intents.pop(),
+            request_id=lambda _run_id: str(uuid.uuid4()),
         )
-    if failed:
+    except FailedRunStopRefused as error:
+        raise _Kept(str(error)) from error
+    if stopping:
         raise _Stopping("stopping its failed run")
 
 
