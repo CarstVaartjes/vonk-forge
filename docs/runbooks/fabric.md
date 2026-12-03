@@ -63,13 +63,15 @@ The firewall derives the subnet on every apply and check, from the kernel:
   address and neither management address), every local address inside them and
   the interfaces carrying those addresses. Put the line right after
   `VONK_PEER_FABRIC_IP` (or `VONK_NODE_FABRIC_IP`); the setup program keeps a
-  file in that order unchanged.
+  file in that order unchanged, and repairs a file in any other order, which
+  drops the line.
 
 The old `VONK_PEER_FABRIC_IP` line is still written by the setup program and
 ignored by the firewall; an `apply` journals one line when it lies outside the
-derived subnet. Remove a hand-added `VONK_FABRIC_CIDRS` line before rolling the
-agent package back to a release older than this rule: the older firewall script
-refuses a key it does not know, and the helper then does not start.
+derived subnet. Before rolling the agent package back to a release older than
+this rule, remove a hand-added `VONK_FABRIC_CIDRS` line and keep (or restore)
+the `VONK_PEER_FABRIC_IP` line: the older firewall script refuses an unknown
+key and requires the peer, and the helper does not start without its firewall.
 
 A distributed start whose master lies outside the subnet(s) is refused at once
 (`runtime_fabric_firewall_rejected`, exit status 3 of `check-fabric-run`)
