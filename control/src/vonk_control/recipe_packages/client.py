@@ -102,7 +102,9 @@ MAX_RELEASE_BYTES = 2 * 1024 * 1024
 MAX_RELEASE_LIST_BYTES = 16 * 1024 * 1024
 
 
-MAX_INDEX_BYTES = 12 * 1024 * 1024
+# The signed index grows with every Model file row; the public site bounds the
+# same document at 64 MiB (vonk-forge-web recipe-release.mjs MAX_SMALL_BYTES).
+MAX_INDEX_BYTES = 64 * 1024 * 1024
 
 
 MAX_PACKAGE_BYTES = 256 * 1024 * 1024
