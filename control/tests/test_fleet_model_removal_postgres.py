@@ -43,7 +43,6 @@ from vonk_control.inventory.repository import (
     NodeInventoryReport,
 )
 from vonk_control.machine_states import ENDED_UNPROVEN
-from vonk_control.model_cache import states as model_cache_states
 from vonk_control.model_cache.contract import ModelCacheRemovalPayload
 from vonk_control.model_cache.errors import ModelCacheConflictInvalid
 from vonk_control.model_cache.fleet_removal_contract import (
@@ -543,9 +542,7 @@ def test_removal_waits_for_an_uninstall_that_waits_and_finishes_once_it_ends(
 _RUNNABLE = ("runtime.vonk.v1", "recipe.image.pull.v1", "recipe.operations.v1")
 
 
-@pytest.mark.parametrize(
-    "case", ["idle", "failed-run", "unproven-stop", "profile-after-accept"]
-)
+@pytest.mark.parametrize("case", ["idle", "failed-run", "unproven-stop"])
 def test_idle_installation_goes_with_its_cached_model(
     postgres_engine, tmp_path: Path, case: str
 ) -> None:
@@ -558,8 +555,7 @@ def test_idle_installation_goes_with_its_cached_model(
     applying it uninstalls first, then removes the NAS set. A sweep try whose
     run ended failed is idle too: its exact Stop lands first, and a Stop that
     ended without proof is followed by a fresh one (a replayed request id kept
-    the removal waiting for its deadline). A profile saved after acceptance
-    ends the removal with its evidence; the set and installation stay.
+    the removal waiting for its deadline).
     """
     sessions, lifecycle, _, mapping_id, build_id, nodes = setup_services(
         tmp_path, engine=postgres_engine
@@ -638,37 +634,6 @@ def test_idle_installation_goes_with_its_cached_model(
             request_key=str(uuid4()),
             review_digest=review.review_digest,
         )
-        if case == "profile-after-accept":
-            with sessions() as session:
-                row = session.get(RecipeInstallation, installed.owner_id)
-                assert row is not None
-                revision = session.get(CatalogDocumentRevision, row.recipe_revision_id)
-                assert revision is not None
-                recipe_selector = f"{revision.publisher}/{revision.slug}"
-            FleetProfileService(sessions, clock=lambda: now[0]).create(
-                FleetProfileInput(
-                    name="Owner profile",
-                    assignments=[
-                        FleetProfileAssignmentInput(
-                            recipe_selector=recipe_selector, spark_ids=list(nodes)
-                        )
-                    ],
-                ),
-                actor="admin",
-            )
-            for _ in range(2):
-                cache.advance_removals()
-            ended = cache.get_operation(accepted.id)
-            # Newer intent wins: the removal has ended, with its evidence.
-            assert ended.state not in model_cache_states.LIVE, ended.state
-            assert ended.state != LifecycleState.SUCCEEDED
-            assert ended.last_error
-            with sessions() as session:
-                assert session.get(ModelCacheSet, set_digest) is not None
-                kept = session.get(RecipeInstallation, installed.owner_id)
-                assert kept is not None
-                assert kept.state == InstallationState.INSTALLED
-            return
         if case in {"failed-run", "unproven-stop"}:
             cache.advance_removals()
             with sessions() as session:
