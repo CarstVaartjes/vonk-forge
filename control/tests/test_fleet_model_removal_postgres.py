@@ -105,6 +105,7 @@ def inventory(
     objects: list[ModelStoreObject] | None,
     *,
     collected_before: timedelta = timedelta(0),
+    capabilities: tuple[str, ...] = (),
 ) -> None:
     InventoryRepository(sessions, clock=lambda: now).record(
         NodeInventoryReport.model_validate_json(
@@ -121,7 +122,7 @@ def inventory(
                     "gpu_count": 1,
                     "memory_pool": "shared",
                     "artifact_store_read_only": False,
-                    "capabilities": (),
+                    "capabilities": capabilities,
                     "model_objects": objects,
                     "schema_version": 1,
                     "nvidia_driver_version": "unknown",
@@ -536,6 +537,10 @@ def test_removal_waits_for_an_uninstall_that_waits_and_finishes_once_it_ends(
         cache.close()
 
 
+# What setup_services' Spark advertises, so a run can still start.
+_RUNNABLE = ("runtime.vonk.v1", "recipe.image.pull.v1", "recipe.operations.v1")
+
+
 @pytest.mark.parametrize("case", ["idle", "failed-run", "run-after-accept"])
 def test_idle_installation_goes_with_its_cached_model(
     postgres_engine, tmp_path: Path, case: str
@@ -611,7 +616,7 @@ def test_idle_installation_goes_with_its_cached_model(
                     rank.state = RunState.FAILED
                 _settle_unrecoverable(run, ranks, "fault: sweep try failed", now[0])
                 release_inactive_run_claims_in_session(session, now[0])
-        inventory(sessions, nodes[0], now[0], [])
+        inventory(sessions, nodes[0], now[0], [], capabilities=_RUNNABLE)
         review = cache.review_fleet_model_removal(digest)
         assert review.fleet is not None
         effect = review.fleet.targets[0].installations[0]
@@ -675,7 +680,7 @@ def test_idle_installation_goes_with_its_cached_model(
         for node in lifecycle.get(child_id).nodes:
             lifecycle.record_node_result(child_id, node, succeeded=True, evidence={})
         now[0] += timedelta(seconds=60)
-        inventory(sessions, nodes[0], now[0], [])
+        inventory(sessions, nodes[0], now[0], [], capabilities=_RUNNABLE)
         for _ in range(6):
             cache.advance_removals()
         result = cache.get_operation(accepted.id)
