@@ -113,7 +113,8 @@ use recipe_validation::{
 };
 
 pub use validation::{
-    MAX_REPORTED_INSTALLATIONS, MAX_REPORTED_RUNS, ProtocolError, valid_interface_name, valid_ipv4_interface, valid_pci_port,
+    MAX_REPORTED_INSTALLATIONS, MAX_REPORTED_RUNS, ProtocolError, valid_interface_name,
+    valid_ipv4_interface, valid_pci_port,
 };
 
 #[cfg(test)]

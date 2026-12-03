@@ -115,12 +115,29 @@ fn link_facts_are_canonical_unique_and_fabric_only() {
         value.validate().is_ok()
     };
     let kind = NetworkInterfaceKind::Fabric;
-    assert!(valid(fabric(Some(vec!["192.168.100.11/24"]), Some("01:00.1"), kind)));
+    assert!(valid(fabric(
+        Some(vec!["192.168.100.11/24"]),
+        Some("01:00.1"),
+        kind
+    )));
     assert!(valid(fabric(Some(vec![]), None, kind)));
-    for bad in ["192.168.100.011/24", "192.168.100.11/7", "192.168.100.11", "::1/64"] {
+    for bad in [
+        "192.168.100.011/24",
+        "192.168.100.11/7",
+        "192.168.100.11",
+        "::1/64",
+    ] {
         assert!(!valid(fabric(Some(vec![bad]), None, kind)), "{bad}");
     }
-    assert!(!valid(fabric(Some(vec!["10.0.0.1/24", "10.0.0.1/24"]), None, kind)));
-    assert!(!valid(fabric(Some(vec!["10.0.0.1/24"]), None, NetworkInterfaceKind::Wired)));
+    assert!(!valid(fabric(
+        Some(vec!["10.0.0.1/24", "10.0.0.1/24"]),
+        None,
+        kind
+    )));
+    assert!(!valid(fabric(
+        Some(vec!["10.0.0.1/24"]),
+        None,
+        NetworkInterfaceKind::Wired
+    )));
     assert!(!valid(fabric(None, Some("0000:01:00.1"), kind)));
 }

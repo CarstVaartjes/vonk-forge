@@ -15,8 +15,8 @@ use std::{
     time::Duration,
 };
 
-use crate::telemetry::host_readings::pci_function;
 use crate::process::{ProcessRunner, Program, SystemProcessRunner};
+use crate::telemetry::host_readings::pci_function;
 use url::{Host, Url};
 use vonk_agent_protocol::generated::{
     AgentEvidenceCode, InventoryRequest, NetworkInterface, NetworkInterfaceKind,
@@ -82,35 +82,40 @@ fn nas_route(controller_url: &Url, runner: &impl ProcessRunner) -> Option<String
     route
 }
 
-/// `ip -j -4 addr show`: the IPv4 addresses, `a.b.c.d/p`, per interface name.
-/// `None` when the probe failed or its output is not the expected JSON, so the
+/// `ip -o -4 addr show`: the IPv4 addresses, `a.b.c.d/p`, per interface name.
+/// `None` when the probe failed or a line is not the expected shape, so the
 /// addresses are unknown rather than empty.
 fn local_ipv4(runner: &impl ProcessRunner) -> Option<BTreeMap<String, BTreeSet<String>>> {
     let output = runner
         .run(
             Program::Ip,
-            &["-j".into(), "-4".into(), "addr".into(), "show".into()],
+            &["-o".into(), "-4".into(), "addr".into(), "show".into()],
             Duration::from_millis(500),
         )
         .ok()
         .filter(|output| output.success)?;
-    parse_ipv4(&output.stdout)
+    parse_ipv4(&String::from_utf8(output.stdout).ok()?)
 }
 
-fn parse_ipv4(json: &[u8]) -> Option<BTreeMap<String, BTreeSet<String>>> {
-    let value: serde_json::Value = serde_json::from_slice(json).ok()?;
+/// One address per line: `3: enp1s0f1np1    inet 192.168.100.11/24 brd ...`.
+fn parse_ipv4(text: &str) -> Option<BTreeMap<String, BTreeSet<String>>> {
     let mut addresses = BTreeMap::<String, BTreeSet<String>>::new();
-    for entry in value.as_array()? {
-        let name = entry.get("ifname")?.as_str()?;
-        let found = addresses.entry(name.to_owned()).or_default();
-        for info in entry.get("addr_info")?.as_array()? {
-            if info.get("family").and_then(|family| family.as_str()) != Some("inet") {
-                continue;
-            }
-            let local = info.get("local")?.as_str()?.parse::<Ipv4Addr>().ok()?;
-            let prefix = info.get("prefixlen")?.as_u64()?;
-            found.insert(format!("{local}/{prefix}"));
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        let mut fields = line.split_whitespace().skip(1);
+        let (name, family, cidr) = (fields.next()?, fields.next()?, fields.next()?);
+        let (address, prefix) = cidr.split_once('/')?;
+        if family != "inet" || !valid_name(name) {
+            return None;
         }
+        let canonical = format!(
+            "{}/{}",
+            address.parse::<Ipv4Addr>().ok()?,
+            prefix.parse::<u8>().ok()?
+        );
+        addresses
+            .entry(name.to_owned())
+            .or_default()
+            .insert(canonical);
     }
     Some(addresses)
 }
@@ -352,10 +357,15 @@ pub(crate) fn clamp_network_evidence(
             }
             // A bad link fact costs that fact, not the interface or the report.
             let facts = (interface.ipv4.clone(), interface.pci_port.clone());
-            interface.pci_port = interface.pci_port.take().filter(|port| valid_pci_port(port));
+            interface.pci_port = interface
+                .pci_port
+                .take()
+                .filter(|port| valid_pci_port(port));
             if let Some(addresses) = interface.ipv4.as_mut() {
                 let mut unique = BTreeSet::new();
-                addresses.retain(|address| valid_ipv4_interface(address) && unique.insert(address.clone()));
+                addresses.retain(|address| {
+                    valid_ipv4_interface(address) && unique.insert(address.clone())
+                });
             }
             if interface.kind != NetworkInterfaceKind::Fabric {
                 interface.ipv4 = None;

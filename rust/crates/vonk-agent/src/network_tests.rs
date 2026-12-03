@@ -438,11 +438,11 @@ fn fabric_link_facts_match_the_shared_vector() {
     for sample in vector["agent_samples"].as_array().unwrap() {
         let directory = tempdir().unwrap();
         sysfs_from_vector(directory.path(), sample["netdevs"].as_array().unwrap());
-        let addresses = sample["ip_addr"]
-            .is_array()
-            .then(|| parse_ipv4(sample["ip_addr"].to_string().as_bytes()).unwrap());
-        let evidence =
-            collect_interfaces(&directory.path().join("net"), None, addresses.as_ref());
+        let addresses = sample["ip_addr"].as_array().map(|lines| {
+            let text: Vec<_> = lines.iter().map(|line| line.as_str().unwrap()).collect();
+            parse_ipv4(&text.join("\n")).unwrap()
+        });
+        let evidence = collect_interfaces(&directory.path().join("net"), None, addresses.as_ref());
         assert_eq!(
             serde_json::to_value(evidence.interfaces.unwrap()).unwrap(),
             sample["expected"],
@@ -454,8 +454,9 @@ fn fabric_link_facts_match_the_shared_vector() {
 
 #[test]
 fn an_address_probe_that_fails_is_unknown() {
-    assert!(parse_ipv4(b"not json").is_none());
-    assert!(parse_ipv4(br#"{"ifname": "x"}"#).is_none());
+    assert!(parse_ipv4("not an address line").is_none());
+    assert!(parse_ipv4("3: enp1s0f1np1 inet 300.1.1.1/24").is_none());
+    assert!(parse_ipv4("").unwrap().is_empty());
 }
 
 #[test]

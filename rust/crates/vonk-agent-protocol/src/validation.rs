@@ -120,11 +120,13 @@ impl InventoryRequest {
 
 /// The fabric link facts of one interface: addresses only on a fabric
 /// interface, each canonical and unique, and a well-formed PCI port.
-fn link_facts_are_valid(value: &generated::NetworkInterface) -> bool {
+fn link_facts_are_valid(value: &NetworkInterface) -> bool {
     let addresses = value.ipv4.as_deref();
     addresses.is_none_or(|addresses| {
-        value.kind == generated::NetworkInterfaceKind::Fabric
-            && addresses.iter().all(|address| valid_ipv4_interface(address))
+        value.kind == NetworkInterfaceKind::Fabric
+            && addresses
+                .iter()
+                .all(|address| valid_ipv4_interface(address))
             && addresses.iter().collect::<BTreeSet<_>>().len() == addresses.len()
     }) && value.pci_port.as_deref().is_none_or(valid_pci_port)
 }
