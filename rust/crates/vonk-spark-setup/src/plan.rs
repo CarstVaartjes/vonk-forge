@@ -51,7 +51,14 @@ pub(super) struct FirewallConfig {
     pub(super) nas_management_ip: Ipv4Addr,
     pub(super) node_management_ip: Ipv4Addr,
     pub(super) node_fabric_ip: Ipv4Addr,
-    pub(super) peer_fabric_ip: Ipv4Addr,
+    /// The old single-peer line, kept verbatim and never interpreted: still
+    /// written by a fresh setup for an older firewall script, which requires
+    /// it, and ignored by the current one. Absent in a file an operator edited.
+    pub(super) peer_fabric_ip: Option<String>,
+    /// `VONK_FABRIC_CIDRS`, only when the file names it: the setup never
+    /// writes it yet, because an older firewall script refuses the key. A
+    /// file that names it keeps it across every setup run.
+    pub(super) fabric_cidrs: Vec<FabricCidr>,
     pub(super) endpoint_host_ports: Vec<u16>,
     pub(super) host_endpoint_ports: Vec<u16>,
     pub(super) rendezvous_port: u16,
@@ -99,7 +106,12 @@ impl ApplyEnvelope {
                     nas_management_ip: firewall.nas_management_ip.into(),
                     node_management_ip: firewall.node_management_ip.into(),
                     node_fabric_ip: firewall.node_fabric_ip.into(),
-                    peer_fabric_ip: firewall.peer_fabric_ip.into(),
+                    peer_fabric_ip: firewall.peer_fabric_ip.clone(),
+                    fabric_cidrs: firewall
+                        .fabric_cidrs
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect(),
                     endpoint_host_ports: firewall.endpoint_host_ports.clone(),
                     host_endpoint_ports: firewall.host_endpoint_ports.clone(),
                     rendezvous_port: firewall.rendezvous_port,
@@ -164,7 +176,8 @@ impl ApplyEnvelope {
                     nas_management_ip: ipv4(fresh.firewall.nas_management_ip)?,
                     node_management_ip: ipv4(fresh.firewall.node_management_ip)?,
                     node_fabric_ip: ipv4(fresh.firewall.node_fabric_ip)?,
-                    peer_fabric_ip: ipv4(fresh.firewall.peer_fabric_ip)?,
+                    peer_fabric_ip: fresh.firewall.peer_fabric_ip,
+                    fabric_cidrs: fabric_cidrs(&fresh.firewall.fabric_cidrs)?,
                     endpoint_host_ports: fresh.firewall.endpoint_host_ports,
                     host_endpoint_ports: fresh.firewall.host_endpoint_ports,
                     rendezvous_port: fresh.firewall.rendezvous_port,
@@ -199,6 +212,13 @@ impl ApplyEnvelope {
             repair_helper_authority: wire.repair_helper_authority,
         })
     }
+}
+
+pub(super) fn fabric_cidrs(values: &[String]) -> Result<Vec<FabricCidr>, SetupError> {
+    values
+        .iter()
+        .map(|value| value.parse().map_err(|()| SetupError::PrivilegedInput))
+        .collect()
 }
 
 pub(super) fn ipv4(address: std::net::IpAddr) -> Result<Ipv4Addr, SetupError> {

@@ -44,7 +44,8 @@ The installer verifies the controller CA before trusting its bootstrap data and
 manages the Spark's hostname mapping automatically. On each fresh Spark it
 detects that node's management and fabric addresses plus its peer's fabric
 address (asking only when detection is ambiguous), then writes the agent and
-firewall configuration itself. The NAS
+firewall configuration itself. The firewall admits the whole fabric subnet, so
+it must contain only Sparks ([Fabric subnet and topologies](fabric.md#fabric-subnet-and-topologies)). The NAS
 address comes from the generated command. Tailscale remains on the NAS gateway;
 it is not required on the Sparks.
 

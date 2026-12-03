@@ -633,19 +633,23 @@ fn each_request_rule_refusal_names_its_own_evidence_code() {
 #[test]
 fn a_lost_helper_exchange_is_observed_again_but_a_refused_plan_ends_the_start() {
     use crate::host_runtime::{HelperProtocolCause, HostRuntimeError};
-    let refused = HostRuntimeError::HelperRejected {
-        code: HelperErrorCode::RuntimePlanRefused,
-        diagnostic: None,
-        process_logs: None,
-    };
-    let ExecutionResult::Failed(failure) = runtime_failure("start failed", &refused) else {
-        panic!("the helper refuses this plan every time: the start ends");
-    };
-    assert_eq!(failure.failure_kind, None);
-    assert_eq!(
-        failure.helper_error_code,
-        Some(HelperErrorCode::RuntimePlanRefused)
-    );
+    // A refused plan, and a master outside the node's fabric subnet, are
+    // refused every time: the start ends with the code as its evidence.
+    for code in [
+        HelperErrorCode::RuntimePlanRefused,
+        HelperErrorCode::RuntimeFabricFirewallRejected,
+    ] {
+        let refused = HostRuntimeError::HelperRejected {
+            code,
+            diagnostic: None,
+            process_logs: None,
+        };
+        let ExecutionResult::Failed(failure) = runtime_failure("start failed", &refused) else {
+            panic!("the helper refuses this plan every time: the start ends");
+        };
+        assert_eq!(failure.failure_kind, None);
+        assert_eq!(failure.helper_error_code, Some(code));
+    }
     // The fence of an older Start and a lost reply still clear by themselves.
     for temporary in [
         HostRuntimeError::HelperRejected {
@@ -1690,4 +1694,25 @@ fn every_guard_trigger_at_worst_case_values_keeps_every_fact_on_every_path() {
         let value = crate::failure_evidence::from_failure(&AgentOperation::RecipeStart, &failure);
         assert_eq!(kept(&value.preflight), written, "{summary}");
     }
+}
+
+#[test]
+fn the_helpers_fabric_firewall_refusal_ends_the_start_across_the_boundary() {
+    // Wrong implementation: the helper's frame for this refusal is read as a
+    // malformed rejection (a diagnostic only an inspected exit may carry), a
+    // temporary answer, so the Start is re-issued until its deadline. The
+    // helper writes this exact vector (vonk-agent-helper main_tests.rs).
+    let response: vonk_agent_protocol::generated::HostHelperResponse =
+        vonk_agent_protocol::parse_strict(include_bytes!(
+            "../../../../../../agent_protocol/src/vonk_agent_protocol/vectors/helper-fabric-firewall-rejection-v1.json"
+        ))
+        .unwrap();
+    let error = crate::host_runtime::runtime_rejection(&response, HostRuntimeAction::Start);
+    let ExecutionResult::Failed(failure) = runtime_failure("start failed", &error) else {
+        panic!("a master outside the fabric subnet ends the start");
+    };
+    assert_eq!(
+        failure.helper_error_code,
+        Some(HelperErrorCode::RuntimeFabricFirewallRejected)
+    );
 }

@@ -66,7 +66,10 @@ permissions=$(stat -c %A -- "$config")
 nas_management_ip=
 node_management_ip=
 node_fabric_ip=
+# The old single-peer key: accepted and ignored. The firewall admits the
+# Sparks-only fabric subnet(s) instead (docs/runbooks/fabric.md).
 peer_fabric_ip=
+fabric_cidrs=
 endpoint_ports=
 host_endpoint_ports=
 rendezvous_port=
@@ -74,6 +77,7 @@ seen_nas=0
 seen_management=0
 seen_fabric=0
 seen_peer=0
+seen_cidrs=0
 seen_endpoints=0
 seen_host_endpoints=0
 seen_rendezvous=0
@@ -93,6 +97,9 @@ while IFS= read -r line || [ -n "$line" ]; do
         VONK_PEER_FABRIC_IP=*)
             [ "$seen_peer" -eq 0 ] || fail "duplicate VONK_PEER_FABRIC_IP"
             peer_fabric_ip=${line#*=}; seen_peer=1 ;;
+        VONK_FABRIC_CIDRS=*)
+            [ "$seen_cidrs" -eq 0 ] || fail "duplicate VONK_FABRIC_CIDRS"
+            fabric_cidrs=${line#*=}; seen_cidrs=1 ;;
         VONK_ENDPOINT_HOST_PORTS=*)
             [ "$seen_endpoints" -eq 0 ] || fail "duplicate VONK_ENDPOINT_HOST_PORTS"
             endpoint_ports=${line#*=}; seen_endpoints=1 ;;
@@ -123,15 +130,78 @@ valid_ipv4() {
     done
 }
 
-for value in "$nas_management_ip" "$node_management_ip" "$node_fabric_ip" "$peer_fabric_ip"; do
+for value in "$nas_management_ip" "$node_management_ip" "$node_fabric_ip"; do
     valid_ipv4 "$value" || fail "site configuration contains an invalid IPv4 address"
 done
 [ "$nas_management_ip" != "$node_management_ip" ] || fail "NAS and node management addresses must differ"
 [ "$nas_management_ip" != "$node_fabric_ip" ] || fail "NAS and node fabric addresses must differ"
-[ "$nas_management_ip" != "$peer_fabric_ip" ] || fail "NAS and peer fabric addresses must differ"
-[ "$node_fabric_ip" != "$peer_fabric_ip" ] || fail "fabric addresses must differ"
 [ "$node_management_ip" != "$node_fabric_ip" ] || fail "management and fabric addresses must differ"
-[ "$node_management_ip" != "$peer_fabric_ip" ] || fail "management and peer fabric addresses must differ"
+
+# An IPv4 address (already valid) as an integer; the shell's arithmetic is at
+# least 64 bits wide, so no value here overflows.
+ipv4_number() {
+    old_ifs=$IFS
+    IFS=.
+    # shellcheck disable=SC2086 # Deliberate field split under dot-only IFS.
+    set -- $1
+    IFS=$old_ifs
+    echo $(($1 * 16777216 + $2 * 65536 + $3 * 256 + $4))
+}
+
+ipv4_text() {
+    echo "$(($1 / 16777216 % 256)).$(($1 / 65536 % 256)).$(($1 / 256 % 256)).$(($1 % 256))"
+}
+
+prefix_mask() {
+    echo $((4294967295 - (4294967295 >> $1)))
+}
+
+# Whether address $1 lies inside network $2/$3 (all already valid).
+inside() {
+    [ $(($(ipv4_number "$1") & $(prefix_mask "$3"))) -eq "$(ipv4_number "$2")" ]
+}
+
+# Whether address $1 lies inside any CIDR of the space-separated list $2.
+inside_any() {
+    for cidr in $2; do
+        inside "$1" "${cidr%/*}" "${cidr#*/}" && return 0
+    done
+    return 1
+}
+
+add_word() {
+    case " $1 " in *" $2 "*) echo "$1" ;; *) echo "${1:+$1 }$2" ;; esac
+}
+
+# VONK_FABRIC_CIDRS: the Sparks-only fabric subnet(s) for a topology whose
+# node address is not on its links' own subnet (a ring's routed /32). Each entry
+# is an IPv4 network with a prefix of 8 to 32, in any order; host bits are
+# masked off and repeats collapse. The same rules as the setup program
+# (vonk-spark-setup FabricCidr) and SparkFirewallConfig.
+configured_cidrs=
+if [ "$seen_cidrs" -eq 1 ]; then
+    old_ifs=$IFS
+    IFS=,
+    # shellcheck disable=SC2086 # Deliberate field split under comma-only IFS.
+    set -- $fabric_cidrs
+    IFS=$old_ifs
+    [ "$#" -ge 1 ] || fail "fabric CIDRs are empty"
+    for cidr in "$@"; do
+        case "$cidr" in */*) ;; *) fail "fabric CIDR is invalid" ;; esac
+        network=${cidr%/*}
+        prefix=${cidr#*/}
+        valid_ipv4 "$network" || fail "fabric CIDR is invalid"
+        case "$prefix" in 8|9|[12][0-9]|3[0-2]) ;; *) fail "fabric CIDR prefix must be 8 to 32" ;; esac
+        network=$(ipv4_text $(($(ipv4_number "$network") & $(prefix_mask "$prefix"))))
+        configured_cidrs=" $(add_word "${configured_cidrs# }" "$network/$prefix")"
+    done
+    inside_any "$node_fabric_ip" "$configured_cidrs" \
+        || fail "fabric CIDRs do not contain the node fabric address"
+    ! inside_any "$nas_management_ip" "$configured_cidrs" \
+        || fail "fabric CIDRs contain the NAS management address"
+    ! inside_any "$node_management_ip" "$configured_cidrs" \
+        || fail "fabric CIDRs contain the node management address"
+fi
 
 valid_port() {
     case "$1" in ''|*[!0-9]*|0*) return 1 ;; esac
@@ -192,13 +262,12 @@ if [ "$action" = check-fabric-run ]; then
         || fail "runtime fabric address $requested_local is not authorized (node fabric address: $node_fabric_ip)"
     [ "$requested_rendezvous" = "$rendezvous_port" ] \
         || fail "runtime rendezvous port $requested_rendezvous is not authorized (authorized rendezvous port: $rendezvous_port)"
+    valid_ipv4 "$requested_master" || fail "runtime master $requested_master is invalid"
     if [ "$requested_master" = "$node_fabric_ip" ]; then
         # The owner of a service publishes an endpoint port. The owner of a
         # multi-rank job passes 0 (never a port): its inputs and outputs are files.
         [ "$requested_host_port" != none ] || fail "rendezvous owner endpoint is missing"
     else
-        [ "$requested_master" = "$peer_fabric_ip" ] \
-            || fail "runtime master $requested_master is not the authorized fabric peer (peer fabric address: $peer_fabric_ip)"
         [ "$requested_host_port" = none ] \
             || fail "worker cannot publish host endpoint port $requested_host_port"
     fi
@@ -245,10 +314,94 @@ local_interface() {
     printf '%s\n' "$interface"
 }
 
+# One line per local IPv4 address: interface, address, and the on-link network
+# base and prefix (a point-to-point address takes its peer's prefix).
+local_addresses() {
+    "$ip_bin" -4 -o address show | awk '
+        {
+            for (field = 3; field <= NF && $field != "inet"; field++) {}
+            if (field > NF) next
+            address = $(field + 1)
+            base = address
+            prefix = 32
+            if (index(address, "/")) {
+                split(address, part, "/")
+                address = part[1]
+                base = part[1]
+                prefix = part[2]
+            } else if ($(field + 2) == "peer") {
+                split($(field + 3), part, "/")
+                base = part[1]
+                if (part[2] != "") prefix = part[2]
+            }
+            print $2, address, base, prefix
+        }'
+}
+
+# The effective fabric, derived from the kernel on every run so an address or
+# interface change is seen by the next check:
+# - VONK_FABRIC_CIDRS set: those networks, every local address inside them and
+#   the interfaces carrying those addresses;
+# - unset (pairs and switches): the on-link network of the node fabric
+#   address, that address and its interface.
+derive_fabric() {
+    listing=$(local_addresses)
+    effective_cidrs=$configured_cidrs
+    fabric_addresses=
+    fabric_interfaces=
+    fabric_interface=
+    node_seen=0
+    while read -r interface address base prefix; do
+        [ -n "$address" ] || continue
+        if [ "$address" = "$node_fabric_ip" ]; then
+            node_seen=$((node_seen + 1))
+            fabric_interface=$interface
+            if [ "$seen_cidrs" -eq 0 ]; then
+                case "$prefix" in [0-9]|[12][0-9]|3[0-2]) ;; *) fail "node fabric prefix is invalid" ;; esac
+                valid_ipv4 "$base" || fail "node fabric network is invalid"
+                network=$(ipv4_text $(($(ipv4_number "$base") & $(prefix_mask "$prefix"))))
+                effective_cidrs=" $network/$prefix"
+            fi
+        fi
+        if [ "$seen_cidrs" -eq 1 ] && valid_ipv4 "$address" \
+            && inside_any "$address" "$configured_cidrs"; then
+            fabric_addresses=$(add_word "$fabric_addresses" "$address")
+            fabric_interfaces=$(add_word "$fabric_interfaces" "$interface")
+        fi
+    done <<EOF
+$listing
+EOF
+    [ "$node_seen" -ne 0 ] || fail "node address is not assigned locally: $node_fabric_ip"
+    [ "$node_seen" -eq 1 ] || fail "node address is assigned more than once: $node_fabric_ip"
+    if [ "$seen_cidrs" -eq 0 ]; then
+        fabric_addresses=$node_fabric_ip
+        fabric_interfaces=$fabric_interface
+    fi
+    for interface in $fabric_interfaces; do
+        [ "$interface" != "$management_interface" ] \
+            || fail "management and fabric addresses must use different interfaces"
+    done
+    fabric_state="$fabric_interfaces|$fabric_addresses|$effective_cidrs"
+}
+
 management_interface=$(local_interface "$node_management_ip")
-fabric_interface=$(local_interface "$node_fabric_ip")
-[ "$management_interface" != "$fabric_interface" ] \
-    || fail "management and fabric addresses must use different interfaces"
+derive_fabric
+
+if [ "$action" = check-fabric-run ] && [ "$requested_master" != "$node_fabric_ip" ]; then
+    # A master outside the fabric subnet(s) can never rendezvous over the
+    # fabric: a positive refusal (exit 3), so the helper fails the start
+    # instead of launching into a rendezvous that never completes.
+    inside_any "$requested_master" "$effective_cidrs" \
+        || refuse "runtime master $requested_master is outside the fabric subnet(s)$effective_cidrs"
+    case " $fabric_addresses " in
+        *" $requested_master "*) fail "runtime master $requested_master is a local fabric address" ;;
+    esac
+fi
+
+if [ "$action" = apply ] && [ "$seen_peer" -eq 1 ] && valid_ipv4 "$peer_fabric_ip" \
+    && ! inside_any "$peer_fabric_ip" "$effective_cidrs"; then
+    echo "vonk-forge-docker-firewall: fabric peer $peer_fabric_ip from the old configuration lies outside the fabric subnet(s)$effective_cidrs; add VONK_FABRIC_CIDRS" >&2
+fi
 exec 9>/run/lock/vonk-forge-docker-firewall.lock
 /usr/bin/flock -x 9
 
@@ -263,8 +416,10 @@ require_rule() {
 verify_rules() {
     [ "$(local_interface "$node_management_ip")" = "$management_interface" ] \
         || fail "node management interface changed during policy application"
-    [ "$(local_interface "$node_fabric_ip")" = "$fabric_interface" ] \
-        || fail "node fabric interface changed during policy application"
+    applied_state=$fabric_state
+    derive_fabric
+    [ "$fabric_state" = "$applied_state" ] \
+        || fail "node fabric interfaces or addresses changed during policy application"
     ipt -n -L DOCKER-USER >/dev/null 2>&1 || fail "Docker DOCKER-USER chain is unavailable"
     ipt -n -L "$chain" >/dev/null 2>&1 || fail "managed firewall chain is unavailable"
     first_jump=$(ipt -S DOCKER-USER | sed -n '/^-A DOCKER-USER /{p;q;}')
@@ -280,17 +435,32 @@ verify_rules() {
             --ctorigdst "$node_management_ip" --ctorigdstport "$port" -j RETURN
         require_rule -p tcp -m conntrack --ctorigdst "$node_management_ip" \
             --ctorigdstport "$port" -j DROP
-        require_rule -p tcp -m conntrack --ctorigdst "$node_fabric_ip" \
-            --ctorigdstport "$port" -j DROP
+        for address in $fabric_addresses; do
+            require_rule -p tcp -m conntrack --ctorigdst "$address" \
+                --ctorigdstport "$port" -j DROP
+        done
     done
-    require_rule -i "$fabric_interface" -p tcp -s "$peer_fabric_ip" -m conntrack \
-        --ctorigdst "$node_fabric_ip" --ctorigdstport "$rendezvous_port" -j RETURN
-    require_rule -p tcp -m conntrack --ctorigdst "$node_fabric_ip" \
-        --ctorigdstport "$rendezvous_port" -j DROP
+    ports=$#
+    fabric_rules=0
+    for interface in $fabric_interfaces; do
+        for cidr in $effective_cidrs; do
+            for address in $fabric_addresses; do
+                require_rule -i "$interface" -p tcp -s "$cidr" -m conntrack \
+                    --ctorigdst "$address" --ctorigdstport "$rendezvous_port" -j RETURN
+                fabric_rules=$((fabric_rules + 1))
+            done
+        done
+    done
+    addresses=0
+    for address in $fabric_addresses; do
+        require_rule -p tcp -m conntrack --ctorigdst "$address" \
+            --ctorigdstport "$rendezvous_port" -j DROP
+        require_rule -p tcp -m conntrack --ctorigdst "$address" -j DROP
+        addresses=$((addresses + 1))
+    done
     require_rule -p tcp -m conntrack --ctorigdst "$node_management_ip" -j DROP
-    require_rule -p tcp -m conntrack --ctorigdst "$node_fabric_ip" -j DROP
     require_rule -m comment --comment "$marker" -j RETURN
-    expected=$((6 + 3 * $#))
+    expected=$((3 + ports * (2 + addresses) + fabric_rules + 2 * addresses))
     actual=$(ipt -S "$chain" | awk -v chain="$chain" '$1 == "-A" && $2 == chain { count++ } END { print count+0 }')
     [ "$actual" -eq "$expected" ] || fail "managed firewall chain contains unexpected rules"
 }
@@ -303,31 +473,45 @@ verify_host_rules() {
     [ "$first_jump" = "-A INPUT -j $host_chain" ] \
         || fail "managed host firewall jump is not first"
     require_host_rule -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
-    require_host_rule -i lo -s "$node_fabric_ip" -d "$node_fabric_ip" \
-        -p tcp -j RETURN
-    require_host_rule -i lo -s "$node_fabric_ip" -d "$node_fabric_ip" \
-        -p udp -j RETURN
-    require_host_rule -i "$fabric_interface" -s "$peer_fabric_ip" \
-        -d "$node_fabric_ip" -p tcp -j RETURN
-    require_host_rule -i "$fabric_interface" -s "$peer_fabric_ip" \
-        -d "$node_fabric_ip" -p udp -j RETURN
-    peer_tcp_position=$(ipt -S "$host_chain" | awk \
+    addresses=0
+    for address in $fabric_addresses; do
+        require_host_rule -i lo -s "$address" -d "$address" -p tcp -j RETURN
+        require_host_rule -i lo -s "$address" -d "$address" -p udp -j RETURN
+        require_host_rule -d "$address" -p tcp -j DROP
+        require_host_rule -d "$address" -p udp -j DROP
+        addresses=$((addresses + 1))
+    done
+    fabric_rules=0
+    for interface in $fabric_interfaces; do
+        for cidr in $effective_cidrs; do
+            for address in $fabric_addresses; do
+                require_host_rule -i "$interface" -s "$cidr" -d "$address" -p tcp -j RETURN
+                require_host_rule -i "$interface" -s "$cidr" -d "$address" -p udp -j RETURN
+                fabric_rules=$((fabric_rules + 1))
+            done
+        done
+    done
+    # The last fabric TCP RETURN; every host endpoint DROP must come after it.
+    # A source is printed as its network: a /32 with its length.
+    fabric_tcp_position=$(ipt -S "$host_chain" | awk \
         -v chain="$host_chain" \
-        -v interface="$fabric_interface" \
-        -v source="$peer_fabric_ip/32" \
-        -v destination="$node_fabric_ip/32" '
+        -v interfaces=" $fabric_interfaces " \
+        -v sources="$effective_cidrs " \
+        -v destinations=" $fabric_addresses " '
         $1 == "-A" && $2 == chain {
             input = source_rule = destination_rule = protocol = verdict = 0
             for (field = 3; field <= NF; field++) {
-                if ($field == "-i" && $(field + 1) == interface) input = 1
-                if ($field == "-s" && $(field + 1) == source) source_rule = 1
-                if ($field == "-d" && $(field + 1) == destination) destination_rule = 1
-                if ($field == "-p" && $(field + 1) == "tcp") protocol = 1
-                if ($field == "-j" && $(field + 1) == "RETURN") verdict = 1
+                value = $(field + 1)
+                if ($field == "-i" && index(interfaces, " " value " ")) input = 1
+                if ($field == "-s" && index(sources, " " value " ")) source_rule = 1
+                if ($field == "-d" && sub(/\/32$/, "", value) && index(destinations, " " value " ")) destination_rule = 1
+                if ($field == "-p" && value == "tcp") protocol = 1
+                if ($field == "-j" && value == "RETURN") verdict = 1
             }
-            if (input && source_rule && destination_rule && protocol && verdict) print NR
-        }')
-    [ -n "$peer_tcp_position" ] || fail "peer fabric TCP rule is unavailable"
+            if (input && source_rule && destination_rule && protocol && verdict) last = NR
+        }
+        END { if (last) print last }')
+    [ -n "$fabric_tcp_position" ] || fail "fabric TCP rule is unavailable"
     host_count=0
     if [ -n "$host_endpoint_ports" ]; then
         old_ifs=$IFS
@@ -353,15 +537,13 @@ verify_host_rules() {
                 }')
             [ -n "$endpoint_drop_position" ] \
                 || fail "host endpoint drop rule is unavailable"
-            [ "$peer_tcp_position" -lt "$endpoint_drop_position" ] \
-                || fail "host endpoint drop shadows peer fabric traffic"
+            [ "$fabric_tcp_position" -lt "$endpoint_drop_position" ] \
+                || fail "host endpoint drop shadows fabric traffic"
             host_count=$((host_count + 1))
         done
     fi
-    require_host_rule -d "$node_fabric_ip" -p tcp -j DROP
-    require_host_rule -d "$node_fabric_ip" -p udp -j DROP
     require_host_rule -m comment --comment "$marker" -j RETURN
-    expected=$((8 + 3 * host_count))
+    expected=$((2 + 4 * addresses + 2 * fabric_rules + 3 * host_count))
     actual=$(ipt -S "$host_chain" | awk -v chain="$host_chain" \
         '$1 == "-A" && $2 == chain { count++ } END { print count+0 }')
     [ "$actual" -eq "$expected" ] \
@@ -466,15 +648,29 @@ for port in "$@"; do
         --ctorigdst "$node_management_ip" --ctorigdstport "$port" -j RETURN
     ipt -A "$chain" -p tcp -m conntrack --ctorigdst "$node_management_ip" \
         --ctorigdstport "$port" -j DROP
-    ipt -A "$chain" -p tcp -m conntrack --ctorigdst "$node_fabric_ip" \
-        --ctorigdstport "$port" -j DROP
+    for address in $fabric_addresses; do
+        ipt -A "$chain" -p tcp -m conntrack --ctorigdst "$address" \
+            --ctorigdstport "$port" -j DROP
+    done
 done
-ipt -A "$chain" -i "$fabric_interface" -p tcp -s "$peer_fabric_ip" -m conntrack \
-    --ctorigdst "$node_fabric_ip" --ctorigdstport "$rendezvous_port" -j RETURN
-ipt -A "$chain" -p tcp -m conntrack --ctorigdst "$node_fabric_ip" \
-    --ctorigdstport "$rendezvous_port" -j DROP
+# Any source in the Sparks-only fabric subnet(s), on a fabric interface, may
+# reach the rendezvous port of a fabric address.
+for interface in $fabric_interfaces; do
+    for cidr in $effective_cidrs; do
+        for address in $fabric_addresses; do
+            ipt -A "$chain" -i "$interface" -p tcp -s "$cidr" -m conntrack \
+                --ctorigdst "$address" --ctorigdstport "$rendezvous_port" -j RETURN
+        done
+    done
+done
+for address in $fabric_addresses; do
+    ipt -A "$chain" -p tcp -m conntrack --ctorigdst "$address" \
+        --ctorigdstport "$rendezvous_port" -j DROP
+done
 ipt -A "$chain" -p tcp -m conntrack --ctorigdst "$node_management_ip" -j DROP
-ipt -A "$chain" -p tcp -m conntrack --ctorigdst "$node_fabric_ip" -j DROP
+for address in $fabric_addresses; do
+    ipt -A "$chain" -p tcp -m conntrack --ctorigdst "$address" -j DROP
+done
 ipt -A "$chain" -m comment --comment "$marker" -j RETURN
 
 ipt -n -L INPUT >/dev/null 2>&1 || fail "host INPUT chain is unavailable"
@@ -483,14 +679,18 @@ ipt -F "$host_chain"
 while ipt -D INPUT -j "$host_chain" >/dev/null 2>&1; do :; done
 ipt -I INPUT 1 -j "$host_chain"
 ipt -A "$host_chain" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
-ipt -A "$host_chain" -i lo -s "$node_fabric_ip" -d "$node_fabric_ip" \
-    -p tcp -j RETURN
-ipt -A "$host_chain" -i lo -s "$node_fabric_ip" -d "$node_fabric_ip" \
-    -p udp -j RETURN
-ipt -A "$host_chain" -i "$fabric_interface" -s "$peer_fabric_ip" \
-    -d "$node_fabric_ip" -p tcp -j RETURN
-ipt -A "$host_chain" -i "$fabric_interface" -s "$peer_fabric_ip" \
-    -d "$node_fabric_ip" -p udp -j RETURN
+for address in $fabric_addresses; do
+    ipt -A "$host_chain" -i lo -s "$address" -d "$address" -p tcp -j RETURN
+    ipt -A "$host_chain" -i lo -s "$address" -d "$address" -p udp -j RETURN
+done
+for interface in $fabric_interfaces; do
+    for cidr in $effective_cidrs; do
+        for address in $fabric_addresses; do
+            ipt -A "$host_chain" -i "$interface" -s "$cidr" -d "$address" -p tcp -j RETURN
+            ipt -A "$host_chain" -i "$interface" -s "$cidr" -d "$address" -p udp -j RETURN
+        done
+    done
+done
 if [ -n "$host_endpoint_ports" ]; then
     old_ifs=$IFS
     IFS=,
@@ -504,8 +704,10 @@ if [ -n "$host_endpoint_ports" ]; then
         ipt -A "$host_chain" -p tcp --dport "$port" -j DROP
     done
 fi
-ipt -A "$host_chain" -d "$node_fabric_ip" -p tcp -j DROP
-ipt -A "$host_chain" -d "$node_fabric_ip" -p udp -j DROP
+for address in $fabric_addresses; do
+    ipt -A "$host_chain" -d "$address" -p tcp -j DROP
+    ipt -A "$host_chain" -d "$address" -p udp -j DROP
+done
 ipt -A "$host_chain" -m comment --comment "$marker" -j RETURN
 verify_rules
 verify_host_rules

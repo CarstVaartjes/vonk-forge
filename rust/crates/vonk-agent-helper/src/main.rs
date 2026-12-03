@@ -138,6 +138,7 @@ impl HelperRejection {
             | OperationError::RuntimeProcessExited { .. }
             | OperationError::RuntimeRunMissing
             | OperationError::RuntimeFabricUnavailable
+            | OperationError::RuntimeFabricFirewallRejected { .. }
             | OperationError::StopUncertain
             | OperationError::InstallationReconciliationBusy
             | OperationError::InstallationReconciliationStorageUnavailable
@@ -204,6 +205,9 @@ impl HelperRejection {
             | OperationError::RuntimeImageReceiptFailed
             | OperationError::RuntimeRunMissing
             | OperationError::RuntimeFabricUnavailable
+            // The agent admits a diagnostic only on an inspected exit; the
+            // firewall's reason stays in the helper journal (fabric.rs).
+            | OperationError::RuntimeFabricFirewallRejected { .. }
             | OperationError::StopUncertain
             | OperationError::InstallationReconciliationBusy
             | OperationError::InstallationReconciliationStorageUnavailable
@@ -233,6 +237,7 @@ impl HelperRejection {
             | OperationError::RuntimeProcessExited { .. }
             | OperationError::RuntimeRunMissing
             | OperationError::RuntimeFabricUnavailable
+            | OperationError::RuntimeFabricFirewallRejected { .. }
             | OperationError::StopUncertain
             | OperationError::InstallationReconciliationBusy
             | OperationError::InstallationReconciliationStorageUnavailable
@@ -280,6 +285,9 @@ impl HelperRejection {
             OperationError::RuntimeRunMissing => (HelperErrorCode::RuntimeRunMissing, None),
             OperationError::RuntimeFabricUnavailable => {
                 (HelperErrorCode::RuntimeFabricUnavailable, None)
+            }
+            OperationError::RuntimeFabricFirewallRejected { .. } => {
+                (HelperErrorCode::RuntimeFabricFirewallRejected, None)
             }
             OperationError::InstallationReconciliationBusy => {
                 (HelperErrorCode::InstallationReconciliationBusy, None)
@@ -599,6 +607,7 @@ fn handle(
                 | OperationError::RuntimeProcessExited { .. }
                 | OperationError::RuntimeRunMissing
                 | OperationError::RuntimeFabricUnavailable
+                | OperationError::RuntimeFabricFirewallRejected { .. }
                 | OperationError::StopUncertain
                 | OperationError::InstallationReconciliationBusy
                 | OperationError::InstallationReconciliationStorageUnavailable => {
