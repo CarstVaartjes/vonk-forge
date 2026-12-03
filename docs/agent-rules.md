@@ -388,7 +388,9 @@ guarded by `tests/test_generated_contracts.py`).
 Published Model and Recipe structures are defined by the canonical Pydantic
 package in vonk-forge-recipes. The Controller reads the signed catalog index
 only through its `catalog_reader.read_catalog` and uses the contract's entry
-types; never parse index entries by hand or copy their types. Controller APIs and Controller/Spark messages
+types; never parse index entries by hand or copy their types.
+The index has no size cap of its own: it grows with every Model file row, and
+the release tar's `MAX_LIBRARY_BYTES` bound and the signed SHA256SUMS gate it. Controller APIs and Controller/Spark messages
 use their authoritative nested Pydantic models. Validate persisted contract
 JSON on reads and writes; malformed data must not become empty/default state.
 Generate OpenAPI and Python/TypeScript clients from the current API. Generate
