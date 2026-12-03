@@ -479,7 +479,7 @@ def test_fabric_link_facts_are_stored_typed_and_one_bad_report_drops_only_the_gr
         assert stored["enp1s0f1np1"]["ipv4"] == ["192.168.100.11/24"]
         assert stored["enp1s0f1np1"]["pci_port"] == "01:00.1"
         assert stored["enp1s0f0np0"]["ipv4"] == []
-        assert "ipv4" not in stored["enP7s7"]
+        assert stored["enP7s7"]["ipv4"] is None
 
     # An agent that reports an address on a wired port loses the NIC group, not
     # the capacity report (the evidence group is optional).
