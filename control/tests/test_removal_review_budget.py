@@ -527,7 +527,7 @@ def _world(tmp_path: Path, name: str, *, unrelated: Load | None) -> World:
     cache = ModelCacheService(
         sessions, tmp_path / f"nas-{name}", free_fraction=0, clock=lambda: now
     )
-    cache._fleet_lifecycle = lifecycle
+    cache._fleet_uninstaller.lifecycle = lifecycle
     return World(sessions, cache, lifecycle, engine, target, nodes, now)
 
 

@@ -71,7 +71,7 @@ from vonk_control.metrics.registry import (
     read_runnable_job_ages,
 )
 from vonk_control.model_cache.api import register_model_cache_operation_provider
-from vonk_control.model_cache.service import ModelCacheService
+from vonk_control.model_cache.service import FleetUninstaller, ModelCacheService
 from vonk_control.models.jobs import Job
 from vonk_control.observation.platform import PlatformObserver
 from vonk_control.operation_api.durable import durable_operation_services
@@ -344,6 +344,10 @@ def production_app(settings: Settings | None = None) -> FastAPI:
         clock=clock,
     )
 
+    # Filled below once the recipe lifecycle exists; the cache behind its guard
+    # reads it when a fleet removal uninstalls.
+    fleet_uninstaller = FleetUninstaller()
+
     def build_cache() -> ModelCacheService:
         return ModelCacheService(
             sessions,
@@ -354,6 +358,7 @@ def production_app(settings: Settings | None = None) -> FastAPI:
             clock=clock,
             huggingface_token_path=settings.huggingface_token_path,
             runtime_archive_available=runtime_image_storage.build_archive_available,
+            fleet_uninstaller=fleet_uninstaller,
         )
 
     model_cache = capabilities.guard(
@@ -444,7 +449,7 @@ def production_app(settings: Settings | None = None) -> FastAPI:
         mappings=ClusterMappingService(sessions),
         distributed_start_timeout_seconds=DISTRIBUTED_START_TIMEOUT_SECONDS,
     )
-    model_cache._fleet_lifecycle = recipe_operations
+    fleet_uninstaller.lifecycle = recipe_operations
     run_switch_operations = RunSwitchOperationService(
         sessions,
         memory_floor_bytes=PLATFORM_MEMORY_FLOOR_BYTES,

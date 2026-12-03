@@ -43,6 +43,7 @@ DECIDED_BY: frozenset[str] = frozenset(
         "Disposition",
         "EndpointState",
         "EnrollmentGrantState",
+        "FleetRemovalDisposition",
         "JobContractState",
         "LifecycleState",
         "ProfileLoadAction",

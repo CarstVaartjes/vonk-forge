@@ -18,6 +18,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
     LifecycleState,
 )
+from vonk_agent_protocol.reason_codes.admission import UninstallPlanCode
 from vonk_agent_protocol.reason_codes.evidence import ArtifactLifecycleCode
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
 from vonk_agent_protocol.state_machines import InstallationState
@@ -50,7 +51,7 @@ from vonk_control.lifecycle.evidence import (
     read_or_rebuild,
     retire_as_unknown,
 )
-from vonk_control.machine_states import RUN_LIVE
+from vonk_control.machine_states import ENDED_UNPROVEN, RUN_LIVE
 from vonk_control.model_cache.contract import CacheManifest, CacheOperationKind
 from vonk_control.model_cache.errors import ModelCacheConflictInvalid
 from vonk_control.model_cache.fleet_removal_contract import (
@@ -97,6 +98,11 @@ from vonk_control.recipe_operations.errors import RecipeRequestInvalid
 from vonk_control.recipe_operations.execution_contract import (
     parse_stored_installation_plan,
 )
+from vonk_control.recipe_operations.failed_run_stops import (
+    FailedRunStopRefused,
+    stop_failed_runs,
+)
+from vonk_control.recipe_operations.impact_plans import UninstallPlan
 from vonk_control.strict_json import read_stored_model
 from vonk_control.unused_storage_collection.evidence import _Evidence
 from vonk_control.unused_storage_collection.references import (
@@ -334,6 +340,25 @@ def _installation_recipes(
     )
 
 
+_KEPT = "A saved or loaded profile, live operation or pin names this model."
+
+
+def _stops_first(plan: UninstallPlan) -> bool:
+    """Only failed or lost runs block this uninstall.
+
+    Nothing wants such a run, so the installation is idle: fleet removal
+    queues each run's exact Stop first (only its Spark proves the process
+    gone) and uninstalls once the runs are recorded stopped.
+    """
+
+    return (
+        bool(plan.active_runs)
+        and not plan.active_runs_truncated
+        and all(item.code == UninstallPlanCode.ACTIVE_RUN for item in plan.blockers)
+        and all(run.state in ENDED_UNPROVEN for run in plan.active_runs)
+    )
+
+
 class FleetRemovalMixin:
     def _fleet_effects(
         self, session: Session, digest: str, *, shared_objects: set[str] | None = None
@@ -365,14 +390,12 @@ class FleetRemovalMixin:
             session, contents, sets, [row.id for row in using], evidence
         )
         protected = reference is not None
-        keep_detail = reference or (
-            "A saved or loaded profile, live operation or pin names this model."
-        )
+        keep_detail = reference or _KEPT
         if not readable or issues:
             protected = True
             keep_detail = "Model content references are unavailable; review will recheck owner evidence."
         installations: dict[str, list[FleetRemovalInstallation]] = {}
-        lifecycle = cache._fleet_lifecycle
+        lifecycle = cache._fleet_uninstaller.lifecycle
         for installation in using:
             plan = read_or_rebuild(
                 kind=RecipeInstallation.__tablename__,
@@ -414,10 +437,13 @@ class FleetRemovalMixin:
                 uninstall = None
             if uninstall is None:
                 detail = "Installation removal owner unavailable."
-            elif not uninstall.allowed:
+            elif not uninstall.allowed and not _stops_first(uninstall):
                 detail = "; ".join(item.detail for item in uninstall.blockers)
             if detail is not None:
                 protected = True
+                if keep_detail == _KEPT:
+                    # The model is kept for this installation: say why.
+                    keep_detail = f"Installation {installation.id}: {detail}."
             effect = FleetRemovalInstallation(
                 installation_id=installation.id,
                 plan_digest=None if uninstall is None else uninstall.plan_digest,
@@ -558,12 +584,11 @@ class FleetRemovalMixin:
     ) -> tuple[CacheRemovalReview, ModelCacheRemovalScope]:
         """The sealed review and the scope it read."""
         cache = cast("ModelCacheService", self)
-        review, scope = cache._review_model_removal(selector)
         shared: set[str] = set()
-        with cache._session() as session:
-            effects = cache._fleet_effects(
-                session, review.target_identity, shared_objects=shared
-            )
+        review, scope, effects = cache._review_model_removal(
+            selector, fleet_shared=shared
+        )
+        assert effects is not None
         assets = [
             asset.model_copy(
                 update={
@@ -796,7 +821,7 @@ class FleetRemovalMixin:
                     cause=Disposition.FAIL,
                 )
                 return False
-        lifecycle = cache._fleet_lifecycle
+        lifecycle = cache._fleet_uninstaller.lifecycle
         pending: str | None = None
         seen: set[str] = set()
         # Uninstalls of the same model share content references. Observe one
@@ -847,6 +872,27 @@ class FleetRemovalMixin:
                             return False
                         pending = f"Waiting for uninstall {child.id}; its existing worker owns recovery."
                         continue
+
+                # An idle installation's failed or lost runs are stopped first:
+                # only their Spark proves the process gone. A Stop that ended
+                # without proof leaves the run lost, and the next pass sends a
+                # fresh one.
+                try:
+                    stopping = stop_failed_runs(
+                        cache._sessions, lifecycle, installation_id, actor=actor
+                    )
+                except FailedRunStopRefused as error:
+                    # Newer intent owns the Sparks: the removal ends with its
+                    # evidence instead of holding them for its deadline.
+                    cache._defer_model_removal(
+                        operation_id,
+                        detail=f"Installation {installation_id}: {error}.",
+                        cause=Disposition.FAIL,
+                    )
+                    return False
+                if stopping:
+                    pending = f"Stopping the failed runs of installation {installation_id}; uninstall follows once they are recorded stopped."
+                    continue
 
                 # Re-plan on conflict, once per worker pass: uninstall plans
                 # for itself. New references shrink the permitted effects;

@@ -10,18 +10,28 @@ from sqlalchemy import select
 from vonk_forge_contracts import ModelDefinition, document_sha256
 
 from vonk_agent_protocol.agent_operations import AgentOperation
+from vonk_agent_protocol.capability_reply import ControllerCapability
 from vonk_agent_protocol.inventory import ModelStoreObject
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
-from vonk_agent_protocol.state_machines import InstallationState, NodeIdentityState
+from vonk_agent_protocol.state_machines import (
+    InstallationState,
+    NodeIdentityState,
+    RunState,
+)
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.artifact_jobs.lifecycle import (
     ArtifactIdentity,
     require_reference_open,
 )
 from vonk_control.cache_removal_review import CacheAssetDisposition
+from vonk_control.capabilities import CapabilityRegistry
 from vonk_control.catalog.entities import CatalogEntityService
 from vonk_control.cluster_mappings import ClusterMappingService
+from vonk_control.distributed_recovery.common import (
+    _settle_unrecoverable,
+    release_inactive_run_claims_in_session,
+)
 from vonk_control.fleet_profile_contract.definitions import (
     FleetProfileAssignmentInput,
     FleetProfileInput,
@@ -32,6 +42,7 @@ from vonk_control.inventory.repository import (
     InventoryRepository,
     NodeInventoryReport,
 )
+from vonk_control.machine_states import ENDED_UNPROVEN
 from vonk_control.model_cache.contract import ModelCacheRemovalPayload
 from vonk_control.model_cache.errors import ModelCacheConflictInvalid
 from vonk_control.model_cache.fleet_removal_contract import (
@@ -39,11 +50,15 @@ from vonk_control.model_cache.fleet_removal_contract import (
     FleetRemovalDisposition,
 )
 from vonk_control.model_cache.persistence import _store_operation_payload
-from vonk_control.model_cache.service import ModelCacheService
+from vonk_control.model_cache.service import FleetUninstaller, ModelCacheService
 from vonk_control.model_primitives import Base
-from vonk_control.models.cache import ArtifactLifecycleGate, ModelCacheOperation
+from vonk_control.models.cache import (
+    ArtifactLifecycleGate,
+    ModelCacheOperation,
+    ModelCacheSet,
+)
 from vonk_control.models.catalog import CatalogDocumentRevision
-from vonk_control.models.execution import RecipeInstallation
+from vonk_control.models.execution import RecipeInstallation, RecipeRun, RunNode
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.operations.contract import AvailabilityOperationFailure
@@ -71,7 +86,7 @@ from .test_model_removal_reference_lifecycle import (
     _removal_service,
 )
 from .test_model_removal_worker_postgres import _prepare_removal_target
-from .unused_storage_collection_support import _profile
+from .unused_storage_collection_support import _agents_succeed, _profile
 
 
 def submit_model_download(cache: ModelCacheService, tmp_path: Path) -> None:
@@ -91,6 +106,7 @@ def inventory(
     objects: list[ModelStoreObject] | None,
     *,
     collected_before: timedelta = timedelta(0),
+    capabilities: tuple[str, ...] = (),
 ) -> None:
     InventoryRepository(sessions, clock=lambda: now).record(
         NodeInventoryReport.model_validate_json(
@@ -107,7 +123,7 @@ def inventory(
                     "gpu_count": 1,
                     "memory_pool": "shared",
                     "artifact_store_read_only": False,
-                    "capabilities": (),
+                    "capabilities": capabilities,
                     "model_objects": objects,
                     "schema_version": 1,
                     "nvidia_driver_version": "unknown",
@@ -399,7 +415,7 @@ def test_unused_installation_uninstalls_through_existing_job(
         fixture_sources=True,
         clock=lambda: now[0],
     )
-    cache._fleet_lifecycle = lifecycle
+    cache._fleet_uninstaller.lifecycle = lifecycle
     try:
         for node in nodes:
             inventory(sessions, node, now[0], [])
@@ -477,7 +493,7 @@ def test_removal_waits_for_an_uninstall_that_waits_and_finishes_once_it_ends(
         fixture_sources=True,
         clock=lambda: now[0],
     )
-    cache._fleet_lifecycle = lifecycle
+    cache._fleet_uninstaller.lifecycle = lifecycle
     try:
         inventory(sessions, nodes[0], now[0], [])
         review = cache.review_fleet_model_removal(selector)
@@ -522,6 +538,166 @@ def test_removal_waits_for_an_uninstall_that_waits_and_finishes_once_it_ends(
         cache.close()
 
 
+# What setup_services' Spark advertises, so a run can still start.
+_RUNNABLE = ("runtime.vonk.v1", "recipe.image.pull.v1", "recipe.operations.v1")
+
+
+@pytest.mark.parametrize("case", ["idle", "failed-run", "unproven-stop"])
+def test_idle_installation_goes_with_its_cached_model(
+    postgres_engine, tmp_path: Path, case: str
+) -> None:
+    """Catches ``model remove --unused`` keeping a cached model only because an
+    idle installation (a finished sweep try) still records its NAS set.
+
+    The cache is built behind its capability guard and bound as production
+    assembly binds it (a binding written on the proxy left production without
+    an uninstall owner). The review offers the removal and lists the uninstall;
+    applying it uninstalls first, then removes the NAS set. A sweep try whose
+    run ended failed is idle too: its exact Stop lands first, and a Stop that
+    ended without proof is followed by a fresh one (a replayed request id kept
+    the removal waiting for its deadline).
+    """
+    sessions, lifecycle, _, mapping_id, build_id, nodes = setup_services(
+        tmp_path, engine=postgres_engine
+    )
+    installed = installed_recipe(
+        lifecycle, mapping_id, build_id, nodes, request_id=str(uuid4())
+    )
+    now = [NOW + timedelta(seconds=1)]
+    uninstaller = FleetUninstaller()
+    cache = CapabilityRegistry(clock=lambda: now[0]).guard(
+        ControllerCapability.MODEL_CACHE,
+        ModelCacheService,
+        lambda: ModelCacheService(
+            sessions,
+            tmp_path / "nas",
+            free_fraction=0,
+            fixture_sources=True,
+            clock=lambda: now[0],
+            fleet_uninstaller=uninstaller,
+        ),
+    )
+    uninstaller.lifecycle = lifecycle
+    try:
+        with sessions() as session:
+            installation = session.get(RecipeInstallation, installed.owner_id)
+            assert installation is not None
+            digest = installation.model_content_sha256
+            assert digest is not None
+        source = tmp_path / "source"
+        source.mkdir()
+        cached = _download(
+            cache,
+            [_artifact(source, b"swept weights", model_content_sha256=digest)],
+            model_content_sha256=digest,
+            request_key=str(uuid4()),
+        )
+        assert cached.state == LifecycleState.SUCCEEDED, cached.last_error
+        with sessions.begin() as session:
+            set_digest = session.scalar(
+                select(ModelCacheSet.artifact_set_sha256).where(
+                    ModelCacheSet.model_content_sha256 == digest
+                )
+            )
+            assert set_digest is not None
+            # The installation records the NAS set it was installed from.
+            row = session.get(RecipeInstallation, installed.owner_id)
+            assert row is not None
+            row.model_artifact_set_sha256 = set_digest
+        run_id: str | None = None
+        if case in {"failed-run", "unproven-stop"}:
+            run_id = started_recipe(
+                sessions, lifecycle, installed.owner_id, nodes, request_id=str(uuid4())
+            ).owner_id
+            with sessions.begin() as session:
+                run = session.get(RecipeRun, run_id)
+                assert run is not None
+                ranks = session.scalars(
+                    select(RunNode).where(RunNode.run_id == run_id)
+                ).all()
+                for rank in ranks:
+                    rank.state = RunState.FAILED
+                _settle_unrecoverable(run, ranks, "fault: sweep try failed", now[0])
+                release_inactive_run_claims_in_session(session, now[0])
+        inventory(sessions, nodes[0], now[0], [], capabilities=_RUNNABLE)
+        review = cache.review_fleet_model_removal(digest)
+        assert review.fleet is not None
+        effect = review.fleet.targets[0].installations[0]
+        assert effect.installation_id == installed.owner_id
+        assert effect.disposition == FleetRemovalDisposition.REMOVE, effect.detail
+        assert review.fleet.nas_remove, review.fleet.nas_detail
+        assert not review.blockers, review.blockers
+        assert review.submittable
+        accepted = cache.remove_fleet_model_selector(
+            digest,
+            actor="admin",
+            request_key=str(uuid4()),
+            review_digest=review.review_digest,
+        )
+        if case in {"failed-run", "unproven-stop"}:
+            cache.advance_removals()
+            with sessions() as session:
+                stop = session.scalar(
+                    select(Job).where(Job.kind == AgentOperation.RECIPE_STOP)
+                )
+                assert stop is not None, cache.get_operation(accepted.id).last_error
+                stop_id = stop.id
+                assert (
+                    session.scalar(
+                        select(Job).where(Job.kind == AgentOperation.RECIPE_UNINSTALL)
+                    )
+                    is None
+                )
+            if case == "unproven-stop":
+                # The Spark cannot prove the process gone: the run stays ended
+                # but unproven, and the next pass sends a fresh Stop.
+                for node in lifecycle.get(stop_id).nodes:
+                    lifecycle.record_node_result(
+                        stop_id, node, succeeded=False, evidence={}
+                    )
+                assert run_id is not None
+                with sessions() as session:
+                    unproven = session.get(RecipeRun, run_id)
+                    assert unproven is not None
+                    assert unproven.state in ENDED_UNPROVEN, unproven.state
+                now[0] += timedelta(seconds=60)
+                cache.advance_removals()
+                with sessions() as session:
+                    stop_id = session.scalar(
+                        select(Job.id).where(
+                            Job.kind == AgentOperation.RECIPE_STOP, Job.id != stop_id
+                        )
+                    )
+                assert stop_id is not None, cache.get_operation(accepted.id).last_error
+            _agents_succeed(sessions, lifecycle, stop_id)
+            now[0] += timedelta(seconds=60)
+        cache.advance_removals()
+        with sessions() as session:
+            # The NAS set waits for the uninstall it depends on.
+            assert session.get(ModelCacheSet, set_digest) is not None
+            child = session.scalar(
+                select(Job).where(Job.kind == AgentOperation.RECIPE_UNINSTALL)
+            )
+            assert child is not None, cache.get_operation(accepted.id).last_error
+            child_id = child.id
+        for node in lifecycle.get(child_id).nodes:
+            lifecycle.record_node_result(child_id, node, succeeded=True, evidence={})
+        now[0] += timedelta(seconds=60)
+        inventory(sessions, nodes[0], now[0], [], capabilities=_RUNNABLE)
+        for _ in range(6):
+            cache.advance_removals()
+        result = cache.get_operation(accepted.id)
+        assert result.state == LifecycleState.SUCCEEDED, result.last_error
+        with sessions() as session:
+            gone = session.get(RecipeInstallation, installed.owner_id)
+            assert gone is not None
+            assert gone.state == InstallationState.UNINSTALLED
+            assert session.get(ModelCacheSet, set_digest) is None
+        submit_model_download(cache, tmp_path)
+    finally:
+        cache.close()
+
+
 @pytest.mark.parametrize("saved_profile", [True, False])
 def test_profile_or_running_workload_retains_model_and_installation(
     postgres_engine, tmp_path: Path, saved_profile: bool
@@ -555,7 +731,7 @@ def test_profile_or_running_workload_retains_model_and_installation(
         fixture_sources=True,
         clock=lambda: now,
     )
-    cache._fleet_lifecycle = lifecycle
+    cache._fleet_uninstaller.lifecycle = lifecycle
     try:
         inventory(sessions, nodes[0], now, [])
         review = cache.review_fleet_model_removal(digest)
@@ -684,7 +860,7 @@ def test_profile_added_after_review_replans_without_fencing_or_deleting(
         fixture_sources=True,
         clock=lambda: now,
     )
-    cache._fleet_lifecycle = lifecycle
+    cache._fleet_uninstaller.lifecycle = lifecycle
     try:
         inventory(sessions, nodes[0], now, [])
         old = cache.review_fleet_model_removal(digest)
@@ -1028,7 +1204,7 @@ def test_offline_spark_with_an_installation_of_the_model_blocks_removal(
         fixture_sources=True,
         clock=lambda: NOW + timedelta(seconds=1),
     )
-    cache._fleet_lifecycle = lifecycle
+    cache._fleet_uninstaller.lifecycle = lifecycle
     try:
         review = cache.review_fleet_model_removal(selector)
         assert review.fleet is not None

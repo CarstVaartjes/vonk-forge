@@ -744,7 +744,14 @@ def test_model_resume_access_rejects_other_request_receipt():
 
 
 def _fleet_review(
-    selector, *, removable, nas_bytes=100, digest="d", blocker=None, spark_bytes=None
+    selector,
+    *,
+    removable,
+    nas_bytes=100,
+    digest="d",
+    blocker=None,
+    spark_bytes=None,
+    installations=(),
 ):
 
     return _removal_review("model", selector, model_digest="a" * 64) | {
@@ -760,7 +767,17 @@ def _fleet_review(
                 {
                     "node_id": "spk_1",
                     "objects": [],
-                    "installations": [],
+                    "installations": [
+                        {
+                            "installation_id": installation,
+                            "disposition": disposition,
+                            "reason": "unused"
+                            if disposition == "remove"
+                            else "referenced",
+                            "detail": disposition,
+                        }
+                        for installation, disposition in installations
+                    ],
                     "observation_available": True,
                     "reclaimable_bytes": (7 if removable else 0)
                     if spark_bytes is None
@@ -843,6 +860,36 @@ def test_unused_yes_lists_a_zero_byte_model_as_nothing_to_free_and_never_posts_i
         ("b", "Nothing to free: every file is shared with another cached model.")
     ]
     assert [c[1] for c in client.calls if c[0] == "POST"] == ["/api/model/a/remove"]
+
+
+def test_unused_lists_idle_installations_it_uninstalls_and_submits_them():
+    """Catches an idle installation (a finished sweep try) being dropped from
+    the answer, or a model that frees no bytes but still has one to uninstall
+    being listed as nothing to free and never submitted."""
+    client = _unused_client(
+        {
+            ("GET", "/api/model/b/remove-review"): _fleet_review(
+                "b",
+                removable=True,
+                nas_bytes=0,
+                spark_bytes=0,
+                installations=[("idle-sweep-try", "remove"), ("kept", "retain")],
+            ),
+            ("POST", "/api/model/a/remove"): _fleet_receipt("a", KEY),
+            ("POST", "/api/model/b/remove"): _fleet_receipt("b", KEY),
+            ("GET", f"/api/model/requests/{KEY}"): ControlNotFound(404, "none"),
+        }
+    )
+    status, result = run(("model", "remove", "--unused", "--yes", "--json"), client)
+    assert status == 0
+    assert [(e["selector"], e["uninstalls"]) for e in entries(result, "removals")] == [
+        ("a", []),
+        ("b", ["idle-sweep-try"]),
+    ]
+    assert [c[1] for c in client.calls if c[0] == "POST"] == [
+        "/api/model/a/remove",
+        "/api/model/b/remove",
+    ]
 
 
 def test_unused_yes_replans_a_moved_scope_with_the_fresh_digest():

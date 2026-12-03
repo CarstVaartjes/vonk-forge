@@ -12,7 +12,7 @@ from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.gateway.route_runtime import AtomicRouteBundlePublisher
 from vonk_control.jobs.queue import JobService
 from vonk_control.metrics.registry import MetricsRegistry
-from vonk_control.model_cache.service import ModelCacheService
+from vonk_control.model_cache.service import FleetUninstaller, ModelCacheService
 from vonk_control.model_primitives import Base
 from vonk_control.presence import ManagementAddressPolicy
 from vonk_control.storage_demands import StorageDemands
@@ -274,6 +274,7 @@ def test_production_worker_reports_every_declared_component(tmp_path) -> None:
         artifact_job_reconcile_interval_seconds=3600,
         artifact_job_reconcile_batch_limit=10,
         model_cache=model_cache,
+        fleet_uninstaller=FleetUninstaller(),
         model_cache_root=tmp_path / "models",
         agent_artifact_root=tmp_path / "agent-artifacts",
         recipe_image_artifact_root=tmp_path / "agent-artifacts",

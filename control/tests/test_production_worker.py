@@ -23,7 +23,7 @@ from vonk_control.fleet_profiles.run_switch_adapter import RunSwitchFleetProfile
 from vonk_control.fleet_profiles.service import FleetProfileService
 from vonk_control.gateway.route_runtime import AtomicRouteBundlePublisher
 from vonk_control.jobs.queue import JobService
-from vonk_control.model_cache.service import ModelCacheService
+from vonk_control.model_cache.service import FleetUninstaller, ModelCacheService
 from vonk_control.model_primitives import Base
 from vonk_control.presence import ManagementAddressPolicy
 from vonk_control.recipe_operations.operation_worker import RecipeOperationWorker
@@ -148,7 +148,10 @@ def test_production_builder_wires_recipe_operations_and_housekeeping(
     )
 
     agent_jobs = AgentJobService(sessions, clock=clock)
-    model_cache = ModelCacheService(sessions, tmp_path / "models", clock=clock)
+    uninstaller = FleetUninstaller()
+    model_cache = ModelCacheService(
+        sessions, tmp_path / "models", clock=clock, fleet_uninstaller=uninstaller
+    )
     request.addfinalizer(model_cache.close)
 
     worker = assemble_production_worker(
@@ -167,6 +170,7 @@ def test_production_builder_wires_recipe_operations_and_housekeeping(
         artifact_job_reconcile_interval_seconds=3600,
         artifact_job_reconcile_batch_limit=1000,
         model_cache=model_cache,
+        fleet_uninstaller=uninstaller,
         agent_artifact_root=tmp_path / "agent-artifacts",
         recipe_image_artifact_root=tmp_path / "agent-artifacts",
     )
@@ -177,6 +181,8 @@ def test_production_builder_wires_recipe_operations_and_housekeeping(
     assert isinstance(run_switches, RunSwitchOperationService)
     assert run_switches._lifecycle is not None
     assert run_switches._lifecycle._distributed_start_timeout_seconds == 1800
+    # The cache's own binding, not the capability proxy: fleet removal uninstalls.
+    assert uninstaller.lifecycle is run_switches._lifecycle
     assert not hasattr(worker, "_updates")
     assert not hasattr(worker, "_packages")
     assert not hasattr(worker, "_validation")
@@ -262,6 +268,7 @@ def test_production_worker_binds_build_reuse_to_the_image_cache_root(tmp_path) -
         artifact_job_reconcile_interval_seconds=3600,
         artifact_job_reconcile_batch_limit=1000,
         model_cache=model_cache,
+        fleet_uninstaller=FleetUninstaller(),
         agent_artifact_root=agent_root,
         recipe_image_artifact_root=image_root,
     )

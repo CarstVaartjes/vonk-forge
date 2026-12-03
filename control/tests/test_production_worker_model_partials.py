@@ -12,7 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.gateway.route_runtime import AtomicRouteBundlePublisher
 from vonk_control.jobs.queue import JobService
-from vonk_control.model_cache.service import ModelCacheService
+from vonk_control.model_cache.service import FleetUninstaller, ModelCacheService
 from vonk_control.model_primitives import Base
 from vonk_control.presence import ManagementAddressPolicy
 from vonk_control.worker.assembly import assemble_production_worker
@@ -47,6 +47,7 @@ def test_the_production_worker_tick_removes_an_abandoned_partial(
         artifact_job_reconcile_interval_seconds=3600,
         artifact_job_reconcile_batch_limit=1000,
         model_cache=model_cache,
+        fleet_uninstaller=FleetUninstaller(),
         agent_artifact_root=tmp_path / "agent-artifacts",
         recipe_image_artifact_root=tmp_path / "agent-artifacts",
     )

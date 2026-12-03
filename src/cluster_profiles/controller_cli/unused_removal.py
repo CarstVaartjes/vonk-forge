@@ -2,9 +2,11 @@
 
 The Controller owns the rule for "kept" (saved and loaded profiles with their
 recipes' models, live operations, running workloads): each model's fleet
-removal review says whether the NAS copy may go. This module only asks that
-review for every cached model, shows one combined answer, and on consent
-submits the same per-model fleet removals ``model remove MODEL --fleet`` does.
+removal review says whether the NAS copy may go. An idle installation of the
+model (nothing above names it) does not keep it: the review lists it as an
+uninstall the removal performs first. This module only asks that review for
+every cached model, shows one combined answer, and on consent submits the same
+per-model fleet removals ``model remove MODEL --fleet`` does.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from typing import NotRequired, TypedDict
 from cluster_profiles.cli_outcome import SubmissionAcceptance
 from cluster_profiles.cli_render.dispatch import render_payload
 from cluster_profiles.cli_states import PARTIAL_FIELD
+from cluster_profiles.cli_states_generated import FLEET_REMOVE
 from cluster_profiles.control_client.errors import (
     ControlClientError,
     ControlConflict,
@@ -56,6 +59,8 @@ class ReviewedModel(TypedDict):
     reason: str
     nas_bytes: int | None
     sparks: dict[str, int | None]
+    # The idle installations this removal uninstalls first, on every Spark.
+    uninstalls: list[str]
     review_digest: str
 
 
@@ -147,11 +152,21 @@ def _reviewed(selector: str, review: CacheRemovalReview) -> ReviewedModel:
         for target in fleet.targets
     }
     removable = bool(fleet.nas_remove) and not review.blockers
-    # A removal that frees nothing anywhere changes nothing (the model stays
-    # cached while a sibling holds its files), so it would be resubmitted on
-    # every run: list it as kept instead.
-    nothing_to_free = removable and all(
-        size == 0 for size in (nas_bytes, *sparks.values())
+    uninstalls = sorted(
+        {
+            item.installation_id
+            for target in fleet.targets
+            for item in target.installations
+            if item.disposition == FLEET_REMOVE
+        }
+    )
+    # A removal that frees nothing anywhere and uninstalls nothing changes
+    # nothing (the model stays cached while a sibling holds its files), so it
+    # would be resubmitted on every run: list it as kept instead.
+    nothing_to_free = (
+        removable
+        and not uninstalls
+        and all(size == 0 for size in (nas_bytes, *sparks.values()))
     )
     return ReviewedModel(
         selector=selector,
@@ -164,6 +179,7 @@ def _reviewed(selector: str, review: CacheRemovalReview) -> ReviewedModel:
         else fleet.nas_detail,
         nas_bytes=nas_bytes,
         sparks=sparks,
+        uninstalls=uninstalls,
         review_digest=review.review_digest,
     )
 

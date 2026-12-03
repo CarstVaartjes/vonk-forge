@@ -78,6 +78,8 @@ RUN_LIVE: tuple[RunState, ...] = (
     RunState.RUNNING,
     RunState.STOPPING,
 )
+#: A run nothing wants whose process only its Spark's Stop proves gone.
+ENDED_UNPROVEN: tuple[RunState, ...] = (RunState.FAILED, RunState.LOST)
 #: Distribution assignments whose objects are still protected from collection: a
 #: lapsed grant is renewed by the next attempt, a revoked one is not.
 DISTRIBUTION_HELD: tuple[DistributionAssignmentState, ...] = (

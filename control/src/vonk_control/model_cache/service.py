@@ -6,6 +6,7 @@ import threading
 import uuid
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -62,6 +63,19 @@ from vonk_control.settings import FREE_SPACE_FOR_COLOCATED_SERVICES_FRACTION
 from vonk_control.storage_demands import StorageDemands
 
 
+@dataclass
+class FleetUninstaller:
+    """The installation removal owner fleet removal uninstalls through.
+
+    The model cache is built lazily behind its capability guard, so assembly
+    cannot set this on the service it gets back (that is the guard's proxy).
+    Assembly passes one binding to the cache factory and fills it once the
+    recipe lifecycle exists; until then fleet removal retains installations.
+    """
+
+    lifecycle: RecipeOperationService | None = None
+
+
 class ModelCacheService(
     CoreMixin,
     ResolutionMixin,
@@ -109,6 +123,7 @@ class ModelCacheService(
         trusted_source_hosts: Sequence[str] = ("huggingface.co",),
         huggingface_token_path: Path | None = None,
         runtime_archive_available: Callable[[str, int], bool] | None = None,
+        fleet_uninstaller: FleetUninstaller | None = None,
     ) -> None:
         if not isinstance(root, Path):
             root = Path(root)
@@ -153,7 +168,7 @@ class ModelCacheService(
                     "model cache storage directory must not be a symlink"
                 )
             directory.mkdir(mode=0o750, exist_ok=True)
-        self._fleet_lifecycle: RecipeOperationService | None = None
+        self._fleet_uninstaller = fleet_uninstaller or FleetUninstaller()
         self._sessions = sessions
         self._root = root
         self._free_fraction = float(free_fraction)

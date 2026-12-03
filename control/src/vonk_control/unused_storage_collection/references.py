@@ -23,6 +23,7 @@ from vonk_control.content_identity import (
 )
 from vonk_control.fleet_profile_contract.review import FleetProfilePreview
 from vonk_control.inventory.repository import newest_snapshot_ids
+from vonk_control.machine_states import RUN_LIVE
 from vonk_control.model_cache import states as model_cache_states
 from vonk_control.model_cache.lineage import verifies_model
 from vonk_control.models.cache import ModelCacheOperation, ModelCacheSet
@@ -43,7 +44,6 @@ from vonk_control.reference_facts import profiles_naming
 from vonk_control.spark_disk import spark_free_bytes
 from vonk_control.unused_storage_collection.common import (
     _COLLECTABLE_STATES,
-    _DEAD_RUNS,
     _FINISHED_JOBS,
     ACTOR,
 )
@@ -100,7 +100,10 @@ def _installation_kept(
             RecipeRun.installation_id == installation_id
         )
     ).all()
-    if any(state not in _DEAD_RUNS for _id, state in runs):
+    # A failed or lost run is wanted by nothing (``RUN_LIVE`` is the one
+    # definition); it may still occupy its Sparks, so removal stops it first
+    # (``stop_failed_runs``) and uninstall waits for it stopped.
+    if any(state in RUN_LIVE for _id, state in runs):
         return "running"
     # A node is a placement/coordination scope, never an asset identity. Match
     # exact effects and content, including an install prepared before its

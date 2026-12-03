@@ -179,7 +179,7 @@ def test_unreadable_installation_is_unknown_and_next_review_recovers(
         row.plan = {}
     now = NOW + timedelta(seconds=1)
     cache = ModelCacheService(sessions, tmp_path / "nas", clock=lambda: now)
-    cache._fleet_lifecycle = lifecycle
+    cache._fleet_uninstaller.lifecycle = lifecycle
     try:
         for node in nodes:
             inventory(sessions, node, now, [])
