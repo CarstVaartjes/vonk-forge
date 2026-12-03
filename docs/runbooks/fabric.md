@@ -58,13 +58,16 @@ The firewall derives the subnet on every apply and check, from the kernel:
   `VONK_NODE_FABRIC_IP` (its own address and prefix), on that address's
   interface. A point-to-point address (`peer` form) takes its peer's prefix.
 - **With `VONK_FABRIC_CIDRS=a.b.c.d/n[,...]`** in
-  `/etc/vonk-forge-agent/docker-firewall.conf`: those networks (canonical,
-  ascending, prefix 8 to 32, at most eight; they must contain the node fabric
-  address and neither management address), every local address inside them and
-  the interfaces carrying those addresses. Put the line right after
-  `VONK_PEER_FABRIC_IP` (or `VONK_NODE_FABRIC_IP`); the setup program keeps a
-  file in that order unchanged, and repairs a file in any other order, which
-  drops the line.
+  `/etc/vonk-forge-agent/docker-firewall.conf`: those networks (each an IPv4
+  network with a prefix of 8 to 32, in any order; host bits are masked off;
+  together they must contain the node fabric address and neither management
+  address), every local address inside them and the interfaces carrying those
+  addresses. The line may stand anywhere in the file; the setup program keeps
+  it on every run.
+- Every interface carrying an address inside `VONK_FABRIC_CIDRS` is treated as
+  fabric, a Docker bridge included. The networks must therefore hold only the
+  Sparks' fabric addresses, never a Docker network (`172.17.0.0/16` and
+  friends).
 
 The old `VONK_PEER_FABRIC_IP` line is still written by the setup program and
 ignored by the firewall; an `apply` journals one line when it lies outside the
@@ -82,7 +85,7 @@ A running workload is never stopped by it.
 | --- | --- | --- |
 | Pair (one DAC) | on-link /31, /30 or /24 | none |
 | Switch | one Sparks-only subnet for all Sparks | none; `VONK_DIRECT_FABRIC_CIDRS` = that subnet |
-| 3-node ring (triangle, no switch) | a /30 per link, one routed /32 per Spark on a dummy interface (the /32 is `VONK_NODE_FABRIC_IP`) | `VONK_FABRIC_CIDRS` = the /32 range plus the link range(s) |
+| 3-node ring (triangle, no switch) | a /30 per link, one routed /32 per Spark on a dummy interface (the /32 is `VONK_NODE_FABRIC_IP`) | `VONK_FABRIC_CIDRS` = the /32 range plus the link range(s). **Not runnable yet:** the firewall admits it, but a /32 dummy has no RoCE GID, so a distributed bind ends `FabricUnobserved` until the helper's rail selection for routed hosts lands (fabric PR2) |
 | Ring of 4 or more | not supported | use a switch |
 
 The PCIe twin of a cabled port (`enP2p1s0f1np1`, `192.168.101.x`) is managed

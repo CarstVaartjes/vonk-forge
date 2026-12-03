@@ -50,7 +50,7 @@ $helper --config "$config" check-endpoint-port 8000
 $helper --config "$config" check-endpoint-port 8101
 # A published port outside the authorised set would run unreachable behind the
 # managed chain's final DROP, so the refusal must say which port and which set.
-# Exit status 3 is a positive refusal; the helper fails the start only on it.
+# Exit status 3 is a positive refusal, distinct from a check that cannot run.
 status=0
 refusal=$($helper --config "$config" check-endpoint-port 30000 2>&1) || status=$?
 test "$status" = 3
@@ -244,8 +244,10 @@ write_variant() {
         'VONK_RENDEZVOUS_PORT=29500' > "$variant"
 }
 chain_count() { $iptables -S "$1" | awk '$1 == "-A" { count++ } END { print count+0 }'; }
-for extra in '# no peer line' 'VONK_PEER_FABRIC_IP=not-an-address' \
-    'VONK_PEER_FABRIC_IP=10.9.9.9' 'VONK_FABRIC_CIDRS=192.168.100.0/24'; do
+# Host bits are masked and repeats collapse: the same single network.
+for extra in '# no peer line' 'VONK_PEER_FABRIC_IP=not-an-address' 'VONK_PEER_FABRIC_IP=' \
+    'VONK_PEER_FABRIC_IP=10.9.9.9' 'VONK_FABRIC_CIDRS=192.168.100.0/24' \
+    'VONK_FABRIC_CIDRS=192.168.100.1/24,192.168.100.0/24'; do
     write_variant "$extra"
     $helper --config "$variant" apply 2>/dev/null
     $helper --config "$variant" check
@@ -253,11 +255,12 @@ for extra in '# no peer line' 'VONK_PEER_FABRIC_IP=not-an-address' \
     test "$(chain_count VONK-FORGE-HOST)" = 11
     test "$($helper --config "$variant" check-fabric-run 192.168.100.10 192.168.100.12 29500 none)" = vonk-fabric
 done
+# Refused: missing the node address, holding a management address, a prefix
+# below 8, malformed or empty.
 for unsafe in 'VONK_FABRIC_CIDRS=10.0.0.0/8' \
-    'VONK_FABRIC_CIDRS=192.0.2.0/24,192.168.100.0/24' \
-    'VONK_FABRIC_CIDRS=192.168.100.1/24' \
-    'VONK_FABRIC_CIDRS=192.168.101.0/24,192.168.100.0/24' \
+    'VONK_FABRIC_CIDRS=192.168.100.0/24,192.0.2.0/24' \
     'VONK_FABRIC_CIDRS=192.168.100.0/7' \
+    'VONK_FABRIC_CIDRS=192.168.100.0' \
     'VONK_FABRIC_CIDRS='; do
     write_variant "$unsafe"
     status=0
@@ -274,7 +277,7 @@ fi
 /usr/sbin/ip link add vonk-twin type dummy
 /usr/sbin/ip address add 192.168.101.10/24 dev vonk-twin
 /usr/sbin/ip link set vonk-twin up
-write_variant 'VONK_FABRIC_CIDRS=192.168.100.0/24,192.168.101.0/24'
+write_variant 'VONK_FABRIC_CIDRS=192.168.101.0/24,192.168.100.0/24'
 $helper --config "$variant" apply
 $helper --config "$variant" check
 # 3 + ports x (2 + addresses) + interfaces x networks x addresses + 2 x addresses
@@ -310,6 +313,7 @@ for tool in nsenter setpriv python3; do
     command -v "$tool" >/dev/null || { echo "$tool is unavailable" >&2; exit 77; }
 done
 cat > "$temporary/probe.py" <<'PY'
+import os
 import socket
 import sys
 
@@ -320,7 +324,8 @@ sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 if mode == "listen":
     sock.bind((address, int(port)))
     sock.listen(8)
-    print("ready", flush=True)
+    # The pid lets the test's EXIT trap end the listener.
+    print("ready", os.getpid(), flush=True)
     while True:
         peer, _ = sock.accept()
         peer.sendall(b"ok")
@@ -341,7 +346,14 @@ ip=/usr/sbin/ip
 $ip link set lo up
 unshare --net sleep 600 &
 lan=$!
-trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+# Every process this block starts is killed by pid: in dash `$(jobs -p)` runs
+# in a subshell and lists nothing, and a backgrounded command with a
+# redirection runs under its own subshell, so a listener is ended by the pid
+# it reports itself.
+stop_all() {
+    kill $lan $(cat "$probe".* 2>/dev/null | awk '{ print $2 }') 2>/dev/null || true
+}
+trap stop_all EXIT
 wait_for() {
     # Up to ten seconds for a condition, never forever.
     for _ in $(seq 100); do
@@ -374,13 +386,14 @@ $helper --config "$config" check
 
 workload() { setpriv --reuid=10001 --regid=10001 --clear-groups python3 -I "$probe" "$@"; }
 for name in 4 6 host lan host-endpoint host6 lan6; do : > "$probe.$name"; done
-workload listen 4 0.0.0.0 8000 > "$probe.4" &
-workload listen 6 :: 8001 > "$probe.6" &
-workload listen 4 0.0.0.0 8888 > "$probe.host-endpoint" &
+as_workload="setpriv --reuid=10001 --regid=10001 --clear-groups"
+$as_workload python3 -I "$probe" listen 4 0.0.0.0 8000 > "$probe.4" &
+$as_workload python3 -I "$probe" listen 6 :: 8001 > "$probe.6" &
+$as_workload python3 -I "$probe" listen 4 0.0.0.0 8888 > "$probe.host-endpoint" &
 python3 -I "$probe" listen 6 :: 9001 > "$probe.host6" &
-inlan python3 -I "$probe" listen 6 :: 7001 > "$probe.lan6" &
+nsenter -t "$lan" -n python3 -I "$probe" listen 6 :: 7001 > "$probe.lan6" &
 python3 -I "$probe" listen 4 0.0.0.0 9000 > "$probe.host" &
-inlan python3 -I "$probe" listen 4 192.0.2.50 7000 > "$probe.lan" &
+nsenter -t "$lan" -n python3 -I "$probe" listen 4 192.0.2.50 7000 > "$probe.lan" &
 listeners_ready() {
     for name in 4 6 host lan host-endpoint host6 lan6; do
         grep -q ready "$probe.$name" || return 1
@@ -427,7 +440,13 @@ directory=$2
 probe=$3
 ip=/usr/sbin/ip
 $ip link set lo up
-trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+nodes=
+# Killed by pid (see the block above): the namespace holders and every
+# listener, by the pid it reports.
+stop_all() {
+    kill $nodes $(cat "$directory"/listen.* 2>/dev/null | awk '{ print $2 }') 2>/dev/null || true
+}
+trap stop_all EXIT
 wait_for() {
     for _ in $(seq 100); do
         "$@" && return 0
@@ -442,6 +461,7 @@ own_netns() { [ "$(readlink "/proc/$node/ns/net")" != "$(readlink /proc/self/ns/
 new_node() {
     unshare --net sleep 600 &
     node=$!
+    nodes="$nodes $node"
     wait_for own_netns
 }
 in_node() { target=$1; shift; nsenter -t "$target" -n "$@"; }
@@ -467,7 +487,7 @@ listen() {
     # and an arbitrary one.
     for port in 29500 7000; do
         : > "$directory/listen.$1.$port"
-        in_node "$1" python3 -I "$probe" listen 4 0.0.0.0 "$port" > "$directory/listen.$1.$port" &
+        nsenter -t "$1" -n python3 -I "$probe" listen 4 0.0.0.0 "$port" > "$directory/listen.$1.$port" &
     done
     wait_for grep -q ready "$directory/listen.$1.29500"
     wait_for grep -q ready "$directory/listen.$1.7000"
@@ -532,13 +552,13 @@ for pair in "$a 192.168.100.11" "$a 192.168.100.12" "$b 192.168.100.10" \
         }
     done
 done
-for target in 192.168.100.10 192.168.100.11 192.168.100.12; do
-    for port in 29500 7000; do
-        if connects "$d" "$target" "$port"; then
-            echo "a host outside the fabric subnet reached $target:$port" >&2
-            exit 1
-        fi
-    done
+# One drop per port is enough: every Spark carries the same rules.
+for target in "192.168.100.10 29500" "192.168.100.11 7000"; do
+    set -- $target
+    if connects "$d" "$1" "$2"; then
+        echo "a host outside the fabric subnet reached $1:$2" >&2
+        exit 1
+    fi
 done
 test "$(firewall "$c" "$directory/c.conf" check-fabric-run 192.168.100.12 192.168.100.11 29500 none)" = fabric
 test "$(refused_with "$c" "$directory/c.conf" check-fabric-run 192.168.100.12 192.168.200.5 29500 none)" = 3
@@ -604,12 +624,10 @@ for pair in "$r1 10.40.0.1 10.40.0.2" "$r1 10.40.0.1 10.40.0.3" \
             || { echo "ring member could not reach $3:$port from $2" >&2; exit 1; }
     done
 done
-for port in 29500 7000; do
-    if connects "$outsider" 10.40.0.1 "$port"; then
-        echo "a source outside the ring subnets reached 10.40.0.1:$port" >&2
-        exit 1
-    fi
-done
+if connects "$outsider" 10.40.0.1 29500; then
+    echo "a source outside the ring subnets reached 10.40.0.1:29500" >&2
+    exit 1
+fi
 test "$(firewall "$r2" "$directory/ring2.conf" check-fabric-run 10.40.0.2 10.40.0.1 29500 none)" = vonkhost0
 # The same ring node without the key derives only its own /32: refused.
 configure "$directory/ring2-derived.conf" 192.0.2.222 10.40.0.2

@@ -316,9 +316,10 @@ class SparkInstallationObservation(WireModel):
     state: SparkInstallationState
 
 
-#: One Sparks-only fabric network in canonical ``a.b.c.d/n`` form.
+#: One Sparks-only fabric network: an IPv4 network, prefix 8 to 32 (host bits
+#: are masked off, as the firewall script and the setup program do).
 FabricCidr = Annotated[
-    str, Field(pattern=r"^[0-9]{1,3}(?:\.[0-9]{1,3}){3}/[0-9]{1,2}$")
+    str, Field(pattern=r"^[0-9]{1,3}(?:\.[0-9]{1,3}){3}/(?:[89]|[12][0-9]|3[0-2])$")
 ]
 
 
@@ -327,21 +328,39 @@ class SparkFirewallConfig(WireModel):
 
     The firewall admits the fabric subnet(s) on the fabric interface(s):
     ``fabric_cidrs`` when set (``VONK_FABRIC_CIDRS``), else the on-link network
-    of ``node_fabric_ip``.  ``peer_fabric_ip`` is the old single-peer key, still
-    written so an older firewall script reads the file, and ignored.
+    of ``node_fabric_ip``.  ``peer_fabric_ip`` is the old single-peer line, kept
+    as written so an older firewall script reads the file, and never
+    interpreted.  The CIDR rules are the firewall script's: each a valid IPv4
+    network with prefix 8 to 32, together holding ``node_fabric_ip`` and
+    neither management address (also checked by ``vonk-spark-setup``).
     """
 
     nas_management_ip: Annotated[str, Field(json_schema_extra={"format": "ip"})]
     node_management_ip: Annotated[str, Field(json_schema_extra={"format": "ip"})]
     node_fabric_ip: Annotated[str, Field(json_schema_extra={"format": "ip"})]
-    peer_fabric_ip: Annotated[str, Field(json_schema_extra={"format": "ip"})] | None = (
-        None
-    )
-    fabric_cidrs: list[FabricCidr] = Field(default_factory=list, max_length=8)
+    peer_fabric_ip: Annotated[str, Field(pattern=r"^\S*$")] | None = None
+    fabric_cidrs: list[FabricCidr] = Field(default_factory=list)
     endpoint_host_ports: list[U16]
     host_endpoint_ports: list[U16]
     rendezvous_port: U16
     fabric_bandwidth_mbps: Annotated[int, Field(ge=0, le=2**64 - 1)]
+
+    @model_validator(mode="after")
+    def fabric_cidrs_hold_the_node_only(self) -> SparkFirewallConfig:
+        if not self.fabric_cidrs:
+            return self
+        networks = [
+            ipaddress.IPv4Network(cidr, strict=False) for cidr in self.fabric_cidrs
+        ]
+
+        def inside(address: str) -> bool:
+            return any(ipaddress.IPv4Address(address) in net for net in networks)
+
+        if not inside(self.node_fabric_ip):
+            raise ValueError("fabric_cidrs must contain node_fabric_ip")
+        if inside(self.nas_management_ip) or inside(self.node_management_ip):
+            raise ValueError("fabric_cidrs must not contain a management address")
+        return self
 
 
 class SparkApplyFresh(WireModel):

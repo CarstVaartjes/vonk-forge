@@ -140,15 +140,15 @@ timing, authorization, or cleanup behavior.
 A distributed start whose master lies outside the node's fabric subnet(s) (the
 firewall's `check-fabric-run` exits 3) fails with
 `runtime_fabric_firewall_rejected`. It is refused as sent: the agent ends the
-start at once, and the rejection carries the checked request and the
-firewall's own refusal as its diagnostic, also in the helper journal as
+start at once with that code. The rejection crosses without a diagnostic (the
+agent admits one only for an inspected workload exit); the checked request and
+the firewall's own refusal are in the helper journal as
 `run <id> native fabric firewall rejected: ...`. Any other `check-fabric-run`
 failure (an unapplied or drifted firewall, a check that could not run) is not a
-refusal: the helper re-applies the firewall and binds from kernel sysfs. A single-Spark start
-whose published endpoint host port the firewall positively refuses (exit status 3)
-fails the same way with `runtime_endpoint_firewall_rejected`; a firewall that is
-absent or not applied cannot answer, so that start proceeds and the helper
-journal records the inconclusive check. Launch failures
+refusal: the helper re-applies the firewall and binds from kernel sysfs. A
+single-Spark start never fails on the endpoint-port check: when
+`check-endpoint-port` does not pass, the helper re-applies the firewall, checks
+once more and starts on the signed placement either way. Launch failures
 preserve `runtime_fabric_unavailable` when there is no unique active RoCE v2
 binding.
 These are terminal launch rejections, not permission to select another network

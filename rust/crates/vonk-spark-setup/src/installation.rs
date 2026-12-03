@@ -81,22 +81,16 @@ fn parse_firewall_configuration(
     let mut values = BTreeMap::new();
     for line in raw.lines() {
         let (name, value) = line.split_once('=').ok_or(SetupError::ExistingInstall)?;
-        if value.is_empty() && name != "VONK_HOST_ENDPOINT_PORTS" {
+        if value.is_empty() && !matches!(name, "VONK_HOST_ENDPOINT_PORTS" | "VONK_PEER_FABRIC_IP") {
             return Err(SetupError::ExistingInstall);
         }
         if values.insert(name, value).is_some() {
             return Err(SetupError::ExistingInstall);
         }
     }
-    // The old single-peer line is optional: the firewall ignores it.
-    let peer_fabric_ip = values
-        .remove("VONK_PEER_FABRIC_IP")
-        .map(|value| {
-            value
-                .parse::<Ipv4Addr>()
-                .map_err(|_| SetupError::ExistingInstall)
-        })
-        .transpose()?;
+    // The old single-peer line is optional and kept as written: the firewall
+    // ignores it, so the setup does not judge it either.
+    let peer_fabric_ip = values.remove("VONK_PEER_FABRIC_IP").map(str::to_owned);
     let mut parse_ip = |name| {
         values
             .remove(name)
@@ -161,10 +155,7 @@ fn parse_firewall_configuration(
             .map_err(|_| SetupError::ExistingInstall)?,
         fabric_bandwidth_mbps: agent_config.fabric_bandwidth_mbps,
     };
-    if !values.is_empty()
-        || !config.valid()
-        || config.node_fabric_ip != agent_config.fabric_address
-        || config.render() != raw
+    if !values.is_empty() || !config.valid() || config.node_fabric_ip != agent_config.fabric_address
     {
         return Err(SetupError::ExistingInstall);
     }

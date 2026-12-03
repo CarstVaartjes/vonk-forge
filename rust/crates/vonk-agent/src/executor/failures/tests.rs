@@ -1695,3 +1695,24 @@ fn every_guard_trigger_at_worst_case_values_keeps_every_fact_on_every_path() {
         assert_eq!(kept(&value.preflight), written, "{summary}");
     }
 }
+
+#[test]
+fn the_helpers_fabric_firewall_refusal_ends_the_start_across_the_boundary() {
+    // Wrong implementation: the helper's frame for this refusal is read as a
+    // malformed rejection (a diagnostic only an inspected exit may carry), a
+    // temporary answer, so the Start is re-issued until its deadline. The
+    // helper writes this exact vector (vonk-agent-helper main_tests.rs).
+    let response: vonk_agent_protocol::generated::HostHelperResponse =
+        vonk_agent_protocol::parse_strict(include_bytes!(
+            "../../../../../../agent_protocol/src/vonk_agent_protocol/vectors/helper-fabric-firewall-rejection-v1.json"
+        ))
+        .unwrap();
+    let error = crate::host_runtime::runtime_rejection(&response, HostRuntimeAction::Start);
+    let ExecutionResult::Failed(failure) = runtime_failure("start failed", &error) else {
+        panic!("a master outside the fabric subnet ends the start");
+    };
+    assert_eq!(
+        failure.helper_error_code,
+        Some(HelperErrorCode::RuntimeFabricFirewallRejected)
+    );
+}

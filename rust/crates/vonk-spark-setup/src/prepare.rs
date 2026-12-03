@@ -303,7 +303,7 @@ pub fn prepare_setup_with_authority(
                 nas_management_ip: firewall.nas_management_ip.into(),
                 node_management_ip: firewall.node_management_ip.into(),
                 node_fabric_ip: firewall.node_fabric_ip.into(),
-                peer_fabric_ip: firewall.peer_fabric_ip.map(Into::into),
+                peer_fabric_ip: firewall.peer_fabric_ip,
                 fabric_cidrs: firewall
                     .fabric_cidrs
                     .iter()

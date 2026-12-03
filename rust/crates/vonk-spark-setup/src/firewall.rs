@@ -91,12 +91,18 @@ impl FirewallConfig {
             "Peer Spark fabric IPv4 address",
             "peer Spark fabric address",
         )?;
+        // A fresh setup still writes the old peer line for an older firewall
+        // script (a package rollback), which refuses a peer equal to another
+        // address of the file.
+        if [nas_management_ip, node_management_ip, node_fabric_ip].contains(&peer_fabric_ip) {
+            return Err(SetupError::UnsafeInput("Spark network topology"));
+        }
         let ports = site_ports();
         let config = Self {
             nas_management_ip,
             node_management_ip,
             node_fabric_ip,
-            peer_fabric_ip: Some(peer_fabric_ip),
+            peer_fabric_ip: Some(peer_fabric_ip.to_string()),
             fabric_cidrs: Vec::new(),
             endpoint_host_ports: ports.endpoint_host_ports,
             host_endpoint_ports: ports.host_endpoint_ports,
@@ -111,23 +117,26 @@ impl FirewallConfig {
 
     pub(super) fn valid(&self) -> bool {
         let addresses = [
-            Some(self.nas_management_ip),
-            Some(self.node_management_ip),
-            Some(self.node_fabric_ip),
-            self.peer_fabric_ip,
+            self.nas_management_ip,
+            self.node_management_ip,
+            self.node_fabric_ip,
         ];
-        let addresses = addresses.into_iter().flatten().collect::<Vec<_>>();
-        // The same rules as the firewall script: canonical, ascending, at
-        // most eight, holding the node and neither management address.
+        // The same rules as the firewall script and SparkFirewallConfig:
+        // the networks hold the node and neither management address.
         let cidrs = &self.fabric_cidrs;
         let cidrs_valid = cidrs.is_empty()
-            || (cidrs.len() <= 8
-                && cidrs.windows(2).all(|pair| pair[0] < pair[1])
-                && cidrs.iter().any(|cidr| cidr.contains(self.node_fabric_ip))
+            || (cidrs.iter().any(|cidr| cidr.contains(self.node_fabric_ip))
                 && !cidrs.iter().any(|cidr| {
                     cidr.contains(self.nas_management_ip) || cidr.contains(self.node_management_ip)
                 }));
+        // The ignored peer is written back verbatim: one line, nothing more.
+        let peer_valid = self.peer_fabric_ip.as_deref().is_none_or(|peer| {
+            !peer
+                .chars()
+                .any(|character| character.is_whitespace() || character.is_control())
+        });
         cidrs_valid
+            && peer_valid
             && addresses.iter().all(|address| valid_site_ipv4(*address))
             && addresses
                 .iter()
@@ -152,6 +161,7 @@ impl FirewallConfig {
         };
         let peer = self
             .peer_fabric_ip
+            .as_deref()
             .map_or_else(String::new, |peer| format!("VONK_PEER_FABRIC_IP={peer}\n"));
         let cidrs = if self.fabric_cidrs.is_empty() {
             String::new()
@@ -177,10 +187,10 @@ impl FirewallConfig {
     }
 }
 
-/// One Sparks-only fabric network of `VONK_FABRIC_CIDRS`: canonical (no host
-/// bits), prefix 8 to 32. Ordered by network, then prefix, as the file lists
-/// them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// One Sparks-only fabric network of `VONK_FABRIC_CIDRS`: an IPv4 network
+/// with a prefix of 8 to 32; host bits are masked off, as the firewall script
+/// does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct FabricCidr {
     network: Ipv4Addr,
     prefix: u8,
@@ -203,13 +213,11 @@ impl std::str::FromStr for FabricCidr {
         let (network, prefix) = value.split_once('/').ok_or(())?;
         let network = network.parse::<Ipv4Addr>().map_err(|_| ())?;
         let prefix = prefix.parse::<u8>().map_err(|_| ())?;
-        let cidr = Self { network, prefix };
-        // Byte-stable: the text is exactly the canonical rendering.
-        ((8..=32).contains(&prefix)
-            && u32::from(network) & Self::mask(prefix) == u32::from(network)
-            && cidr.to_string() == value)
-            .then_some(cidr)
-            .ok_or(())
+        (8..=32).contains(&prefix).then_some(()).ok_or(())?;
+        Ok(Self {
+            network: Ipv4Addr::from(u32::from(network) & Self::mask(prefix)),
+            prefix,
+        })
     }
 }
 

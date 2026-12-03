@@ -169,9 +169,15 @@ inside_any() {
     return 1
 }
 
+add_word() {
+    case " $1 " in *" $2 "*) echo "$1" ;; *) echo "${1:+$1 }$2" ;; esac
+}
+
 # VONK_FABRIC_CIDRS: the Sparks-only fabric subnet(s) for a topology whose
-# node address is not on its links' own subnet (a ring's routed /32). Canonical
-# networks, strictly ascending, so the file's value is byte-stable.
+# node address is not on its links' own subnet (a ring's routed /32). Each entry
+# is an IPv4 network with a prefix of 8 to 32, in any order; host bits are
+# masked off and repeats collapse. The same rules as the setup program
+# (vonk-spark-setup FabricCidr) and SparkFirewallConfig.
 configured_cidrs=
 if [ "$seen_cidrs" -eq 1 ]; then
     old_ifs=$IFS
@@ -179,24 +185,16 @@ if [ "$seen_cidrs" -eq 1 ]; then
     # shellcheck disable=SC2086 # Deliberate field split under comma-only IFS.
     set -- $fabric_cidrs
     IFS=$old_ifs
-    [ "$#" -ge 1 ] && [ "$#" -le 8 ] || fail "fabric CIDRs must list one to eight networks"
-    previous=-1
+    [ "$#" -ge 1 ] || fail "fabric CIDRs are empty"
     for cidr in "$@"; do
         case "$cidr" in */*) ;; *) fail "fabric CIDR is invalid" ;; esac
         network=${cidr%/*}
         prefix=${cidr#*/}
         valid_ipv4 "$network" || fail "fabric CIDR is invalid"
         case "$prefix" in 8|9|[12][0-9]|3[0-2]) ;; *) fail "fabric CIDR prefix must be 8 to 32" ;; esac
-        number=$(ipv4_number "$network")
-        [ $((number & $(prefix_mask "$prefix"))) -eq "$number" ] \
-            || fail "fabric CIDR is not a canonical network"
-        order=$((number * 64 + prefix))
-        [ "$order" -gt "$previous" ] || fail "fabric CIDRs must be unique and ascending"
-        previous=$order
-        configured_cidrs="$configured_cidrs $cidr"
+        network=$(ipv4_text $(($(ipv4_number "$network") & $(prefix_mask "$prefix"))))
+        configured_cidrs=" $(add_word "${configured_cidrs# }" "$network/$prefix")"
     done
-    [ "$(printf '%s' "$configured_cidrs" | cut -c2- | tr ' ' ,)" = "$fabric_cidrs" ] \
-        || fail "fabric CIDRs are not canonical"
     inside_any "$node_fabric_ip" "$configured_cidrs" \
         || fail "fabric CIDRs do not contain the node fabric address"
     ! inside_any "$nas_management_ip" "$configured_cidrs" \
@@ -340,10 +338,6 @@ local_addresses() {
         }'
 }
 
-add_word() {
-    case " $1 " in *" $2 "*) echo "$1" ;; *) echo "${1:+$1 }$2" ;; esac
-}
-
 # The effective fabric, derived from the kernel on every run so an address or
 # interface change is seen by the next check:
 # - VONK_FABRIC_CIDRS set: those networks, every local address inside them and
@@ -383,16 +377,10 @@ EOF
         fabric_addresses=$node_fabric_ip
         fabric_interfaces=$fabric_interface
     fi
-    # shellcheck disable=SC2086 # Deliberate split of a space-separated list.
-    set -- $fabric_interfaces
-    [ "$#" -le 8 ] || fail "more than eight fabric interfaces"
-    for interface in "$@"; do
+    for interface in $fabric_interfaces; do
         [ "$interface" != "$management_interface" ] \
             || fail "management and fabric addresses must use different interfaces"
     done
-    # shellcheck disable=SC2086 # Deliberate split of a space-separated list.
-    set -- $fabric_addresses
-    [ "$#" -le 8 ] || fail "more than eight fabric addresses"
     fabric_state="$fabric_interfaces|$fabric_addresses|$effective_cidrs"
 }
 

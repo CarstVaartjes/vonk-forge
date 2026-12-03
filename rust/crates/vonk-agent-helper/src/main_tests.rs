@@ -337,22 +337,28 @@ fn a_request_refused_as_sent_crosses_as_the_final_plan_refusal() {
 }
 
 #[test]
-fn a_fabric_firewall_refusal_crosses_with_its_code_and_reason() {
-    // Wrong implementation: the refusal collapsed to a generic code the agent
-    // waits on, or lost the firewall's reason before the operator saw it.
-    let rejection = HelperRejection::for_error(
-        "10000000-0000-4000-8000-000000000001",
-        false,
-        OperationError::RuntimeFabricFirewallRejected {
-            reason: "check-fabric-run master=10.0.0.1".to_owned(),
-        },
+fn a_fabric_firewall_refusal_crosses_as_the_shared_vector() {
+    // Wrong implementation: the refusal carried the firewall's reason as a
+    // diagnostic, which the agent reads as a malformed rejection and waits
+    // on; or it collapsed to a generic code. The agent reads the same vector
+    // (host_runtime/tests/responses.rs) and ends the start.
+    let (mut client, mut server) = std::os::unix::net::UnixStream::pair().unwrap();
+    super::reject(
+        &mut server,
+        &HelperRejection::for_error(
+            "10000000-0000-4000-8000-000000000001",
+            false,
+            OperationError::RuntimeFabricFirewallRejected {
+                reason: "check-fabric-run master=10.0.0.1".to_owned(),
+            },
+        ),
     );
+    let bytes = vonk_agent_helper::protocol::read_frame(&mut client).unwrap();
     assert_eq!(
-        rejection.error_code,
-        HelperErrorCode::RuntimeFabricFirewallRejected
-    );
-    assert_eq!(
-        rejection.diagnostic.as_deref(),
-        Some("check-fabric-run master=10.0.0.1")
+        String::from_utf8(bytes).unwrap(),
+        include_str!(
+            "../../../../agent_protocol/src/vonk_agent_protocol/vectors/helper-fabric-firewall-rejection-v1.json"
+        )
+        .trim_end()
     );
 }

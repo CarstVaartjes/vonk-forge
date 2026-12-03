@@ -173,11 +173,6 @@ impl HelperRejection {
                 )),
                 logs.clone(),
             ),
-            // The firewall's refusal names the master and the fabric subnet(s),
-            // so it travels as the diagnostic instead of only the stable code.
-            OperationError::RuntimeFabricFirewallRejected { reason } => {
-                (Some(reason.clone()), None)
-            }
             OperationError::RuntimeJobWaitFailed { evidence } => (
                 Some(
                     evidence
@@ -210,6 +205,9 @@ impl HelperRejection {
             | OperationError::RuntimeImageReceiptFailed
             | OperationError::RuntimeRunMissing
             | OperationError::RuntimeFabricUnavailable
+            // The agent admits a diagnostic only on an inspected exit; the
+            // firewall's reason stays in the helper journal (fabric.rs).
+            | OperationError::RuntimeFabricFirewallRejected { .. }
             | OperationError::StopUncertain
             | OperationError::InstallationReconciliationBusy
             | OperationError::InstallationReconciliationStorageUnavailable
