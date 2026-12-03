@@ -80,6 +80,10 @@ fn parse_firewall_configuration(
     }
     let mut values = BTreeMap::new();
     for line in raw.lines() {
+        // Blank lines and comments are skipped, as the firewall script does.
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
         let (name, value) = line.split_once('=').ok_or(SetupError::ExistingInstall)?;
         if value.is_empty() && !matches!(name, "VONK_HOST_ENDPOINT_PORTS" | "VONK_PEER_FABRIC_IP") {
             return Err(SetupError::ExistingInstall);

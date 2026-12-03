@@ -338,7 +338,9 @@ class SparkFirewallConfig(WireModel):
     nas_management_ip: Annotated[str, Field(json_schema_extra={"format": "ip"})]
     node_management_ip: Annotated[str, Field(json_schema_extra={"format": "ip"})]
     node_fabric_ip: Annotated[str, Field(json_schema_extra={"format": "ip"})]
-    peer_fabric_ip: Annotated[str, Field(pattern=r"^\S*$")] | None = None
+    peer_fabric_ip: (
+        Annotated[str, Field(pattern=r"^[^\s\x00-\x1f\x7f-\x9f]*$")] | None
+    ) = None
     fabric_cidrs: list[FabricCidr] = Field(default_factory=list)
     endpoint_host_ports: list[U16]
     host_endpoint_ports: list[U16]

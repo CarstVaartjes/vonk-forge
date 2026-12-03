@@ -78,6 +78,11 @@ fn existing_firewall_files_are_kept_without_repair() {
         // The republished file keeps every line's meaning, the key included.
         assert_eq!(config.render(), format!("{head}{middle}{cidrs}{tail}"));
     }
+    // A comment and a blank line (skipped by the firewall script too) never
+    // turn a file with a hand-added key into one setup re-collects.
+    let raw = format!("# fabric ring\n{head}\nVONK_FABRIC_CIDRS=192.168.100.0/24\n{tail}");
+    let config = parse_firewall_configuration(&paths, &raw).unwrap();
+    assert_eq!(config.fabric_cidrs, ["192.168.100.0/24".parse().unwrap()]);
     // The firewall script's rules: holding the node address and neither
     // management address, prefix 8 to 32, well formed.
     for middle in [
