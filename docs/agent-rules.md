@@ -389,12 +389,8 @@ Published Model and Recipe structures are defined by the canonical Pydantic
 package in vonk-forge-recipes. The Controller reads the signed catalog index
 only through its `catalog_reader.read_catalog` and uses the contract's entry
 types; never parse index entries by hand or copy their types.
-The Controller reads the index from the release tar with one bound,
-`recipe_packages.client.MAX_INDEX_BYTES` (the public site's bound): file lists
-make the index grow with every Model. The producer's bound is raised only after
-a published stable release carries the raised reader. Until then an older
-Controller keeps the catalog it holds (one with no cached catalog has none) and
-shows the read failure in sync-status. Controller APIs and Controller/Spark messages
+The index has no size cap of its own: it grows with every Model file row, and
+the release tar's `MAX_LIBRARY_BYTES` bound and the signed SHA256SUMS gate it. Controller APIs and Controller/Spark messages
 use their authoritative nested Pydantic models. Validate persisted contract
 JSON on reads and writes; malformed data must not become empty/default state.
 Generate OpenAPI and Python/TypeScript clients from the current API. Generate
