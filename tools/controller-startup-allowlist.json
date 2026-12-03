@@ -17,6 +17,7 @@
         "FleetEventRepository",
         "FleetProjection",
         "FleetStream",
+        "FleetUninstaller",
         "InstallAdmissionService",
         "JobService",
         "LibraryAssessment",
