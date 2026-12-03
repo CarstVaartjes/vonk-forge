@@ -109,12 +109,49 @@ impl InventoryRequest {
                     && value
                         .link_speed_mbps
                         .is_none_or(|speed| (1..=1_000_000).contains(&speed))
+                    && link_facts_are_valid(value)
             })
             && self
                 .nas_route_interface
                 .as_deref()
                 .is_none_or(|route| names.contains(route))
     }
+}
+
+/// The fabric link facts of one interface: addresses only on a fabric
+/// interface, each canonical and unique, and a well-formed PCI port.
+fn link_facts_are_valid(value: &generated::NetworkInterface) -> bool {
+    let addresses = value.ipv4.as_deref();
+    addresses.is_none_or(|addresses| {
+        value.kind == generated::NetworkInterfaceKind::Fabric
+            && addresses.iter().all(|address| valid_ipv4_interface(address))
+            && addresses.iter().collect::<BTreeSet<_>>().len() == addresses.len()
+    }) && value.pci_port.as_deref().is_none_or(valid_pci_port)
+}
+
+/// `a.b.c.d/p` in canonical form (no leading zeros) with a prefix of 8 to 32.
+pub fn valid_ipv4_interface(value: &str) -> bool {
+    let Some((address, prefix)) = value.split_once('/') else {
+        return false;
+    };
+    address
+        .parse::<std::net::Ipv4Addr>()
+        .is_ok_and(|parsed| parsed.to_string() == address)
+        && prefix
+            .parse::<u8>()
+            .is_ok_and(|bits| (8..=32).contains(&bits) && bits.to_string() == prefix)
+}
+
+/// The PCI `bus:slot.function` form (`01:00.1`), lowercase hex, function 0 to 7.
+pub fn valid_pci_port(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 7
+        && bytes[2] == b':'
+        && bytes[5] == b'.'
+        && [0, 1, 3, 4]
+            .iter()
+            .all(|&index| matches!(bytes[index], b'0'..=b'9' | b'a'..=b'f'))
+        && matches!(bytes[6], b'0'..=b'7')
 }
 
 /// The interface-name rule of the inventory wire contract: at most 15 ASCII

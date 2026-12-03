@@ -31,7 +31,7 @@ fn reports_a_wifi_route_and_a_wired_port_without_link() {
         Some("-1\n"),
     );
     fs::create_dir(directory.path().join("lo")).unwrap();
-    let evidence = collect_interfaces(directory.path(), Some("wlP9s9".into()));
+    let evidence = collect_interfaces(directory.path(), Some("wlP9s9".into()), None);
 
     assert_eq!(evidence.nas_route_interface.as_deref(), Some("wlP9s9"));
     let interfaces = evidence.interfaces.unwrap();
@@ -58,7 +58,7 @@ fn a_linked_wired_port_reports_its_negotiated_speed() {
         Some("1\n"),
         Some("10000\n"),
     );
-    let evidence = collect_interfaces(directory.path(), Some("enP7s7".into()));
+    let evidence = collect_interfaces(directory.path(), Some("enP7s7".into()), None);
     let interfaces = evidence.interfaces.unwrap();
     assert_eq!(interfaces[0].link_speed_mbps, Some(10_000));
     assert_eq!(evidence.nas_route_interface.as_deref(), Some("enP7s7"));
@@ -87,7 +87,7 @@ fn rdma_and_connectx_ports_are_fabric_not_wired() {
     let driver = directory.path().join("mlx5_core");
     fs::create_dir(&driver).unwrap();
     std::os::unix::fs::symlink(&driver, net.join("enp1s0f1np1/device/driver")).unwrap();
-    let evidence = collect_interfaces(&net, Some("enP7s7".into()));
+    let evidence = collect_interfaces(&net, Some("enP7s7".into()), None);
     let kinds = evidence
         .interfaces
         .unwrap()
@@ -106,12 +106,12 @@ fn rdma_and_connectx_ports_are_fabric_not_wired() {
 
 #[test]
 fn unreadable_sysfs_is_unknown_not_empty() {
-    let evidence = collect_interfaces(Path::new("/nonexistent-sysfs"), None);
+    let evidence = collect_interfaces(Path::new("/nonexistent-sysfs"), None, None);
     assert_eq!(evidence, NetworkEvidence::default());
     let recovered = tempdir().unwrap();
     nic(recovered.path(), "enP7s7", "wired", Some("1\n"), None);
     assert!(
-        collect_interfaces(recovered.path(), Some("enP7s7".into()))
+        collect_interfaces(recovered.path(), Some("enP7s7".into()), None)
             .interfaces
             .is_some()
     );
@@ -132,7 +132,7 @@ fn a_tailscale_route_is_reported_as_a_tunnel_without_hardware() {
     fs::create_dir_all(&tunnel).unwrap();
     fs::write(tunnel.join("type"), "65534\n").unwrap();
     fs::write(tunnel.join("operstate"), "unknown\n").unwrap();
-    let evidence = collect_interfaces(directory.path(), Some("tailscale0".into()));
+    let evidence = collect_interfaces(directory.path(), Some("tailscale0".into()), None);
     assert_eq!(evidence.nas_route_interface.as_deref(), Some("tailscale0"));
     let kinds: Vec<_> = evidence
         .interfaces
@@ -396,4 +396,94 @@ async fn a_panicked_probe_is_unknown_and_the_next_probe_succeeds() {
         .interfaces,
         Some(vec![])
     );
+}
+
+fn fabric_links_vector() -> serde_json::Value {
+    serde_json::from_str(include_str!(
+        "../../../../agent_protocol/src/vonk_agent_protocol/vectors/fabric-links-v1.json"
+    ))
+    .unwrap()
+}
+
+/// A fake `/sys/class/net`: each netdev's `device` link names its PCI function
+/// and carries the driver link, as on a Spark.
+fn sysfs_from_vector(root: &Path, netdevs: &[serde_json::Value]) {
+    for netdev in netdevs {
+        let text = |key: &str| netdev[key].as_str().map(str::to_owned);
+        let (name, pci, driver) = (
+            text("name").unwrap(),
+            text("pci").unwrap(),
+            text("driver").unwrap(),
+        );
+        let pci_device = root.join("pci").join(&pci);
+        fs::create_dir_all(&pci_device).unwrap();
+        std::os::unix::fs::symlink(root.join("drivers").join(driver), pci_device.join("driver"))
+            .unwrap();
+        let path = root.join("net").join(&name);
+        fs::create_dir_all(&path).unwrap();
+        std::os::unix::fs::symlink(&pci_device, path.join("device")).unwrap();
+        fs::write(path.join("type"), "1\n").unwrap();
+        fs::write(path.join("carrier"), text("carrier").unwrap()).unwrap();
+        if let Some(speed) = text("speed_mbps") {
+            fs::write(path.join("speed"), speed).unwrap();
+        }
+    }
+}
+
+#[test]
+fn fabric_link_facts_match_the_shared_vector() {
+    // Wrong implementation: an address on a dummy or wired port is reported,
+    // an unobserved address list reads as empty, or the PCI port keeps its domain.
+    let vector = fabric_links_vector();
+    for sample in vector["agent_samples"].as_array().unwrap() {
+        let directory = tempdir().unwrap();
+        sysfs_from_vector(directory.path(), sample["netdevs"].as_array().unwrap());
+        let addresses = sample["ip_addr"]
+            .is_array()
+            .then(|| parse_ipv4(sample["ip_addr"].to_string().as_bytes()).unwrap());
+        let evidence =
+            collect_interfaces(&directory.path().join("net"), None, addresses.as_ref());
+        assert_eq!(
+            serde_json::to_value(evidence.interfaces.unwrap()).unwrap(),
+            sample["expected"],
+            "{}",
+            sample["name"]
+        );
+    }
+}
+
+#[test]
+fn an_address_probe_that_fails_is_unknown() {
+    assert!(parse_ipv4(b"not json").is_none());
+    assert!(parse_ipv4(br#"{"ifname": "x"}"#).is_none());
+}
+
+#[test]
+fn one_bad_link_fact_costs_that_fact_not_the_report() {
+    let vector = fabric_links_vector();
+    for case in vector["clamp_cases"].as_array().unwrap() {
+        let mut request = crate::client::test_support::valid_inventory();
+        // The wire type refuses a bad fact on parse, so set the facts on a
+        // parsed interface, as a faulty collector would.
+        let mut input = case["input"].clone();
+        let ipv4 = input.as_object_mut().unwrap().remove("ipv4");
+        let pci_port = input.as_object_mut().unwrap().remove("pci_port");
+        let mut interface: NetworkInterface = serde_json::from_value(input).unwrap();
+        interface.ipv4 = ipv4.map(|value| serde_json::from_value(value).unwrap());
+        interface.pci_port = pci_port.map(|value| value.as_str().unwrap().to_owned());
+        request.network_interfaces = Some(vec![interface]);
+        let mut warnings = vec![];
+        clamp_network_evidence(&mut request, &mut warnings);
+        assert_eq!(
+            serde_json::to_value(request.network_interfaces.as_ref().unwrap()).unwrap(),
+            serde_json::json!([case["expected"]]),
+            "{}",
+            case["name"]
+        );
+        assert_eq!(
+            warnings,
+            vec![AgentEvidenceCode::AgentEvidenceInventoryNetworkInterfaceDropped]
+        );
+        request.validate().unwrap();
+    }
 }

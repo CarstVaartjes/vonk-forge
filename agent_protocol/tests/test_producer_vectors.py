@@ -14,10 +14,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from vonk_agent_protocol.agent_operations import AgentFailureResult
 from vonk_agent_protocol.contracts import AgentResult
-from vonk_agent_protocol.inventory import GpuHealth, InventoryRequest
+from vonk_agent_protocol.inventory import GpuHealth, InventoryRequest, NetworkInterface
 from vonk_agent_protocol.outcome import OutcomeUnknown
 from vonk_agent_protocol.recipe_observations import RecipeRunObservationsWire
 from vonk_agent_protocol.wire_model import OperationProgress
@@ -86,3 +87,22 @@ def test_operation_progress_fetched_vector_is_strict() -> None:
     for document in vector["invalid"]:
         with pytest.raises(ValueError):
             OperationProgress.model_validate(document)
+
+
+def test_fabric_link_facts_vector_is_what_the_agent_sends_and_ingress_keeps() -> None:
+    # The Rust agent builds `expected` from a fake sysfs and `ip -j -4 addr`
+    # output, and clamps `input` to `expected`; ingress must accept the one
+    # and refuse the other, or a fact the agent kept would cost the group.
+    vector = _vector("fabric-links-v1.json")
+    for sample in vector["agent_samples"]:
+        for item in sample["expected"]:
+            NetworkInterface.model_validate(item)
+    for case in vector["clamp_cases"]:
+        NetworkInterface.model_validate(case["expected"])
+        with pytest.raises(ValidationError):
+            NetworkInterface.model_validate(case["input"])
+    # An agent that predates the facts sends neither: unknown, not empty.
+    old = NetworkInterface.model_validate(
+        {"name": "enp1s0f1np1", "kind": "fabric", "carrier": True}
+    )
+    assert (old.ipv4, old.pci_port) == (None, None)

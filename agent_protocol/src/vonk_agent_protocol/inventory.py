@@ -53,6 +53,15 @@ MemoryPool = Literal["shared", "separate"]
 # reported as such and is never a Wi-Fi warning.
 NetworkInterfaceKind = Literal["wired", "wifi", "fabric", "tunnel", "other"]
 InterfaceName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,14}$")]
+# An IPv4 address with its prefix, "a.b.c.d/p": canonical (no leading zeros),
+# prefix 8..32, so the pattern alone is the canonical form.
+_OCTET = r"(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])"
+Ipv4Interface = Annotated[
+    str,
+    Field(pattern=rf"^{_OCTET}(?:\.{_OCTET}){{3}}/(?:3[0-2]|[12][0-9]|[89])$"),
+]
+# A PCI function without its domain (the FabricDevice.port form).
+PciPort = Annotated[str, Field(pattern=r"^[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$")]
 RuntimeVersion = Annotated[
     str, Field(min_length=1, max_length=256, pattern=r"^[\x00-\x7f]+$")
 ]
@@ -101,6 +110,22 @@ class NetworkInterface(WireModel):
     frequency_mhz: int | None = Field(default=None, ge=1, le=2**32 - 1)
     tx_bitrate_mbps: float | None = Field(default=None, gt=0)
     rx_bitrate_mbps: float | None = Field(default=None, gt=0)
+    # IPv4 addresses on a fabric interface, unique. None: the agent predates
+    # this evidence or did not observe it (unknown); []: it observed none.
+    # Never set on another kind. Bounded by the inventory's byte budget.
+    ipv4: list[Ipv4Interface] | None = None
+    # The PCI bus:slot.function of the netdev's device, the FabricDevice.port
+    # form: the two PCIe twins of one cabled port share it, and the function
+    # digit is the port. None when unknown or not PCI.
+    pci_port: PciPort | None = None
+
+    @model_validator(mode="after")
+    def link_facts_are_consistent(self) -> NetworkInterface:
+        if self.ipv4 is not None and (
+            self.kind != "fabric" or len(self.ipv4) != len(set(self.ipv4))
+        ):
+            raise ValueError("interface addresses are inconsistent")
+        return self
 
 
 class HostSettings(WireModel):

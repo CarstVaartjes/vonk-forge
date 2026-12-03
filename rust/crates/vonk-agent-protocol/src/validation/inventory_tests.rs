@@ -81,6 +81,8 @@ fn network_evidence_must_name_its_route_interface() {
         frequency_mhz: None,
         tx_bitrate_mbps: None,
         rx_bitrate_mbps: None,
+        ipv4: None,
+        pci_port: None,
     };
     let mut value = inventory();
     value.network_interfaces = Some(vec![wifi.clone()]);
@@ -91,4 +93,34 @@ fn network_evidence_must_name_its_route_interface() {
     value.nas_route_interface = None;
     value.network_interfaces = Some(vec![wifi.clone(), wifi]);
     assert!(value.validate().is_err());
+}
+
+#[test]
+fn link_facts_are_canonical_unique_and_fabric_only() {
+    let fabric = |ipv4: Option<Vec<&str>>, pci_port: Option<&str>, kind| NetworkInterface {
+        name: "enp1s0f1np1".to_owned(),
+        kind,
+        link_speed_mbps: None,
+        carrier: true,
+        signal_dbm: None,
+        frequency_mhz: None,
+        tx_bitrate_mbps: None,
+        rx_bitrate_mbps: None,
+        ipv4: ipv4.map(|list| list.into_iter().map(str::to_owned).collect()),
+        pci_port: pci_port.map(str::to_owned),
+    };
+    let valid = |interface| {
+        let mut value = inventory();
+        value.network_interfaces = Some(vec![interface]);
+        value.validate().is_ok()
+    };
+    let kind = NetworkInterfaceKind::Fabric;
+    assert!(valid(fabric(Some(vec!["192.168.100.11/24"]), Some("01:00.1"), kind)));
+    assert!(valid(fabric(Some(vec![]), None, kind)));
+    for bad in ["192.168.100.011/24", "192.168.100.11/7", "192.168.100.11", "::1/64"] {
+        assert!(!valid(fabric(Some(vec![bad]), None, kind)), "{bad}");
+    }
+    assert!(!valid(fabric(Some(vec!["10.0.0.1/24", "10.0.0.1/24"]), None, kind)));
+    assert!(!valid(fabric(Some(vec!["10.0.0.1/24"]), None, NetworkInterfaceKind::Wired)));
+    assert!(!valid(fabric(None, Some("0000:01:00.1"), kind)));
 }
