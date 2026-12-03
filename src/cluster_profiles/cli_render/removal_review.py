@@ -292,8 +292,9 @@ def _unused_removal(payload: object) -> None:
         _field("  Controller bytes freed", _bytes(entry.get("nas_bytes")))
         if freed:
             _field("  Spark bytes freed", freed)
-        for installation in entry.get("uninstalls") or ():
-            _field("  Uninstalls", installation)
+        uninstalls = entry.get("uninstalls")
+        if isinstance(uninstalls, list) and uninstalls:
+            _field("  Idle installations uninstalled", ", ".join(map(str, uninstalls)))
     if not remove:
         print("Nothing to remove: every cached model is kept or already gone.")
     else:
