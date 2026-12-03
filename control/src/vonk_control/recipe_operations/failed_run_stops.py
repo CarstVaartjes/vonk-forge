@@ -8,19 +8,16 @@ uninstall on a later pass.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import uuid
 from typing import Protocol
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from vonk_agent_protocol.state_machines import RunState
+from vonk_control.machine_states import ENDED_UNPROVEN
 from vonk_control.models.execution import RecipeRun
 from vonk_control.models.fleet import AgentNode
 from vonk_control.recipe_operations.impact_plans import StopPlan
-
-#: Runs nothing wants whose process only a Stop proves gone.
-ENDED_UNPROVEN: tuple[RunState, ...] = (RunState.FAILED, RunState.LOST)
 
 
 class RunStopper(Protocol):
@@ -49,14 +46,14 @@ def stop_failed_runs(
     installation_id: str,
     *,
     actor: str,
-    request_id: Callable[[str], str],
 ) -> bool:
     """Queue the exact Stop of each failed or lost run; whether any was queued.
 
     The Stop joins the workload intent its Sparks already share, so it
     supersedes no order and costs no recovery; a load admitted since takes a
-    newer intent and the Stop is refused. ``request_id`` names each run's Stop
-    request (a stable one replays instead of queueing twice).
+    newer intent and the Stop is refused. Each pass sends a fresh request: an
+    accepted Stop moves the run to stopping in its own transaction, so a run
+    still failed or lost here had no Stop that proved it gone.
     """
 
     with sessions() as session:
@@ -88,7 +85,7 @@ def stop_failed_runs(
             run_id,
             plan_digest=plan.plan_digest,
             actor=actor,
-            request_id=request_id(run_id),
+            request_id=str(uuid.uuid4()),
             workload_intent_ordinal=intents.pop(),
         )
     return bool(failed)

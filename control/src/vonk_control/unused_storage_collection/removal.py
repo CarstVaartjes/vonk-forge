@@ -101,7 +101,6 @@ def _stop_failed_runs(self: UnusedStorageCollector, installation_id: str) -> Non
             self._lifecycle,
             installation_id,
             actor=ACTOR,
-            request_id=lambda _run_id: str(uuid.uuid4()),
         )
     except FailedRunStopRefused as error:
         raise _Kept(str(error)) from error

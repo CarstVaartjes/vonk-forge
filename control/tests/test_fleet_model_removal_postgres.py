@@ -42,6 +42,8 @@ from vonk_control.inventory.repository import (
     InventoryRepository,
     NodeInventoryReport,
 )
+from vonk_control.machine_states import ENDED_UNPROVEN
+from vonk_control.model_cache import states as model_cache_states
 from vonk_control.model_cache.contract import ModelCacheRemovalPayload
 from vonk_control.model_cache.errors import ModelCacheConflictInvalid
 from vonk_control.model_cache.fleet_removal_contract import (
@@ -542,7 +544,7 @@ _RUNNABLE = ("runtime.vonk.v1", "recipe.image.pull.v1", "recipe.operations.v1")
 
 
 @pytest.mark.parametrize(
-    "case", ["idle", "failed-run", "run-after-accept", "profile-after-accept"]
+    "case", ["idle", "failed-run", "unproven-stop", "profile-after-accept"]
 )
 def test_idle_installation_goes_with_its_cached_model(
     postgres_engine, tmp_path: Path, case: str
@@ -554,9 +556,10 @@ def test_idle_installation_goes_with_its_cached_model(
     assembly binds it (a binding written on the proxy left production without
     an uninstall owner). The review offers the removal and lists the uninstall;
     applying it uninstalls first, then removes the NAS set. A sweep try whose
-    run ended failed is idle too: its exact Stop lands first. A run started
-    or a profile saved after acceptance makes the removal wait, never fail or
-    uninstall.
+    run ended failed is idle too: its exact Stop lands first, and a Stop that
+    ended without proof is followed by a fresh one (a replayed request id kept
+    the removal waiting for its deadline). A profile saved after acceptance
+    ends the removal with its evidence; the set and installation stay.
     """
     sessions, lifecycle, _, mapping_id, build_id, nodes = setup_services(
         tmp_path, engine=postgres_engine
@@ -605,7 +608,8 @@ def test_idle_installation_goes_with_its_cached_model(
             row = session.get(RecipeInstallation, installed.owner_id)
             assert row is not None
             row.model_artifact_set_sha256 = set_digest
-        if case == "failed-run":
+        run_id: str | None = None
+        if case in {"failed-run", "unproven-stop"}:
             run_id = started_recipe(
                 sessions, lifecycle, installed.owner_id, nodes, request_id=str(uuid4())
             ).owner_id
@@ -634,38 +638,38 @@ def test_idle_installation_goes_with_its_cached_model(
             request_key=str(uuid4()),
             review_digest=review.review_digest,
         )
-        if case == "run-after-accept":
-            started_recipe(
-                sessions, lifecycle, installed.owner_id, nodes, request_id=str(uuid4())
-            )
-        elif case == "profile-after-accept":
-            world = object.__new__(Catalog)
-            world.sessions = sessions
+        if case == "profile-after-accept":
             with sessions() as session:
                 row = session.get(RecipeInstallation, installed.owner_id)
                 assert row is not None
                 revision = session.get(CatalogDocumentRevision, row.recipe_revision_id)
                 assert revision is not None
                 recipe_selector = f"{revision.publisher}/{revision.slug}"
-            _profile(world, recipe_selector, list(nodes))
-        if case.endswith("-after-accept"):
+            FleetProfileService(sessions, clock=lambda: now[0]).create(
+                FleetProfileInput(
+                    name="Owner profile",
+                    assignments=[
+                        FleetProfileAssignmentInput(
+                            recipe_selector=recipe_selector, spark_ids=list(nodes)
+                        )
+                    ],
+                ),
+                actor="admin",
+            )
             for _ in range(2):
                 cache.advance_removals()
-            waiting = cache.get_operation(accepted.id)
-            assert waiting.state not in {
-                LifecycleState.FAILED,
-                LifecycleState.SUCCEEDED,
-            }, waiting.last_error
+            ended = cache.get_operation(accepted.id)
+            # Newer intent wins: the removal has ended, with its evidence.
+            assert ended.state not in model_cache_states.LIVE, ended.state
+            assert ended.state != LifecycleState.SUCCEEDED
+            assert ended.last_error
             with sessions() as session:
                 assert session.get(ModelCacheSet, set_digest) is not None
-                assert (
-                    session.scalar(
-                        select(Job).where(Job.kind == AgentOperation.RECIPE_UNINSTALL)
-                    )
-                    is None
-                )
+                kept = session.get(RecipeInstallation, installed.owner_id)
+                assert kept is not None
+                assert kept.state == InstallationState.INSTALLED
             return
-        if case == "failed-run":
+        if case in {"failed-run", "unproven-stop"}:
             cache.advance_removals()
             with sessions() as session:
                 stop = session.scalar(
@@ -679,6 +683,27 @@ def test_idle_installation_goes_with_its_cached_model(
                     )
                     is None
                 )
+            if case == "unproven-stop":
+                # The Spark cannot prove the process gone: the run stays ended
+                # but unproven, and the next pass sends a fresh Stop.
+                for node in lifecycle.get(stop_id).nodes:
+                    lifecycle.record_node_result(
+                        stop_id, node, succeeded=False, evidence={}
+                    )
+                assert run_id is not None
+                with sessions() as session:
+                    unproven = session.get(RecipeRun, run_id)
+                    assert unproven is not None
+                    assert unproven.state in ENDED_UNPROVEN, unproven.state
+                now[0] += timedelta(seconds=60)
+                cache.advance_removals()
+                with sessions() as session:
+                    stop_id = session.scalar(
+                        select(Job.id).where(
+                            Job.kind == AgentOperation.RECIPE_STOP, Job.id != stop_id
+                        )
+                    )
+                assert stop_id is not None, cache.get_operation(accepted.id).last_error
             _agents_succeed(sessions, lifecycle, stop_id)
             now[0] += timedelta(seconds=60)
         cache.advance_removals()

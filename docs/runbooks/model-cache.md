@@ -293,8 +293,8 @@ performs it first, then removes the model on the NAS and every Spark. A run
 that ended failed or lost (a finished sweep try) does not keep it either: the
 removal queues that run's exact Stop first, because only its Spark proves the
 process gone, and uninstalls once the run is recorded stopped. A run started
-after the removal was accepted makes it wait, never fail, and nothing is
-removed while it runs. `--unused --yes`
+or a profile saved after the removal was accepted ends the removal with its
+evidence, and nothing is removed. `--unused --yes`
 submits the per-model fleet removals for the removable ones and lists their
 operations (follow each with `vonkctl model progress`). A removal whose scope
 moved because an earlier one ran is reviewed again and submitted only if the

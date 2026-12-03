@@ -51,7 +51,7 @@ from vonk_control.lifecycle.evidence import (
     read_or_rebuild,
     retire_as_unknown,
 )
-from vonk_control.machine_states import RUN_LIVE
+from vonk_control.machine_states import ENDED_UNPROVEN, RUN_LIVE
 from vonk_control.model_cache.contract import CacheManifest, CacheOperationKind
 from vonk_control.model_cache.errors import ModelCacheConflictInvalid
 from vonk_control.model_cache.fleet_removal_contract import (
@@ -99,7 +99,6 @@ from vonk_control.recipe_operations.execution_contract import (
     parse_stored_installation_plan,
 )
 from vonk_control.recipe_operations.failed_run_stops import (
-    ENDED_UNPROVEN,
     FailedRunStopRefused,
     stop_failed_runs,
 )
@@ -875,20 +874,22 @@ class FleetRemovalMixin:
                         continue
 
                 # An idle installation's failed or lost runs are stopped first:
-                # only their Spark proves the process gone.
+                # only their Spark proves the process gone. A Stop that ended
+                # without proof leaves the run lost, and the next pass sends a
+                # fresh one.
                 try:
                     stopping = stop_failed_runs(
-                        cache._sessions,
-                        lifecycle,
-                        installation_id,
-                        actor=actor,
-                        request_id=lambda run_id: str(
-                            uuid.uuid5(uuid.UUID(key), f"stop:{run_id}")
-                        ),
+                        cache._sessions, lifecycle, installation_id, actor=actor
                     )
                 except FailedRunStopRefused as error:
-                    pending = f"Installation {installation_id} waits: {error}."
-                    continue
+                    # Newer intent owns the Sparks: the removal ends with its
+                    # evidence instead of holding them for its deadline.
+                    cache._defer_model_removal(
+                        operation_id,
+                        detail=f"Installation {installation_id}: {error}.",
+                        cause=Disposition.FAIL,
+                    )
+                    return False
                 if stopping:
                     pending = f"Stopping the failed runs of installation {installation_id}; uninstall follows once they are recorded stopped."
                     continue
@@ -917,12 +918,6 @@ class FleetRemovalMixin:
                         unattended_guard=unused,
                         preserve_model_files=True,
                     )
-                except ModelCacheConflictInvalid as error:
-                    # In use again since acceptance (a run started or is
-                    # still stopping, a profile named it): nothing is removed;
-                    # wait and re-check next pass, other removals carry on.
-                    pending = f"Installation {installation_id} is in use: {error.detail}; removal waits."
-                    continue
                 except RecipeRequestInvalid as error:
                     if error.typed_reason != InvalidRequestReason.SUPERSEDED:
                         raise
