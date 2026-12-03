@@ -547,7 +547,7 @@
             {
               "family": "inet",
               "local": "10.40.0.1",
-              "peer": "10.40.0.2",
+              "address": "10.40.0.2",
               "prefixlen": 32,
               "scope": "global",
               "label": "enp1s0f0np0",
