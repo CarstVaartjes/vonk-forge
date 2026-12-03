@@ -20,7 +20,7 @@
  },
  "identity": {
   "publisher": "vonk-forge",
-  "slug": "glm-5-3-flash-exlr8-kindlingai-tessera-dual"
+  "slug": "qwen3-8-27b-mlx-4bit-tessera-dual"
  },
  "interfaces": [
   {
@@ -271,7 +271,7 @@
   "attribution": [
    "kindlingai"
   ],
-  "source_reference": "https://github.com/kindlingai/glm-5.3-flash-exlr8-2x-spark/tree/18c948d8"
+  "source_reference": "https://github.com/kindlingai/tessera"
  },
  "release": {
   "released_at": "2026-09-29",

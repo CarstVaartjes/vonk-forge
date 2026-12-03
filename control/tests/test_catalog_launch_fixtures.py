@@ -7,6 +7,10 @@ payloads committed under ``agent_protocol/tests/fixtures/catalog-launch``,
 which the Rust agent's own tests deserialise, so neither the Controller
 compiler nor the agent wire can drift from the recipe contract unnoticed.
 
+One fixture, ``qwen3-8-27b-mlx-4bit-tessera-dual``, is hand-made (a gr8 dual
+fixture with the engine swapped) until a tessera recipe publishes; it covers the
+tessera harness only.
+
 Needs no recipe library checkout: everything is committed.
 """
 

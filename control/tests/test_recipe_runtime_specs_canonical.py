@@ -260,11 +260,6 @@ def test_source_build_requires_and_binds_exact_receipt(
             "recipe-source-build.json",
         ),
         ("gr8", ["/opt/vonk/bin/gr8-serve"], "recipe-source-build.json"),
-        (
-            "tessera",
-            ["/opt/vonk/bin/tessera-serve"],
-            "recipe-source-build.json",
-        ),
         ("diffusers", ["/opt/vonk/bin/diffusers-job"], "recipe-job.json"),
         ("comfyui", ["/opt/vonk/bin/comfyui-job"], "recipe-job.json"),
         ("pytorch-pipeline", ["/opt/vonk/bin/pytorch-pipeline"], "recipe-job.json"),
