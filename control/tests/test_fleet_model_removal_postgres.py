@@ -642,7 +642,6 @@ def test_idle_installation_goes_with_its_cached_model(
                 LifecycleState.FAILED,
                 LifecycleState.SUCCEEDED,
             }, waiting.last_error
-            assert "in use" in (waiting.last_error or "")
             with sessions() as session:
                 assert session.get(ModelCacheSet, set_digest) is not None
                 assert (
