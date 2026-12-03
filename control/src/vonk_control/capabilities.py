@@ -49,6 +49,28 @@ class CapabilityConfigurationError(ValueError):
 
 
 class RecoveringService[T]:
+    # A write through the proxy (``guarded.attr = value``) would land on the
+    # proxy and never reach the service it constructs later (a fleet removal
+    # owner bound that way stayed unset in production). Slots refuse it at
+    # assembly; bind dependencies through the factory instead.
+    __slots__ = (
+        "_active_attempt",
+        "_check",
+        "_clock",
+        "_construction_deadline",
+        "_construction_timeout",
+        "_delay",
+        "_factory",
+        "_generation",
+        "_initialize",
+        "_initialized",
+        "_lock",
+        "_next_health_check",
+        "_type",
+        "_value",
+        "status",
+    )
+
     def __init__(
         self,
         capability: ControllerCapability,

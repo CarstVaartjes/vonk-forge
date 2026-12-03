@@ -87,6 +87,9 @@ from vonk_control.fleet_profile_contract.review import (  # noqa: E402 -- the pr
 from vonk_control.model_cache.contract import (  # noqa: E402 -- the project imports follow run_in_control, which re-executes in the control environment
     CacheOperationKind,
 )
+from vonk_control.model_cache.fleet_removal_contract import (  # noqa: E402 -- the project imports follow run_in_control, which re-executes in the control environment
+    FleetRemovalDisposition,
+)
 
 CLI_WORDS = ROOT / "src/cluster_profiles/cli_states_generated.py"
 HOOK_WORDS = ROOT / "scripts/dev/hook_words_generated.py"
@@ -148,6 +151,7 @@ def _cli_word_constants() -> dict[str, StrEnum]:
         "ASSET_RETAIN_SHARED": CacheAssetDisposition.RETAIN_SHARED,
         "ASSET_RETAIN_REFERENCED": CacheAssetDisposition.RETAIN_REFERENCED,
         "ASSET_RETAIN_OBSERVATION_UNAVAILABLE": CacheAssetDisposition.RETAIN_OBSERVATION_UNAVAILABLE,
+        "FLEET_REMOVE": FleetRemovalDisposition.REMOVE,
         "PROFILE_LOAD": ProfileLoadAction.LOAD,
         "PROFILE_NOTHING_TO_CHANGE": ProfileLoadAction.NOTHING_TO_CHANGE,
         "ACTION_DOWNLOAD": CacheOperationKind.DOWNLOAD,

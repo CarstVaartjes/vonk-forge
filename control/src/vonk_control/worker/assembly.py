@@ -65,6 +65,7 @@ from vonk_control.availability_production.production import (
 from vonk_control.catalog.sync import AutomaticCatalogSync
 from vonk_control.image_store.collection import ImageStoreCollector
 from vonk_control.model_cache.partials_collection import ModelPartialsCollector
+from vonk_control.model_cache.service import FleetUninstaller
 from vonk_control.prebuilt_images import PrebuiltImageImporter
 from vonk_control.settings import RECIPE_LIBRARY_SYNC_INTERVAL_SECONDS
 from vonk_control.worker.loop import Worker
@@ -98,6 +99,7 @@ def assemble_production_worker(
     artifact_job_reconcile_batch_limit: int,
     distributed_start_timeout_seconds: int = 3600,
     model_cache=None,
+    fleet_uninstaller: FleetUninstaller | None = None,
     model_cache_root: Path | None = None,
     background_services: Sequence[Callable[[], object]] = (),
     background_closers: Sequence[Callable[[], object]] = (),
@@ -120,6 +122,9 @@ def assemble_production_worker(
     if model_cache is not None:
         if agent_artifact_root is None:
             raise ValueError("agent artifact root is required with model cache")
+        if fleet_uninstaller is None:
+            # The cache's own binding: without it fleet removal never uninstalls.
+            raise ValueError("fleet uninstaller is required with model cache")
         distribution = registry.guard(
             ControllerCapability.DISTRIBUTION,
             DistributionService,
@@ -198,7 +203,8 @@ def assemble_production_worker(
         distributed_start_timeout_seconds=distributed_start_timeout_seconds,
     )
     if model_cache is not None:
-        model_cache._fleet_lifecycle = lifecycle
+        assert fleet_uninstaller is not None
+        fleet_uninstaller.lifecycle = lifecycle
     run_switch_operations = RunSwitchOperationService(
         sessions,
         memory_floor_bytes=PLATFORM_MEMORY_FLOOR_BYTES,

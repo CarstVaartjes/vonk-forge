@@ -44,6 +44,10 @@ from vonk_control.model_cache.errors import (
     ModelCacheStorageInvalid,
 )
 from vonk_control.model_cache.fleet_removal import model_installations, model_reference
+from vonk_control.model_cache.fleet_removal_contract import (
+    FleetModelRemovalEffects,
+    FleetRemovalDisposition,
+)
 from vonk_control.model_cache.lineage import (
     first_requested_sets,
     lineage_contents,
@@ -326,12 +330,23 @@ class RemovalReviewMixin:
         return self._review_model_removal(selector, model_references=True)[0]
 
     def _review_model_removal(
-        self, selector: str, *, model_references: bool = False
-    ) -> tuple[CacheRemovalReview, ModelCacheRemovalScope]:
-        """The review and the scope it was derived from.
+        self,
+        selector: str,
+        *,
+        model_references: bool = False,
+        fleet_shared: set[str] | None = None,
+    ) -> tuple[
+        CacheRemovalReview, ModelCacheRemovalScope, FleetModelRemovalEffects | None
+    ]:
+        """The review, the scope it was derived from and, for a fleet review,
+        its fleet effects.
 
         ``model_references`` adds the Model-level "referenced" verdict; the
-        fleet review states its own (one evidence read per review).
+        fleet review states its own (one evidence read per review). A fleet
+        review (``fleet_shared`` collects its shared objects) reads its effects
+        in the same session: an idle installation it uninstalls first does not
+        hold the model's NAS set against it (the executor still waits for that
+        uninstall before it removes the set).
         """
         cache = cast("ModelCacheService", self)
 
@@ -344,6 +359,21 @@ class RemovalReviewMixin:
             # downloaded under its current content digest.
             contents = lineage_contents(session, digest)
             selected_sets = model_sets(session, contents).owned
+            effects = (
+                None
+                if fleet_shared is None
+                else cache._fleet_effects(session, digest, shared_objects=fleet_shared)
+            )
+            uninstalled_first = frozenset(
+                ()
+                if effects is None
+                else (
+                    item.installation_id
+                    for target in effects.targets
+                    for item in target.installations
+                    if item.disposition == FleetRemovalDisposition.REMOVE
+                )
+            )
             findings: list[CacheRemovalFinding] = []
             blockers: list[CacheRemovalBlocker] = []
             if model_references:
@@ -423,6 +453,8 @@ class RemovalReviewMixin:
                 )
             for entries in by_set.values():
                 for entry in entries:
+                    if entry.owner_id in uninstalled_first:
+                        continue
                     finding = CacheRemovalFinding(
                         classification=entry.classification,
                         asset_kind=entry.asset.kind,
@@ -471,7 +503,7 @@ class RemovalReviewMixin:
             observed_at=cache._clock().isoformat(),
         )
         review = seal_cache_removal_review(content)
-        return review, scope
+        return review, scope, effects
 
     def removal_owner_findings_in_session(
         self, session: Session, scope: ModelCacheRemovalScope

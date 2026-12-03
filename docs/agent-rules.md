@@ -97,6 +97,12 @@ SQL may reference an exact artifact identity without owning its availability.
 Use a database only where its transactions, coordination, or queries reduce
 total complexity; do not build a second job scheduler out of JSON files.
 
+A service behind `CapabilityRegistry.guard` is a lazy proxy, constructed after
+assembly. Bind its dependencies through its factory (for example the model
+cache's `FleetUninstaller`, filled once the recipe lifecycle exists), never by
+writing an attribute on the proxy: `RecoveringService` declares `__slots__`, so
+such a write fails at assembly instead of never reaching the service.
+
 Each periodic background loop runs in exactly one process. Key-free loops
 (the automatic catalog sync) run in the worker, which has egress; the API keeps
 only the loops that need the gateway master key (default key, route grants) or

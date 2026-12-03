@@ -37,6 +37,35 @@ def _platform(client, headers) -> PlatformObservation:
     return PlatformObservation.model_validate_json(payload)
 
 
+def test_production_model_cache_reaches_its_fleet_uninstaller(
+    tmp_path, monkeypatch, postgres_engine
+) -> None:
+    """Catches the uninstall owner bound on the capability proxy instead of the
+    cache it constructs: production fleet removal then kept every installation
+    ("Installation removal owner unavailable") and with it every model."""
+
+    Base.metadata.create_all(postgres_engine)
+    registry = CapabilityRegistry()
+    monkeypatch.setattr(api, "CapabilityRegistry", lambda: registry)
+    api.production_app(
+        Settings(
+            database_url=postgres_engine.url.render_as_string(hide_password=False),
+            deployment_mode="test",
+            management_cidrs="127.0.0.1/32",
+            state_path=tmp_path / "state",
+            secrets_root=tmp_path / "secrets",
+            agent_artifact_root=tmp_path / "images",
+            model_cache_root=tmp_path / "models",
+        )
+    )
+    owner = next(item for item in registry._services if item._type is ModelCacheService)
+    cache = owner.require_service()
+    try:
+        assert cache._fleet_uninstaller.lifecycle is not None
+    finally:
+        cache.close()
+
+
 @pytest.mark.parametrize(
     ("service_type", "capability"),
     [

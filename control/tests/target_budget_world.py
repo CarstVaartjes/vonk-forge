@@ -622,7 +622,7 @@ def build_world(tmp_path: Path, name: str, *, scale: int) -> World:
     cache = ModelCacheService(
         sessions, tmp_path / f"nas-{name}", free_fraction=0, clock=lambda: now
     )
-    cache._fleet_lifecycle = operations
+    cache._fleet_uninstaller.lifecycle = operations
     return World(
         scale,
         sessions,

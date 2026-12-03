@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
-from vonk_agent_protocol.state_machines import InstallationState, RunState
+from vonk_agent_protocol.state_machines import InstallationState
 from vonk_control.fleet_profile_contract.definitions import FleetProfileAssignmentInput
 from vonk_control.jobs import states as job_states
 from vonk_control.model_cache.contract import CacheManifest
@@ -88,11 +88,6 @@ ACTOR = "system:storage-sweep"
 
 
 SWEEP_BUDGET_SECONDS = 30.0
-
-
-#: Runs no load wants. A lost run may still occupy its Sparks: the collector
-#: stops it first (``_stop_failed_runs``), and uninstall waits for it stopped.
-_DEAD_RUNS = (RunState.STOPPED, RunState.FAILED, RunState.LOST)
 
 
 _HOLDING_STATES = (
