@@ -41,6 +41,7 @@ BUILTINS = (
     "exllamav3",
     "pytorch-server",
     "gr8",
+    "tessera",
     "diffusers",
     "comfyui",
     "pytorch-pipeline",
@@ -57,6 +58,7 @@ OPENAI_BUILTINS = {
     "exllamav3",
     "pytorch-server",
     "gr8",
+    "tessera",
 }
 ENTRYPOINTS = {
     "vllm": ["/opt/vonk/bin/vllm", "serve", "/models"],
@@ -68,6 +70,7 @@ ENTRYPOINTS = {
     "exllamav3": ["/opt/vonk/bin/exllamav3-serve"],
     "pytorch-server": ["/opt/vonk/bin/pytorch-server"],
     "gr8": ["/opt/vonk/bin/gr8-serve"],
+    "tessera": ["/opt/vonk/bin/tessera-serve"],
     "diffusers": ["/opt/vonk/bin/diffusers-job"],
     "comfyui": ["/opt/vonk/bin/comfyui-job"],
     "pytorch-pipeline": ["/opt/vonk/bin/pytorch-pipeline"],
@@ -121,6 +124,10 @@ ARGS = {
     "gr8": [
         {"name": "host", "value": "0.0.0.0"},
         {"name": "port", "value": 8000},
+    ],
+    "tessera": [
+        {"name": "host", "value": "0.0.0.0"},
+        {"name": "port", "value": 8080},
     ],
     "diffusers": [
         {"name": "pipeline", "value": "text-to-image"},
