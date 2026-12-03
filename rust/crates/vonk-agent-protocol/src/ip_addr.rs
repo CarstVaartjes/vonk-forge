@@ -5,6 +5,13 @@
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum Entry {
+    Interface(InterfaceEntry),
+    Other(serde::de::IgnoredAny),
+}
+
+#[derive(Debug, Deserialize)]
 pub struct InterfaceEntry {
     pub ifname: Option<String>,
     #[serde(default)]
@@ -24,11 +31,14 @@ pub struct AddressInfo {
 /// skipped and the rest are kept; `None` when the output is not a JSON array.
 #[must_use]
 pub fn interfaces(json: &[u8]) -> Option<Vec<InterfaceEntry>> {
-    let entries: Vec<serde_json::Value> = serde_json::from_slice(json).ok()?;
+    let entries: Vec<Entry> = serde_json::from_slice(json).ok()?;
     Some(
         entries
             .into_iter()
-            .filter_map(|entry| serde_json::from_value(entry).ok())
+            .filter_map(|entry| match entry {
+                Entry::Interface(interface) => Some(interface),
+                Entry::Other(_) => None,
+            })
             .collect(),
     )
 }
