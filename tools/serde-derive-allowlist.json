@@ -69,6 +69,11 @@
     },
     {
       "file": "rust/crates/vonk-agent-protocol/src/ip_addr.rs",
+      "type": "Entry",
+      "reason": "iproute2/rdma JSON output parsed from a host command: a third-party tool's schema, not a Vonk wire contract"
+    },
+    {
+      "file": "rust/crates/vonk-agent-protocol/src/ip_addr.rs",
       "type": "InterfaceEntry",
       "reason": "iproute2/rdma JSON output parsed from a host command: a third-party tool's schema, not a Vonk wire contract"
     },
