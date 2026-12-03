@@ -168,10 +168,11 @@ pub async fn collect_optional(controller_url: Url) -> NetworkEvidence {
             let runner = SystemProcessRunner;
             // Each probe has its own timeouts: run side by side, so the address
             // read never eats the route's share of the budget.
-            let (route, addresses) = std::thread::scope(|scope| {
-                let addresses = scope.spawn(|| local_ipv4(&runner));
-                let route = nas_route(&controller_url, &runner);
-                (route, addresses.join().ok().flatten())
+            let mut addresses = None;
+            let mut route = None;
+            std::thread::scope(|scope| {
+                scope.spawn(|| addresses = local_ipv4(&runner));
+                route = nas_route(&controller_url, &runner);
             });
             let mut evidence =
                 collect_interfaces(Path::new("/sys/class/net"), route, addresses.as_ref());
