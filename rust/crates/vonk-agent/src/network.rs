@@ -7,13 +7,21 @@
 //! owns the warning. A route through a virtual overlay (Tailscale, `WireGuard`) is
 //! reported as a `tunnel` interface, which is never a Wi-Fi finding.
 
-use std::{collections::BTreeSet, fs, net::IpAddr, path::Path, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    net::{IpAddr, Ipv4Addr},
+    path::Path,
+    time::Duration,
+};
 
 use crate::process::{ProcessRunner, Program, SystemProcessRunner};
+use crate::telemetry::host_readings::pci_function;
 use url::{Host, Url};
 use vonk_agent_protocol::generated::{
     AgentEvidenceCode, InventoryRequest, NetworkInterface, NetworkInterfaceKind,
 };
+use vonk_agent_protocol::{valid_ipv4_interface, valid_pci_port};
 
 const MAX_INTERFACES: usize = 16;
 const MAX_NAME_BYTES: usize = 15;
@@ -74,7 +82,51 @@ fn nas_route(controller_url: &Url, runner: &impl ProcessRunner) -> Option<String
     route
 }
 
-fn collect_interfaces(sys_class_net: &Path, route: Option<String>) -> NetworkEvidence {
+/// `ip -j -4 addr show`: the IPv4 addresses, `a.b.c.d/p`, per interface name.
+/// One entry or address that does not read is skipped, the rest are kept.
+/// `None` when the probe failed, so the addresses are unknown rather than empty.
+fn local_ipv4(runner: &impl ProcessRunner) -> Option<BTreeMap<String, BTreeSet<String>>> {
+    let output = runner
+        .run(
+            Program::Ip,
+            &["-j".into(), "-4".into(), "addr".into(), "show".into()],
+            Duration::from_millis(500),
+        )
+        .ok()
+        .filter(|output| output.success)?;
+    Some(group_ipv4(vonk_agent_protocol::ip_addr::interfaces(
+        &output.stdout,
+    )?))
+}
+
+fn group_ipv4(
+    entries: Vec<vonk_agent_protocol::ip_addr::InterfaceEntry>,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let mut addresses = BTreeMap::<String, BTreeSet<String>>::new();
+    for entry in entries {
+        let Some(name) = entry.ifname.filter(|name| valid_name(name)) else {
+            continue;
+        };
+        let found = addresses.entry(name).or_default();
+        for info in entry.addr_info {
+            let (Some(address), Some(prefix)) = (info.local, info.prefixlen) else {
+                continue;
+            };
+            if let (Ok(address), Ok(prefix)) = (address.parse::<Ipv4Addr>(), u8::try_from(prefix))
+                && prefix <= 32
+            {
+                found.insert(format!("{address}/{prefix}"));
+            }
+        }
+    }
+    addresses
+}
+
+fn collect_interfaces(
+    sys_class_net: &Path,
+    route: Option<String>,
+    addresses: Option<&BTreeMap<String, BTreeSet<String>>>,
+) -> NetworkEvidence {
     let Ok(entries) = fs::read_dir(sys_class_net) else {
         return NetworkEvidence::default();
     };
@@ -88,7 +140,7 @@ fn collect_interfaces(sys_class_net: &Path, route: Option<String>) -> NetworkEvi
                 return None;
             }
             let fabric = rdma.contains(&name);
-            Some(interface(&entry.path(), name, fabric))
+            Some(interface(&entry.path(), name, fabric, addresses))
         })
         .collect();
     // Keep the route interface when the list must be bounded.
@@ -114,8 +166,16 @@ pub async fn collect_optional(controller_url: Url) -> NetworkEvidence {
     bounded_probe_with_slot(
         move || {
             let runner = SystemProcessRunner;
-            let route = nas_route(&controller_url, &runner);
-            let mut evidence = collect_interfaces(Path::new("/sys/class/net"), route);
+            // Each probe has its own timeouts: run side by side, so the address
+            // read never eats the route's share of the budget.
+            let mut addresses = None;
+            let mut route = None;
+            std::thread::scope(|scope| {
+                scope.spawn(|| addresses = local_ipv4(&runner));
+                route = nas_route(&controller_url, &runner);
+            });
+            let mut evidence =
+                collect_interfaces(Path::new("/sys/class/net"), route, addresses.as_ref());
             if let Some(interface) = evidence.interfaces.as_mut().and_then(|interfaces| {
                 interfaces.iter_mut().find(|interface| {
                     Some(&interface.name) == evidence.nas_route_interface.as_ref()
@@ -230,7 +290,12 @@ fn virtual_overlay(path: &Path, name: &str) -> bool {
                 .any(|prefix| name.starts_with(prefix)))
 }
 
-fn interface(path: &Path, name: String, rdma: bool) -> NetworkInterface {
+fn interface(
+    path: &Path,
+    name: String,
+    rdma: bool,
+    addresses: Option<&BTreeMap<String, BTreeSet<String>>>,
+) -> NetworkInterface {
     let read = |file: &str| fs::read_to_string(path.join(file)).ok();
     let wireless = path.join("wireless").exists() || path.join("phy80211").exists();
     let ethernet = read("type").is_some_and(|value| value.trim() == "1");
@@ -254,6 +319,14 @@ fn interface(path: &Path, name: String, rdma: bool) -> NetworkInterface {
         .and_then(|value| value.trim().parse::<i64>().ok())
         .filter(|value| (1..=1_000_000).contains(value))
         .and_then(|value| u32::try_from(value).ok());
+    let fabric = kind == NetworkInterfaceKind::Fabric;
+    // Known only when the address probe ran: an interface it did not list has none.
+    let ipv4 = addresses.filter(|_| fabric).map(|found| {
+        found
+            .get(&name)
+            .map_or_else(Vec::new, |set| set.iter().cloned().collect())
+    });
+    let pci_port = pci_function(path).filter(|port| fabric && valid_pci_port(port));
     NetworkInterface {
         name,
         kind,
@@ -263,6 +336,8 @@ fn interface(path: &Path, name: String, rdma: bool) -> NetworkInterface {
         frequency_mhz: None,
         tx_bitrate_mbps: None,
         rx_bitrate_mbps: None,
+        ipv4,
+        pci_port,
     }
 }
 
@@ -275,6 +350,7 @@ pub(crate) fn clamp_network_evidence(
     if let Some(interfaces) = request.network_interfaces.as_mut() {
         let reported = interfaces.len();
         let mut seen = BTreeSet::new();
+        let mut trimmed = false;
         interfaces.retain_mut(|interface| {
             if !vonk_agent_protocol::valid_interface_name(&interface.name)
                 || !seen.insert(interface.name.clone())
@@ -287,6 +363,12 @@ pub(crate) fn clamp_network_evidence(
             {
                 interface.link_speed_mbps = None;
             }
+            // A prefix the contract refuses costs that address, not the interface.
+            if let Some(addresses) = interface.ipv4.as_mut() {
+                let reported = addresses.len();
+                addresses.retain(|address| valid_ipv4_interface(address));
+                trimmed |= addresses.len() != reported;
+            }
             true
         });
         if interfaces.len() > MAX_INTERFACES {
@@ -295,7 +377,7 @@ pub(crate) fn clamp_network_evidence(
             interfaces.sort_by_key(|interface| Some(&interface.name) != route.as_ref());
             interfaces.truncate(MAX_INTERFACES);
         }
-        if interfaces.len() != reported {
+        if interfaces.len() != reported || trimmed {
             warnings.push(AgentEvidenceCode::AgentEvidenceInventoryNetworkInterfaceDropped);
         }
         if reported > 0 && interfaces.is_empty() {

@@ -21,6 +21,7 @@ pub const GENERATED_SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/gener
 #[doc(hidden)]
 pub const WIRE_SCHEMA: &str = include_str!(concat!(env!("OUT_DIR"), "/wire.json"));
 pub mod integer;
+pub mod ip_addr;
 include!(concat!(env!("OUT_DIR"), "/telemetry_capacity.rs"));
 pub mod runtime_identity;
 pub mod runtime_preflight;
@@ -114,6 +115,7 @@ use recipe_validation::{
 
 pub use validation::{
     MAX_REPORTED_INSTALLATIONS, MAX_REPORTED_RUNS, ProtocolError, valid_interface_name,
+    valid_ipv4_interface, valid_pci_port,
 };
 
 #[cfg(test)]

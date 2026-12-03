@@ -272,21 +272,6 @@ pub(super) fn detect_spark_addresses(
         state: Option<String>,
         netdev: Option<String>,
     }
-    /// The fields read from `ip -j -4 addr show`.
-    #[derive(Deserialize)]
-    struct InterfaceEntry {
-        ifname: Option<String>,
-        #[serde(default)]
-        flags: Vec<String>,
-        #[serde(default)]
-        addr_info: Vec<AddressInfo>,
-    }
-    #[derive(Deserialize)]
-    struct AddressInfo {
-        scope: Option<String>,
-        local: Option<String>,
-        prefixlen: Option<u64>,
-    }
     /// The fields read from `ip -j -4 neigh show`.
     #[derive(Deserialize)]
     struct NeighbourEntry {
@@ -330,7 +315,13 @@ pub(super) fn detect_spark_addresses(
         .filter_map(|link| link.netdev)
         .collect::<Vec<_>>();
     let mut fabric = Vec::new();
-    for interface in json::<InterfaceEntry>(runner, IP_PATH, &["-j", "-4", "addr", "show"]) {
+    let addresses = runner
+        .run(Command::new(IP_PATH, ["-j", "-4", "addr", "show"]).suppress_stderr())
+        .ok()
+        .filter(|output| output.success)
+        .and_then(|output| vonk_agent_protocol::ip_addr::interfaces(&output.stdout))
+        .unwrap_or_default();
+    for interface in addresses {
         let Some(name) = interface.ifname.as_deref() else {
             continue;
         };

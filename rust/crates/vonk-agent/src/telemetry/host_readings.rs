@@ -242,8 +242,9 @@ fn fabric_errors(device: &Path) -> Option<u64> {
 }
 
 /// `bus:slot.function` of the PCI device a `device` symlink names
-/// (`0002:01:00.1` gives `01:00.1`).
-fn pci_function(device: &Path) -> Option<String> {
+/// (`0002:01:00.1` gives `01:00.1`). The path is an RDMA device's or a
+/// netdev's directory: both carry the `device` link.
+pub(crate) fn pci_function(device: &Path) -> Option<String> {
     let target = std::fs::canonicalize(device.join("device")).ok()?;
     let address = target.file_name()?.to_str()?;
     let (_, function) = address.split_once(':')?;
