@@ -775,8 +775,20 @@ def build(
         )
         install_file(
             stage,
+            "usr/share/doc/vonk-forge-agent/moby-seccomp-LICENSE",
+            source("packaging/seccomp/LICENSE"),
+            0o644,
+        )
+        install_file(
+            stage,
             "etc/vonk-forge-agent/containers-storage.conf",
             source("packaging/config/containers-storage.conf"),
+            0o644,
+        )
+        install_file(
+            stage,
+            "usr/lib/vonk-forge/workload-seccomp.json",
+            source("packaging/seccomp/workload.json"),
             0o644,
         )
         firewall_helper = source("packaging/bin/vonk-forge-docker-firewall")

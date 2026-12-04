@@ -89,6 +89,14 @@ const WORKLOAD_MEMLOCK: [&str; 2] = ["--ulimit", vonk_agent_protocol::WORKLOAD_M
 /// this option is still adopted as is.
 const WORKLOAD_WORKDIR: [&str; 2] = ["--workdir", "/tmp"];
 
+/// Every workload may use `io_uring` (owner 2026-12-04, "Speed matters more"):
+/// the seccomp profile is Docker's default with only `io_uring_setup`,
+/// `io_uring_enter` and `io_uring_register` added (`packaging/seccomp/`).
+/// The same package ships this helper and the profile. Helper-owned and
+/// outside the run identity digest: a run started before this option keeps
+/// its profile until it restarts and is still adopted as is.
+const WORKLOAD_SECCOMP: &str = "--security-opt=seccomp=/usr/lib/vonk-forge/workload-seccomp.json";
+
 /// The exit a job reports when the helper itself ended it -- at its deadline or
 /// on the Controller's cancellation (the `timeout(1)` convention). Never a
 /// stand-in for an exit that was not observed.
@@ -282,6 +290,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         let mut launch_options: Vec<String> = WORKLOAD_MEMLOCK.map(str::to_owned).into();
         launch_options.extend(WORKLOAD_WORKDIR.map(str::to_owned));
         launch_options.extend([
+            WORKLOAD_SECCOMP.to_owned(),
             WORKLOAD_OOM_SCORE_ADJ.to_owned(),
             "--label".to_owned(),
             format!("ai.vonkforge.runtime-request-sha256={semantic_digest}"),
