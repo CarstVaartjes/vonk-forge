@@ -40,6 +40,7 @@ REQUIRED_PAYLOAD = {
     "lib/systemd/system/vonk-forge-package-helper.socket",
     "lib/systemd/system/vonk-forge-package-rollback.service",
     "usr/lib/vonk-forge/vonk-forge-docker-firewall",
+    "usr/lib/vonk-forge/workload-seccomp.json",
     "usr/lib/vonk-forge/release/artifact.sig",
     "usr/share/doc/vonk-forge-agent/sbom.cdx.json",
     "usr/share/doc/vonk-forge-agent/sbom.spdx.json",

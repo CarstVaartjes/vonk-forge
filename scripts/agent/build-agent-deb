@@ -779,6 +779,12 @@ def build(
             source("packaging/config/containers-storage.conf"),
             0o644,
         )
+        install_file(
+            stage,
+            "usr/lib/vonk-forge/workload-seccomp.json",
+            source("packaging/seccomp/workload.json"),
+            0o644,
+        )
         firewall_helper = source("packaging/bin/vonk-forge-docker-firewall")
         install_file(
             stage,

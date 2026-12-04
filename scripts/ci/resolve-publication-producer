@@ -74,6 +74,8 @@ PRODUCERS = {
             "packaging/bin/vonk-forge-docker-firewall",
             "packaging/config/containers-storage.conf",
             "packaging/debian/**",
+            "packaging/seccomp/moby-default.json",
+            "packaging/seccomp/workload.json",
             "packaging/systemd/**",
             "rust/crates/vonk-agent/**",
             "rust/crates/vonk-monitor/**",
