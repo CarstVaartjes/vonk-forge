@@ -431,6 +431,28 @@ fn every_workload_is_launched_with_unlimited_memlock() {
     }
 }
 
+/// Every workload, bridge service or job, may use `io_uring`: the launch names
+/// the packaged seccomp profile once; the signed argv (and so the identity
+/// label) is untouched, so a run started before it is adopted as is.
+#[test]
+fn every_workload_is_launched_with_the_io_uring_seccomp_profile() {
+    for plan in [
+        recipe_start_plan_for_authority(1),
+        job_plan(recipe_start_plan_for_authority(1)),
+    ] {
+        let (signed, run) = launched(plan);
+        let image = image_after_intact_options(&run);
+        let profile = "--security-opt=seccomp=/usr/lib/vonk-forge/workload-seccomp.json";
+        assert_eq!(
+            run[..image].iter().filter(|a| *a == profile).count(),
+            1,
+            "{run:?}"
+        );
+        assert!(!signed.iter().any(|a| a.contains("seccomp")), "{signed:?}");
+        assert_identity_is_the_signed_argv(&signed, &run);
+    }
+}
+
 /// Unified memory: GPU allocations are not charged to the container's memory
 /// cgroup, so the workload runs without a container memory limit. The signed
 /// argv, and so the identity label, still names it: a run launched before

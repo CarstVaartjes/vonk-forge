@@ -64,6 +64,9 @@ rm -rf \
   /var/lib/vonk-forge-agent/run-metadata/$run_id
 runtime_probe=/run/vonk-forge-agent/privileged_oci_process_probe
 runtime_fixture=/run/vonk-forge-agent/compiled_workload_v2.json
+# The package ships the workload seccomp profile next to the helper.
+install -D -o root -g root -m 0644 "$(dirname "$0")/../../packaging/seccomp/workload.json" \
+  /usr/lib/vonk-forge/workload-seccomp.json
 install -o root -g vonk-agent -m 0750 "$probe_binary" "$runtime_probe"
 install -o root -g vonk-agent -m 0640 "$fixture" "$runtime_fixture"
 probe_binary=$runtime_probe
@@ -308,6 +311,15 @@ sudo -u vonk-agent -g vonk-agent env \
 rm -- "$history_root"
 
 docker inspect "$run_name" >"$report_root/container-inspect.json"
+# The workload runs under the packaged profile: Docker's default plus io_uring.
+python3 - "$report_root/container-inspect.json" <<'PY'
+import json
+import sys
+
+options = json.load(open(sys.argv[1]))[0]["HostConfig"]["SecurityOpt"] or []
+if not any(o.startswith("seccomp=") and "io_uring_setup" in o for o in options):
+    raise SystemExit(f"workload lacks the io_uring seccomp profile: {options}")
+PY
 
 # A run started by an earlier agent has no receipt in today's format (or a
 # different image name): it must still be observed as running, by its own

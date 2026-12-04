@@ -632,12 +632,22 @@ def test_builder_produces_reproducible_verified_arm64_deb(tmp_path: Path) -> Non
     assert not (
         payload / "usr/lib/vonk-forge/vonk-forge-package-upgrade-recover"
     ).exists()
+    seccomp = payload / "usr/lib/vonk-forge/workload-seccomp.json"
+    assert (
+        seccomp.read_bytes() == (ROOT / "packaging/seccomp/workload.json").read_bytes()
+    )
+    assert stat.S_IMODE(seccomp.stat().st_mode) == 0o644
     oras = payload / "usr/lib/vonk-forge/oras"
     assert oras.is_file()
     assert stat.S_IMODE(oras.stat().st_mode) == 0o555
     oras_license = payload / "usr/share/doc/vonk-forge-agent/oras-LICENSE"
     assert oras_license.read_text() == "ORAS test license\n"
     assert stat.S_IMODE(oras_license.stat().st_mode) == 0o644
+    moby_license = payload / "usr/share/doc/vonk-forge-agent/moby-seccomp-LICENSE"
+    assert (
+        moby_license.read_bytes() == (ROOT / "packaging/seccomp/LICENSE").read_bytes()
+    )
+    assert stat.S_IMODE(moby_license.stat().st_mode) == 0o644
     cyclone = json.loads(
         (payload / "usr/share/doc/vonk-forge-agent/sbom.cdx.json").read_text()
     )
@@ -978,6 +988,25 @@ def test_builder_rejects_an_agent_with_a_different_embedded_semantic_version(
 
     assert result.returncode == 2
     assert "embedded semantic version" in result.stderr
+
+
+def test_workload_seccomp_is_the_pinned_docker_default_plus_io_uring() -> None:
+    # moby/moby docker-v29.6.2 (3d80467678f6), vendored moby/profiles/seccomp
+    # v0.2.3 default.json, byte for byte.
+    vendored = (ROOT / "packaging/seccomp/moby-default.json").read_bytes()
+    assert hashlib.sha256(vendored).hexdigest() == (
+        "536529b665dd0972c37bfb569f5d4ac8a53592e7b00752bc39ff063ca9864c74"
+    )
+    expected = json.loads(vendored)
+    expected["syscalls"].append(
+        {
+            "names": ["io_uring_enter", "io_uring_register", "io_uring_setup"],
+            "action": "SCMP_ACT_ALLOW",
+        }
+    )
+    assert (
+        json.loads((ROOT / "packaging/seccomp/workload.json").read_text()) == expected
+    )
 
 
 def test_docker_firewall_filters_the_uid_every_workload_runs_as() -> None:
