@@ -3,8 +3,8 @@
 The committed fixtures are a compact slice of a signed recipe release: the
 smallest recipe for every engine x topology x interface x option shape that the
 catalog uses, verbatim (recipe and model documents keep their published
-digests); the one exception is the hand-made tessera dual, until a tessera
-recipe publishes. ``compile_recipe_payloads`` is the production compiler path with
+digests); the exceptions are the hand-made tessera dual, until a tessera recipe
+publishes, and the qwengb10 dual, an unpublished recipe copied from its recipes PR. ``compile_recipe_payloads`` is the production compiler path with
 synthetic cache receipts; the payloads it produces are committed next to the
 agent protocol fixtures so the Rust agent parses exactly what the Controller
 emits.
