@@ -9,7 +9,9 @@ compiler nor the agent wire can drift from the recipe contract unnoticed.
 
 One fixture, ``qwen3-8-27b-mlx-4bit-tessera-dual``, is hand-made (a gr8 dual
 fixture with the engine swapped) until a tessera recipe publishes; it covers the
-tessera harness only.
+tessera harness only. ``qwen4-35b-a3b-blaesus-qwengb10-dual`` is the blaesus
+qwengb10 recipe and model documents copied verbatim from the recipes PR, until it
+publishes; it covers the qwengb10 harness only.
 
 Needs no recipe library checkout: everything is committed.
 """

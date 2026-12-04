@@ -135,6 +135,15 @@ CANONICAL_HARNESSES: tuple[CanonicalHarnessMetadata, ...] = (
         wrapper="/opt/vonk/bin/tessera-serve",
     ),
     CanonicalHarnessMetadata(
+        slug="qwengb10",
+        adapters=("openai",),
+        capability_requirements=("nvidia-gpu",),
+        topology_modes=("single", "distributed"),
+        security_exceptions=(),
+        executables=("qwengb10-serve", "qwengb10"),
+        wrapper="/opt/vonk/bin/qwengb10-serve",
+    ),
+    CanonicalHarnessMetadata(
         slug="diffusers",
         adapters=("image-job", "audio-job", "video-job", "artifact-job"),
         capability_requirements=("nvidia-gpu",),
