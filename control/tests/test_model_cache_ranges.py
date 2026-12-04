@@ -1,4 +1,5 @@
 import os
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -7,6 +8,7 @@ from threading import Event, Semaphore
 import httpx2
 import pytest
 
+from vonk_control.model_cache import ranges
 from vonk_control.model_cache.ranges import (
     download_ranges,
     range_partial_bytes,
@@ -432,3 +434,97 @@ def test_lost_contiguous_prefix_is_refetched(tmp_path, monkeypatch):
     assert download_ranges(target, 10, fetch, Event(), lambda count: None, workers=1)
     assert requested == [(0, 9)]
     assert target.read_bytes() == b"0123456789"
+
+
+class _ThreadClock:
+    """A fake monotonic clock per range thread: each body advances its own."""
+
+    def __init__(self):
+        self._local = threading.local()
+
+    def __call__(self):
+        return getattr(self._local, "now", 0.0)
+
+    def advance(self, seconds):
+        self._local.now = self() + seconds
+
+
+class _Paced(httpx2.SyncByteStream):
+    """A body that sends `chunk` bytes per `seconds` of its thread's clock."""
+
+    def __init__(self, content, chunk, seconds, clock, ready=None):
+        self.content, self.chunk, self.seconds = content, chunk, seconds
+        self.clock, self.ready = clock, ready
+
+    def __iter__(self):
+        if self.ready is not None:
+            assert self.ready.wait(60)  # the file's other ranges are done
+        for offset in range(0, len(self.content), self.chunk):
+            self.clock.advance(self.seconds)
+            yield self.content[offset : offset + self.chunk]
+
+
+def _paced(start, end, data, chunk, seconds, clock, ready=None):
+    return httpx2.Response(
+        206,
+        stream=_Paced(data[start : end + 1], chunk, seconds, clock, ready),
+        headers={"content-range": f"bytes {start}-{end}/{len(data)}"},
+        request=httpx2.Request("GET", "https://example.com/model"),
+    )
+
+
+def test_a_trickling_tail_connection_reopens_and_resumes_its_range(tmp_path):
+    """A CDN connection that is alive but far slower than its peers is closed
+    and the same range resumes on a fresh one, without sequential fallback,
+    even when it is the file's last range (no active peer left)."""
+
+    target = tmp_path / "model.part"
+    segment = 1024 * 1024
+    data = bytes(range(256)) * (4 * segment // 256)
+    tail = 3 * segment
+    clock = _ThreadClock()
+    peers_done = Event()
+    opened = []
+
+    def open_range(start, end):
+        opened.append((start, end))
+        if start == tail:  # first tail connection: 1 KiB/s, healthy after
+            return _paced(start, end, data, 1024, 1.0, clock, peers_done)
+        return _paced(start, end, data, 64 * 1024, 0.01, clock)
+
+    def progress(count):
+        if count >= tail:
+            peers_done.set()
+
+    assert download_ranges(
+        target, len(data), open_range, Event(), progress, clock=clock
+    )
+    assert target.read_bytes() == data
+    reopens = [start for start, _ in opened if start > tail]
+    assert len(reopens) == 1  # one reopen, at the retained offset
+    assert tail < reopens[0] < len(data)
+    assert len(opened) == 5
+
+
+def test_uniformly_slow_connections_are_never_reopened(tmp_path, monkeypatch):
+    """When every connection is equally slow a fresh one is no better: no
+    connection churns, and every range completes on its first connection."""
+
+    # Several judged windows per range, without megabytes of test data.
+    monkeypatch.setattr(
+        ranges, "_SLOW_WINDOW_SECONDS", 0.2
+    )  # wall-clock: fake-clock window
+    target = tmp_path / "model.part"
+    data = bytes(range(256)) * (4 * 1024 * 1024 // 256)
+    clock = _ThreadClock()
+    opened = []
+
+    def open_range(start, end):
+        opened.append(start)
+        return _paced(start, end, data, 64 * 1024, 0.05, clock)  # ~1.3 MB/s each
+
+    assert download_ranges(
+        target, len(data), open_range, Event(), lambda count: None, clock=clock
+    )
+    assert target.read_bytes() == data
+    assert sorted(opened) == [0, 1024 * 1024, 2 * 1024 * 1024, 3 * 1024 * 1024]

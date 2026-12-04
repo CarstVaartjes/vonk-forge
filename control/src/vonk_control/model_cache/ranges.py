@@ -6,11 +6,14 @@ An ignored Range returns False so the caller can use its sequential downloader.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager, nullcontext
+from enum import StrEnum
 from pathlib import Path
 from threading import Event, Lock
 
@@ -18,6 +21,29 @@ import httpx2
 
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.outcome import UnknownOutcomeError
+
+_LOGGER = logging.getLogger(__name__)
+
+#: A connection's rate is judged over this window of its own bytes; a reopen
+#: that lands on another slow connection doubles the window (up to the
+#: ceiling), and a healthy window resets it. This bounds churn without an
+#: attempt count: the range keeps moving bytes either way.
+_SLOW_WINDOW_SECONDS = 30.0
+_SLOW_WINDOW_CEILING_SECONDS = 480.0
+#: Slow means under a quarter of the reference rate (the file's other
+#: connections, or this range's own best window when it is alone)...
+_SLOW_FRACTION = 0.25
+#: ...and only while that reference proves fast connections exist: when every
+#: connection is slow, a fresh one would be no better, so nothing reopens.
+_SLOW_REFERENCE_MIN_BYTES_PER_SECOND = 1024 * 1024
+#: A connection that finished faster than this still yields a finite rate.
+_MIN_RATE_SECONDS = 0.1
+
+
+class RangeReopen(StrEnum):
+    """Why a range closed its connection and resumed on a fresh one."""
+
+    SLOW_CONNECTION = "reopened slow connection"
 
 
 class RangeResponseError(ValueError):
@@ -30,6 +56,10 @@ class RangeTruncatedError(UnknownOutcomeError, httpx2.RemoteProtocolError):
 
 class _RangeIgnored(Exception):
     pass
+
+
+class _SlowConnection(Exception):
+    """This range's connection is alive but far slower than fresh ones."""
 
 
 def _reset_symlink(path: Path) -> None:
@@ -83,6 +113,7 @@ def download_ranges(
     stream_gate: Callable[[], AbstractContextManager[object]] | None = None,
     on_bytes: Callable[[int], None] | None = None,
     on_assembled_bytes: Callable[[bytes], None] | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> bool:
     """Complete target atomically, or return False for sequential fallback.
 
@@ -95,6 +126,9 @@ def download_ranges(
     Until one range answer is accepted, opens go one at a time, so a refusal
     (rate limit, quota, gone, ignored range) costs one request; the first real
     failure is the one raised, never a peer's resulting interruption.
+    A connection far slower than the file's others (a degraded CDN path) is
+    closed and its range resumes on a fresh one; such a reopen is not a
+    truncation and never spends the sequential-fallback budget.
     """
     segments = list(_segments(target, expected_bytes, workers))
     _reset_symlink(target)
@@ -137,6 +171,12 @@ def download_ranges(
     probe = Lock()
     proven = Event()
     failure: Exception | None = None
+    # Latest measured rate per range (kept after it finishes, so a lone tail
+    # still has the file's reference), each range's own best window, and its
+    # current judging window.
+    rates: dict[int, float] = {}
+    best: dict[int, float] = {}
+    windows: dict[int, float] = {}
 
     def interrupted() -> bool:
         return stop_event.is_set() or abort.is_set()
@@ -159,18 +199,59 @@ def download_ranges(
         for pause in (0.0, 0.05, 0.1):
             if stop_event.wait(pause) or interrupted():
                 raise InterruptedError("range transfer interrupted")
-            offset = start + counts[start]
-            if offset > end:
-                return
             try:
-                with stream_gate() if stream_gate is not None else nullcontext():
-                    _transfer_body(start, end, path, offset)
+                _transfer_connections(start, end, path)
                 return
             except RangeTruncatedError:
                 continue
         # The sequential downloader is already the request's bounded fallback.
         # Retained range prefixes remain reusable on a later range observation.
         fallback.set()
+
+    def _transfer_connections(start: int, end: int, path: Path) -> None:
+        # A slow-connection reopen keeps this truncation attempt: it moved
+        # bytes, and its judging window grows while reopens do not help.
+        slow = True
+        while slow and not interrupted():
+            offset = start + counts[start]
+            if offset > end:
+                return
+            try:
+                with stream_gate() if stream_gate is not None else nullcontext():
+                    _transfer_body(start, end, path, offset)
+                slow = False
+            except _SlowConnection:
+                continue
+        if slow:  # stopped between a slow connection and its reopen
+            raise InterruptedError("range transfer interrupted")
+
+    def _judge(start: int, end: int, offset: int, rate: float) -> None:
+        # Raises _SlowConnection when this window says a fresh connection wins.
+        with lock:
+            own_best = best.get(start, 0.0)
+            rates[start] = rate
+            best[start] = max(own_best, rate)
+            peers = [value for key, value in rates.items() if key != start]
+            reference = sum(peers) / len(peers) if peers else own_best
+            window = windows.get(start, _SLOW_WINDOW_SECONDS)
+            if (
+                reference < _SLOW_REFERENCE_MIN_BYTES_PER_SECOND
+                or rate >= _SLOW_FRACTION * reference
+            ):
+                windows[start] = _SLOW_WINDOW_SECONDS
+                return
+            windows[start] = min(2 * window, _SLOW_WINDOW_CEILING_SECONDS)
+        _LOGGER.info(
+            "model download %s: range %d-%d at %.0f KB/s, reference %.0f KB/s; "
+            "resuming at byte %d",
+            RangeReopen.SLOW_CONNECTION,
+            start,
+            end,
+            rate / 1e3,
+            reference / 1e3,
+            offset,
+        )
+        raise _SlowConnection
 
     def _open(offset: int, end: int) -> httpx2.Response:
         if not proven.is_set():
@@ -224,6 +305,9 @@ def download_ranges(
     def _transfer_body(start: int, end: int, path: Path, offset: int) -> None:
         response = _open(offset, end)
         invalid_body = False
+        opened = clock()
+        window_started: float | None = None
+        window_bytes = 0
         try:
             remaining = end - offset + 1
             with path.open("ab") as output:
@@ -240,9 +324,33 @@ def download_ranges(
                         remaining -= len(chunk)
                         if on_bytes is not None:
                             on_bytes(len(chunk))
+                        now = clock()
                         with lock:
                             counts[start] += len(chunk)
+                            if not remaining:
+                                # A finished range keeps its rate as the
+                                # file's reference for a slower tail.
+                                rates[start] = (end - offset + 1) / max(
+                                    now - opened, _MIN_RATE_SECONDS
+                                )
                             on_progress(sum(counts.values()))
+                        # The window starts at the first byte, so connection
+                        # setup never counts against a connection.
+                        if window_started is None:
+                            window_started = now
+                            continue
+                        window_bytes += len(chunk)
+                        elapsed = now - window_started
+                        if remaining and elapsed >= windows.get(
+                            start, _SLOW_WINDOW_SECONDS
+                        ):
+                            _judge(
+                                start,
+                                end,
+                                start + counts[start],
+                                window_bytes / elapsed,
+                            )
+                            window_started, window_bytes = now, 0
                     if remaining:
                         raise RangeTruncatedError(
                             "range response ended before requested bytes arrived",

@@ -47,7 +47,15 @@ Upstream preparation, including Hugging Face downloads, shares a bounded pool
 of eight concurrent files across active cache operations. Each file of at least
 64 MiB may use four resumable HTTP range requests when temporary disk space
 allows, for up to 32 simultaneous data requests. There is no per-connection
-speed limit.
+speed limit, but a range whose connection stays alive yet runs at under a
+quarter of the file's other connections (over a 30-second window of its own
+bytes, and only while those connections reach at least 1 MiB/s) is closed and
+resumes from its retained bytes on a fresh connection. The Controller log says
+`model download reopened slow connection`. When every connection is slow,
+nothing reopens. A reopen does not count as a truncated response, so it never
+drops the file to a single sequential stream. A reopen that lands on another
+slow connection doubles that range's window, up to 8 minutes; a healthy window
+resets it.
 
 ## Transfer to Sparks
 
