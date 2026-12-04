@@ -43,11 +43,25 @@ expected size). Each download
 request verifies the bytes of its selected file without scanning unrelated
 weights. An in-progress refresh keeps the previous verified copy available.
 
-Upstream preparation, including Hugging Face downloads, shares a bounded pool
-of eight concurrent files across active cache operations. Each file of at least
-64 MiB may use four resumable HTTP range requests when temporary disk space
-allows, for up to 32 simultaneous data requests. There is no per-connection
-speed limit.
+Upstream preparation, including Hugging Face downloads, shares 16 file slots
+across active cache operations. Each file of at least 64 MiB may use four
+resumable HTTP range requests when temporary disk space allows; smaller files
+use one sequential stream. A stream governor bounds simultaneous data requests
+to at most 16: it starts at 8, grows while throughput grows and halves on a
+429 or 5xx.
+
+There is no speed limit, but a connection that stays alive while slow is
+replaced. When a range or sequential stream moves less than 1 MiB/s over a
+whole window of its own bytes (30 seconds, starting at its first byte), it is
+closed and resumes from its retained bytes on a fresh connection, keeping its
+stream permit. The Controller log says `model download reopened slow
+connection`. A reopen is not a truncated response, so it never drops a file to
+a single sequential stream. Every slow window doubles that stream's next
+window, up to 8 minutes, and a window at or above the floor resets it to 30
+seconds. When the source is slow everywhere, a stream therefore reopens at most
+once per doubled window and keeps moving bytes. A source that ignores the Range
+of a sequential reopen restarts that file from byte 0 once; the stream is then
+no longer judged and completes at its own speed.
 
 ## Transfer to Sparks
 
