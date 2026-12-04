@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 import uuid
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -176,6 +177,8 @@ class ModelCacheService(
         self._max_parallel_downloads = max_parallel_downloads
         self._streams = StreamGovernor(max_download_streams)
         self._clock = clock or (lambda: datetime.now(UTC))
+        # Rate windows need a monotonic clock; tests replace it like _clock.
+        self._monotonic: Callable[[], float] = time.monotonic
         self._removal_gate_after: tuple[str, str] | None = None
         self._removal_request_after: str | None = None
         self._http = http_client

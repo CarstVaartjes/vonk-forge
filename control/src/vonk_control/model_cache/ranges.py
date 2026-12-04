@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager, nullcontext
@@ -18,6 +19,7 @@ import httpx2
 
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.outcome import UnknownOutcomeError
+from vonk_control.model_cache.slow_connections import SlowConnectionWindow
 
 
 class RangeResponseError(ValueError):
@@ -30,6 +32,10 @@ class RangeTruncatedError(UnknownOutcomeError, httpx2.RemoteProtocolError):
 
 class _RangeIgnored(Exception):
     pass
+
+
+class _SlowConnection(Exception):
+    """This range's connection stayed under the slow floor for a window."""
 
 
 def _reset_symlink(path: Path) -> None:
@@ -83,6 +89,7 @@ def download_ranges(
     stream_gate: Callable[[], AbstractContextManager[object]] | None = None,
     on_bytes: Callable[[int], None] | None = None,
     on_assembled_bytes: Callable[[bytes], None] | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> bool:
     """Complete target atomically, or return False for sequential fallback.
 
@@ -95,6 +102,10 @@ def download_ranges(
     Until one range answer is accepted, opens go one at a time, so a refusal
     (rate limit, quota, gone, ignored range) costs one request; the first real
     failure is the one raised, never a peer's resulting interruption.
+    A connection that stays under the slow floor for a whole window (a
+    degraded CDN path) is closed and its range resumes on a fresh one under
+    the same stream permit; such a reopen is not a truncation and never spends
+    the sequential-fallback budget.
     """
     segments = list(_segments(target, expected_bytes, workers))
     _reset_symlink(target)
@@ -156,21 +167,37 @@ def download_ranges(
         # Three observations bound a short-body retry. Backoff holds neither
         # the stream permit nor a connection; every attempt resumes bytes that
         # the preceding response flushed durably.
+        window = SlowConnectionWindow(clock, f"range {start}-{end}")
         for pause in (0.0, 0.05, 0.1):
             if stop_event.wait(pause) or interrupted():
                 raise InterruptedError("range transfer interrupted")
-            offset = start + counts[start]
-            if offset > end:
-                return
             try:
-                with stream_gate() if stream_gate is not None else nullcontext():
-                    _transfer_body(start, end, path, offset)
+                _transfer_connections(start, end, path, window)
                 return
             except RangeTruncatedError:
                 continue
         # The sequential downloader is already the request's bounded fallback.
         # Retained range prefixes remain reusable on a later range observation.
         fallback.set()
+
+    def _transfer_connections(
+        start: int, end: int, path: Path, window: SlowConnectionWindow
+    ) -> None:
+        # A slow-connection reopen keeps this truncation attempt and the
+        # stream permit: it moved bytes, so it never re-queues behind peers.
+        with stream_gate() if stream_gate is not None else nullcontext():
+            slow = True
+            while slow and not interrupted():
+                offset = start + counts[start]
+                if offset > end:
+                    return
+                try:
+                    _transfer_body(start, end, path, offset, window)
+                    slow = False
+                except _SlowConnection:
+                    continue
+        if slow:  # stopped between a slow connection and its reopen
+            raise InterruptedError("range transfer interrupted")
 
     def _open(offset: int, end: int) -> httpx2.Response:
         if not proven.is_set():
@@ -221,9 +248,12 @@ def download_ranges(
             raise
         return response
 
-    def _transfer_body(start: int, end: int, path: Path, offset: int) -> None:
+    def _transfer_body(
+        start: int, end: int, path: Path, offset: int, window: SlowConnectionWindow
+    ) -> None:
         response = _open(offset, end)
         invalid_body = False
+        window.opened()
         try:
             remaining = end - offset + 1
             with path.open("ab") as output:
@@ -243,6 +273,8 @@ def download_ranges(
                         with lock:
                             counts[start] += len(chunk)
                             on_progress(sum(counts.values()))
+                        if remaining and window.slow(len(chunk), end - remaining + 1):
+                            raise _SlowConnection
                     if remaining:
                         raise RangeTruncatedError(
                             "range response ended before requested bytes arrived",
