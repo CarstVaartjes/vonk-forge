@@ -8,10 +8,13 @@ from threading import Event, Semaphore
 import httpx2
 import pytest
 
-from vonk_control.model_cache import ranges
 from vonk_control.model_cache.ranges import (
     download_ranges,
     range_partial_bytes,
+)
+from vonk_control.model_cache.slow_connections import (
+    SLOW_FLOOR_BYTES_PER_SECOND,
+    SlowConnectionWindow,
 )
 
 from .insert_collision_support import Rendezvous
@@ -452,79 +455,92 @@ class _ThreadClock:
 class _Paced(httpx2.SyncByteStream):
     """A body that sends `chunk` bytes per `seconds` of its thread's clock."""
 
-    def __init__(self, content, chunk, seconds, clock, ready=None):
+    def __init__(self, content, chunk, seconds, clock):
         self.content, self.chunk, self.seconds = content, chunk, seconds
-        self.clock, self.ready = clock, ready
+        self.clock = clock
 
     def __iter__(self):
-        if self.ready is not None:
-            assert self.ready.wait(60)  # the file's other ranges are done
         for offset in range(0, len(self.content), self.chunk):
             self.clock.advance(self.seconds)
             yield self.content[offset : offset + self.chunk]
 
 
-def _paced(start, end, data, chunk, seconds, clock, ready=None):
+def _paced(start, end, data, chunk, seconds, clock):
     return httpx2.Response(
         206,
-        stream=_Paced(data[start : end + 1], chunk, seconds, clock, ready),
+        stream=_Paced(data[start : end + 1], chunk, seconds, clock),
         headers={"content-range": f"bytes {start}-{end}/{len(data)}"},
         request=httpx2.Request("GET", "https://example.com/model"),
     )
 
 
-def test_a_trickling_tail_connection_reopens_and_resumes_its_range(tmp_path):
-    """A CDN connection that is alive but far slower than its peers is closed
-    and the same range resumes on a fresh one, without sequential fallback,
-    even when it is the file's last range (no active peer left)."""
+def test_a_reentered_trickling_tail_reopens_and_resumes_its_range(tmp_path):
+    """The incident's state: after a re-entry the other segments are complete
+    on disk and only the tail streams. A connection that stays under the
+    floor for a window is closed and the range resumes from its retained
+    bytes on a fresh one, without the sequential fallback."""
 
     target = tmp_path / "model.part"
-    segment = 1024 * 1024
+    segment = 256 * 1024
     data = bytes(range(256)) * (4 * segment // 256)
     tail = 3 * segment
-    clock = _ThreadClock()
-    peers_done = Event()
-    opened = []
-
-    def open_range(start, end):
-        opened.append((start, end))
-        if start == tail:  # first tail connection: 1 KiB/s, healthy after
-            return _paced(start, end, data, 1024, 1.0, clock, peers_done)
-        return _paced(start, end, data, 64 * 1024, 0.01, clock)
-
-    def progress(count):
-        if count >= tail:
-            peers_done.set()
-
-    assert download_ranges(
-        target, len(data), open_range, Event(), progress, clock=clock
-    )
-    assert target.read_bytes() == data
-    reopens = [start for start, _ in opened if start > tail]
-    assert len(reopens) == 1  # one reopen, at the retained offset
-    assert tail < reopens[0] < len(data)
-    assert len(opened) == 5
-
-
-def test_uniformly_slow_connections_are_never_reopened(tmp_path, monkeypatch):
-    """When every connection is equally slow a fresh one is no better: no
-    connection churns, and every range completes on its first connection."""
-
-    # Several judged windows per range, without megabytes of test data.
-    monkeypatch.setattr(
-        ranges, "_SLOW_WINDOW_SECONDS", 0.2
-    )  # wall-clock: fake-clock window
-    target = tmp_path / "model.part"
-    data = bytes(range(256)) * (4 * 1024 * 1024 // 256)
+    for start in range(0, tail, segment):
+        end = start + segment - 1
+        target.with_name(f"{target.name}.range-{start}-{end}").write_bytes(
+            data[start : end + 1]
+        )
     clock = _ThreadClock()
     opened = []
 
     def open_range(start, end):
         opened.append(start)
-        return _paced(start, end, data, 64 * 1024, 0.05, clock)  # ~1.3 MB/s each
+        if len(opened) == 1:  # a trickle: 1 KiB/s
+            return _paced(start, end, data, 1024, 1.0, clock)
+        return _paced(start, end, data, 64 * 1024, 0.01, clock)
 
     assert download_ranges(
         target, len(data), open_range, Event(), lambda count: None, clock=clock
     )
     assert target.read_bytes() == data
-    assert sorted(opened) == [0, 1024 * 1024, 2 * 1024 * 1024, 3 * 1024 * 1024]
+    assert len(opened) == 2
+    assert opened[0] == tail < opened[1] < len(data)  # resumed, not restarted
+
+
+def test_connections_at_or_above_the_floor_are_never_reopened():
+    """A healthy connection, however much slower than its peers, is kept."""
+
+    now = [0.0]
+    window = SlowConnectionWindow(lambda: now[0], "range")
+    for _ in range(2000):  # 1000 s at the floor
+        now[0] += 0.5
+        assert not window.slow(SLOW_FLOOR_BYTES_PER_SECOND // 2, 0)
+
+
+def test_uniformly_slow_connections_reopen_at_most_once_per_doubled_window(
+    tmp_path,
+):
+    """When every connection is below the floor the range still completes;
+    each reopen that does not help doubles its window (30, 60, 120, 240 s),
+    so churn stays bounded without an attempt cap."""
+
+    target = tmp_path / "model.part"
+    data = bytes(range(256)) * (300 * 1024 // 256)
+    clock = _ThreadClock()
+    opened = []
+
+    def open_range(start, end):
+        opened.append(start)
+        return _paced(start, end, data, 1024, 1.0, clock)  # 1 KiB/s each
+
+    assert download_ranges(
+        target,
+        len(data),
+        open_range,
+        Event(),
+        lambda count: None,
+        workers=1,
+        clock=clock,
+    )
+    assert target.read_bytes() == data
+    # Each window starts at a connection's first byte: 31, +61, +121 KiB.
+    assert opened == [0, 31 * 1024, 92 * 1024, 213 * 1024]

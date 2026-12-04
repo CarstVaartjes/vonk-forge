@@ -970,3 +970,52 @@ def test_remove_model_supersedes_an_older_download_of_the_same_set(
         end=lambda receipt: service.get_operation(receipt.id),
         fresh=lambda _world: _admit_fresh_download(service, digest_a, artifact),
     )
+
+
+def test_sequential_trickling_connection_resumes_on_a_fresh_one(cache, tmp_path):
+    """A small file's single stream that stays under the slow floor for a
+    window is closed and resumes from its retained bytes on a fresh one."""
+
+    _existing, sessions = cache
+    payload = bytes(range(256)) * (128 * 1024 // 256)
+    now = [NOW]
+    ranges: list[str] = []
+
+    class Trickle(httpx2.SyncByteStream):
+        def __iter__(self):
+            for offset in range(0, len(payload), 1024):  # 1 KiB/s
+                now[0] += timedelta(seconds=1)
+                yield payload[offset : offset + 1024]
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        ranges.append(request.headers.get("range", ""))
+        if len(ranges) == 1:
+            return httpx2.Response(200, request=request, stream=Trickle())
+        start = int(ranges[-1].removeprefix("bytes=").split("-", 1)[0])
+        return httpx2.Response(
+            206,
+            request=request,
+            content=payload[start:],
+            headers={
+                "content-range": f"bytes {start}-{len(payload) - 1}/{len(payload)}"
+            },
+        )
+
+    service, client = _http_cache_service(
+        tmp_path, sessions, handler, clock=lambda: now[0]
+    )
+    try:
+        operation = _download(
+            service,
+            [_http_artifact(payload)],
+            model_content_sha256="b" * 64,
+            request_key="00000000-0000-4000-8000-000000000993",
+        )
+        assert operation.state == "succeeded"
+        assert ranges[0] == ""
+        assert len(ranges) == 2
+        resumed = int(ranges[1].removeprefix("bytes=").rstrip("-"))
+        assert 0 < resumed < len(payload)  # resumed, not restarted
+    finally:
+        service.close()
+        client.close()

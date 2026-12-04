@@ -43,19 +43,23 @@ expected size). Each download
 request verifies the bytes of its selected file without scanning unrelated
 weights. An in-progress refresh keeps the previous verified copy available.
 
-Upstream preparation, including Hugging Face downloads, shares a bounded pool
-of eight concurrent files across active cache operations. Each file of at least
-64 MiB may use four resumable HTTP range requests when temporary disk space
-allows, for up to 32 simultaneous data requests. There is no per-connection
-speed limit, but a range whose connection stays alive yet runs at under a
-quarter of the file's other connections (over a 30-second window of its own
-bytes, and only while those connections reach at least 1 MiB/s) is closed and
-resumes from its retained bytes on a fresh connection. The Controller log says
-`model download reopened slow connection`. When every connection is slow,
-nothing reopens. A reopen does not count as a truncated response, so it never
-drops the file to a single sequential stream. A reopen that lands on another
-slow connection doubles that range's window, up to 8 minutes; a healthy window
-resets it.
+Upstream preparation, including Hugging Face downloads, shares 16 file slots
+across active cache operations. Each file of at least 64 MiB may use four
+resumable HTTP range requests when temporary disk space allows; smaller files
+use one sequential stream. A stream governor bounds simultaneous data requests
+to at most 16: it starts at 8, grows while throughput grows and halves on a
+429 or 5xx.
+
+There is no speed limit, but a connection that stays alive while slow is
+replaced. When a range or sequential stream moves less than 1 MiB/s over a
+whole window of its own bytes (30 seconds, starting at its first byte), it is
+closed and resumes from its retained bytes on a fresh connection, keeping its
+stream permit. The Controller log says `model download reopened slow
+connection`. A reopen is not a truncated response, so it never drops a file to
+a single sequential stream. A reopen that lands on another slow connection
+doubles that stream's window, up to 8 minutes; a window at or above the floor
+resets it. When the source is slow everywhere, a stream therefore reopens at
+most once per doubled window and keeps moving bytes.
 
 ## Transfer to Sparks
 

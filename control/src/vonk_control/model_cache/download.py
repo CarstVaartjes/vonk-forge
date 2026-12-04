@@ -48,6 +48,7 @@ from vonk_control.model_cache.ranges import (
     download_ranges,
     range_partial_bytes,
 )
+from vonk_control.model_cache.slow_connections import SlowConnectionWindow
 from vonk_control.models.cache import ModelCacheOperation, ModelCacheSet
 from vonk_control.operations.contract import AvailabilityRecoveryAction
 
@@ -94,6 +95,9 @@ class DownloadMixin:
         if effective_offset != offset:
             received = effective_offset
         durable_received = received
+        window = SlowConnectionWindow(
+            lambda: cache._clock().timestamp(), f"{spec.path} (sequential)"
+        )
         try:
             mode = "ab" if effective_offset else "wb"
             with (
@@ -143,6 +147,19 @@ class DownloadMixin:
                         # Completion/interruption syncs once; a crash resumes from
                         # the actual retained file length, never a progress counter.
                         observe(received)
+                        if (
+                            remaining
+                            and not isinstance(stream, BufferedReader)
+                            and window.slow(len(chunk), received)
+                        ):
+                            # Resume on a fresh connection; the permit stays.
+                            close()
+                            stream, reopened, close = cache._open_source(spec, received)
+                            window.opened()
+                            if reopened != received:  # the range was ignored
+                                output.truncate(0)
+                                received = durable_received = reopened
+                                remaining = spec.expected_bytes - received
                 except OSError, httpx2.HTTPError, ModelCacheError:
                     # Preserve even a sub-MiB tail when a source fails. Never
                     # publish its byte count until the sync has succeeded.
