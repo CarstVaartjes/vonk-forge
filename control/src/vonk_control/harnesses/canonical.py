@@ -359,7 +359,9 @@ def _model_mounts(
     return tuple(selected)
 
 
-_PLACED_BY_ENVIRONMENT = frozenset({"diffusers", "ds4", "gr8", "tessera", "vllm-omni"})
+_PLACED_BY_ENVIRONMENT = frozenset(
+    {"diffusers", "ds4", "gr8", "qwengb10", "tessera", "vllm-omni"}
+)
 
 
 def places_from_environment(engine: str) -> bool:
