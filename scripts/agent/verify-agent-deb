@@ -46,6 +46,7 @@ REQUIRED_PAYLOAD = {
     "usr/share/doc/vonk-forge-agent/sbom.spdx.json",
     "usr/share/doc/vonk-forge-agent/provenance.json",
     "usr/share/doc/vonk-forge-agent/oras-LICENSE",
+    "usr/share/doc/vonk-forge-agent/moby-seccomp-LICENSE",
     "usr/share/keyrings/vonk-forge-release.pub",
 }
 REQUIRED_CONTROL = {

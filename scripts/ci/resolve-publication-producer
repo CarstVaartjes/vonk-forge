@@ -74,6 +74,7 @@ PRODUCERS = {
             "packaging/bin/vonk-forge-docker-firewall",
             "packaging/config/containers-storage.conf",
             "packaging/debian/**",
+            "packaging/seccomp/LICENSE",
             "packaging/seccomp/moby-default.json",
             "packaging/seccomp/workload.json",
             "packaging/systemd/**",

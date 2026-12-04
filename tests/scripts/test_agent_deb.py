@@ -643,6 +643,11 @@ def test_builder_produces_reproducible_verified_arm64_deb(tmp_path: Path) -> Non
     oras_license = payload / "usr/share/doc/vonk-forge-agent/oras-LICENSE"
     assert oras_license.read_text() == "ORAS test license\n"
     assert stat.S_IMODE(oras_license.stat().st_mode) == 0o644
+    moby_license = payload / "usr/share/doc/vonk-forge-agent/moby-seccomp-LICENSE"
+    assert (
+        moby_license.read_bytes() == (ROOT / "packaging/seccomp/LICENSE").read_bytes()
+    )
+    assert stat.S_IMODE(moby_license.stat().st_mode) == 0o644
     cyclone = json.loads(
         (payload / "usr/share/doc/vonk-forge-agent/sbom.cdx.json").read_text()
     )
