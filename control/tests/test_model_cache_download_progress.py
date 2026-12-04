@@ -972,25 +972,35 @@ def test_remove_model_supersedes_an_older_download_of_the_same_set(
     )
 
 
-def test_sequential_trickling_connection_resumes_on_a_fresh_one(cache, tmp_path):
+@pytest.mark.parametrize("honours_range", [True, False], ids=["resumes", "ignored"])
+def test_sequential_trickling_connection_reopens_on_a_fresh_one(
+    cache, tmp_path, honours_range
+):
     """A small file's single stream that stays under the slow floor for a
-    window is closed and resumes from its retained bytes on a fresh one."""
+    window is closed and reopened: it resumes from its retained bytes, or,
+    when the source ignores the Range, restarts once from byte 0 and then
+    completes (and verifies) at whatever speed, never judged again."""
 
     _existing, sessions = cache
     payload = bytes(range(256)) * (128 * 1024 // 256)
-    now = [NOW]
+    now = [0.0]
     ranges: list[str] = []
 
     class Trickle(httpx2.SyncByteStream):
+        def __init__(self, body):
+            self.body = body
+
         def __iter__(self):
-            for offset in range(0, len(payload), 1024):  # 1 KiB/s
-                now[0] += timedelta(seconds=1)
-                yield payload[offset : offset + 1024]
+            for offset in range(0, len(self.body), 1024):  # 1 KiB/s
+                now[0] += 1.0
+                yield self.body[offset : offset + 1024]
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         ranges.append(request.headers.get("range", ""))
         if len(ranges) == 1:
-            return httpx2.Response(200, request=request, stream=Trickle())
+            return httpx2.Response(200, request=request, stream=Trickle(payload))
+        if not honours_range:  # still slow: a second judgment would restart it
+            return httpx2.Response(200, request=request, stream=Trickle(payload))
         start = int(ranges[-1].removeprefix("bytes=").split("-", 1)[0])
         return httpx2.Response(
             206,
@@ -1002,8 +1012,9 @@ def test_sequential_trickling_connection_resumes_on_a_fresh_one(cache, tmp_path)
         )
 
     service, client = _http_cache_service(
-        tmp_path, sessions, handler, clock=lambda: now[0]
+        tmp_path, sessions, handler, clock=lambda: NOW
     )
+    service._monotonic = lambda: now[0]
     try:
         operation = _download(
             service,
@@ -1011,11 +1022,12 @@ def test_sequential_trickling_connection_resumes_on_a_fresh_one(cache, tmp_path)
             model_content_sha256="b" * 64,
             request_key="00000000-0000-4000-8000-000000000993",
         )
-        assert operation.state == "succeeded"
-        assert ranges[0] == ""
-        assert len(ranges) == 2
+        assert operation.state == "succeeded"  # bytes verified against the pin
         resumed = int(ranges[1].removeprefix("bytes=").rstrip("-"))
-        assert 0 < resumed < len(payload)  # resumed, not restarted
+        assert 0 < resumed < len(payload)  # asked to resume, not restart
+        # An ignored Range is re-asked from byte 0 once (by _open_source),
+        # then never judged again.
+        assert ranges == ["", ranges[1]] + ([] if honours_range else [""])
     finally:
         service.close()
         client.close()

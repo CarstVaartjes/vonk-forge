@@ -56,10 +56,12 @@ whole window of its own bytes (30 seconds, starting at its first byte), it is
 closed and resumes from its retained bytes on a fresh connection, keeping its
 stream permit. The Controller log says `model download reopened slow
 connection`. A reopen is not a truncated response, so it never drops a file to
-a single sequential stream. A reopen that lands on another slow connection
-doubles that stream's window, up to 8 minutes; a window at or above the floor
-resets it. When the source is slow everywhere, a stream therefore reopens at
-most once per doubled window and keeps moving bytes.
+a single sequential stream. Every slow window doubles that stream's next
+window, up to 8 minutes, and a window at or above the floor resets it to 30
+seconds. When the source is slow everywhere, a stream therefore reopens at most
+once per doubled window and keeps moving bytes. A source that ignores the Range
+of a sequential reopen restarts that file from byte 0 once; the stream is then
+no longer judged and completes at its own speed.
 
 ## Transfer to Sparks
 

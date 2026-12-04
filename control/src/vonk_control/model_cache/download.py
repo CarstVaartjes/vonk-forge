@@ -96,8 +96,12 @@ class DownloadMixin:
             received = effective_offset
         durable_received = received
         window = SlowConnectionWindow(
-            lambda: cache._clock().timestamp(), f"{spec.path} (sequential)"
+            lambda: cache._monotonic(),  # noqa: PLW0108 -- tests replace service._monotonic; read it late
+            f"{spec.path} (sequential)",
         )
+        # A source that ignored a reopen's Range restarted from byte 0: judging
+        # it again could restart it forever, so it completes at its own speed.
+        judged = True
         try:
             mode = "ab" if effective_offset else "wb"
             with (
@@ -148,7 +152,8 @@ class DownloadMixin:
                         # the actual retained file length, never a progress counter.
                         observe(received)
                         if (
-                            remaining
+                            judged
+                            and remaining
                             and not isinstance(stream, BufferedReader)
                             and window.slow(len(chunk), received)
                         ):
@@ -157,6 +162,8 @@ class DownloadMixin:
                             stream, reopened, close = cache._open_source(spec, received)
                             window.opened()
                             if reopened != received:  # the range was ignored
+                                judged = False
+                                output.seek(0)
                                 output.truncate(0)
                                 received = durable_received = reopened
                                 remaining = spec.expected_bytes - received
