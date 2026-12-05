@@ -13,9 +13,13 @@ pub fn readiness_identity(spec: &CompiledExecutionPlan) -> (String, String) {
     (image_digest, model_identity)
 }
 
+/// The readiness wait's outcome. A wait that ran out (a stall or a deadline)
+/// while the health path was refusing ends as that refusal, whichever bound
+/// fired first.
 pub(super) async fn wait_ready_with_runtime_guard_and_cancellation<R, G>(
     readiness: R,
     runtime_guard: G,
+    probe: &tokio::sync::watch::Receiver<ProbeState>,
     mut cancellation: tokio::sync::watch::Receiver<bool>,
 ) -> ReadinessOutcome
 where
@@ -25,7 +29,7 @@ where
     if *cancellation.borrow() {
         return ReadinessOutcome::Cancelled;
     }
-    tokio::select! {
+    let outcome = tokio::select! {
         result = readiness => match result {
             Ok(()) => ReadinessOutcome::Ready,
             Err(crate::health::HealthError::Deadline) => ReadinessOutcome::Deadline,
@@ -36,23 +40,56 @@ where
             Err(error) => ReadinessOutcome::GuardFailed(error),
         },
         _ = cancellation.changed() => ReadinessOutcome::Cancelled,
+    };
+    match (outcome, *probe.borrow()) {
+        (ReadinessOutcome::Stalled | ReadinessOutcome::Deadline, ProbeState::Refusing(status)) => {
+            ReadinessOutcome::Refused(status)
+        }
+        (outcome, _) => outcome,
     }
 }
 
-/// Why a workload that did not become ready is stopped (its journal marker
-/// and the reason), `None` when it is ready, or the result that ends the start
-/// without a stop: what the agent could not probe or inspect is not evidence
-/// that the workload must be stopped.
+/// Why a workload that did not become ready is stopped: its journal marker,
+/// the reason, and the HTTP status its health path refused with, if any.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct NotReady {
+    pub(super) why: &'static str,
+    pub(super) reason: &'static str,
+    pub(super) refused_status: Option<u16>,
+}
+
+impl NotReady {
+    const fn new(why: &'static str, reason: &'static str) -> Self {
+        Self {
+            why,
+            reason,
+            refused_status: None,
+        }
+    }
+
+    /// The journal account of the stop: the marker, with the refused status.
+    pub(super) fn account(&self) -> String {
+        match self.refused_status {
+            Some(status) => format!("{} http_status={status}", self.why),
+            None => self.why.to_owned(),
+        }
+    }
+}
+
+/// Why a workload that did not become ready is stopped, `None` when it is
+/// ready, or the result that ends the start without a stop: what the agent
+/// could not probe or inspect is not evidence that the workload must be
+/// stopped.
 pub(super) fn not_ready(
     outcome: ReadinessOutcome,
-) -> Result<Option<(&'static str, &'static str)>, Box<ExecutionResult>> {
+) -> Result<Option<NotReady>, Box<ExecutionResult>> {
     Ok(match outcome {
         ReadinessOutcome::Ready => None,
-        ReadinessOutcome::Cancelled | ReadinessOutcome::Deadline => Some((
+        ReadinessOutcome::Cancelled | ReadinessOutcome::Deadline => Some(NotReady::new(
             "readiness_deadline=true",
             "workload did not become ready before its deadline",
         )),
-        ReadinessOutcome::Unprobed(crate::health::HealthError::Path) => Some((
+        ReadinessOutcome::Unprobed(crate::health::HealthError::Path) => Some(NotReady::new(
             "readiness_path_invalid=true",
             "workload health path is invalid",
         )),
@@ -70,10 +107,17 @@ pub(super) fn not_ready(
                 "workload readiness probe could not run",
             )));
         }
-        ReadinessOutcome::Stalled => Some((
+        ReadinessOutcome::Stalled => Some(NotReady::new(
             "readiness_stalled=true",
             "workload made no progress for a full stall window before becoming ready",
         )),
+        ReadinessOutcome::Refused(status) => Some(NotReady {
+            refused_status: Some(status),
+            ..NotReady::new(
+                "readiness_refused=true",
+                "workload answered its health path with a non-ready HTTP status for a full stall window",
+            )
+        }),
         ReadinessOutcome::GuardFailed(error) => {
             // The runtime could not be inspected, so the effect cannot be
             // bound.  Name that instead of reporting a readiness deadline the
@@ -101,7 +145,10 @@ pub(super) const LOAD_INSPECTION_INTERVAL: Duration = Duration::from_secs(10);
 ///
 /// Each inspection proves the exact container still runs and reads its
 /// bounded log tail; a tail that changed since the previous inspection is
-/// progress (a silent model load or compile still writes its log). The guard
+/// progress (a silent model load or compile still writes its log), unless the
+/// health path is refusing the probe: then the probe's own requests can write
+/// that log (a traceback per request), so only a new probe state is progress.
+/// Every change of the probe state restarts the window. The guard
 /// ends with `Ok(())` once a full `window` passes without progress, and with
 /// the inspection's error -- an exited container carries its own logs -- as
 /// soon as one fails. A start that binds an accepted deadline is held to it
@@ -114,6 +161,7 @@ pub(super) async fn guard_load<I, F>(
     window: Duration,
     accepted: Option<tokio::time::Instant>,
     stall_at: &tokio::sync::watch::Sender<DateTime<FixedOffset>>,
+    mut probe: tokio::sync::watch::Receiver<ProbeState>,
     mut inspect: I,
     mut progressed: impl FnMut(),
 ) -> Result<(), crate::host_runtime::HostRuntimeError>
@@ -124,6 +172,7 @@ where
     let mut anchor = tokio::time::Instant::now();
     let mut grown = false;
     let mut last_tail: Option<String> = None;
+    let mut probing = true;
     loop {
         let stall = match accepted {
             Some(accepted) if !grown => accepted.min(anchor + window),
@@ -139,7 +188,19 @@ where
         if now >= stall {
             return Ok(());
         }
-        tokio::time::sleep_until(stall.min(now + LOAD_INSPECTION_INTERVAL)).await;
+        tokio::select! {
+            () = tokio::time::sleep_until(stall.min(now + LOAD_INSPECTION_INTERVAL)) => {}
+            changed = probe.changed(), if probing => {
+                if changed.is_ok() {
+                    anchor = tokio::time::Instant::now();
+                    grown = true;
+                    progressed();
+                } else {
+                    probing = false;
+                }
+                continue;
+            }
+        }
         if tokio::time::Instant::now() >= stall {
             return Ok(());
         }
@@ -149,7 +210,9 @@ where
             return Ok(());
         };
         if let Some(tail) = observed? {
-            if last_tail.as_ref().is_some_and(|last| *last != tail) {
+            if !matches!(*probe.borrow(), ProbeState::Refusing(_))
+                && last_tail.as_ref().is_some_and(|last| *last != tail)
+            {
                 anchor = tokio::time::Instant::now();
                 grown = true;
                 progressed();

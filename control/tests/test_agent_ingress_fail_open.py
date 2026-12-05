@@ -79,6 +79,9 @@ REVIEWED_CORE_DEFAULTS = {
     # Page-cache drops a start made: optional detail beside the failure (or a
     # job receipt's diagnostics), absent from older agents and helpers.
     "FailureDiagnostics.page_cache",
+    # The HTTP status a refused readiness wait ended on: optional detail beside
+    # the not-ready failure, absent from older agents and every other failure.
+    "FailureDiagnostics.readiness_refused_status",
     "PageCacheDropEvidence.first",
     "PageCacheDropEvidence.last",
     "PageCacheDropEvidence.last_problem",

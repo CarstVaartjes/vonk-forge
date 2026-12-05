@@ -737,6 +737,7 @@ pub fn collect(phase: &str, code: &str, stdout: &[u8], stderr: &[u8]) -> Failure
         model_store_layout: None,
         page_cache: None,
         process_exit_code: None,
+        readiness_refused_status: None,
         schema_version: 1,
         collected_at: Utc::now().to_rfc3339(),
         phase: sanitize_text(phase).chars().take(80).collect(),
@@ -857,6 +858,7 @@ pub fn from_failure(operation: &AgentOperation, failure: &Failure) -> FailureDia
         .model_store_layout
         .clone_from(&failure.model_store_layout);
     value.page_cache.clone_from(&failure.page_cache);
+    value.readiness_refused_status = failure.readiness_refused_status.map(u32::from);
     if let Some(logs) = &failure.process_logs {
         value.process_exit_code = logs.exit_code;
         value.stdout = logs.stdout.clone();

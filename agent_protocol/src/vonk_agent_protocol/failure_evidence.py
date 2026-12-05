@@ -86,6 +86,12 @@ class FailureDiagnostics(WireModel):
     model_store_layout: ModelStoreLayoutFault | None = None
     # The page-cache drops the helper made while this workload started.
     page_cache: PageCacheDropEvidence | None = None
+    # The HTTP status the workload's health path answered, unchanged in kind,
+    # for a full stall window before the start ended as not ready: the recipe's
+    # own refusal, named without parsing text. Absent for every other failure.
+    readiness_refused_status: int | None = Field(
+        default=None, strict=True, ge=100, le=599
+    )
     schema_version: Literal[1] = 1
     collected_at: str = Field(min_length=1, max_length=64)
     phase: str = Field(min_length=1, max_length=80)

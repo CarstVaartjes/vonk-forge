@@ -331,6 +331,16 @@ measured progress advances, and lease renewal cannot reset it. A start holds to
 its accepted start deadline until it progresses; a loading container's growing
 log is that progress, reported to the Controller, which extends the deadline to
 one window past the last progress.
+The agent's readiness probe has one explicit state (`health.rs` `ProbeState`,
+one transition `next`): `Silent` (no HTTP answer), `Waiting` (408, 429, 502,
+503 or 504), `Refusing` (any other non-2xx, or a 2xx over the 64 KiB readiness
+bound) and the final `Ready`. Log growth is progress only while the probe is
+`Silent` or `Waiting`: in `Refusing` the probe's own requests can write the log
+(a traceback per request), so it is not reported and the window stays anchored
+at the last state change. Every state change restarts the window. A window that
+runs out in `Refusing` ends the start as not ready (`readiness_refused=true
+http_status=<status>`), stops the workload and carries the status as
+`FailureDiagnostics.readiness_refused_status` beside the log tail.
 An unusable renewal response is re-observed within that budget; it never
 fabricates lease authority. At expiry the agent signals cancellation, gives the
 executor a bounded settlement interval, and reports unconfirmed surviving
@@ -990,6 +1000,10 @@ never proves a running workload stopped or releases its resource claims.
 
 
 ### Subprocess failure evidence
+
+`FailureDiagnostics.readiness_refused_status` (100-599) names the HTTP status a
+start's health path kept answering for a full stall window before the start
+ended as not ready; it is absent from every other failure and from older agents.
 
 `FailureDiagnostics.process_exit_code` retains an observed numeric subprocess
 exit status alongside its stdout/stderr tails, each bounded to `FailureLogPolicy.log_tail_bytes` (16384) bytes after

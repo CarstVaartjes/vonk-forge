@@ -13,13 +13,82 @@ pub enum HealthError {
     Transport(#[from] reqwest::Error),
 }
 
+/// What the workload's health path last answered the readiness probe.
+///
+/// The probe's own requests can make a workload write its log (an access line,
+/// a traceback per request), so the load guard reads this state to tell a
+/// loading workload from one that answers but refuses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProbeState {
+    /// No HTTP answer yet: connection refused, reset or timed out.
+    Silent,
+    /// A temporary answer a loading engine gives (408, 429, 502, 503, 504).
+    Waiting(u16),
+    /// Any other non-ready answer: a status outside 2xx, or a 2xx over the
+    /// readiness body bound.
+    Refusing(u16),
+    /// A 2xx within the readiness body bound.
+    Ready,
+}
+
+/// One readiness probe's answer, as the transition reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProbeAnswer {
+    NoAnswer,
+    Status { status: u16, within_bound: bool },
+}
+
+/// The statuses a loading engine answers while it is not ready yet; the same
+/// set the sweep reads as temporary (`spark_sweep/verdict.py` `TEMPORARY_HTTP`).
+const TEMPORARY_HTTP: [u16; 5] = [408, 429, 502, 503, 504];
+
+/// The one transition of [`ProbeState`]. `Ready` is final; from every other
+/// state each answer moves to the state it names, and an unknown status is a
+/// refusal.
+pub fn next(previous: ProbeState, answer: ProbeAnswer) -> ProbeState {
+    match (previous, answer) {
+        (ProbeState::Ready, _) => ProbeState::Ready,
+        (_, ProbeAnswer::NoAnswer) => ProbeState::Silent,
+        (
+            _,
+            ProbeAnswer::Status {
+                status,
+                within_bound,
+            },
+        ) => {
+            if (200..300).contains(&status) && within_bound {
+                ProbeState::Ready
+            } else if TEMPORARY_HTTP.contains(&status) {
+                ProbeState::Waiting(status)
+            } else {
+                ProbeState::Refusing(status)
+            }
+        }
+    }
+}
+
+/// Move the published probe state by one answer; only a change wakes readers.
+pub(crate) fn publish(
+    state: &tokio::sync::watch::Sender<ProbeState>,
+    answer: ProbeAnswer,
+) -> ProbeState {
+    let reached = next(*state.borrow(), answer);
+    state.send_if_modified(|current| {
+        let changed = *current != reached;
+        *current = reached;
+        changed
+    });
+    reached
+}
+
 pub async fn wait_ready(
     address: IpAddr,
     port: u16,
     path: &str,
     lease_deadline: tokio::sync::watch::Receiver<DateTime<FixedOffset>>,
+    state: &tokio::sync::watch::Sender<ProbeState>,
 ) -> Result<(), HealthError> {
-    wait_ready_until(address, port, path, lease_deadline, None).await
+    wait_ready_until(address, port, path, lease_deadline, None, state).await
 }
 
 pub(crate) fn phase_deadline(
@@ -48,6 +117,7 @@ pub async fn wait_ready_until(
     path: &str,
     mut lease_deadline: tokio::sync::watch::Receiver<DateTime<FixedOffset>>,
     immutable_deadline: Option<DateTime<FixedOffset>>,
+    state: &tokio::sync::watch::Sender<ProbeState>,
 ) -> Result<(), HealthError> {
     if port < 1024
         || !path.starts_with('/')
@@ -67,12 +137,16 @@ pub async fn wait_ready_until(
         if remaining.is_zero() {
             return Err(HealthError::Deadline);
         }
-        if let Ok(Ok(response)) = tokio::time::timeout(remaining, probe(&client, &endpoint)).await
-            && response.status().is_success()
-            && response
-                .content_length()
-                .is_none_or(|length| length <= 64 * 1024)
-        {
+        let answer = match tokio::time::timeout(remaining, probe(&client, &endpoint)).await {
+            Ok(Ok(response)) => ProbeAnswer::Status {
+                status: response.status().as_u16(),
+                within_bound: response
+                    .content_length()
+                    .is_none_or(|length| length <= 64 * 1024),
+            },
+            Ok(Err(_)) | Err(_) => ProbeAnswer::NoAnswer,
+        };
+        if publish(state, answer) == ProbeState::Ready {
             return Ok(());
         }
         let deadline = phase_deadline(&lease_deadline, immutable_deadline.as_ref());
