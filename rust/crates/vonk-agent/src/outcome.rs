@@ -51,6 +51,9 @@ pub struct Failure {
     pub model_store_layout: Option<vonk_agent_protocol::generated::ModelStoreLayoutFault>,
     /// The page-cache drops made while the failed workload started.
     pub page_cache: Option<vonk_agent_protocol::generated::PageCacheDropEvidence>,
+    /// The HTTP status a workload's health path kept answering for a full
+    /// stall window before its start ended as not ready.
+    pub readiness_refused_status: Option<u16>,
     pub helper_error_code: Option<HelperErrorCode>,
     pub helper_exit_code: Option<u32>,
     /// The rejected container's own output, when the helper read it.
@@ -73,6 +76,7 @@ impl Failure {
             exit_summary: None,
             model_store_layout: None,
             page_cache: None,
+            readiness_refused_status: None,
             helper_error_code: None,
             helper_exit_code: None,
             process_logs: None,
@@ -115,6 +119,11 @@ impl Failure {
     pub fn helper(mut self, code: HelperErrorCode, exit_code: Option<u32>) -> Self {
         self.helper_error_code = Some(code);
         self.helper_exit_code = exit_code;
+        self
+    }
+
+    pub fn readiness_refused_status(mut self, status: Option<u16>) -> Self {
+        self.readiness_refused_status = status;
         self
     }
 

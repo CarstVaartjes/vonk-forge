@@ -168,3 +168,26 @@ def test_a_killed_from_outside_exit_comes_first_and_the_rest_keep_their_order():
     assert ordered == ["worker", "entrypoint", "other"]
     assert ranks["other"].exit_cause is None
     assert decisive_first(["a", "b"], lambda _: None) == ["a", "b"]
+
+
+def test_a_refused_readiness_start_carries_its_http_status_typed():
+    """The Rust agent's not-ready start whose health path kept answering 500
+    (``recipe-start-readiness-refused-v1``) reaches the Controller with the
+    status as a field, not only as text."""
+
+    document = json.loads(
+        (VECTORS / "recipe-start-readiness-refused-v1.json").read_text()
+    )
+    accepted = AgentResult.model_validate(document)
+    assert accepted.evidence_drops == ()
+    stored = accepted.stored_result()
+    assert isinstance(stored, AgentFailureResult)
+    assert stored.diagnostics is not None
+    assert stored.diagnostics.readiness_refused_status == 500
+
+    diagnostics = document["result"]["evidence"]["diagnostics"]
+    for invalid in (99, 600, "500"):
+        with pytest.raises(ValidationError):
+            FailureDiagnostics.model_validate(
+                {**diagnostics, "readiness_refused_status": invalid}
+            )

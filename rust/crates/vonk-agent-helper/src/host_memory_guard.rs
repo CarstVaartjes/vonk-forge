@@ -98,6 +98,7 @@ fn evidence(
         model_store_layout: None,
         page_cache: None,
         process_exit_code: None,
+        readiness_refused_status: None,
         schema_version: 1,
         collected_at: observed_at.to_rfc3339(),
         phase: "workload.host_memory_guard".into(),

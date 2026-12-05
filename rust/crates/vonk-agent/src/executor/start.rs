@@ -458,6 +458,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
                 return failed_with_evidence(
                     "rank process did not remain stable after launch",
                     evidence,
+                    None,
                 );
             }
             let success = ExecutionResult::done(recipe_start_result(&request));
@@ -484,10 +485,14 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
         let (stall_at, stall_deadline) = tokio::sync::watch::channel(
             (Utc::now() + chrono::Duration::from_std(window).unwrap_or_default()).fixed_offset(),
         );
+        // What the health path last answered: the guard reads it so the
+        // probe's own effect on the log is never taken for load progress.
+        let (probe_state, probe) = tokio::sync::watch::channel(ProbeState::Silent);
         let runtime_guard = guard_load(
             window,
             accepted,
             &stall_at,
+            probe.clone(),
             || self.loading_tail(&runtime_guard_target, request.run_generation),
             // The order's heartbeat carries this activity to the Controller on
             // its next renewal; that one post classifies and reports its own
@@ -505,8 +510,10 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
                     &endpoint.health_path,
                     stall_deadline,
                     None,
+                    &probe_state,
                 ),
                 runtime_guard,
+                &probe,
                 cancellation.clone(),
             )
             .await
@@ -517,8 +524,10 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
                     endpoint_port,
                     &endpoint.health_path,
                     lease_deadline,
+                    &probe_state,
                 ),
                 runtime_guard,
+                &probe,
                 cancellation.clone(),
             )
             .await
@@ -527,7 +536,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             Ok(not_ready) => not_ready,
             Err(ended) => return *ended,
         };
-        if let Some((why, reason)) = not_ready {
+        if let Some(not_ready) = not_ready {
             if *cancellation.borrow() {
                 return self
                     .cancel_launched_start_run(
@@ -541,14 +550,18 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             // Read before any stop removes the container: a workload
             // that never became ready leaves its own account of why.
             let evidence = self
-                .running_workload_evidence(&runtime_guard_target, request.run_generation, why)
+                .running_workload_evidence(
+                    &runtime_guard_target,
+                    request.run_generation,
+                    &not_ready.account(),
+                )
                 .await;
             if !collective_readiness
                 && let Err(uncertain) = self.stop_start_run(claim, &run_id, false).await
             {
                 return uncertain;
             }
-            return failed_with_evidence(reason, evidence);
+            return failed_with_evidence(not_ready.reason, evidence, not_ready.refused_status);
         }
         let success = ExecutionResult::done(recipe_start_result(&request));
         if *cancellation.borrow() {

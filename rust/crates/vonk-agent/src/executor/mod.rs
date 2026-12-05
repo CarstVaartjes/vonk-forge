@@ -24,7 +24,7 @@ use crate::{
         AgentHttpClient, ClientError, ControllerError, Disposition, DistributionDownloadEvidence,
         ExactRecipeRunObservation, HEARTBEAT_LEASE_MARGIN, RecipeRunDisposition,
     },
-    health::{wait_ready, wait_ready_until},
+    health::{ProbeState, wait_ready, wait_ready_until},
     host_runtime::{
         BACKGROUND_RUN_INSPECTION_CONCURRENCY, HostRuntimeBoundary, HostRuntimeOutcome,
         HostRuntimePlan,
@@ -202,6 +202,9 @@ enum ReadinessOutcome {
     Unprobed(crate::health::HealthError),
     /// The workload made no progress for a full stall window.
     Stalled,
+    /// The health path answered this non-ready HTTP status for a full stall
+    /// window: the workload's own refusal.
+    Refused(u16),
     Cancelled,
     GuardFailed(crate::host_runtime::HostRuntimeError),
 }

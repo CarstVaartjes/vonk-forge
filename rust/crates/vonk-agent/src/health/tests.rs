@@ -1,5 +1,5 @@
 #![cfg(test)]
-use super::{readiness_endpoint, wait_ready, wait_ready_until};
+use super::{ProbeAnswer, ProbeState, next, readiness_endpoint, wait_ready, wait_ready_until};
 use chrono::{Duration as ChronoDuration, FixedOffset, Utc};
 use std::{
     io::{Read, Write},
@@ -51,6 +51,7 @@ async fn readiness_honors_a_controller_renewed_deadline() {
         port,
         "/health",
         deadline_receiver,
+        &tokio::sync::watch::channel(ProbeState::Silent).0,
     )
     .await
     .unwrap();
@@ -73,7 +74,8 @@ async fn immutable_start_deadline_caps_a_renewed_lease() {
             65534,
             "/health",
             receiver,
-            Some(immutable)
+            Some(immutable),
+            &tokio::sync::watch::channel(ProbeState::Silent).0,
         )
         .await
         .is_err()
@@ -111,6 +113,7 @@ async fn immutable_start_deadline_caps_a_renewed_lease() {
         "/health",
         receiver,
         Some(fresh),
+        &tokio::sync::watch::channel(ProbeState::Silent).0,
     )
     .await
     .unwrap();
@@ -155,8 +158,56 @@ async fn a_lapsed_lease_does_not_end_a_wait_with_an_open_start_budget() {
         "/health",
         receiver,
         Some(open_budget),
+        &tokio::sync::watch::channel(ProbeState::Silent).0,
     )
     .await
     .unwrap();
     server.join().unwrap();
+}
+
+#[test]
+fn each_probe_answer_moves_to_the_state_it_names() {
+    let status = |status| ProbeAnswer::Status {
+        status,
+        within_bound: true,
+    };
+    for previous in [ProbeState::Silent, ProbeState::Waiting(503)] {
+        assert_eq!(next(previous, ProbeAnswer::NoAnswer), ProbeState::Silent);
+    }
+    // A probe that timed out against a refusing server is still a refusal.
+    assert_eq!(
+        next(ProbeState::Refusing(500), ProbeAnswer::NoAnswer),
+        ProbeState::Refusing(500)
+    );
+    for previous in [
+        ProbeState::Silent,
+        ProbeState::Waiting(503),
+        ProbeState::Refusing(500),
+    ] {
+        assert_eq!(next(previous, status(200)), ProbeState::Ready);
+        for temporary in [408, 429, 502, 503, 504] {
+            assert_eq!(
+                next(previous, status(temporary)),
+                ProbeState::Waiting(temporary)
+            );
+        }
+        for refusal in [404, 500, 301, 599] {
+            assert_eq!(
+                next(previous, status(refusal)),
+                ProbeState::Refusing(refusal)
+            );
+        }
+        // A ready answer over the body bound is no ready answer.
+        assert_eq!(
+            next(
+                previous,
+                ProbeAnswer::Status {
+                    status: 200,
+                    within_bound: false
+                }
+            ),
+            ProbeState::Refusing(200)
+        );
+    }
+    assert_eq!(next(ProbeState::Ready, status(500)), ProbeState::Ready);
 }

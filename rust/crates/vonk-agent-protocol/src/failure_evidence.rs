@@ -145,6 +145,9 @@ impl FailureDiagnostics {
                 .is_ok_and(|length| length <= FAILURE_LOG_POLICY.document_bytes)
         }) && self.collected_at.chars().count() <= 64
             && self.process_exit_code.is_none_or(|code| code <= 255)
+            && self
+                .readiness_refused_status
+                .is_none_or(|status| (100..=599).contains(&status))
             && self.schema_version == 1
             && chrono::DateTime::parse_from_rfc3339(&self.collected_at).is_ok()
             && !self.phase.is_empty()
