@@ -137,14 +137,19 @@ pub async fn wait_ready_until(
         if remaining.is_zero() {
             return Err(HealthError::Deadline);
         }
-        let answer = match tokio::time::timeout(remaining, probe(&client, &endpoint)).await {
-            Ok(Ok(response)) => ProbeAnswer::Status {
+        // A refused, reset or timed-out request is no HTTP answer: the
+        // `Silent` state names it.
+        let answer = if let Ok(Ok(response)) =
+            tokio::time::timeout(remaining, probe(&client, &endpoint)).await
+        {
+            ProbeAnswer::Status {
                 status: response.status().as_u16(),
                 within_bound: response
                     .content_length()
                     .is_none_or(|length| length <= 64 * 1024),
-            },
-            Ok(Err(_)) | Err(_) => ProbeAnswer::NoAnswer,
+            }
+        } else {
+            ProbeAnswer::NoAnswer
         };
         if publish(state, answer) == ProbeState::Ready {
             return Ok(());
