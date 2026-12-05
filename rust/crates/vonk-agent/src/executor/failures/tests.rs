@@ -1716,3 +1716,69 @@ fn the_helpers_fabric_firewall_refusal_ends_the_start_across_the_boundary() {
         Some(HelperErrorCode::RuntimeFabricFirewallRejected)
     );
 }
+
+#[test]
+fn a_start_whose_health_path_kept_refusing_names_the_status_as_the_shared_vector() {
+    // A start whose health path answered HTTP 500 to every probe for a full
+    // stall window ends as not ready with the status as a typed field
+    // (`recipe-start-readiness-refused-v1`), so the Controller and the sweep
+    // blame the recipe without parsing text; the Controller's ingress tests
+    // read the same vector. The clock- and host-dependent diagnostics are
+    // compared by shape.
+    let vector: Value = serde_json::from_str(include_str!(
+        "../../../../../../agent_protocol/src/vonk_agent_protocol/vectors/recipe-start-readiness-refused-v1.json"
+    ))
+    .unwrap();
+    let failed = failed_with_evidence(
+        "workload answered its health path with a non-ready HTTP status for a full stall window",
+        WorkloadEvidence {
+            logs: Some(crate::failure_evidence::FailureProcessLogs {
+                exit_code: None,
+                stdout: crate::failure_evidence::log_tail(b"INFO: Started server process\n"),
+                stderr: crate::failure_evidence::log_tail(
+                    b"ERROR: Exception in ASGI application\nTypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given\n",
+                ),
+            }),
+            account: "readiness_refused=true http_status=500 container_running=true".to_owned(),
+            exit_summary: None,
+        },
+        Some(500),
+    );
+    let mut start_claim = claim();
+    start_claim.operation = AgentOperation::RecipeStart;
+    let finished = failed.finish(&start_claim);
+    let mut produced = serde_json::to_value(crate::wire_prose::wire_result(&AgentResult {
+        fence: start_claim.fence,
+        result: finished.result,
+        state: finished.state,
+    }))
+    .unwrap();
+    if let Some(path) = std::env::var_os("VONK_WRITE_READINESS_REFUSED_VECTOR") {
+        fs::write(path, serde_json::to_vec(&produced).unwrap()).unwrap();
+    }
+    let mut expected = vector.clone();
+    let take_diagnostics = |body: &mut Value| {
+        body["result"]["evidence"]
+            .as_object_mut()
+            .unwrap()
+            .remove("diagnostics")
+            .unwrap()
+    };
+    let produced_diagnostics = take_diagnostics(&mut produced);
+    let vector_diagnostics = take_diagnostics(&mut expected);
+    produced["fence"] = expected["fence"].clone();
+    assert_eq!(produced, expected);
+    for field in [
+        "readiness_refused_status",
+        "phase",
+        "category",
+        "preflight",
+        "stdout",
+        "stderr",
+    ] {
+        assert_eq!(
+            produced_diagnostics[field], vector_diagnostics[field],
+            "{field}"
+        );
+    }
+}

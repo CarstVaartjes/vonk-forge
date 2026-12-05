@@ -47,10 +47,11 @@ pub(super) struct WorkloadEvidence {
 }
 
 /// A failure that carries the workload's own output, or the typed reason there
-/// is none.
+/// is none, and the HTTP status its health path refused with, if any.
 pub(super) fn failed_with_evidence(
     reason: &'static str,
     evidence: WorkloadEvidence,
+    refused_status: Option<u16>,
 ) -> ExecutionResult {
     ExecutionResult::Failed(
         Failure::new(reason)
@@ -62,6 +63,7 @@ pub(super) fn failed_with_evidence(
                     .collect::<String>(),
             )
             .exit_summary(evidence.exit_summary.as_deref())
+            .readiness_refused_status(refused_status)
             .process_logs(evidence.logs),
     )
 }
