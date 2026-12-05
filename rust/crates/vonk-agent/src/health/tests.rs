@@ -171,12 +171,19 @@ fn each_probe_answer_moves_to_the_state_it_names() {
         status,
         within_bound: true,
     };
+    for previous in [ProbeState::Silent, ProbeState::Waiting(503)] {
+        assert_eq!(next(previous, ProbeAnswer::NoAnswer), ProbeState::Silent);
+    }
+    // A probe that timed out against a refusing server is still a refusal.
+    assert_eq!(
+        next(ProbeState::Refusing(500), ProbeAnswer::NoAnswer),
+        ProbeState::Refusing(500)
+    );
     for previous in [
         ProbeState::Silent,
         ProbeState::Waiting(503),
         ProbeState::Refusing(500),
     ] {
-        assert_eq!(next(previous, ProbeAnswer::NoAnswer), ProbeState::Silent);
         assert_eq!(next(previous, status(200)), ProbeState::Ready);
         for temporary in [408, 429, 502, 503, 504] {
             assert_eq!(

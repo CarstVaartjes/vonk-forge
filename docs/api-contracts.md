@@ -332,12 +332,13 @@ its accepted start deadline until it progresses; a loading container's growing
 log is that progress, reported to the Controller, which extends the deadline to
 one window past the last progress.
 The agent's readiness probe has one explicit state (`health.rs` `ProbeState`,
-one transition `next`): `Silent` (no HTTP answer), `Waiting` (408, 429, 502,
-503 or 504), `Refusing` (any other non-2xx, or a 2xx over the 64 KiB readiness
-bound) and the final `Ready`. Log growth is progress only while the probe is
-`Silent` or `Waiting`: in `Refusing` the probe's own requests can write the log
-(a traceback per request), so it is not reported and the window stays anchored
-at the last state change. Every state change restarts the window. A window that
+one transition `next`): `Silent` (no HTTP answer), `Waiting` (a status in
+`health.rs` `TEMPORARY_HTTP`), `Refusing` (any other non-2xx, or a 2xx over the
+64 KiB readiness bound; a probe without an answer keeps it) and the final
+`Ready`. Log growth is progress only while the probe is `Silent` or `Waiting`:
+in `Refusing` the probe's own requests can write the log (a traceback per
+request), so it is not reported and the window runs out. A probe state change
+is never progress itself. A window that
 runs out in `Refusing` ends the start as not ready (`readiness_refused=true
 http_status=<status>`), stops the workload and carries the status as
 `FailureDiagnostics.readiness_refused_status` beside the log tail.

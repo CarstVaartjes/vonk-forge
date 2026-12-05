@@ -147,8 +147,8 @@ pub(super) const LOAD_INSPECTION_INTERVAL: Duration = Duration::from_secs(10);
 /// bounded log tail; a tail that changed since the previous inspection is
 /// progress (a silent model load or compile still writes its log), unless the
 /// health path is refusing the probe: then the probe's own requests can write
-/// that log (a traceback per request), so only a new probe state is progress.
-/// Every change of the probe state restarts the window. The guard
+/// that log (a traceback per request), so nothing is progress and the window
+/// runs out. A probe state change is never progress itself. The guard
 /// ends with `Ok(())` once a full `window` passes without progress, and with
 /// the inspection's error -- an exited container carries its own logs -- as
 /// soon as one fails. A start that binds an accepted deadline is held to it
@@ -161,7 +161,7 @@ pub(super) async fn guard_load<I, F>(
     window: Duration,
     accepted: Option<tokio::time::Instant>,
     stall_at: &tokio::sync::watch::Sender<DateTime<FixedOffset>>,
-    mut probe: tokio::sync::watch::Receiver<ProbeState>,
+    probe: tokio::sync::watch::Receiver<ProbeState>,
     mut inspect: I,
     mut progressed: impl FnMut(),
 ) -> Result<(), crate::host_runtime::HostRuntimeError>
@@ -172,7 +172,6 @@ where
     let mut anchor = tokio::time::Instant::now();
     let mut grown = false;
     let mut last_tail: Option<String> = None;
-    let mut probing = true;
     loop {
         let stall = match accepted {
             Some(accepted) if !grown => accepted.min(anchor + window),
@@ -188,19 +187,7 @@ where
         if now >= stall {
             return Ok(());
         }
-        tokio::select! {
-            () = tokio::time::sleep_until(stall.min(now + LOAD_INSPECTION_INTERVAL)) => {}
-            changed = probe.changed(), if probing => {
-                if changed.is_ok() {
-                    anchor = tokio::time::Instant::now();
-                    grown = true;
-                    progressed();
-                } else {
-                    probing = false;
-                }
-                continue;
-            }
-        }
+        tokio::time::sleep_until(stall.min(now + LOAD_INSPECTION_INTERVAL)).await;
         if tokio::time::Instant::now() >= stall {
             return Ok(());
         }

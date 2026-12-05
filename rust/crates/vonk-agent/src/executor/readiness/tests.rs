@@ -320,6 +320,7 @@ fn status(status: u16) -> crate::health::ProbeAnswer {
 /// activity notes.
 async fn load_with_probe(
     window: Duration,
+    accepted: Option<Duration>,
     answer: impl Fn(u64) -> crate::health::ProbeAnswer,
     tails: impl Fn(usize) -> String,
 ) -> (ReadinessOutcome, Duration, usize) {
@@ -328,20 +329,25 @@ async fn load_with_probe(
     let (probe_state, probe) = tokio::sync::watch::channel(ProbeState::Silent);
     let mut reported = 0;
     let (_sender, cancellation) = tokio::sync::watch::channel(false);
-    let outcome = wait_ready_with_runtime_guard_and_cancellation(
-        probe_answering(&probe_state, answer),
-        guard_load(
-            window,
-            None,
-            &stall_at,
-            probe.clone(),
-            load_inspections(tails),
-            || reported += 1,
+    // Bounded, so a guard that never ends fails the test instead of hanging.
+    let outcome = tokio::time::timeout(
+        20 * window,
+        wait_ready_with_runtime_guard_and_cancellation(
+            probe_answering(&probe_state, answer),
+            guard_load(
+                window,
+                accepted.map(|after| started + after),
+                &stall_at,
+                probe.clone(),
+                load_inspections(tails),
+                || reported += 1,
+            ),
+            &probe,
+            cancellation,
         ),
-        &probe,
-        cancellation,
     )
-    .await;
+    .await
+    .expect("the readiness wait ends");
     (outcome, started.elapsed(), reported)
 }
 
@@ -353,14 +359,15 @@ async fn a_health_path_that_keeps_refusing_ends_after_one_window_despite_its_log
     let window = Duration::from_secs(60);
     let (outcome, elapsed, reported) = load_with_probe(
         window,
+        None,
         |_| status(500),
         |call| format!("TypeError: get_logger() at 0x{call:x}"),
     )
     .await;
     assert!(matches!(outcome, ReadinessOutcome::Refused(500)));
     assert_eq!(elapsed, window);
-    // The one note is the first answer itself; its tracebacks are none.
-    assert_eq!(reported, 1);
+    // Neither the answer nor its tracebacks are progress.
+    assert_eq!(reported, 0);
     let stopped = not_ready(outcome).unwrap().unwrap();
     assert_eq!(stopped.refused_status, Some(500));
     assert_eq!(stopped.account(), "readiness_refused=true http_status=500");
@@ -374,6 +381,7 @@ async fn a_loading_engine_answering_503_keeps_waiting_while_its_log_grows() {
     let window = Duration::from_secs(60);
     let (outcome, elapsed, reported) = load_with_probe(
         window,
+        None,
         |second| status(if second < 200 { 503 } else { 200 }),
         |call| format!("loading safetensors shard {call}"),
     )
@@ -388,6 +396,7 @@ async fn a_transient_500_during_warm_up_still_becomes_ready() {
     let window = Duration::from_secs(60);
     let (outcome, _, _) = load_with_probe(
         window,
+        None,
         |second| status(if second < 30 { 500 } else { 200 }),
         |_| "warming up".to_owned(),
     )
@@ -396,23 +405,43 @@ async fn a_transient_500_during_warm_up_still_becomes_ready() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_silent_load_is_ended_only_by_a_stall() {
-    // Unchanged: a health path that never answers lets the growing log carry
-    // the load past several windows; only its stall ends it.
+async fn a_refusing_health_path_that_sometimes_times_out_still_ends_after_one_window() {
+    // Wrong implementation this catches: a probe timeout moved a refusing
+    // server to `Silent` (or a state change restarted the window), so a 500
+    // server whose probe sometimes timed out waited forever on its tracebacks.
     let window = Duration::from_secs(60);
     let (outcome, elapsed, reported) = load_with_probe(
         window,
-        |_| crate::health::ProbeAnswer::NoAnswer,
-        |call| {
-            if call < 20 {
-                format!("loading safetensors shard {call}")
+        None,
+        |second| {
+            if second % 7 == 6 {
+                crate::health::ProbeAnswer::NoAnswer
             } else {
-                "loaded".to_owned()
+                status(500)
             }
         },
+        |call| format!("TypeError: get_logger() at 0x{call:x}"),
+    )
+    .await;
+    assert!(matches!(outcome, ReadinessOutcome::Refused(500)));
+    assert_eq!(elapsed, window);
+    assert_eq!(reported, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_log_quiet_engine_answering_503_ends_at_its_accepted_deadline() {
+    // Wrong implementation this catches: a probe state change (no answer to
+    // 503) counted as progress and dropped the accepted start deadline.
+    let window = Duration::from_secs(60);
+    let accepted = Duration::from_secs(30);
+    let (outcome, elapsed, reported) = load_with_probe(
+        window,
+        Some(accepted),
+        |_| status(503),
+        |_| "waiting for the compile".to_owned(),
     )
     .await;
     assert!(matches!(outcome, ReadinessOutcome::Stalled));
-    assert!(elapsed > 3 * window);
-    assert!(reported > 3);
+    assert_eq!(elapsed, accepted);
+    assert_eq!(reported, 0);
 }

@@ -22,7 +22,7 @@ pub enum HealthError {
 pub enum ProbeState {
     /// No HTTP answer yet: connection refused, reset or timed out.
     Silent,
-    /// A temporary answer a loading engine gives (408, 429, 502, 503, 504).
+    /// A temporary answer a loading engine gives (one of `TEMPORARY_HTTP`).
     Waiting(u16),
     /// Any other non-ready answer: a status outside 2xx, or a 2xx over the
     /// readiness body bound.
@@ -38,16 +38,17 @@ pub enum ProbeAnswer {
     Status { status: u16, within_bound: bool },
 }
 
-/// The statuses a loading engine answers while it is not ready yet; the same
-/// set the sweep reads as temporary (`spark_sweep/verdict.py` `TEMPORARY_HTTP`).
+/// The statuses a loading engine answers while it is not ready yet.
 const TEMPORARY_HTTP: [u16; 5] = [408, 429, 502, 503, 504];
 
-/// The one transition of [`ProbeState`]. `Ready` is final; from every other
-/// state each answer moves to the state it names, and an unknown status is a
-/// refusal.
+/// The one transition of [`ProbeState`]. `Ready` is final; a refusal stays a
+/// refusal through a probe that got no answer, so one timeout never hands the
+/// probe-written log its progress back; otherwise each answer moves to the
+/// state it names, and an unknown status is a refusal.
 pub fn next(previous: ProbeState, answer: ProbeAnswer) -> ProbeState {
     match (previous, answer) {
         (ProbeState::Ready, _) => ProbeState::Ready,
+        (ProbeState::Refusing(status), ProbeAnswer::NoAnswer) => ProbeState::Refusing(status),
         (_, ProbeAnswer::NoAnswer) => ProbeState::Silent,
         (
             _,
