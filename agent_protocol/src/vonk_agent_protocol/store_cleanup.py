@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from vonk_agent_protocol.identifiers import Digest
 from vonk_agent_protocol.wire_model import WireEnum, WireModel
 
 
@@ -17,6 +18,17 @@ class StoragePolicy(WireModel):
 
 
 STORAGE_POLICY = StoragePolicy()
+
+
+class CompileCacheModels(WireModel):
+    """The model objects a helper compile-cache key was built from.
+
+    Disposable: the helper writes it beside the key's bytes at each launch and
+    removes the key once any listed model file digest has left the Spark's
+    model store. An unreadable record means keep.
+    """
+
+    sha256: list[Digest] = Field(min_length=1, max_length=4096)
 
 
 class AgentRetainedStore(WireEnum):

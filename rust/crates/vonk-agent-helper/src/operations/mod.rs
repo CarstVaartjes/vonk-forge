@@ -350,6 +350,8 @@ enum AuthorizedRuntimeEffect {
         logical_run_id: uuid::Uuid,
         plan_digest: String,
         image_config_id: String,
+        /// File digests of the authorized plan's model objects.
+        model_digests: BTreeSet<String>,
     },
     Stop {
         identity: RuntimeEffectIdentity,
@@ -357,6 +359,13 @@ enum AuthorizedRuntimeEffect {
         stop_timeout_seconds: u16,
         cancel_pending_start: bool,
     },
+}
+
+/// What the authorized plan says about a START beyond its identity.
+struct StartPlan<'a> {
+    digest: &'a str,
+    image_config_id: &'a str,
+    model_digests: BTreeSet<String>,
 }
 
 enum RuntimeStartLaunch {
@@ -464,6 +473,8 @@ struct ValidatedDockerRun {
     /// that the container identity is computed over.
     launch_hca: Option<(String, String)>,
     job_timeout_seconds: Option<u16>,
+    /// The authorized plan's model object digests; empty outside a START.
+    model_digests: BTreeSet<String>,
 }
 
 struct NativeFabric {

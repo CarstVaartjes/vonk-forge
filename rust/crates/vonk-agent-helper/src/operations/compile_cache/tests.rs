@@ -426,3 +426,78 @@ fn peer_population_during_acl_setup_reuses_the_winner_without_replacing_bytes() 
     assert!(exact_runtime_acl(&expected, first.uid));
     assert!(exact_runtime_acl(&expected.join("home"), first.uid));
 }
+
+fn collect(executor: &OperationExecutor<Runner>, mounts: &HashSet<PathBuf>) {
+    executor.collect_compile_caches(
+        SystemTime::now(),
+        Instant::now() + Duration::from_secs(10),
+        mounts,
+    );
+}
+
+/// The model store as the agent keeps it: one file per digest.
+fn store_object(executor: &OperationExecutor<Runner>, digest: char) -> PathBuf {
+    let store = executor.roots.agent_data.join(MODEL_STORE);
+    fs::create_dir_all(&store).unwrap();
+    let object = store.join(digest.to_string().repeat(64));
+    fs::write(&object, b"weights").unwrap();
+    object
+}
+
+fn models(digests: &[char]) -> BTreeSet<String> {
+    digests.iter().map(|d| d.to_string().repeat(64)).collect()
+}
+
+#[test]
+fn a_key_follows_the_model_objects_it_was_built_from() {
+    // Catches a compile cache outliving its model, and one removed while the
+    // model is still here or a launch still mounts it.
+    let (_root, executor, mut run) = fixture();
+    let object = store_object(&executor, 'b');
+    run.model_digests = models(&['b']);
+    executor.bind_compile_cache(&mut run).unwrap();
+    let data = source(&run);
+    collect(&executor, &HashSet::new());
+    assert!(data.exists());
+    fs::remove_file(object).unwrap();
+    collect(&executor, &HashSet::from([data.clone()]));
+    assert!(data.exists());
+    collect(&executor, &HashSet::new());
+    assert!(!data.parent().unwrap().exists());
+}
+
+#[test]
+fn a_launch_that_cannot_record_leaves_the_key_pressure_only() {
+    // Catches a stale record from an earlier launch removing a key whose
+    // current models were never linked.
+    let (_root, executor, mut run) = fixture();
+    let object = store_object(&executor, 'a');
+    run.model_digests = models(&['a']);
+    let launch = run.arguments.clone();
+    executor.bind_compile_cache(&mut run).unwrap();
+    let key = source(&run).parent().unwrap().to_path_buf();
+    assert!(key.join(MODELS_FILE).exists());
+    run.arguments = launch;
+    run.model_digests = BTreeSet::new();
+    executor.bind_compile_cache(&mut run).unwrap();
+    assert!(!key.join(MODELS_FILE).exists());
+    fs::remove_file(object).unwrap();
+    collect(&executor, &HashSet::new());
+    assert!(key.exists());
+}
+
+#[test]
+fn unknown_model_links_keep_the_key() {
+    // Catches deletion on an unreadable store or a malformed record.
+    let (_root, executor, mut run) = fixture();
+    run.model_digests = models(&['c']);
+    executor.bind_compile_cache(&mut run).unwrap();
+    let key = source(&run).parent().unwrap().to_path_buf();
+    // The store cannot be read: unknown, not gone.
+    collect(&executor, &HashSet::new());
+    assert!(key.exists());
+    fs::create_dir_all(executor.roots.agent_data.join(MODEL_STORE)).unwrap();
+    fs::write(key.join(MODELS_FILE), b"{").unwrap();
+    collect(&executor, &HashSet::new());
+    assert!(key.exists());
+}

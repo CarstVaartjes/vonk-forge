@@ -1,11 +1,18 @@
 //! Disposable JIT bytes. Authority remains the signed plan, never this store.
 use super::*;
-use std::{os::unix::fs::DirBuilderExt, time::SystemTime};
-use vonk_agent_protocol::store_retention::{GRACE, STORAGE_POLICY};
+use std::{
+    cell::{Cell, OnceCell},
+    os::unix::fs::DirBuilderExt,
+    time::SystemTime,
+};
+use vonk_agent_protocol::generated::CompileCacheModels;
+use vonk_agent_protocol::store_retention::{GRACE, MODEL_STORE, STORAGE_POLICY};
 
 pub(super) const GPU_QUERY: &str = "--query-gpu=compute_cap,driver_version";
 const STORE: &str = "compile-cache";
 const FALLBACK_STORE: &str = "compile-cache-fallback";
+/// Beside a key's `data`, out of the container's reach.
+const MODELS_FILE: &str = "models.json";
 
 impl<R: CommandRunner> OperationExecutor<R> {
     /// Called only after exact-plan validation and proven container absence,
@@ -21,6 +28,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
             cache_directory(&entry)?;
             let cache_data = self.prepare_compile_cache_data(&entry, run.uid)?;
             File::open(&entry)?.set_modified(SystemTime::now())?;
+            Self::record_cache_models(&entry, &run.model_digests);
             Ok(cache_data)
         });
         let source = match persistent {
@@ -124,6 +132,43 @@ impl<R: CommandRunner> OperationExecutor<R> {
         ))
         .map(|bytes| hex_sha256(&bytes))
         .map_err(|_| OperationError::InvalidOperation)
+    }
+
+    /// Record the authorized plan's model object digests beside the key. The
+    /// record is the latest launch's, or absent: whenever it cannot be written
+    /// the old one goes, so a key never keeps a stale link.
+    fn record_cache_models(entry: &Path, digests: &BTreeSet<String>) {
+        let path = entry.join(MODELS_FILE);
+        let result = (|| -> Result<(), OperationError> {
+            if digests.is_empty() {
+                return Err(OperationError::InvalidOperation);
+            }
+            let bytes = canonical_json(&CompileCacheModels {
+                sha256: digests.iter().cloned().collect(),
+            })
+            .map_err(|_| OperationError::InvalidOperation)?;
+            if fs::read(&path).is_ok_and(|current| current == bytes) {
+                return Ok(());
+            }
+            let mut staged = tempfile::NamedTempFile::new_in(entry)?;
+            staged.write_all(&bytes)?;
+            staged.persist(&path).map_err(|error| error.error)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            match fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(removal) if removal.kind() == std::io::ErrorKind::NotFound => {}
+                Err(removal) => eprintln!(
+                    "vonk-agent-helper: warning: compile cache {} model record unremovable: {removal}",
+                    entry.display()
+                ),
+            }
+            eprintln!(
+                "vonk-agent-helper: warning: compile cache {} models not recorded: {error}; the key follows storage pressure only until the next launch records it",
+                entry.display()
+            );
+        }
     }
 
     fn prepare_compile_cache_data(
@@ -254,6 +299,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 })
         });
         let mut space_warned = false;
+        let links = ModelLinks::new(self.roots.agent_data.join(MODEL_STORE));
         for entry in entries {
             if Instant::now() >= deadline {
                 break;
@@ -299,11 +345,23 @@ impl<R: CommandRunner> OperationExecutor<R> {
                         < space.total_bytes / 100 * u64::from(STORAGE_POLICY.low_free_percent)
                 });
             let pressured = waiting_load || low_space;
+            // A keyed cache follows the model objects it was built from: once
+            // one has left this Spark's store the cache goes, pressure or not.
+            let orphaned = keep_until_pressure
+                && metadata.is_dir()
+                && !metadata.file_type().is_symlink()
+                && links.gone(&path);
+            if orphaned {
+                eprintln!(
+                    "vonk-agent-helper: compile cache {} removing: a model object it was built from left the store",
+                    path.display()
+                );
+            }
             // Only a keyed directory is kept past the grace; a stray file is
             // not a cache and goes with the grace like any unowned scratch.
             let kept =
                 keep_until_pressure && metadata.is_dir() && !metadata.file_type().is_symlink();
-            if !pressured && (kept || age.is_none_or(|age| age < GRACE)) {
+            if !pressured && !orphaned && (kept || age.is_none_or(|age| age < GRACE)) {
                 continue;
             }
             let result = (|| {
@@ -330,6 +388,71 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 );
             }
         }
+    }
+}
+
+/// One pass's view of the model store, read once and only if a key records
+/// models. Anything unknown (no record, unreadable record or store) is not a
+/// reason to remove: the key is kept, logged once per pass, retried next pass.
+struct ModelLinks {
+    store: PathBuf,
+    present: OnceCell<Option<BTreeSet<String>>>,
+    warned: Cell<bool>,
+}
+
+impl ModelLinks {
+    fn new(store: PathBuf) -> Self {
+        Self {
+            store,
+            present: OnceCell::new(),
+            warned: Cell::new(false),
+        }
+    }
+
+    fn unknown(&self, what: &str, error: &dyn std::fmt::Display) {
+        if !self.warned.replace(true) {
+            eprintln!(
+                "vonk-agent-helper: compile cache model link unknown ({what}: {error}); keys kept, next pass retries"
+            );
+        }
+    }
+
+    /// Whether a model object the key was built from has left the store.
+    fn gone(&self, key: &Path) -> bool {
+        let record = match fs::read(key.join(MODELS_FILE)) {
+            Ok(bytes) => match serde_json::from_slice::<CompileCacheModels>(&bytes) {
+                Ok(record) => record,
+                Err(error) => return self.keep("models.json", &error),
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return false,
+            Err(error) => return self.keep("models.json", &error),
+        };
+        let present = self.present.get_or_init(|| {
+            match fs::read_dir(&self.store).and_then(|objects| {
+                objects
+                    .map(|object| {
+                        object?
+                            .file_name()
+                            .into_string()
+                            .map_err(|_| std::io::ErrorKind::InvalidData.into())
+                    })
+                    .collect()
+            }) {
+                Ok(present) => Some(present),
+                Err(error) => {
+                    self.unknown("model store", &error);
+                    None
+                }
+            }
+        });
+        present
+            .as_ref()
+            .is_some_and(|present| record.sha256.iter().any(|digest| !present.contains(digest)))
+    }
+
+    fn keep(&self, what: &str, error: &dyn std::fmt::Display) -> bool {
+        self.unknown(what, error);
+        false
     }
 }
 
