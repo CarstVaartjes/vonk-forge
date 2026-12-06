@@ -29,6 +29,7 @@ from cluster_profiles.cli_render.vocabulary import (
     NOT_REPORTED,
     capability_label,
     status_meaning,
+    status_verified,
 )
 from cluster_profiles.cli_states_generated import (
     ACTION_CANCEL,
@@ -37,7 +38,6 @@ from cluster_profiles.cli_states_generated import (
     ACTION_REMOVE,
     LIVE_LIFECYCLE_STATES,
     UNKNOWN,
-    VERIFIED_QUALIFICATION_STATUSES,
     QualificationOutcome,
     QualificationStatus,
 )
@@ -454,8 +454,7 @@ def ranked_recipes(rows: Sequence[_Row]) -> list[_Row]:
         return (
             bool(local.get("running_on")),
             preparation.get("state") in LIVE_LIFECYCLE_STATES,
-            _qualification_status(item.get("qualification"))
-            in VERIFIED_QUALIFICATION_STATUSES,
+            status_verified(_qualification_status(item.get("qualification"))),
         )
 
     return sorted(rows, key=lambda row: tuple(not flag for flag in flags(row)))

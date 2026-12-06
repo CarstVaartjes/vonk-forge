@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 from sqlalchemy import and_, or_, select
 from vonk_forge_contracts import CatalogVocabulary, ModelDefinition, RecipeDefinition
@@ -45,7 +45,15 @@ if TYPE_CHECKING:
     from vonk_control.library_projection.service import LibraryProjection
 
 
-def _library_release(self: LibraryProjection) -> LibraryRelease | None:
+class LibrarySync(NamedTuple):
+    """The newest finished sync: its release and the statuses its vocabulary
+    counts as verified (none until a sync stores the vocabulary)."""
+
+    release: LibraryRelease | None
+    verified: frozenset[str]
+
+
+def _library_sync(self: LibraryProjection) -> LibrarySync:
     with self._sessions() as session:
         run = session.scalar(
             select(RecipeLibrarySyncRun)
@@ -56,17 +64,26 @@ def _library_release(self: LibraryProjection) -> LibraryRelease | None:
             .order_by(RecipeLibrarySyncRun.completed_at.desc())
             .limit(1)
         )
+        vocabulary = run.vocabulary if run is not None else None
+        verified = (
+            frozenset(item.status for item in vocabulary.statuses if item.verified)
+            if isinstance(vocabulary, CatalogVocabulary)
+            else frozenset()
+        )
         if (
             run is None
             or run.library_version is None
             or run.library_updated_at is None
             or run.observed_commit is None
         ):
-            return None
-        return LibraryRelease(
-            version=run.library_version,
-            updated_at=_utc(run.library_updated_at),
-            commit=run.observed_commit,
+            return LibrarySync(release=None, verified=verified)
+        return LibrarySync(
+            release=LibraryRelease(
+                version=run.library_version,
+                updated_at=_utc(run.library_updated_at),
+                commit=run.observed_commit,
+            ),
+            verified=verified,
         )
 
 

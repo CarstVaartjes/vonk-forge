@@ -141,10 +141,15 @@ test("a status the release counts as verified is green like Working, dashed when
 });
 
 test("the pass line names what changed since it; a failure line does not", () => {
-  const updated: RecipeQualification = { ...working, changed: ["image"] };
-  const { unmount } = render(<RecipeQualificationEvidence qualification={updated} />);
+  const recheck: RecipeQualification = {
+    ...working,
+    status: "Re-check: worked before",
+    changed: ["image"],
+  };
+  const { unmount } = render(<RecipeQualificationEvidence qualification={recheck} />);
   expect(screen.getByText(/Last passed/)).toHaveTextContent(/\(image\)/);
   unmount();
-  render(<RecipeQualificationEvidence qualification={{ ...failed, changed: ["image"] }} />);
-  expect(screen.getByText(/Last failure/)).not.toHaveTextContent(/\(image\)/);
+  const fix: RecipeQualification = { ...failed, status: "Fix to verify", changed: ["recipe"] };
+  render(<RecipeQualificationEvidence qualification={fix} />);
+  expect(screen.getByText(/Last failure/)).not.toHaveTextContent(/\(recipe\)/);
 });

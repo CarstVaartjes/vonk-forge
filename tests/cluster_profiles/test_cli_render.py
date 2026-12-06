@@ -39,13 +39,13 @@ from cluster_profiles.cli_render.operations import stalls
 from cluster_profiles.cli_render.profile import EndpointListing, endpoint_listing
 from cluster_profiles.cli_render.progress import progress_line
 from cluster_profiles.cli_render.review import ReviewVerdict, review_verdict
-from cluster_profiles.cli_states_generated import (
-    VERIFIED_QUALIFICATION_STATUSES,
-    GpuClockMetric,
-    QualificationStatus,
-)
+from cluster_profiles.cli_render.vocabulary import use_vocabulary
+from cluster_profiles.cli_states_generated import GpuClockMetric, QualificationStatus
 from cluster_profiles.control_client.errors import ControlMalformedResponse
 from cluster_profiles.controller_cli.parser import add_controller_commands
+from cluster_profiles.generated_control.models.catalog_vocabulary import (
+    CatalogVocabulary,
+)
 from cluster_profiles.generated_control.models.gpu_clock_observation import (
     GpuClockObservation,
 )
@@ -399,22 +399,47 @@ def _recipe_library_payload(count: int) -> dict[str, object]:
     }
 
 
-def test_statuses_the_vocabulary_counts_as_verified_rank_ahead_of_never_tested():
-    # Every status the release counts as verified (Working, and Re-check once the
-    # vocabulary says so) ranks together, ahead of a recipe never tested.
-    verified = sorted(VERIFIED_QUALIFICATION_STATUSES)
-    statuses = [QualificationStatus.NOT_YET_VERIFIED, *verified]
+@pytest.fixture
+def served_words():
+    """The served vocabulary of a release that counts Working and Re-check as verified."""
+    use_vocabulary(
+        CatalogVocabulary.from_dict(
+            {
+                "categories": [],
+                "capabilities": [],
+                "statuses": [
+                    {"status": "Working", "meaning": "m", "verified": True},
+                    {
+                        "status": "Re-check: worked before",
+                        "meaning": "m",
+                        "verified": True,
+                    },
+                    {"status": "Not yet verified", "meaning": "m", "verified": False},
+                ],
+            }
+        )
+    )
+    yield
+    use_vocabulary(None)
+
+
+def test_recheck_ranks_with_working_ahead_of_never_tested(served_words):
     rows = [
         {
-            "selector": status,
+            "selector": name,
             "local": {},
             "qualification": {"status": status, "required_sparks": 1},
         }
-        for status in statuses
+        for name, status in (
+            ("never", "Not yet verified"),
+            ("updated", "Re-check: worked before"),
+            ("working", "Working"),
+        )
     ]
     assert [row.get("selector") for row in ranked_recipes(rows)] == [
-        *verified,
-        QualificationStatus.NOT_YET_VERIFIED,
+        "updated",
+        "working",
+        "never",
     ]
 
 
@@ -429,23 +454,28 @@ _PASSED = {
 
 
 def test_the_pass_line_names_what_changed_since_and_a_failure_line_does_not():
-    qualification = {"status": "Working", "required_sparks": 1, "changed": ["image"]}
-    passed = _qualification_evidence({**qualification, "last_pass": _PASSED})
+    recheck = {
+        "status": "Re-check: worked before",
+        "required_sparks": 1,
+        "changed": ["image"],
+    }
+    passed = _qualification_evidence({**recheck, "last_pass": _PASSED})
     assert passed is not None
     assert "(image)" in passed[1]
     failure = {
         **_PASSED,
         "outcome": "failed",
-        "blame": "platform",
-        "cause_code": "qualification.platform_failure",
-        "cause_summary": "Platform issue under fix",
+        "blame": "recipe",
+        "cause_code": "qualification.recipe_failure",
+        "cause_summary": "Recipe checks failed; needs fix",
     }
-    failed = _qualification_evidence({**qualification, "last_failure": failure})
+    fix = {"status": "Fix to verify", "required_sparks": 1, "changed": ["recipe"]}
+    failed = _qualification_evidence({**fix, "last_failure": failure})
     assert failed is not None
-    assert "(image)" not in failed[1]
+    assert "(recipe)" not in failed[1]
 
 
-def test_bare_recipe_listing_lists_every_recipe_ranked_not_cut(capsys):
+def test_bare_recipe_listing_lists_every_recipe_ranked_not_cut(capsys, served_words):
     # Break caught: the bare listing dropping recipes that are not Working
     # (a top-N cut ranked by status hides Untested recipes).
     payload = _recipe_library_payload(30)

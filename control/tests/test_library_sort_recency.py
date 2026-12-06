@@ -333,7 +333,7 @@ def test_unknown_sort_is_rejected_by_the_projection(
     _reject_unknown_sort(projection.recipe_library, "recipe library sort is invalid")
 
 
-def test_fits_fleet_sort_key_puts_working_recipes_first_then_newest():
+def test_fits_fleet_sort_key_puts_verified_recipes_first_then_newest():
 
     def item(name: str, minute: int, status: str) -> Any:
         return SimpleNamespace(
@@ -347,11 +347,15 @@ def test_fits_fleet_sort_key_puts_working_recipes_first_then_newest():
         item("new", 3, "Untested"),
         item("old", 1, "Working"),
         item("mid", 2, "Working"),
+        item("updated", 0, "Re-check: worked before"),
     ]
-    key: Any = LibraryProjection._recipe_sort_key("updated", working_first=True)
+    # The synced release's vocabulary counts Working and Re-check as verified.
+    verified = frozenset({"Working", "Re-check: worked before"})
+    key: Any = LibraryProjection._recipe_sort_key("updated", verified_first=verified)
     assert [r.selector for r in sorted(rows, key=key, reverse=True)] == [
         "mid",
         "old",
+        "updated",
         "new",
     ]
     plain: Any = LibraryProjection._recipe_sort_key("updated")
@@ -359,5 +363,6 @@ def test_fits_fleet_sort_key_puts_working_recipes_first_then_newest():
         "new",
         "mid",
         "old",
+        "updated",
     ]
     assert len(key(rows[0])) == 3

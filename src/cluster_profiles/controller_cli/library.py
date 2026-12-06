@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
 from cluster_profiles.cli_artifact_jobs.client import ArtifactJobClient
 from cluster_profiles.cli_artifact_jobs.run import run_artifact_job
+from cluster_profiles.cli_render.library import LibraryNoun
 from cluster_profiles.cli_render.vocabulary import use_vocabulary
 from cluster_profiles.control_client.errors import (
     ControlClientError,
@@ -198,9 +200,7 @@ def _recipe(
     factory: Callable[[], str],
 ) -> dict[str, object]:
     action = getattr(args, "recipe_action", None)
-    if action == "detail" or (
-        action in {None, "library"} and getattr(args, "wide", False)
-    ):
+    if action == "detail" or (action == "library" and getattr(args, "wide", False)):
         _release_words(client, args)
     if action == "progress":
         try:
@@ -208,7 +208,13 @@ def _recipe(
         except ControlNotFound as error:
             raise _fleet_job_progress_hint(client, args, error) from error
     if action is None:
-        return _overview(client, "recipe", args)
+        # The bare listing ranks by the release's verified statuses: its words
+        # load beside the listing, not after it.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            words = pool.submit(_release_words, client, args)
+            overview = _overview(client, LibraryNoun.RECIPE, args)
+            words.result()
+        return overview
     if action == "library":
         return client.request(
             "GET",

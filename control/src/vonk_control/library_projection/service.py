@@ -8,7 +8,6 @@ from typing import cast
 
 from sqlalchemy.orm import Session, sessionmaker
 from vonk_forge_contracts import RecipeDefinition
-from vonk_forge_contracts.vocabulary import STATUS_TEXT
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.state_machines import AssetAvailability
@@ -33,7 +32,7 @@ from vonk_control.library_projection.catalog import (
     _catalog_documents,
     _document_texts,
     _documents_for_snapshot,
-    _library_release,
+    _library_sync,
     _model_projection,
     _recipe_facet_values,
     _recipe_projection,
@@ -70,13 +69,6 @@ from vonk_control.waits.contract import QueueWait
 
 REQUEST_BUDGET_SECONDS = 8.0
 IMAGE_BUDGET_SECONDS = 2.0
-
-
-#: The statuses the contract vocabulary counts as verified (worked on hardware),
-#: ranked together; never with never-tested recipes.
-_VERIFIED_STATUSES = frozenset(
-    status for status, text in STATUS_TEXT.items() if text.verified
-)
 
 
 class LibraryProjection:
@@ -344,18 +336,17 @@ class LibraryProjection:
 
     @staticmethod
     def _recipe_sort_key(
-        sort: str, *, working_first: bool = False
+        sort: str, *, verified_first: frozenset[str] = frozenset()
     ) -> Callable[[LibraryRecipeProjection], tuple[str, ...]]:
-        """The recency order; ``working_first`` ranks the statuses the vocabulary
-        counts as verified ahead of it (the list is read newest first, so the flag
-        leads the timestamp)."""
+        """The recency order; ``verified_first`` (the statuses the synced release's
+        vocabulary counts as verified) ranks those recipes ahead of it (the list is
+        read newest first, so the flag leads the timestamp)."""
         if sort == "updated":
             return lambda item: (
                 (
                     "1"
-                    if working_first
-                    and item.qualification is not None
-                    and item.qualification.status in _VERIFIED_STATUSES
+                    if item.qualification is not None
+                    and item.qualification.status in verified_first
                     else "0"
                 )
                 + item.updated_at.strftime("%Y%m%dT%H%M%SZ"),
@@ -371,7 +362,7 @@ class LibraryProjection:
     _local = staticmethod(_local)
     _database_local_state = _database_local_state
     _apply_image_presence = staticmethod(_apply_image_presence)
-    _library_release = _library_release
+    _library_sync = _library_sync
     library_vocabulary = library_vocabulary
     _model_projection = _model_projection
     _recipe_projection = _recipe_projection
