@@ -8,7 +8,7 @@ from typing import cast
 
 from sqlalchemy.orm import Session, sessionmaker
 from vonk_forge_contracts import RecipeDefinition
-from vonk_forge_contracts.qualification_status import QualificationStatus
+from vonk_forge_contracts.vocabulary import STATUS_TEXT
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.state_machines import AssetAvailability
@@ -72,10 +72,10 @@ REQUEST_BUDGET_SECONDS = 8.0
 IMAGE_BUDGET_SECONDS = 2.0
 
 
-#: Statuses that worked on hardware: Working, and Re-check (updated since its pass,
-#: awaiting a re-test). Ranked together; never with never-tested recipes.
-_WORKED_ON_HARDWARE = frozenset(
-    {QualificationStatus.WORKING, QualificationStatus.RECHECK}
+#: The statuses the contract vocabulary counts as verified (worked on hardware),
+#: ranked together; never with never-tested recipes.
+_VERIFIED_STATUSES = frozenset(
+    status for status, text in STATUS_TEXT.items() if text.verified
 )
 
 
@@ -346,16 +346,16 @@ class LibraryProjection:
     def _recipe_sort_key(
         sort: str, *, working_first: bool = False
     ) -> Callable[[LibraryRecipeProjection], tuple[str, ...]]:
-        """The recency order; ``working_first`` ranks recipes that worked on hardware
-        (Working, and Re-check: updated since its pass) ahead of it (the list is read
-        newest first, so the flag leads the timestamp)."""
+        """The recency order; ``working_first`` ranks the statuses the vocabulary
+        counts as verified ahead of it (the list is read newest first, so the flag
+        leads the timestamp)."""
         if sort == "updated":
             return lambda item: (
                 (
                     "1"
                     if working_first
                     and item.qualification is not None
-                    and item.qualification.status in _WORKED_ON_HARDWARE
+                    and item.qualification.status in _VERIFIED_STATUSES
                     else "0"
                 )
                 + item.updated_at.strftime("%Y%m%dT%H%M%SZ"),

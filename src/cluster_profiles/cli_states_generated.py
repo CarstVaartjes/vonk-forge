@@ -215,6 +215,14 @@ WAIT_WORDS: dict[str, str] = {
     "queue.spark_busy": "the Spark's current operation to finish",
 }
 
+# The qualification statuses the release vocabulary counts as verified:
+# the group that worked on hardware, ranked first.
+VERIFIED_QUALIFICATION_STATUSES = frozenset(
+    {
+        "Working",
+    }
+)
+
 # The shared HTTP status disposition table, first match wins:
 # (first status, last status, disposition); anything else is observed.
 HTTP_STATUS_DISPOSITIONS = (

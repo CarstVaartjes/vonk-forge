@@ -2,21 +2,20 @@ import type { RecipeQualification } from "../../api/types";
 import { compareWire, formatWire, type WireNumber } from "../../api/contract-numeric";
 import { QualificationOutcome, QualificationStatus } from "../../api/vocabulary.generated";
 import { Time } from "../ui/time";
-import { useStatusMeaning } from "./library-vocabulary";
+import { useStatusMeaning, useStatusVerified } from "./library-vocabulary";
 
 type PublishedStatus = RecipeQualification["status"];
 type QualificationRecord = NonNullable<RecipeQualification["last_pass"]>;
 
 /**
- * One tone per published status, for the badge colour only. Re-check worked on hardware and
- * awaits a re-test after an update: green like Working (marked as updated), never grey like a
- * recipe that was never tested.
+ * One tone per published status, for the badge colour only. A status the release vocabulary
+ * counts as verified (worked on hardware) is green whatever its entry here.
  */
-type QualificationTone = "pass" | "updated" | "fix" | "fail" | "unverified";
+type QualificationTone = "pass" | "recheck" | "fail" | "unverified";
 const QUALIFICATION_TONES: Record<PublishedStatus, QualificationTone> = {
   [QualificationStatus.WORKING]: "pass",
-  [QualificationStatus.RECHECK]: "updated",
-  [QualificationStatus.FIX_TO_VERIFY]: "fix",
+  [QualificationStatus.RECHECK]: "recheck",
+  [QualificationStatus.FIX_TO_VERIFY]: "recheck",
   [QualificationStatus.FAILED_RECIPE]: "fail",
   [QualificationStatus.NOT_YET_VERIFIED]: "unverified",
 };
@@ -39,11 +38,14 @@ export function RecipeQualificationBadge({
 }) {
   const status = qualificationStatus(qualification);
   const meaning = useStatusMeaning();
+  const verified = useStatusVerified();
   return (
     <span
       className="library-badge"
       data-badge="qualification"
-      data-qualification={QUALIFICATION_TONES[status]}
+      data-qualification={verified(status) ? "pass" : QUALIFICATION_TONES[status]}
+      // Updated since its last test: the content awaits a re-test (a dashed border).
+      data-updated={qualification?.changed?.length ? "" : undefined}
       title={meaning(status)}
     >
       {status}
@@ -62,8 +64,8 @@ function newest(qualification: RecipeQualification): QualificationRecord | null 
   return Date.parse(failure.tested_at) > Date.parse(pass.tested_at) ? failure : pass;
 }
 
-/** What changed since the last test, as the marker after the evidence; empty when nothing did. */
-function updatedSince(qualification: RecipeQualification): string {
+/** What changed since the pass, as the marker after it; empty when nothing did. */
+function updatedSincePass(qualification: RecipeQualification): string {
   const changed = qualification.changed ?? [];
   return changed.length ? ` · updated since (${changed.join(", ")}), awaiting re-test` : "";
 }
@@ -87,14 +89,13 @@ export function RecipeQualificationEvidence({
       <small data-qualification-evidence="pass">
         Last passed <Time value={record.tested_at} />
         {count == null ? "" : ` on ${sparks(count)}`}
-        {updatedSince(qualification)}
+        {updatedSincePass(qualification)}
       </small>
     );
   }
   return (
     <small data-qualification-evidence="failure">
       Last failure: {record.cause_summary} (<Time value={record.tested_at} />)
-      {updatedSince(qualification)}
     </small>
   );
 }

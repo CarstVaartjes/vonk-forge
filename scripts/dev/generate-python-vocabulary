@@ -29,6 +29,9 @@ from vonk_forge_contracts.qualification_status import (  # noqa: E402 -- the pro
     QualificationOutcome,
     QualificationStatus,
 )
+from vonk_forge_contracts.vocabulary import (  # noqa: E402 -- the project imports follow run_in_control, which re-executes in the control environment
+    STATUS_TEXT,
+)
 
 from vonk_agent_protocol.agent_operations import (  # noqa: E402 -- the project imports follow run_in_control, which re-executes in the control environment
     AgentFailureKind,
@@ -191,6 +194,7 @@ def cli_word_sources() -> dict[str, frozenset[str]]:
             {"ProgressPhase", "ProfileChildPhase", "ProfileReportedPhase"}
         ),
         "WAIT_WORDS": frozenset({"WaitReason"}),
+        "VERIFIED_QUALIFICATION_STATUSES": frozenset({"QualificationStatus"}),
         "HTTP_STATUS_DISPOSITIONS": frozenset({"Disposition"}),
         "PROFILE_REFUSAL_CODES": frozenset({"ProfileReasonCode"}),
     }
@@ -255,6 +259,18 @@ def cli_words() -> str:
             "}",
         ]
     lines += [
+        "",
+        "# The qualification statuses the release vocabulary counts as verified:",
+        "# the group that worked on hardware, ranked first.",
+        "VERIFIED_QUALIFICATION_STATUSES = frozenset(",
+        "    {",
+        *(
+            f"        {json.dumps(status.value)},"
+            for status, text in STATUS_TEXT.items()
+            if text.verified
+        ),
+        "    }",
+        ")",
         "",
         "# The shared HTTP status disposition table, first match wins:",
         "# (first status, last status, disposition); anything else is observed.",

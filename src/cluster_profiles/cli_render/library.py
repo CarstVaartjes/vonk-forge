@@ -37,6 +37,7 @@ from cluster_profiles.cli_states_generated import (
     ACTION_REMOVE,
     LIVE_LIFECYCLE_STATES,
     UNKNOWN,
+    VERIFIED_QUALIFICATION_STATUSES,
     QualificationOutcome,
     QualificationStatus,
 )
@@ -79,13 +80,6 @@ def _qualification_status(value: object) -> str:
     return QualificationStatus.NOT_YET_VERIFIED if view is None else view.status
 
 
-#: Worked on hardware: Working, and Re-check (updated since its pass, awaiting a
-#: re-test). Ranked together; never with never-tested recipes.
-_WORKED_ON_HARDWARE = frozenset(
-    {QualificationStatus.WORKING, QualificationStatus.RECHECK}
-)
-
-
 def _qualification_evidence(value: object) -> tuple[str, str] | None:
     """The newest published evidence as one labelled line, if there is any."""
     view = _qualification(value)
@@ -101,14 +95,14 @@ def _qualification_evidence(value: object) -> tuple[str, str] | None:
         return ("Not verified because", reason) if isinstance(reason, str) else None
     record = max(records, key=lambda evidence: evidence.tested_at)
     tested = _utc(record.tested_at)
-    # What changed since that test: the recipe awaits a re-test of the update.
-    changed = ", ".join(view.changed if isinstance(view.changed, list) else [])
-    updated = f"; updated since ({changed}), awaiting re-test" if changed else ""
     if record.outcome == QualificationOutcome.PASSED:
         count = record.platform.spark_count
         sparks = f" on {count} Spark{'s' if count != 1 else ''}"
+        # What changed since that pass: the update awaits a re-test.
+        changed = ", ".join(view.changed if isinstance(view.changed, list) else [])
+        updated = f"; updated since ({changed}), awaiting re-test" if changed else ""
         return ("Last passed", f"{tested}{sparks}{updated}")
-    return ("Last failure", f"{record.cause_summary} ({tested}){updated}")
+    return ("Last failure", f"{record.cause_summary} ({tested})")
 
 
 def _capability_words(value: object) -> str:
@@ -450,7 +444,7 @@ class _Row(Protocol):
 
 def ranked_recipes(rows: Sequence[_Row]) -> list[_Row]:
     """Every bare ``vonkctl recipe`` row: running first, then preparing, then the ones
-    that worked on hardware (Working, and Re-check: updated since its pass).
+    whose status the release vocabulary counts as verified (worked on hardware).
 
     The order only ranks; no row is dropped, whatever its qualification."""
 
@@ -460,7 +454,8 @@ def ranked_recipes(rows: Sequence[_Row]) -> list[_Row]:
         return (
             bool(local.get("running_on")),
             preparation.get("state") in LIVE_LIFECYCLE_STATES,
-            _qualification_status(item.get("qualification")) in _WORKED_ON_HARDWARE,
+            _qualification_status(item.get("qualification"))
+            in VERIFIED_QUALIFICATION_STATUSES,
         )
 
     return sorted(rows, key=lambda row: tuple(not flag for flag in flags(row)))

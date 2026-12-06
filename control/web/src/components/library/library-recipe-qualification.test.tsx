@@ -1,5 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
-import type { RecipeQualification } from "../../api/types";
+import type { LibraryVocabulary, RecipeQualification } from "../../api/types";
 import { LibraryPath, modelKey, recipeLibraryPath } from "../../lib/library-route";
 import { libraryViewSnapshot, minimalLibraryDetail } from "../../test-fixtures/library";
 import { LibraryRecipeAuthority } from "./library-recipe-detail";
@@ -7,6 +7,7 @@ import {
   RecipeQualificationBadge,
   RecipeQualificationEvidence,
 } from "./library-recipe-qualification";
+import { LibraryVocabularyProvider } from "./library-vocabulary";
 import { EMPTY_LIBRARY_WORKCELL_FILTERS, LibraryWorkcell } from "./library-workcell";
 
 const identity = { content_sha256: "a".repeat(64), required_sparks: 2 };
@@ -106,16 +107,26 @@ test("the recipe detail shows the status and last pass, and an unknown status as
   );
 });
 
-test("a recipe updated since its pass is toned apart from never tested and Fix to verify, and says what changed", () => {
-  const tone = (qualification: RecipeQualification | null) => {
+test("a status the release counts as verified is green like Working, dashed when updated, never like never tested", () => {
+  const vocabulary: LibraryVocabulary = {
+    categories: [],
+    capabilities: [],
+    statuses: [
+      { status: "Working", meaning: "m", verified: true },
+      { status: "Re-check: worked before", meaning: "m", verified: true },
+      { status: "Not yet verified", meaning: "m", verified: false },
+    ],
+  };
+  const badge = (qualification: RecipeQualification | null) => {
     const { container, unmount } = render(
-      <RecipeQualificationBadge qualification={qualification} />,
+      <LibraryVocabularyProvider vocabulary={vocabulary}>
+        <RecipeQualificationBadge qualification={qualification} />
+      </LibraryVocabularyProvider>,
     );
-    const value = container
-      .querySelector("[data-qualification]")!
-      .getAttribute("data-qualification");
+    const element = container.querySelector<HTMLElement>("[data-qualification]")!;
+    const seen = [element.dataset.qualification, element.dataset.updated !== undefined];
     unmount();
-    return value;
+    return seen;
   };
   const updated: RecipeQualification = {
     status: "Re-check: worked before",
@@ -123,8 +134,17 @@ test("a recipe updated since its pass is toned apart from never tested and Fix t
     changed: ["image"],
     last_pass: lastPass,
   };
-  expect(tone(updated)).not.toBe(tone(null));
-  expect(tone(updated)).not.toBe(tone({ ...updated, status: "Fix to verify" }));
-  render(<RecipeQualificationEvidence qualification={updated} />);
+  const [workingTone, workingUpdated] = badge(working);
+  expect(badge(updated)).toEqual([workingTone, true]);
+  expect(workingUpdated).toBe(false);
+  expect(badge(null)[0]).not.toBe(workingTone);
+});
+
+test("the pass line names what changed since it; a failure line does not", () => {
+  const updated: RecipeQualification = { ...working, changed: ["image"] };
+  const { unmount } = render(<RecipeQualificationEvidence qualification={updated} />);
   expect(screen.getByText(/Last passed/)).toHaveTextContent(/\(image\)/);
+  unmount();
+  render(<RecipeQualificationEvidence qualification={{ ...failed, changed: ["image"] }} />);
+  expect(screen.getByText(/Last failure/)).not.toHaveTextContent(/\(image\)/);
 });
