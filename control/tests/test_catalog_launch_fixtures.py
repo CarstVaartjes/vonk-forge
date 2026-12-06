@@ -11,7 +11,9 @@ One fixture, ``qwen3-8-27b-mlx-4bit-tessera-dual``, is hand-made (a gr8 dual
 fixture with the engine swapped) until a tessera recipe publishes; it covers the
 tessera harness only. ``qwen4-35b-a3b-blaesus-qwengb10-dual`` is the blaesus
 qwengb10 recipe and model documents copied verbatim from the recipes PR, until it
-publishes; it covers the qwengb10 harness only.
+publishes; it covers the qwengb10 harness only. ``qwen4-35b-a3b-flare-dual`` is
+that recipe with the engine swapped (hand-made until a flare recipe publishes);
+it covers the flare harness only.
 
 Needs no recipe library checkout: everything is committed.
 """

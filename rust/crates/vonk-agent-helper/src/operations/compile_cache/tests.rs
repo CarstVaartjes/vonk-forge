@@ -10,6 +10,8 @@ use std::sync::{
 struct Runner {
     host: Arc<Mutex<String>>,
     pause: Option<Arc<PopulationPause>>,
+    // A fake filesystem whose free space is a function of the keys left in this store.
+    store: Arc<Mutex<Option<PathBuf>>>,
 }
 struct PopulationPause {
     started: AtomicBool,
@@ -17,6 +19,24 @@ struct PopulationPause {
     resume: Mutex<mpsc::Receiver<()>>,
 }
 impl CommandRunner for Runner {
+    fn filesystem_space(&self, _: &Path) -> std::io::Result<FilesystemSpace> {
+        let Some(store) = self.store.lock().unwrap().clone() else {
+            // Ample space unless a test sets a store: the host must not decide.
+            return Ok(FilesystemSpace {
+                available_bytes: 1 << 40,
+                total_bytes: 1 << 40,
+            });
+        };
+        // Free space sits one byte under the low line with three keys and
+        // reaches it once one key is gone.
+        let total_bytes = 1_000_000;
+        let line = total_bytes / 100 * u64::from(STORAGE_POLICY.low_free_percent);
+        let keys = fs::read_dir(store).unwrap().count() as u64;
+        Ok(FilesystemSpace {
+            available_bytes: line + 2 - keys,
+            total_bytes,
+        })
+    }
     fn run(&self, executable: &Path, args: &[String]) -> Result<CommandOutput, String> {
         if executable == Path::new(gpu_clock::NVIDIA_SMI) {
             return Ok(docker_output(true, &self.host.lock().unwrap(), 0));
@@ -66,6 +86,7 @@ fn fixture_for_gpu(gpu: bool) -> (TempDir, OperationExecutor<Runner>, ValidatedD
         Runner {
             host: Arc::new(Mutex::new("12.1, 590.48\n".into())),
             pause: None,
+            store: Arc::default(),
         },
         None,
     )
@@ -187,9 +208,9 @@ fn corrupted_unwritable_or_unknown_cache_falls_back_without_poisoning_next_start
 }
 
 #[test]
-fn unused_keys_expire_but_mounted_keys_get_a_full_day_after_last_use() {
-    // Catches TTL measured from creation, deleting a mounted key, and orphan
-    // caches with no retention owner.
+fn unused_keys_are_kept_without_pressure_and_strays_expire() {
+    // Catches a keyed cache expiring by age like scratch (hours of recompilation
+    // lost), and a stray non-directory entry with no retention owner.
     let (_root, executor, mut run) = fixture();
     executor.bind_compile_cache(&mut run).unwrap();
     let data = source(&run);
@@ -203,20 +224,47 @@ fn unused_keys_expire_but_mounted_keys_get_a_full_day_after_last_use() {
     let now = SystemTime::now();
     let deadline = || Instant::now() + Duration::from_secs(10);
     executor.collect_compile_caches(now + GRACE * 2, deadline(), &HashSet::from([data.clone()]));
+    // A mounted key's last use is refreshed to the pass time, so unmounting
+    // starts its idle clock there and age alone never removes it.
     assert!(data.exists());
-    executor.collect_compile_caches(
-        now + GRACE * 2 + Duration::from_secs(60),
-        deadline(),
-        &HashSet::new(),
-    );
+    let refreshed = fs::metadata(data.parent().unwrap())
+        .unwrap()
+        .modified()
+        .unwrap();
+    assert!(refreshed >= now + GRACE);
+    executor.collect_compile_caches(now + GRACE * 30, deadline(), &HashSet::new());
     assert!(data.exists());
-    executor.collect_compile_caches(
-        now + GRACE * 3 + Duration::from_secs(60),
-        deadline(),
-        &HashSet::new(),
-    );
-    assert!(!data.exists());
     assert!(!malformed.exists());
+}
+
+#[test]
+fn low_space_without_a_waiting_load_evicts_the_oldest_unused_keys_only_until_clear() {
+    // Catches keys piling up until a load is refused, eviction in the wrong
+    // order, and eviction that continues once free space is above the line.
+    let (_root, executor, mut run) = fixture();
+    executor.bind_compile_cache(&mut run).unwrap();
+    let newest = source(&run).parent().unwrap().to_path_buf();
+    let store = newest.parent().unwrap().to_path_buf();
+    let now = SystemTime::now();
+    let keys = [("oldest", 3), ("older", 2)].map(|(name, days)| {
+        let key = store.join(name);
+        fs::create_dir(&key).unwrap();
+        fs::write(key.join("kernel"), b"compiled").unwrap();
+        File::open(&key)
+            .unwrap()
+            .set_modified(now - GRACE * days)
+            .unwrap();
+        key
+    });
+    *executor.runner.store.lock().unwrap() = Some(store);
+    executor.collect_compile_caches(
+        now,
+        Instant::now() + Duration::from_secs(10),
+        &HashSet::new(),
+    );
+    assert!(!keys[0].exists());
+    assert!(keys[1].exists());
+    assert!(newest.exists());
 }
 
 #[test]

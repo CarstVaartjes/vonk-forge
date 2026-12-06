@@ -197,8 +197,12 @@ one collector, so private fallback trees never depend on unprivileged run cleanu
 No unknown-host key is shared. Engine caches
 own their content keys and concurrent population; the helper never clears bytes
 beneath an active mount. The existing periodic store pass refreshes mounted
-keys' last-use time and removes unused keys after 24 hours, or earlier at the
-Controller's low-space line. Unavailable container ownership defers collection;
+keys' last-use time. An unused key is not removed by age (a derived cache can
+take hours to rebuild, such as Flare's compiled export): it stays until the
+Spark's free space falls below the shared low-space line or a waiting load needs
+the space, then the oldest unused keys go first, re-checking free space after
+each; a mounted key is never removed. Only per-run fallback scratch and stray
+entries are removed after 24 hours. Unavailable container ownership defers collection;
 launch and collection use the existing runtime-store coordination boundary.
 
 ## Artifact recovery
