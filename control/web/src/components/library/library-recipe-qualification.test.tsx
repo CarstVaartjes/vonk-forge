@@ -106,7 +106,7 @@ test("the recipe detail shows the status and last pass, and an unknown status as
   );
 });
 
-test("a recipe updated since its pass is green like Working, apart from never tested, and says what changed", () => {
+test("a recipe updated since its pass is toned apart from never tested and Fix to verify, and says what changed", () => {
   const tone = (qualification: RecipeQualification | null) => {
     const { container, unmount } = render(
       <RecipeQualificationBadge qualification={qualification} />,
