@@ -174,7 +174,7 @@ last use, independent of free space. Adding or dropping an installation hard
 link records that use in the inode change time. A current live operation also
 protects its objects. Pressure can remove unused objects sooner, least recently
 used first, until free space meets the load target or low-space reserve. NAS
-model retention remains pressure-driven, and so does the derived compile cache below. Everything else unused on a Spark is
+model retention remains pressure-driven. Everything else unused on a Spark is
 removed once nothing has used or changed it for 24 hours, whatever the free space: a transfer checkpoint or build export whose
 claim ended, an isolated entry, a base image no build has opened, a retired
 store nothing reads; a build's export goes as soon as the Controller has its
@@ -197,10 +197,12 @@ one collector, so private fallback trees never depend on unprivileged run cleanu
 No unknown-host key is shared. Engine caches
 own their content keys and concurrent population; the helper never clears bytes
 beneath an active mount. The existing periodic store pass refreshes mounted
-keys' last-use time. Like model files, an unused key stays until the Controller's
-low-space line needs the space, then the least recently used keys go first (a
-derived cache can take hours to rebuild, such as Flare's compiled export); only
-per-run fallback scratch and stray entries are removed after 24 hours. Unavailable container ownership defers collection;
+keys' last-use time. An unused key is not removed by age (a derived cache can
+take hours to rebuild, such as Flare's compiled export): it stays until the
+Spark's free space falls below the shared low-space line or a waiting load needs
+the space, then the oldest unused keys go first, re-checking free space after
+each; a mounted key is never removed. Only per-run fallback scratch and stray
+entries are removed after 24 hours. Unavailable container ownership defers collection;
 launch and collection use the existing runtime-store coordination boundary.
 
 ## Artifact recovery

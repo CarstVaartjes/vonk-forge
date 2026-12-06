@@ -1,7 +1,7 @@
 //! Disposable JIT bytes. Authority remains the signed plan, never this store.
 use super::*;
 use std::{os::unix::fs::DirBuilderExt, time::SystemTime};
-use vonk_agent_protocol::store_retention::GRACE;
+use vonk_agent_protocol::store_retention::{GRACE, STORAGE_POLICY};
 
 pub(super) const GPU_QUERY: &str = "--query-gpu=compute_cap,driver_version";
 const STORE: &str = "compile-cache";
@@ -277,11 +277,24 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 .modified()
                 .ok()
                 .and_then(|time| now.duration_since(time).ok());
-            let pressured = retention.as_ref().is_some_and(|request| {
-                rustix::fs::statvfs(&self.roots.agent_data).is_ok_and(|stat| {
-                    stat.f_bavail.saturating_mul(stat.f_frsize) < request.required_free_bytes
-                })
+            let space = match self.runner.filesystem_space(&self.roots.agent_data) {
+                Ok(space) => Some(space),
+                Err(error) => {
+                    eprintln!("vonk-agent-helper: compile cache space unreadable: {error}");
+                    None
+                }
+            };
+            let waiting_load = retention.as_ref().is_some_and(|request| {
+                space.is_some_and(|space| space.available_bytes < request.required_free_bytes)
             });
+            // The shared low-space line, as the swap file keeps it: keyed
+            // caches are evicted oldest first, re-checked after every removal.
+            let low_space = keep_until_pressure
+                && space.is_some_and(|space| {
+                    space.available_bytes
+                        < space.total_bytes / 100 * u64::from(STORAGE_POLICY.low_free_percent)
+                });
+            let pressured = waiting_load || low_space;
             // Only a keyed directory is kept past the grace; a stray file is
             // not a cache and goes with the grace like any unowned scratch.
             let kept =
