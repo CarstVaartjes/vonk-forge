@@ -87,6 +87,10 @@ impl Store {
     }
 }
 
+/// Where the agent keeps Spark model objects, one file per digest, below its
+/// data root.
+pub const MODEL_STORE: &str = "distribution/models";
+
 /// Every top-level name the agent, its helper or its package writes below the
 /// data root. A new store cannot be added without an owner and a collector.
 #[rustfmt::skip]
@@ -143,7 +147,7 @@ pub const STORES: &[Store] = &[
     Store("runtime-ownership/", Ownership, "one runtime lock per installation", Helper),
     Store("job-exits/", Ended, "a completed job's replayable exit for one day", Helper),
     Store("host-memory-evidence/", Claim, "the host memory guard; absent containers' receipts", Helper),
-    Store("compile-cache/", Claim, "content identities; mounted containers pin entries, otherwise kept until low space or a waiting load, oldest unused first", Helper),
+    Store("compile-cache/", Claim, "content identities; mounted containers pin entries, otherwise kept until low space or a waiting load, oldest unused first, or until a model object it was built from leaves the store", Helper),
     Store("compile-cache-fallback/", Claim, "fresh per-run compile scratch; the same mount pins, one day or disk pressure", Helper),
     Store("runtime-images/", Claim, "the existing unused runtime-image collector", Helper),
     Store("incoming/", Ended, "a completed or interrupted package transfer", Helper),

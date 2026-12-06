@@ -191,8 +191,8 @@ A Spark's keyed compile cache (`compile-cache/`, the derived engine state under
 Spark's free space falls below the shared low-space line or a waiting load needs
 the space, then the oldest unused keys go first, re-checking free space after
 each removal; a mounted key is never removed. A key also follows its models: it
-records the digests of the Spark model objects its launch mounted (`models.json`
-beside `data`), and an unmounted key goes on the next pass once any of them has left
+records the file digests of the model objects in its launch's authorized plan
+(`models.json` beside `data`; a launch that cannot record removes it), and an unmounted key goes on the next pass once any of them has left
 the Spark's model store, whatever the free space. A key without that record, or
 whose record or model store cannot be read, follows pressure only. Only per-run
 fallback scratch and stray entries use the 24-hour grace.

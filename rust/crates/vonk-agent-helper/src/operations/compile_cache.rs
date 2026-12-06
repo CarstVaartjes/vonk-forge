@@ -2,18 +2,16 @@
 use super::*;
 use std::{
     cell::{Cell, OnceCell},
-    collections::HashMap,
-    os::unix::fs::{DirBuilderExt, DirEntryExt},
+    os::unix::fs::DirBuilderExt,
     time::SystemTime,
 };
-use vonk_agent_protocol::store_retention::{GRACE, STORAGE_POLICY};
+use vonk_agent_protocol::store_retention::{GRACE, MODEL_STORE, STORAGE_POLICY};
 
 pub(super) const GPU_QUERY: &str = "--query-gpu=compute_cap,driver_version";
 const STORE: &str = "compile-cache";
 const FALLBACK_STORE: &str = "compile-cache-fallback";
 /// Beside a key's `data`, out of the container's reach.
 const MODELS_FILE: &str = "models.json";
-const MODEL_STORE: &str = "distribution/models";
 
 /// The model objects (by content digest, never revision) a key was built
 /// from. Newest launch wins. A key without this record, or whose record cannot
@@ -38,12 +36,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
             cache_directory(&entry)?;
             let cache_data = self.prepare_compile_cache_data(&entry, run.uid)?;
             File::open(&entry)?.set_modified(SystemTime::now())?;
-            if let Err(error) = self.record_cache_models(&entry, &run.models) {
-                eprintln!(
-                    "vonk-agent-helper: warning: run {} compile cache models not recorded: {error}; this key follows storage pressure only",
-                    run.run_id
-                );
-            }
+            Self::record_cache_models(&entry, &run.model_digests);
             Ok(cache_data)
         });
         let source = match persistent {
@@ -149,36 +142,41 @@ impl<R: CommandRunner> OperationExecutor<R> {
         .map_err(|_| OperationError::InvalidOperation)
     }
 
-    /// The mounted files' digests come from the model store's hard links (the
-    /// same inode): no byte is read or hashed. A file that is no store object
-    /// (a private copy) leaves the key unrecorded.
-    fn record_cache_models(&self, entry: &Path, models: &[PathBuf]) -> Result<(), OperationError> {
-        let store = self.roots.agent_data.join(MODEL_STORE);
-        let device = fs::metadata(&store)?.dev();
-        let mut names = HashMap::new();
-        for object in fs::read_dir(&store)? {
-            let object = object?;
-            if let Some(name) = object.file_name().to_str().filter(|n| lower_hex(n, 64)) {
-                names.insert(object.ino(), name.to_owned());
-            }
-        }
-        let mut sha256 = BTreeSet::new();
-        for path in models {
-            add_digests(path, device, &names, &mut sha256)?;
-        }
-        if sha256.is_empty() {
-            return Ok(());
-        }
-        let record = CacheModels { sha256 };
-        let bytes = canonical_json(&record).map_err(|_| OperationError::InvalidOperation)?;
+    /// Record the authorized plan's model object digests beside the key. The
+    /// record is the latest launch's, or absent: whenever it cannot be written
+    /// the old one goes, so a key never keeps a stale link.
+    fn record_cache_models(entry: &Path, digests: &BTreeSet<String>) {
         let path = entry.join(MODELS_FILE);
-        if fs::read(&path).is_ok_and(|current| current == bytes) {
-            return Ok(());
+        let result = (|| -> Result<(), OperationError> {
+            if digests.is_empty() {
+                return Err(OperationError::InvalidOperation);
+            }
+            let bytes = canonical_json(&CacheModels {
+                sha256: digests.clone(),
+            })
+            .map_err(|_| OperationError::InvalidOperation)?;
+            if fs::read(&path).is_ok_and(|current| current == bytes) {
+                return Ok(());
+            }
+            let mut staged = tempfile::NamedTempFile::new_in(entry)?;
+            staged.write_all(&bytes)?;
+            staged.persist(&path).map_err(|error| error.error)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            match fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(removal) if removal.kind() == std::io::ErrorKind::NotFound => {}
+                Err(removal) => eprintln!(
+                    "vonk-agent-helper: warning: compile cache {} model record unremovable: {removal}",
+                    entry.display()
+                ),
+            }
+            eprintln!(
+                "vonk-agent-helper: warning: compile cache {} models not recorded: {error}; the key follows storage pressure only until the next launch records it",
+                entry.display()
+            );
         }
-        let mut staged = tempfile::NamedTempFile::new_in(entry)?;
-        staged.write_all(&bytes)?;
-        staged.persist(&path).map_err(|error| error.error)?;
-        Ok(())
     }
 
     fn prepare_compile_cache_data(
@@ -464,29 +462,6 @@ impl ModelLinks {
         self.unknown(what, error);
         false
     }
-}
-
-/// The digests of the files below `path` (already depth- and count-bounded by
-/// launch validation); a file that is not a store object is an error.
-fn add_digests(
-    path: &Path,
-    device: u64,
-    names: &HashMap<u64, String>,
-    digests: &mut BTreeSet<String>,
-) -> Result<(), OperationError> {
-    let metadata = fs::symlink_metadata(path)?;
-    if metadata.is_dir() {
-        for child in fs::read_dir(path)? {
-            add_digests(&child?.path(), device, names, digests)?;
-        }
-        return Ok(());
-    }
-    let name = Some(&metadata)
-        .filter(|m| m.is_file() && m.dev() == device)
-        .and_then(|m| names.get(&m.ino()))
-        .ok_or(OperationError::InvalidArtifact)?;
-    digests.insert(name.clone());
-    Ok(())
 }
 
 fn compilation_environment(value: &str) -> bool {

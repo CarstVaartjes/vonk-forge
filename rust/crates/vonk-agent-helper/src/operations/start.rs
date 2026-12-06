@@ -108,10 +108,14 @@ impl<R: CommandRunner> OperationExecutor<R> {
         arguments: &[String],
         identity: RuntimeEffectIdentity,
         logical_run_id: uuid::Uuid,
-        plan_digest: &str,
-        image_config_id: &str,
+        plan: StartPlan<'_>,
         binding: &RuntimeRequestGrantBinding<'_>,
     ) -> Result<RuntimeRequestOutcome, OperationError> {
+        let StartPlan {
+            digest: plan_digest,
+            image_config_id,
+            model_digests,
+        } = plan;
         let installation_id = identity.installation_id.to_string();
         let started_at = Instant::now();
         let (launch, active_start) = {
@@ -156,6 +160,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 logical_run_id,
                 plan_digest,
                 image_config_id,
+                model_digests,
             )?;
             (launch, active_start)
         };
@@ -182,6 +187,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         logical_run_id: uuid::Uuid,
         plan_digest: &str,
         image_config_id: &str,
+        model_digests: BTreeSet<String>,
     ) -> Result<RuntimeStartLaunch, OperationError> {
         let [
             archive_sha256,
@@ -270,6 +276,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         }
         self.reset_runtime_tmp_if_requested(&validated.run_id)?;
         self.prepare_runtime_access(&validated)?;
+        validated.model_digests = model_digests;
         self.bind_compile_cache(&mut validated)?;
         // The signed wire shape includes the executable once after the image
         // as a validation marker; Docker already receives it via --entrypoint.

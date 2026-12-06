@@ -648,6 +648,7 @@ fn docker_run_arguments(
         local_image_reference: image_reference,
         registry_index_digest: registry_index_digest.to_owned(),
         platform_manifest_digest: embedded_digest,
+        model_digests: BTreeSet::new(),
         archive_sha256: archive_sha256.unwrap_or_default().to_owned(),
         arguments: compiled_arguments,
         entrypoint,

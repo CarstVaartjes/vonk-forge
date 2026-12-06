@@ -76,6 +76,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                     logical_run_id,
                     plan_digest,
                     image_config_id,
+                    model_digests,
                 }) = authorized_effect
                 else {
                     return Err(OperationError::InvalidOperation);
@@ -84,8 +85,11 @@ impl<R: CommandRunner> OperationExecutor<R> {
                     &request.arguments,
                     identity,
                     logical_run_id,
-                    &plan_digest,
-                    &image_config_id,
+                    StartPlan {
+                        digest: &plan_digest,
+                        image_config_id: &image_config_id,
+                        model_digests,
+                    },
                     &RuntimeRequestGrantBinding {
                         gpu_clock: request
                             .start_plan
@@ -232,6 +236,11 @@ impl<R: CommandRunner> OperationExecutor<R> {
                     },
                     logical_run_id,
                     image_config_id: compiled.runtime_image.local_image_config_id.clone(),
+                    model_digests: compiled
+                        .artifacts
+                        .iter()
+                        .map(|artifact| artifact.sha256.clone())
+                        .collect(),
                     plan_digest: if let Some(plan) = request.start_plan.as_ref() {
                         plan.plan_digest.clone()
                     } else {

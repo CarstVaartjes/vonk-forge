@@ -377,8 +377,11 @@ fn newer_generation_survives_failed_start_and_old_exact_stop_without_rewinding_f
                 &[],
                 current,
                 current.runtime_id,
-                &current_plan_digest,
-                &format!("sha256:{}", "c".repeat(64)),
+                StartPlan {
+                    digest: &current_plan_digest,
+                    image_config_id: &format!("sha256:{}", "c".repeat(64)),
+                    model_digests: BTreeSet::new(),
+                },
                 &RuntimeRequestGrantBinding {
                     gpu_clock: None,
                     fence: &uuid::Uuid::new_v4(),

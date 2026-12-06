@@ -268,6 +268,7 @@ fn launch_answered(
         plan.run_id,
         &plan.plan_digest,
         &image.local_image_config_id,
+        BTreeSet::new(),
     );
     let calls = runner.calls.lock().unwrap().clone();
     (arguments, launched, calls)
@@ -945,6 +946,7 @@ fn a_start_cleans_full_pages_before_launch_without_a_helper_restart() {
                     .compiled_execution_plan
                     .runtime_image
                     .local_image_config_id,
+                BTreeSet::new(),
             )
             .unwrap();
         assert!(
