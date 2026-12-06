@@ -11,7 +11,7 @@ import shutil
 import tarfile
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -61,6 +61,7 @@ from vonk_control.recipe_packages.library_types import (
     CatalogModel,
     RecipeLibraryError,
     RecipeLibraryItem,
+    RecipeLibraryReadFailure,
     RecipeLibraryRelease,
     RecipeLibrarySnapshot,
     RecipePackageEntry,
@@ -199,6 +200,8 @@ class RecipePackageClient:
         api_url: str = PACKAGE_API_ORIGIN,
         asset_url: str | None = None,
         release: str = "latest",
+        token_path: Path | None = None,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         origin = (asset_url or RELEASE_DOWNLOAD_ORIGIN).rstrip("/")
         parsed = urlsplit(origin)
@@ -258,6 +261,16 @@ class RecipePackageClient:
         # listing still shows it, the refusal stands without a new download.
         self._refused: tuple[str, RecipeLibraryError] | None = None
         self._listing_unchanged = False
+        # An optional read-only GitHub token raises the listing quota from the
+        # shared 60/h to 5000/h. It is read from its file on every listing, so
+        # a rotation is adopted without a restart; one GitHub refused is left
+        # unused (unauthenticated) until the file changes.
+        self._token_path = token_path
+        self._rejected_token: str | None = None
+        self._clock = clock
+        # No listing request before this wall-clock time (a publisher rate limit).
+        self._retry_not_before = 0.0
+        self._read_failure: RecipeLibraryReadFailure | None = None
         # The highest contract major the last release listing showed.
         self._newest_major: int | None = None
         self._cache_root = cache_root.resolve()
@@ -307,7 +320,10 @@ class RecipePackageClient:
         The note follows the listing on every tick, so it is never stored in the
         cached snapshot (an unchanged release returns that snapshot as is).
         """
+        self._read_failure = None
         snapshot = self._list_snapshot()
+        if self._read_failure is not None:
+            snapshot = replace(snapshot, read_failure=self._read_failure)
         published = self._newest_major
         if published is None or published <= CONTRACT_MAJOR:
             return snapshot
@@ -357,7 +373,7 @@ class RecipePackageClient:
                 raise
         except (httpx2.HTTPError, OSError) as error:
             self._listing_etag = None  # list again next cycle and retry
-            persisted = self._offline_snapshot()
+            persisted = self._serve_held("recipe publisher is unreachable", None)
             if persisted is not None:
                 return persisted
             raise RecipePackageUnsettled(
@@ -368,8 +384,10 @@ class RecipePackageClient:
             # verified generation; an integrity failure is always surfaced,
             # and the generation held before it keeps serving afterwards.
             if error.code == RecipePackageCode.UNAVAILABLE:
-                self._listing_etag = None  # an unreachable download is retried
-                persisted = self._offline_snapshot()
+                wait = getattr(error, "retry_after_seconds", None)
+                if wait is None:
+                    self._listing_etag = None  # an unreachable download is retried
+                persisted = self._serve_held(error.detail, wait)
                 if persisted is not None:
                     return persisted
             elif self._snapshot is None:
@@ -389,6 +407,34 @@ class RecipePackageClient:
         self._snapshot = snapshot
         self._prepared = {}
         return snapshot
+
+    def _serve_held(
+        self, detail: str, retry_after: float | None
+    ) -> RecipeLibrarySnapshot | None:
+        """The held library, with the reason the publisher was not read."""
+        held = self._offline_snapshot()
+        if held is not None:
+            self._read_failure = RecipeLibraryReadFailure(
+                RecipePackageCode.UNAVAILABLE, detail, retry_after
+            )
+        return held
+
+    def _bearer_token(self) -> str | None:
+        """The configured token, or ``None``: unset, empty, unreadable or refused."""
+        if self._token_path is None:
+            return None
+        try:
+            with self._token_path.open("rb") as handle:
+                raw = handle.read(_MAX_TOKEN_BYTES + 1)
+            value = raw.strip().decode("ascii")
+        except OSError, UnicodeDecodeError:
+            return None
+        if not value or len(raw) > _MAX_TOKEN_BYTES or not value.isprintable():
+            return None
+        if value == self._rejected_token:
+            self._read_failure = _TOKEN_REFUSED
+            return None
+        return value
 
     def _refuse_replay(
         self, snapshot: RecipeLibrarySnapshot, release: _VerifiedRelease
@@ -652,17 +698,37 @@ class RecipePackageClient:
         else:
             path = f"releases/tags/{self._release_selector}"
             maximum = MAX_RELEASE_BYTES
+        wait = self._retry_not_before - self._clock()
+        if wait > 0:
+            # The publisher said when to come back; asking sooner only extends it.
+            raise _rate_limited(wait)
         headers = {"Accept": "application/vnd.github+json"}
         if self._listing_etag is not None and self._listing is not None:
             headers["If-None-Match"] = self._listing_etag
+        url = f"{self._api_url}/repos/{PACKAGE_REPOSITORY}/{path}"
+        token = self._bearer_token()
         response = self._client.get(
-            f"{self._api_url}/repos/{PACKAGE_REPOSITORY}/{path}", headers=headers
+            url,
+            headers={**headers, "Authorization": f"Bearer {token}"}
+            if token
+            else headers,
         )
+        if token is not None and response.status_code == 401:
+            # A refused token must not stall the sync: read unauthenticated
+            # now, report the refusal, and leave the token unused until the
+            # file changes.
+            self._rejected_token = token
+            self._read_failure = _TOKEN_REFUSED
+            response = self._client.get(url, headers=headers)
         self._listing_unchanged = False
         if response.status_code == 304 and self._listing is not None:
             self._listing_unchanged = True
             return self._listing
         if response.status_code != 200 or response.is_redirect:
+            wait = _publisher_wait(response, self._clock())
+            if wait is not None:
+                self._retry_not_before = self._clock() + wait
+                raise _rate_limited(wait)
             raise RecipePackageUnsettled(
                 RecipePackageCode.UNAVAILABLE, "recipe release is unavailable"
             )
@@ -1266,6 +1332,48 @@ class RecipePackageClient:
                         path.rmdir()
                 temporary.rmdir()
         return target
+
+
+_MAX_TOKEN_BYTES = 1024
+# The longest pause honoured: a publisher cannot park the library for a day.
+_MAX_PUBLISHER_WAIT_SECONDS = 3600.0
+_DEFAULT_PUBLISHER_WAIT_SECONDS = 60.0
+_TOKEN_REFUSED = RecipeLibraryReadFailure(
+    RecipePackageCode.UNAVAILABLE,
+    "GitHub refused the release token; reading without it until the token file changes",
+)
+
+
+def _rate_limited(wait: float) -> RecipePackageUnsettled:
+    return RecipePackageUnsettled(
+        RecipePackageCode.UNAVAILABLE,
+        "GitHub rate limit reached for the recipe publisher; the held library "
+        "is served until it can be read",
+        retry_after_seconds=wait,
+    )
+
+
+def _publisher_wait(response: httpx2.Response, now: float) -> float | None:
+    """Seconds the publisher asked us to wait (403/429), else ``None``.
+
+    ``Retry-After`` (seconds) wins; otherwise an exhausted
+    ``x-ratelimit-remaining`` waits until ``x-ratelimit-reset`` (epoch seconds).
+    """
+    if response.status_code not in {403, 429}:
+        return None
+    headers = response.headers
+    try:
+        if "retry-after" in headers:
+            wait = float(headers["retry-after"])
+        elif headers.get("x-ratelimit-remaining") == "0":
+            wait = float(headers["x-ratelimit-reset"]) - now
+        elif response.status_code == 429:
+            wait = _DEFAULT_PUBLISHER_WAIT_SECONDS
+        else:
+            return None
+    except KeyError, ValueError:
+        wait = _DEFAULT_PUBLISHER_WAIT_SECONDS
+    return min(max(wait, 1.0), _MAX_PUBLISHER_WAIT_SECONDS)
 
 
 def _with_family_title(

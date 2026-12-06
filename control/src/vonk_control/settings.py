@@ -80,8 +80,13 @@ STORAGE_ADMISSION_RETRY_SECONDS = 60
 MODEL_CACHE_PARALLEL_DOWNLOADS = 16
 MODEL_CACHE_MAX_DOWNLOAD_STREAMS = 16
 RECIPE_IMAGE_PARALLEL_PREPARATIONS = 4
-# Cheap: an unchanged release answers 304 to a conditional request.
+# Cheap: an unchanged release answers 304 to a conditional request. With the
+# optional GitHub token the release listing may be read this often (5000/h).
 RECIPE_LIBRARY_SYNC_INTERVAL_SECONDS = 60
+# Without a token GitHub allows 60 requests an hour per public IP, 304s
+# included, so the listing is read every 5 minutes (12/h), leaving the rest
+# of the quota to other callers on the LAN.
+RECIPE_LIBRARY_UNAUTHENTICATED_SYNC_INTERVAL_SECONDS = 300
 DISTRIBUTED_START_TIMEOUT_SECONDS = 3600
 # The worker samples its own memory this often; the report is a few hundred
 # bytes and the sample reads /proc, so it is always on. Allocation tracing is
@@ -378,6 +383,12 @@ class Settings:
     def huggingface_token_path(self) -> Path | None:
         # Optional: absent or empty keeps public model downloads anonymous.
         return _regular_file(self.secrets_root / "hf-token")
+
+    @property
+    def github_token_path(self) -> Path | None:
+        # Optional read-only token for the release listing: absent or empty
+        # keeps the listing unauthenticated (and the slower default cadence).
+        return _regular_file(self.secrets_root / "github-token")
 
     # API-only secret material, read and validated on first use.
 

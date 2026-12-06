@@ -56,6 +56,7 @@ SECRET_FILES = {
     "tailscale-oauth-client-secret": "tailscale-oauth-client-secret",
     "database-url": "database-url",
     "hf-token": "hf-token",
+    "github-token": "github-token",
     "postgres-password": "postgres-password",
     "litellm-database-password": "litellm-database-password",
     "token-signing-key": "token-signing-key",
@@ -303,6 +304,11 @@ def _payload(document: dict[str, Any], channel: str) -> dict[str, object]:
                 "prompt": "Hugging Face access token (optional; leave blank for public models)",
                 "optional": True,
             },
+            dict(  # noqa: C408  # keyword form: dict keys here are scanned as contract words
+                file="github-token",
+                prompt="GitHub access token for recipe library checks (optional; leave blank to skip)",
+                optional=True,
+            ),
         ],
         # Kept on upgrade when the operator set them; any other .env key is
         # obsolete and dropped.

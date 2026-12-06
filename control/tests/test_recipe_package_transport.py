@@ -9,6 +9,7 @@ import tarfile
 import tracemalloc
 import uuid
 from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from importlib.resources import files
 from pathlib import Path
@@ -1253,7 +1254,9 @@ def test_unreachable_publisher_serves_the_loaded_generation_without_reparsing(
     loaded = client.list()
     (cache / "snapshot.json").write_text("not json")
     online[0] = False
-    assert client.list() == loaded
+    held = client.list()
+    assert held.read_failure is not None  # the outage is reported with the library
+    assert replace(held, read_failure=None) == loaded
     client.close()
 
 
@@ -1522,6 +1525,138 @@ def test_a_published_newer_major_is_noted_on_every_tick_and_the_catalog_still_ap
 
         newer.clear()
         assert client.list().display_notes == ()
+    finally:
+        client.close()
+
+
+def test_a_rate_limited_listing_is_visible_waits_for_the_reset_and_then_adopts_the_new_release(
+    tmp_path: Path, signed_releases: list[bytes]
+) -> None:
+    """GitHub refuses the listing while a library is held: say so, wait, recover.
+
+    The held library keeps serving, ``sync-status`` shows the error and an
+    observation-unavailable wait that ends at the publisher's reset (no request
+    is made before it), and the next 200 with a new release is adopted.
+    """
+    index, _row, package = _canonical_package_fixture()
+    release = _release_for(index, package)
+    wall = [1_000_000.0]
+    limited = False
+    listings = 0
+
+    def transport(request: httpx2.Request) -> httpx2.Response:
+        nonlocal listings
+        if request.url.path != RELEASES:
+            return release.handler(request)
+        listings += 1
+        if limited:
+            return httpx2.Response(
+                403,
+                headers={
+                    "x-ratelimit-remaining": "0",
+                    "x-ratelimit-reset": str(int(wall[0]) + 1200),
+                },
+            )
+        etag = f'"{release.tag}"'
+        if request.headers.get("if-none-match") == etag:
+            return httpx2.Response(304)
+        response = release.handler(request)
+        response.headers["etag"] = etag
+        return response
+
+    reader = RecipePackageClient(
+        api_url="http://127.0.0.1",
+        cache_root=tmp_path / "packages",
+        transport=httpx2.MockTransport(transport),
+        clock=lambda: wall[0],
+    )
+    engine = create_engine(f"sqlite:///{tmp_path / 'catalog.sqlite'}")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(engine, expire_on_commit=False)
+    clock = [datetime(2026, 12, 6, tzinfo=UTC)]
+    sync = ManagedRecipeCatalogSyncService(
+        sessions,
+        catalog=CatalogService(
+            sessions,
+            clock=lambda: clock[0],
+            cursors=TokenCodec(b"s" * 32).cursor_codec(),
+            source_bundles=SourceBundleStore(tmp_path / "bundles"),
+        ),
+        reader=reader,
+        clock=lambda: clock[0],
+    )
+
+    assert sync.advance_automatic(300).failures == 0
+    status = sync.latest()
+    assert status is not None
+    assert (status.state, status.last_error) == (CatalogSyncState.CURRENT, None)
+    held_version = status.library_version
+
+    limited = True
+    wall[0] += 300
+    clock[0] += timedelta(seconds=300)
+    step = sync.advance_automatic(300)
+    assert step.failures == 1
+    assert step.delay_seconds >= 1200  # at or after the publisher's reset
+    status = sync.latest()
+    assert status is not None
+    assert status.last_error is not None
+    assert status.last_error.code == RecipePackageCode.UNAVAILABLE
+    assert status.wait is not None
+    assert status.wait.reason == RecipePackageCode.UNAVAILABLE
+    assert status.library_version == held_version  # the held library still serves
+
+    calls = listings
+    sync.advance_automatic(300, step.failures)
+    assert listings == calls  # nothing is asked before the reset
+
+    limited = False
+    _replace_with(release, _release_for(index, package, tag=f"v{MAJOR}.1.1"))
+    wall[0] += 1300
+    clock[0] += timedelta(seconds=1300)
+    assert sync.advance_automatic(300, step.failures).failures == 0
+    status = sync.latest()
+    assert status is not None
+    assert status.last_error is None
+    assert reader.list().version == f"{MAJOR}.1.1"  # the new release was adopted
+
+
+def test_a_release_token_is_sent_to_the_listing_only_and_a_refused_one_falls_back(
+    tmp_path: Path, signed_releases: list[bytes]
+) -> None:
+    index, _row, package = _canonical_package_fixture()
+    release = _release_for(index, package)
+    seen: list[tuple[str, str | None]] = []
+    accepted = "good-token"
+
+    def transport(request: httpx2.Request) -> httpx2.Response:
+        auth = request.headers.get("authorization")
+        seen.append((request.url.path, auth))
+        if request.url.path == RELEASES and auth not in {None, f"Bearer {accepted}"}:
+            return httpx2.Response(401)
+        return release.handler(request)
+
+    token = tmp_path / "github-token"
+    token.write_text("revoked-token\n")
+    client = RecipePackageClient(
+        api_url="http://127.0.0.1",
+        cache_root=tmp_path / "packages",
+        transport=httpx2.MockTransport(transport),
+        token_path=token,
+    )
+    try:
+        snapshot = client.list()  # refused: read anonymously, and say so
+        assert snapshot.items
+        assert snapshot.read_failure is not None
+        assert client.list().read_failure is not None  # still reported
+        listings = [auth for path, auth in seen if path == RELEASES]
+        assert listings == ["Bearer revoked-token", None, None]
+        token.write_text(f"{accepted}\n")  # a rotation is adopted without restart
+        assert client.list().read_failure is None
+        assert seen[-1] == (RELEASES, f"Bearer {accepted}")
+        assert all(
+            auth is None for path, auth in seen if path != RELEASES
+        )  # never to downloads
     finally:
         client.close()
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import math
 import random
 import re
 import time
@@ -99,9 +100,13 @@ class CatalogSyncUnsettled(UnknownOutcomeError, CatalogSyncError):
     ``AutomaticCatalogSync`` retries on its bounded backoff; nothing was applied.
     """
 
-    def __init__(self, code: str, detail: str) -> None:
+    def __init__(
+        self, code: str, detail: str, *, retry_after_seconds: float | None = None
+    ) -> None:
         CatalogSyncError.__init__(self, code, detail)
         self.typed_reason = WaitReason.OBSERVATION_UNAVAILABLE
+        # The publisher's own request: the next check waits at least this long.
+        self.retry_after_seconds = retry_after_seconds
 
 
 SyncTrigger = CatalogSyncTrigger
@@ -405,6 +410,10 @@ class ManagedRecipeCatalogSyncService:
             errors.append(error)
         failures = failures + 1 if errors else 0
         delay = catalog_sync_retry_delay(failures, interval_seconds)
+        for error in errors:
+            asked = getattr(error, "retry_after_seconds", None)
+            if asked is not None:
+                delay = max(delay, math.ceil(asked))
         try:
             self.record_automatic_wait(
                 delay, failed=catalog_failed, observed_id=observed_id
@@ -502,6 +511,44 @@ class ManagedRecipeCatalogSyncService:
                 str(getattr(error, "detail", str(error))) or type(error).__name__,
             )
             raise
+        observed = self._observe(snapshot)
+        failure = snapshot.read_failure
+        if failure is not None:
+            # The held library was applied above; the publisher still could not
+            # be read, so say so and wait as it asked rather than report current.
+            self._record_read_failure(failure.code, failure.detail)
+            raise CatalogSyncUnsettled(
+                failure.code,
+                failure.detail,
+                retry_after_seconds=failure.retry_after_seconds,
+            )
+        self._confirm_after_read_failure(observed.id)
+        return observed
+
+    def _confirm_after_read_failure(self, run_id: str) -> None:
+        """The publisher is readable again: the run it still describes is confirmed.
+
+        An unchanged commit starts no new run, so without this the earlier read
+        failure would stay the newest word in ``sync-status`` for good.
+        """
+        with self._sessions.begin() as session:
+            failed = session.scalar(
+                select(func.max(RecipeLibrarySyncRun.completed_at)).where(
+                    RecipeLibrarySyncRun.state == LibrarySyncRunState.FAILED,
+                    RecipeLibrarySyncRun.trigger == CatalogSyncTrigger.AUTOMATIC,
+                    RecipeLibrarySyncRun.observed_commit.is_(None),
+                )
+            )
+            run = session.get(RecipeLibrarySyncRun, run_id)
+            if (
+                failed is not None
+                and run is not None
+                and run.completed_at is not None
+                and run.completed_at < failed
+            ):
+                run.completed_at = self._clock()
+
+    def _observe(self, snapshot: RecipeLibrarySnapshot) -> CatalogSyncView:
         policy_problems = self._catalog.refresh_build_policy()
         with self._sessions() as session:
             current = session.scalar(

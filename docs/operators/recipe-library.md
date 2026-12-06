@@ -182,7 +182,30 @@ against the release's exact commit. The local controller resolves every recipe
 dependency by `kind`, `publisher`, `slug`, and content digest; it never turns
 a branch, display name, or `latest` tag directly into execution authority.
 
-The Controller refreshes the managed catalog automatically every minute (an unchanged release answers 304 to a conditional request).
+The Controller refreshes the managed catalog automatically. GitHub allows an
+unauthenticated caller 60 requests an hour per public IP, and a 304 to a
+conditional request counts, so without a token the release listing is read every
+5 minutes (12 an hour, leaving headroom for other callers on the LAN). With the
+optional read-only token the quota is 5000 an hour (a 304 is free) and the
+listing is read every minute.
+
+To use a token, create a fine-grained personal access token with read-only access
+to public repositories (no permissions) and write it to `secrets/github-token`
+in the bundle (an owner-only file; the installer asks for it and accepts a blank
+answer, which leaves the file empty), then recreate the Controller services. The token is read from the file on every
+listing, so a rotation needs no restart; it is sent only to `api.github.com`'s
+release listing, never to downloads, and is never logged. A missing or empty
+file means anonymous reads. If GitHub answers 401 to the token the sync reads
+anonymously instead, `sync-status` shows the refusal as `last_error`, and the
+token is tried again only after the file changes.
+
+When GitHub cannot be read (rate limited, unreachable) the Controller keeps
+serving the library it holds and says so: `sync-status` shows `last_error` (the
+last time the held library was confirmed is the last successful run) and a wait
+with reason `observation-unavailable`. A 403/429 with `Retry-After` or an
+exhausted `x-ratelimit-remaining` makes the next check wait until
+`Retry-After` / `x-ratelimit-reset` (at most an hour) and keeps the listing's
+ETag; other failures retry from 30 seconds, doubling up to the sync interval.
 The import receipt records the exact library commit and recipe path;
 re-importing the same recipe digest is idempotent. The checkout is never mounted
 into a running workload.

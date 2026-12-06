@@ -244,6 +244,10 @@ def nas_responses(
             "Hugging Face access token (optional; leave blank for public models): ",
             "",
         ),
+        (
+            "GitHub access token for recipe library checks (optional; leave blank to skip): ",
+            "",
+        ),
     ]
 
 
@@ -655,6 +659,7 @@ def assert_installer_answer_bindings(
         "tailscale-oauth-client-secret": oauth_client_secret,
         "litellm-upstream-key": upstream_key,
         "hf-token": "",
+        "github-token": "",
     }.items():
         expected = f"{answer}\n".encode() if answer else b""
         if (bundle / "secrets" / name).read_bytes() != expected:

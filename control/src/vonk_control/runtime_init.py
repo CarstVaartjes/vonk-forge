@@ -563,13 +563,14 @@ def _stage_compose_secrets_once(
                 owner_gid=10001,
                 mode=0o400,
             )
-    _stage_optional_private_key(
-        source_root / "hf-token",
-        destination_root / "hf-token",
-        owner_uid=10001,
-        owner_gid=10001,
-        mode=0o400,
-    )
+    for name in ("hf-token", "github-token"):
+        _stage_optional_private_key(
+            source_root / name,
+            destination_root / name,
+            owner_uid=10001,
+            owner_gid=10001,
+            mode=0o400,
+        )
     # The gateway drops every capability and runs as root: a root-owned 0400
     # copy is readable without DAC_OVERRIDE, whoever owns the installer's
     # files. Lab mode writes them empty, which removes the copy.
