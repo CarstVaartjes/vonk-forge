@@ -264,6 +264,7 @@ def test_installer_output_detects_permuted_secret_answers(tmp_path: Path) -> Non
         "tailscale-oauth-client-secret": "distinct-client-secret\n",
         "litellm-upstream-key": "distinct-upstream-key\n",
         "hf-token": "",
+        "github-token": "",
     }.items():
         (secrets / name).write_text(value)
     acceptance.assert_installer_answer_bindings(tmp_path, **arguments)

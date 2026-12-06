@@ -106,9 +106,17 @@ class RecipePackageError(RecipeLibraryError):
 class RecipePackageUnsettled(UnknownOutcomeError, RecipePackageError):
     """Unavailable package bookkeeping, preserving the last verified generation."""
 
-    def __init__(self, code: RecipePackageCode, detail: str) -> None:
+    def __init__(
+        self,
+        code: RecipePackageCode,
+        detail: str,
+        *,
+        retry_after_seconds: float | None = None,
+    ) -> None:
         RecipePackageError.__init__(self, code, detail)
         self.typed_reason = WaitReason.OBSERVATION_UNAVAILABLE
+        # The publisher asked for no request before this many seconds pass.
+        self.retry_after_seconds = retry_after_seconds
 
 
 class RecipePackageRequestInvalid(InvalidRequestError, RecipePackageError):

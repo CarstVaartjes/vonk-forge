@@ -63,6 +63,8 @@ if __name__ == "__main__":
         MODEL_CACHE_MAX_DOWNLOAD_STREAMS,
         MODEL_CACHE_PARALLEL_DOWNLOADS,
         RECIPE_IMAGE_PARALLEL_PREPARATIONS,
+        RECIPE_LIBRARY_SYNC_INTERVAL_SECONDS,
+        RECIPE_LIBRARY_UNAUTHENTICATED_SYNC_INTERVAL_SECONDS,
         WORKER_MEMORY_SAMPLE_INTERVAL_SECONDS,
         WORKER_MEMORY_TRACE_FRAMES,
         WORKER_MEMORY_TRACE_REARM_BYTES,
@@ -191,6 +193,7 @@ if __name__ == "__main__":
             reader=RecipePackageClient(
                 cache_root=settings.state_path / "recipe-library-packages",
                 release=settings.recipe_library_release,
+                token_path=settings.github_token_path,
             ),
             clock=clock,
         ),
@@ -208,6 +211,11 @@ if __name__ == "__main__":
         background_services=(reconcile_enrollment,),
         capabilities=capabilities,
         distributed_start_timeout_seconds=DISTRIBUTED_START_TIMEOUT_SECONDS,
+        recipe_library_sync_interval_seconds=(
+            RECIPE_LIBRARY_SYNC_INTERVAL_SECONDS
+            if settings.github_token_path is not None
+            else RECIPE_LIBRARY_UNAUTHENTICATED_SYNC_INTERVAL_SECONDS
+        ),
         jobs=jobs,
         sessions=sessions,
         agent_jobs=agent_jobs,

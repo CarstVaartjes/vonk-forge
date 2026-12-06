@@ -55,4 +55,12 @@ makes no progress for ten minutes is replaced. The
 `GET /api/catalog/managed-recipes/sync-status` route reports it. When the automatic sync cannot read the release at all,
 sync-status still reports the last applied run and adds `last_error` (code,
 detail, `occurred_at`) until a later sync succeeds; the sync retries after 30
-seconds, doubling up to the sync interval.
+seconds, doubling up to the sync interval. The same `last_error` and an
+`recipe_package.unavailable` wait are reported when the release cannot be read but
+the held library is served (an unreachable or rate-limited publisher, or a
+refused token): the run is never reported current without it. A rate-limited
+answer (`Retry-After`, or `x-ratelimit-reset` once `x-ratelimit-remaining` is 0)
+sets the next check at or after that time and keeps the listing ETag. The
+default interval is 5 minutes (the unauthenticated GitHub quota is 60 requests
+an hour); the optional `github-token` secret allows 1 minute (see the operator
+guide).

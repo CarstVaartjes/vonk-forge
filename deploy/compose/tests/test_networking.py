@@ -222,6 +222,7 @@ def test_file_backed_private_keys_are_normalized_by_runtime_init() -> None:
         "host-runtime-grant-private-key",
         "database-url",
         "hf-token",
+        "github-token",
         "admin-password",
     } <= staged
     init_volumes = {volume["target"]: volume for volume in init["volumes"]}

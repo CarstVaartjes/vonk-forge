@@ -104,9 +104,10 @@ def test_payload_is_complete_self_contained_and_fresh_install_only(
         "tailscale-oauth-client-secret",
         "litellm-upstream-key",
         "hf-token",
+        "github-token",
     }
     optional = {item["file"] for item in payload["secrets"] if item.get("optional")}
-    assert optional == {"litellm-upstream-key", "hf-token"}
+    assert optional == {"litellm-upstream-key", "hf-token", "github-token"}
     assert {item["env"] for item in payload["install_modes"]["lab_values"]} == {
         "VONK_CONTROL_HOSTNAME"
     }
@@ -311,9 +312,9 @@ def test_installer_writes_the_selected_services_without_profiles(
     assert _build(_render(tmp_path), payload).returncode == 0
     template = NasInstallTemplate.model_validate_json(payload.read_text("utf-8"))
     answers = {
-        "lab": "lab\n192.0.2.5\n\n\n",
+        "lab": "lab\n192.0.2.5\n\n\n\n",
         "secure-remote": "secure-remote\n192.0.2.5\nvonk-forge.example.ts.net\n"
-        "id\nsecret\n\n\n",
+        "id\nsecret\n\n\n\n",
     }[mode]
     bundle = prepare(
         template,
@@ -340,13 +341,13 @@ def test_installer_writes_the_selected_services_without_profiles(
     ("first", "selection", "present", "absent"),
     [
         (
-            "secure-remote\n192.0.2.5\nvonk-forge.example.ts.net\nid\nsecret\n\n\n",
+            "secure-remote\n192.0.2.5\nvonk-forge.example.ts.net\nid\nsecret\n\n\n\n",
             "secure-remote",
             {"tailscale-gateway", "tailscale-configurator"},
             set(),
         ),
         (
-            "lab\n192.0.2.5\n\n\n",
+            "lab\n192.0.2.5\n\n\n\n",
             "",
             {"postgres"},
             {"tailscale-gateway", "tailscale-configurator"},
@@ -390,7 +391,7 @@ def test_upgrade_of_a_hermes_enabled_install_asks_nothing(tmp_path: Path) -> Non
         nas,
         PromptIo(
             io.StringIO(
-                "secure-remote\n192.0.2.5\nvonk-forge.example.ts.net\nid\nsecret\n\n\n"
+                "secure-remote\n192.0.2.5\nvonk-forge.example.ts.net\nid\nsecret\n\n\n\n"
             )
         ),
     ).root

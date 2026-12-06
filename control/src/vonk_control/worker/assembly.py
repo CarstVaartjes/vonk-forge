@@ -98,6 +98,7 @@ def assemble_production_worker(
     artifact_job_reconcile_interval_seconds: int,
     artifact_job_reconcile_batch_limit: int,
     distributed_start_timeout_seconds: int = 3600,
+    recipe_library_sync_interval_seconds: int = RECIPE_LIBRARY_SYNC_INTERVAL_SECONDS,
     model_cache=None,
     fleet_uninstaller: FleetUninstaller | None = None,
     model_cache_root: Path | None = None,
@@ -259,7 +260,7 @@ def assemble_production_worker(
     if catalog_sync is not None:
         # The one automatic catalog sync; the API only reads what it applied.
         automatic_catalog = AutomaticCatalogSync(
-            catalog_sync, interval_seconds=RECIPE_LIBRARY_SYNC_INTERVAL_SECONDS
+            catalog_sync, interval_seconds=recipe_library_sync_interval_seconds
         )
         worker_background_services += (automatic_catalog.tick,)
     worker_background_closers = (*background_closers, upgrades.close)

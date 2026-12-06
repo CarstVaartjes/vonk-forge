@@ -120,6 +120,19 @@ class CatalogModel:
 
 
 @dataclass(frozen=True, slots=True)
+class RecipeLibraryReadFailure:
+    """Why the publisher could not be read while the held library is served.
+
+    ``retry_after_seconds`` is the publisher's own request (rate-limit reset or
+    ``Retry-After``); the next check waits at least that long.
+    """
+
+    code: str
+    detail: str
+    retry_after_seconds: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class RecipeLibrarySnapshot:
     commit: str
     items: tuple[RecipeLibraryItem, ...]
@@ -142,12 +155,16 @@ class RecipeLibrarySnapshot:
     updated_at: datetime | None = None
     # The words the release publishes for capabilities and statuses.
     vocabulary: CatalogVocabulary | None = None
+    # Set while this snapshot is the held library because the publisher could
+    # not be read (or its token was refused) on this tick.
+    read_failure: RecipeLibraryReadFailure | None = None
 
 
 __all__ = [
     "CatalogModel",
     "RecipeLibraryError",
     "RecipeLibraryItem",
+    "RecipeLibraryReadFailure",
     "RecipeLibraryRelease",
     "RecipeLibrarySnapshot",
     "RecipeLibrarySourceContext",
