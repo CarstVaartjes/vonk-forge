@@ -19,12 +19,12 @@ struct PopulationPause {
     resume: Mutex<mpsc::Receiver<()>>,
 }
 impl CommandRunner for Runner {
-    fn filesystem_space(&self, path: &Path) -> std::io::Result<FilesystemSpace> {
+    fn filesystem_space(&self, _: &Path) -> std::io::Result<FilesystemSpace> {
         let Some(store) = self.store.lock().unwrap().clone() else {
-            let stat = rustix::fs::statvfs(path)?;
+            // Ample space unless a test sets a store: the host must not decide.
             return Ok(FilesystemSpace {
-                available_bytes: stat.f_bavail.saturating_mul(stat.f_frsize),
-                total_bytes: stat.f_blocks.saturating_mul(stat.f_frsize),
+                available_bytes: 1 << 40,
+                total_bytes: 1 << 40,
             });
         };
         // Free space sits one byte under the low line with three keys and

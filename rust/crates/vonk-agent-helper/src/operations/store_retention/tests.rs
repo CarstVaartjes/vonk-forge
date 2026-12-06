@@ -12,6 +12,13 @@ struct Runner {
     unavailable: Arc<Mutex<bool>>,
 }
 impl CommandRunner for Runner {
+    fn filesystem_space(&self, _: &Path) -> std::io::Result<FilesystemSpace> {
+        // Ample space: the host's own free space must not decide these tests.
+        Ok(FilesystemSpace {
+            available_bytes: 1 << 40,
+            total_bytes: 1 << 40,
+        })
+    }
     fn run(&self, _: &Path, args: &[String]) -> Result<CommandOutput, String> {
         if *self.unavailable.lock().unwrap() {
             return Err("injected inventory outage".into());
@@ -129,9 +136,9 @@ fn unused_helper_records_leave_without_another_request_but_live_owners_stay() {
     assert!(!exit.exists() && !replay.exists() && !scratch.exists() && !damaged.exists());
     assert!(!capsule.exists() && !capsule_status.exists());
     // A failed inventory is unknown. Once it recovers, the same pass collects.
-    let compile_cache = file(data, "compile-cache/unused/data/kernel");
+    let compile_cache = file(data, "compile-cache-fallback/unused/data/kernel");
     fs::set_permissions(
-        data.join("compile-cache"),
+        data.join("compile-cache-fallback"),
         fs::Permissions::from_mode(0o700),
     )
     .unwrap();

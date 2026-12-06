@@ -253,6 +253,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                     request.issued_at <= elapsed.as_secs() && elapsed.as_secs() < request.expires_at
                 })
         });
+        let mut space_warned = false;
         for entry in entries {
             if Instant::now() >= deadline {
                 break;
@@ -280,7 +281,10 @@ impl<R: CommandRunner> OperationExecutor<R> {
             let space = match self.runner.filesystem_space(&self.roots.agent_data) {
                 Ok(space) => Some(space),
                 Err(error) => {
-                    eprintln!("vonk-agent-helper: compile cache space unreadable: {error}");
+                    if !space_warned {
+                        eprintln!("vonk-agent-helper: compile cache space unreadable: {error}");
+                        space_warned = true;
+                    }
                     None
                 }
             };
