@@ -88,11 +88,18 @@ class ProjectionCode(WireEnum):
     HOST_STORE_RETENTION = "host.store-retention"
     #: Informational display reservation recommendation; never admission policy.
     HOST_DISPLAY_MEMORY = "host.display-memory"
+    #: The running kernel has no NVIDIA module and no driver is loaded.
+    HOST_NVIDIA_MODULE_MISSING = "host.nvidia-module-missing"
+    #: The kernel the next boot starts has no NVIDIA module: a reboot loses the GPU.
+    HOST_NVIDIA_MODULE_MISSING_NEXT_BOOT = "host.nvidia-module-missing-next-boot"
     #: The GPU clock ceiling is not applied: sustained load can power it off.
     HOST_GPU_CLOCK_UNCAPPED = "host.gpu-clock-uncapped"
     #: Kernel page tables left by exited workloads fragment memory; only a
     #: reboot returns them. Advice, never an action.
     HOST_MEMORY_FRAGMENTED = "host.memory-fragmented"
+    #: The kernel writes the hardware clock at NTP syncs; on a GB10 that write
+    #: can latch the GPU clock until AC power is removed. Advice, never an action.
+    HOST_HARDWARE_CLOCK_WRITES = "host.hardware-clock-writes"
     #: The kernel OOM killer ended a process in the last hour; advice, never an action.
     HOST_OOM_KILL = "host.oom-kill"
     #: Active swap is below the desired size: big loads lose their cushion.

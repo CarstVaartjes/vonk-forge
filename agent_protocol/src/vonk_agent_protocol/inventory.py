@@ -128,6 +128,37 @@ class NetworkInterface(WireModel):
         return self
 
 
+#: A kernel release as ``uname -r`` prints it (Ubuntu: 7.0.0-1027-nvidia).
+KernelRelease = Annotated[str, Field(pattern=r"^[0-9][0-9A-Za-z.+~_-]{0,63}$")]
+
+
+class NvidiaModules(WireModel):
+    """Ubuntu's prebuilt NVIDIA kernel modules against the installed kernels.
+
+    Ubuntu ships the driver's kernel module per kernel, in
+    ``linux-modules-nvidia-<branch>-<kernel release>``, pulled in by the
+    metapackage ``linux-modules-nvidia-<branch>-<kernel flavour>``. When apt
+    keeps that metapackage back while a new kernel installs, the new kernel has
+    no NVIDIA module and the GPU is gone after the next boot. Read without root
+    from dpkg's status, /proc and /boot; reported only when exactly one such
+    metapackage is installed (a DKMS-built driver is not judged).
+    """
+
+    # The installed metapackage: what apt installs to cover every kernel.
+    package: Annotated[
+        str, Field(pattern=r"^linux-modules-nvidia-[0-9][a-z0-9.+-]{0,63}$")
+    ]
+    running_kernel: KernelRelease
+    # linux-modules-nvidia-<branch>-<running kernel> is installed.
+    running_kernel_has_module: bool
+    # /proc/driver/nvidia exists: a driver module is loaded.
+    driver_loaded: bool
+    # The kernel /boot/vmlinuz points to, which the next boot starts; None
+    # when unreadable.
+    boot_kernel: KernelRelease | None = None
+    boot_kernel_has_module: bool | None = None
+
+
 class HostSettings(WireModel):
     """The Spark host maintenance the platform keeps, as the agent observes it.
 
@@ -148,6 +179,8 @@ class HostSettings(WireModel):
     graphical_default_target: bool
     gpu_clock_support: GpuClockSupport | None = None
     display_memory: DisplayMemoryObservation | None = None
+    # None: an older agent, or no prebuilt NVIDIA module metapackage.
+    nvidia_modules: NvidiaModules | None = None
     store_retention_failure: StoreRetentionFailure | None = None
     # None: the agent predates swap management; the Controller then sends it
     # no swap grant (its strict reader would refuse the field).
@@ -160,6 +193,11 @@ class HostSettings(WireModel):
     # Traffic per RDMA device over the window since the last report; empty
     # before the agent has a previous reading.
     fabric_devices: list[FabricDevice] = Field(default=[], max_length=16)
+    # The kernel copies NTP time into a hardware clock (RTC) at every sync:
+    # a time daemon clears STA_UNSYNC (systemd-timesyncd always, chrony with
+    # ``rtcsync``) and an RTC device exists. None: unknown (an older agent,
+    # systemd gave no answer, or neither daemon runs).
+    kernel_writes_rtc: bool | None = None
 
 
 class ModelStoreObject(WireModel):

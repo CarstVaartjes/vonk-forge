@@ -513,6 +513,7 @@ impl<R: ProcessRunner> InventoryCollector<'_, R> {
             host_settings: host_settings(self.runner, memory_total_bytes).map(|mut host| {
                 host.store_retention_failure =
                     crate::store_retention::retention_failure(self.store_path);
+                host.nvidia_modules = crate::nvidia_modules::observe(Path::new("/"));
                 host.swap = crate::swap::observe(
                     &meminfo,
                     Path::new(vonk_agent_protocol::store_retention::HELPER_DATA_ROOT),
@@ -520,6 +521,8 @@ impl<R: ProcessRunner> InventoryCollector<'_, R> {
                 // Sequential like the other host-settings queries: one local,
                 // 5 s-bounded systemctl call per inventory (every 2 minutes);
                 // a thread here would save milliseconds.
+                host.kernel_writes_rtc =
+                    crate::hardware_clock::observe(self.runner, Path::new("/"));
                 host.tuning = Some(crate::host_tuning::observe(
                     self.runner,
                     Path::new("/"),
@@ -582,9 +585,11 @@ fn host_settings<R: ProcessRunner>(
             .filter(|output| output.success)
             .and_then(|output| vonk_agent_protocol::gpu_clock::supported_range(&output.stdout)),
         swap: None,
+        nvidia_modules: None,
         tuning: None,
         memory_fragmentation: None,
         fabric_devices: Vec::new(),
+        kernel_writes_rtc: None,
     })
 }
 

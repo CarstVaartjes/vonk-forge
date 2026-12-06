@@ -8400,10 +8400,33 @@
           "title": "Graphical Default Target",
           "type": "boolean"
         },
+        "kernel_writes_rtc": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kernel Writes Rtc"
+        },
         "memory_fragmentation": {
           "anyOf": [
             {
               "$ref": "#/$defs/MemoryFragmentation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "nvidia_modules": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NvidiaModules"
             },
             {
               "type": "null"
@@ -11594,6 +11617,62 @@
       "title": "NothingConfirmed",
       "type": "object"
     },
+    "NvidiaModules": {
+      "description": "Ubuntu's prebuilt NVIDIA kernel modules against the installed kernels.\n\nUbuntu ships the driver's kernel module per kernel, in\n``linux-modules-nvidia-<branch>-<kernel release>``, pulled in by the\nmetapackage ``linux-modules-nvidia-<branch>-<kernel flavour>``. When apt\nkeeps that metapackage back while a new kernel installs, the new kernel has\nno NVIDIA module and the GPU is gone after the next boot. Read without root\nfrom dpkg's status, /proc and /boot; reported only when exactly one such\nmetapackage is installed (a DKMS-built driver is not judged).",
+      "properties": {
+        "boot_kernel": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9][0-9A-Za-z.+~_-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Boot Kernel"
+        },
+        "boot_kernel_has_module": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Boot Kernel Has Module"
+        },
+        "driver_loaded": {
+          "title": "Driver Loaded",
+          "type": "boolean"
+        },
+        "package": {
+          "pattern": "^linux-modules-nvidia-[0-9][a-z0-9.+-]{0,63}$",
+          "title": "Package",
+          "type": "string"
+        },
+        "running_kernel": {
+          "pattern": "^[0-9][0-9A-Za-z.+~_-]{0,63}$",
+          "title": "Running Kernel",
+          "type": "string"
+        },
+        "running_kernel_has_module": {
+          "title": "Running Kernel Has Module",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "package",
+        "running_kernel",
+        "running_kernel_has_module",
+        "driver_loaded"
+      ],
+      "title": "NvidiaModules",
+      "type": "object"
+    },
     "ObservationReceipt": {
       "properties": {
         "age_seconds": {
@@ -13567,8 +13646,11 @@
         "host.desktop-at-boot",
         "host.store-retention",
         "host.display-memory",
+        "host.nvidia-module-missing",
+        "host.nvidia-module-missing-next-boot",
         "host.gpu-clock-uncapped",
         "host.memory-fragmented",
+        "host.hardware-clock-writes",
         "host.oom-kill",
         "host.swap-short",
         "model.store_layout",

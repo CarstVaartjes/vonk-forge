@@ -119,9 +119,11 @@ fn agent_unknown_observation_matches_the_controller_shared_vector() {
         display_memory: Some(observe(root.path(), None)),
         gpu_clock_support: None,
         swap: None,
+        nvidia_modules: None,
         tuning: None,
         memory_fragmentation: None,
         fabric_devices: Vec::new(),
+        kernel_writes_rtc: None,
     };
     let vectors: Vec<HostSettings> = serde_json::from_str(include_str!(
         "../../../../../agent_protocol/src/vonk_agent_protocol/vectors/display-memory.json"
