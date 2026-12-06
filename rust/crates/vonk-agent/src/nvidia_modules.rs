@@ -30,15 +30,14 @@ pub(crate) fn observe(root: &Path) -> Option<NvidiaModules> {
         .iter()
         .filter(|name| split(name).is_some_and(|(_, rest)| !starts_with_digit(rest)));
     let package = metapackages.next()?.clone();
-    if metapackages.next().is_some() || !package_name(&package) {
+    if metapackages.next().is_some() {
         return None;
     }
     let (branch, _) = split(&package)?;
     let covered = |kernel: &str| installed.contains(&format!("{PREFIX}{branch}-{kernel}"));
     let running_kernel = fs::read_to_string(root.join("proc/sys/kernel/osrelease"))
         .ok()
-        .map(|text| text.trim().to_owned())
-        .filter(|release| kernel_release(release))?;
+        .map(|text| text.trim().to_owned())?;
     let boot_kernel = fs::read_link(root.join("boot/vmlinuz"))
         .ok()
         .and_then(|target| {
@@ -47,16 +46,18 @@ pub(crate) fn observe(root: &Path) -> Option<NvidiaModules> {
                 .to_str()?
                 .strip_prefix("vmlinuz-")
                 .map(str::to_owned)
-        })
-        .filter(|release| kernel_release(release));
-    Some(NvidiaModules {
+        });
+    let observed = NvidiaModules {
         running_kernel_has_module: covered(&running_kernel),
         driver_loaded: root.join("proc/driver/nvidia").exists(),
         boot_kernel_has_module: boot_kernel.as_deref().map(covered),
         boot_kernel,
         running_kernel,
         package,
-    })
+    };
+    // The generated deserializer is the contract's bounds: a fact it refuses
+    // is unknown, never sent.
+    vonk_agent_protocol::revalidate(&observed).ok()
 }
 
 /// Installed (`Status: … installed`) packages named `linux-modules-nvidia-*`;
@@ -100,26 +101,6 @@ fn starts_with_digit(text: &str) -> bool {
     text.bytes()
         .next()
         .is_some_and(|byte| byte.is_ascii_digit())
-}
-
-/// The contract's `KernelRelease`: a digit, then at most 63 of `0-9A-Za-z.+~_-`.
-fn kernel_release(text: &str) -> bool {
-    starts_with_digit(text)
-        && text.len() <= 64
-        && text
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b".+~_-".contains(&byte))
-}
-
-/// The contract's package bound: the prefix, a digit, then at most 63 of `a-z0-9.+-`.
-fn package_name(text: &str) -> bool {
-    text.strip_prefix(PREFIX).is_some_and(|rest| {
-        starts_with_digit(rest)
-            && rest.len() <= 64
-            && rest.bytes().all(|byte| {
-                byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".+-".contains(&byte)
-            })
-    })
 }
 
 #[cfg(test)]

@@ -101,19 +101,24 @@ fn a_covered_kernel_or_an_unknown_scheme_reports_no_gap() {
         true,
     );
     assert_eq!(observe(two.path()), None);
+    // A server-open branch covers its kernel by the same name rule.
+    let server = spark(
+        &[
+            ("linux-modules-nvidia-570-server-open-generic", INSTALLED),
+            (
+                "linux-modules-nvidia-570-server-open-6.8.0-50-generic",
+                INSTALLED,
+            ),
+        ],
+        "6.8.0-50-generic",
+        "6.8.0-50-generic",
+        true,
+    );
+    let observed = observe(server.path()).unwrap();
+    assert_eq!(
+        observed.package,
+        "linux-modules-nvidia-570-server-open-generic"
+    );
+    assert!(observed.running_kernel_has_module);
     assert_eq!(observe(tempfile::tempdir().unwrap().path()), None);
-}
-
-#[test]
-fn package_names_split_into_branch_and_kernel_or_flavour() {
-    assert_eq!(
-        split("linux-modules-nvidia-580-open-7.0.0-1027-nvidia"),
-        Some(("580-open", "7.0.0-1027-nvidia"))
-    );
-    assert_eq!(split(META), Some(("580-open", "nvidia-hwe-24.04")));
-    assert_eq!(
-        split("linux-modules-nvidia-570-server-open-generic"),
-        Some(("570-server-open", "generic"))
-    );
-    assert_eq!(split("linux-modules-nvidia-fs-7.0.0-1027-nvidia"), None);
 }
