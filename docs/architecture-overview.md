@@ -201,8 +201,12 @@ keys' last-use time. An unused key is not removed by age (a derived cache can
 take hours to rebuild, such as Flare's compiled export): it stays until the
 Spark's free space falls below the shared low-space line or a waiting load needs
 the space, then the oldest unused keys go first, re-checking free space after
-each; a mounted key is never removed. Only per-run fallback scratch and stray
-entries are removed after 24 hours. Unavailable container ownership defers collection;
+each; a mounted key is never removed. A key follows its models: it records the
+digests of the Spark model objects its launch mounted (resolved from the store's
+hard links, never re-hashed), and an unmounted key is removed on the next pass once
+any of them has left the Spark's model store. No record, or an unreadable record or
+store, is unknown and keeps pressure-only behaviour. Only per-run fallback scratch
+and stray entries are removed after 24 hours. Unavailable container ownership defers collection;
 launch and collection use the existing runtime-store coordination boundary.
 
 ## Artifact recovery

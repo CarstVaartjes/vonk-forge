@@ -426,3 +426,78 @@ fn peer_population_during_acl_setup_reuses_the_winner_without_replacing_bytes() 
     assert!(exact_runtime_acl(&expected, first.uid));
     assert!(exact_runtime_acl(&expected.join("home"), first.uid));
 }
+
+/// Link the run's model file into the shared store as `digest`, as the agent's
+/// installation does; returns the store object.
+fn store_object(
+    executor: &OperationExecutor<Runner>,
+    run: &ValidatedDockerRun,
+    digest: char,
+) -> PathBuf {
+    let file = run.models[0].join("weights");
+    fs::write(&file, b"weights").unwrap();
+    let store = executor.roots.agent_data.join(MODEL_STORE);
+    fs::create_dir_all(&store).unwrap();
+    let object = store.join(digest.to_string().repeat(64));
+    fs::hard_link(file, &object).unwrap();
+    object
+}
+
+fn collect(executor: &OperationExecutor<Runner>, mounts: &HashSet<PathBuf>) {
+    executor.collect_compile_caches(
+        SystemTime::now(),
+        Instant::now() + Duration::from_secs(10),
+        mounts,
+    );
+}
+
+#[test]
+fn a_key_follows_the_model_objects_it_was_built_from() {
+    // Catches a compile cache outliving its model, and one removed while the
+    // model is still here or a launch still mounts it.
+    let (_root, executor, mut run) = fixture();
+    let object = store_object(&executor, &run, 'b');
+    executor.bind_compile_cache(&mut run).unwrap();
+    let data = source(&run);
+    let record: CacheModels =
+        serde_json::from_slice(&fs::read(data.parent().unwrap().join(MODELS_FILE)).unwrap())
+            .unwrap();
+    assert_eq!(record.sha256, BTreeSet::from(["b".repeat(64)]));
+    collect(&executor, &HashSet::new());
+    assert!(data.exists());
+    fs::remove_file(object).unwrap();
+    collect(&executor, &HashSet::from([data.clone()]));
+    assert!(data.exists());
+    collect(&executor, &HashSet::new());
+    assert!(!data.parent().unwrap().exists());
+}
+
+#[test]
+fn unknown_model_links_keep_the_key_and_unrecorded_keys_follow_pressure_only() {
+    // Catches deletion on an unreadable record or store, and a legacy key
+    // (no record) or a private model copy being treated as an orphan.
+    let (_root, executor, mut run) = fixture();
+    // The file is not a store object (private copy): nothing recorded.
+    fs::write(run.models[0].join("weights"), b"weights").unwrap();
+    executor.bind_compile_cache(&mut run).unwrap();
+    let key = source(&run).parent().unwrap().to_path_buf();
+    assert!(!key.join(MODELS_FILE).exists());
+    collect(&executor, &HashSet::new());
+    assert!(key.exists());
+    // A record whose store cannot be read is unknown, not gone.
+    fs::write(
+        key.join(MODELS_FILE),
+        canonical_json(&CacheModels {
+            sha256: BTreeSet::from(["c".repeat(64)]),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    collect(&executor, &HashSet::new());
+    assert!(key.exists());
+    // So is a malformed record.
+    fs::create_dir_all(executor.roots.agent_data.join(MODEL_STORE)).unwrap();
+    fs::write(key.join(MODELS_FILE), b"{").unwrap();
+    collect(&executor, &HashSet::new());
+    assert!(key.exists());
+}
