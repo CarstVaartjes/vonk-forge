@@ -1291,6 +1291,41 @@ def test_retention_failure_survives_inventory_storage_and_projects_one_warning()
     )
 
 
+def test_a_kernel_without_its_nvidia_module_needs_attention_before_and_after_boot() -> (
+    None
+):
+    # 2026-12-06: apt kept the module metapackage back while kernel 7.0.0-1027
+    # installed. Catches the fact lost in storage and the early catch missed.
+    headless: dict[str, object] = {
+        "display_manager_active": False,
+        "graphical_default_target": False,
+    }
+    covered: dict[str, object] = {
+        "package": "linux-modules-nvidia-580-open-nvidia-hwe-24.04",
+        "running_kernel": "6.17.0-1031-nvidia",
+        "running_kernel_has_module": True,
+        "driver_loaded": True,
+        "boot_kernel": "6.17.0-1031-nvidia",
+        "boot_kernel_has_module": True,
+    }
+
+    def codes(**facts: object) -> list[str]:
+        return _host_codes(headless | {"nvidia_modules": covered | facts})
+
+    assert codes() == []
+    before = {"boot_kernel": "7.0.0-1027-nvidia", "boot_kernel_has_module": False}
+    assert codes(**before) == [ProjectionCode.HOST_NVIDIA_MODULE_MISSING_NEXT_BOOT]
+    after = {
+        "running_kernel": "7.0.0-1027-nvidia",
+        "running_kernel_has_module": False,
+        "driver_loaded": False,
+    }
+    assert codes(**before, **after) == [ProjectionCode.HOST_NVIDIA_MODULE_MISSING]
+    # A driver loaded some other way still works: no warning.
+    assert codes(**after | {"driver_loaded": True}) == []
+    assert _host_codes(headless) == []
+
+
 def test_controller_contact_ahead_of_projection_clock_is_fresh() -> None:
     """Catches treating Controller clock rollback as loss of agent contact."""
     engine = create_engine("sqlite+pysqlite:///:memory:")

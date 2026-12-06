@@ -53,6 +53,7 @@ from vonk_control.fleet_projection.nas_transfer_rate import (
     NasTransferNotice,
     nas_transfer_detail,
 )
+from vonk_control.fleet_projection.nvidia_modules import nvidia_module_warnings
 from vonk_control.fleet_projection.stall_warning import not_progressing_warning
 from vonk_control.gpu.health import gpu_health_reason
 from vonk_control.inventory.items import inventory_items
@@ -562,6 +563,8 @@ def _host_settings_warnings(
     advice = display_memory_advice(host)
     if advice is not None:
         warnings.append(advice)
+    if host is not None:
+        warnings.extend(nvidia_module_warnings(host.nvidia_modules))
     if host is not None and (fragmented := memory_fragmentation_warning(host)):
         warnings.append(fragmented)
     if host is not None and (rails := fabric_rails_warning(host)):

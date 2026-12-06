@@ -21,6 +21,7 @@ pub mod image_store;
 pub mod inventory;
 pub mod memory_readings;
 pub mod network;
+mod nvidia_modules;
 pub mod oci;
 pub mod outcome;
 pub mod package_activation;

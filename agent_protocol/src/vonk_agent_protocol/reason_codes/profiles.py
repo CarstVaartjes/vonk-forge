@@ -88,6 +88,10 @@ class ProjectionCode(WireEnum):
     HOST_STORE_RETENTION = "host.store-retention"
     #: Informational display reservation recommendation; never admission policy.
     HOST_DISPLAY_MEMORY = "host.display-memory"
+    #: The running kernel has no NVIDIA module and no driver is loaded.
+    HOST_NVIDIA_MODULE_MISSING = "host.nvidia-module-missing"
+    #: The kernel the next boot starts has no NVIDIA module: a reboot loses the GPU.
+    HOST_NVIDIA_MODULE_MISSING_NEXT_BOOT = "host.nvidia-module-missing-next-boot"
     #: The GPU clock ceiling is not applied: sustained load can power it off.
     HOST_GPU_CLOCK_UNCAPPED = "host.gpu-clock-uncapped"
     #: Kernel page tables left by exited workloads fragment memory; only a
