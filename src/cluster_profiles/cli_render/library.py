@@ -29,6 +29,7 @@ from cluster_profiles.cli_render.vocabulary import (
     NOT_REPORTED,
     capability_label,
     status_meaning,
+    status_verified,
 )
 from cluster_profiles.cli_states_generated import (
     ACTION_CANCEL,
@@ -97,7 +98,10 @@ def _qualification_evidence(value: object) -> tuple[str, str] | None:
     if record.outcome == QualificationOutcome.PASSED:
         count = record.platform.spark_count
         sparks = f" on {count} Spark{'s' if count != 1 else ''}"
-        return ("Last passed", f"{tested}{sparks}")
+        # What changed since that pass: the update awaits a re-test.
+        changed = ", ".join(view.changed if isinstance(view.changed, list) else [])
+        updated = f"; updated since ({changed}), awaiting re-test" if changed else ""
+        return ("Last passed", f"{tested}{sparks}{updated}")
     return ("Last failure", f"{record.cause_summary} ({tested})")
 
 
@@ -439,7 +443,8 @@ class _Row(Protocol):
 
 
 def ranked_recipes(rows: Sequence[_Row]) -> list[_Row]:
-    """Every bare ``vonkctl recipe`` row: running first, then preparing, then Working.
+    """Every bare ``vonkctl recipe`` row: running first, then preparing, then the ones
+    whose status the release vocabulary counts as verified (worked on hardware).
 
     The order only ranks; no row is dropped, whatever its qualification."""
 
@@ -449,8 +454,7 @@ def ranked_recipes(rows: Sequence[_Row]) -> list[_Row]:
         return (
             bool(local.get("running_on")),
             preparation.get("state") in LIVE_LIFECYCLE_STATES,
-            _qualification_status(item.get("qualification"))
-            == QualificationStatus.WORKING,
+            status_verified(_qualification_status(item.get("qualification"))),
         )
 
     return sorted(rows, key=lambda row: tuple(not flag for flag in flags(row)))

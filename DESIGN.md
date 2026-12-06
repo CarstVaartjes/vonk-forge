@@ -269,6 +269,7 @@ Controls use gently machined corners, repeated fixtures use medium curves, and c
 
 - **Style:** Status is a small shape and the word, never a filled pill: filled circle with a soft ring is ok (green), diamond is warning (amber), square is failure (red), triangle is information (blue), hollow circle is neutral or unknown. Tones are named `ok`, `warn`, `bad`, `info`, `neutral`.
 - **State:** The word always repeats the meaning; the shape and colour never carry it alone.
+- **Hardware status:** The Library's qualification badge is green for every status the release vocabulary counts as verified (Working, and Re-check: worked on hardware, updated since, awaiting a re-test); a dashed border marks one updated since its last pass (`qualification.changed`), and the "Last passed" line names what changed. Fix to verify is amber, Failed: recipe is red, Not yet verified (never tested here) is neutral.
 - **Expired:** An API key whose expiry has passed shows a `bad` Expired chip in its Expires cell and its other cells are dimmed (actions stay full strength). Absent times read `Never`, in that one casing.
 
 ### Links

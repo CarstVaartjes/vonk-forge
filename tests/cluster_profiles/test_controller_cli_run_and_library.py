@@ -911,3 +911,44 @@ def test_run_refuses_before_writing_when_the_controller_ignores_the_draft(
 
     assert status == 2
     assert _effects(client) == []
+
+
+def _bare_recipe_listing(
+    client: FakeClient, capsys: pytest.CaptureFixture[str]
+) -> list[str]:
+    assert cli.main(("recipe",), control_client=client) == 0
+    # The table rows, by recipe (the shared publisher prefix is printed once above).
+    words = [line.split() for line in capsys.readouterr().out.splitlines()]
+    return [row[0] for row in words if row and row[0] in {"never", "updated"}]
+
+
+@pytest.mark.parametrize("served", [True, False])
+def test_bare_recipe_listing_ranks_by_the_served_vocabulary(
+    served: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = []
+    for slug, status in (
+        ("never", "Not yet verified"),
+        ("updated", "Re-check: worked before"),
+    ):
+        row = _recipe_projection(f"vonk-forge/{slug}", slug.title())
+        row["qualification"] = {"status": status, "required_sparks": 1}
+        rows.append(row)
+    responses: dict[tuple[str, str], object] = {
+        ("GET", "/api/recipe/library"): {"recipes": rows, "next_cursor": None}
+    }
+    if served:
+        responses["GET", "/api/library/vocabulary"] = {
+            "categories": [],
+            "capabilities": [],
+            "statuses": [
+                {"status": "Working", "meaning": "m", "verified": True},
+                {"status": "Re-check: worked before", "meaning": "m", "verified": True},
+                {"status": "Not yet verified", "meaning": "m", "verified": False},
+            ],
+        }
+    lines = _bare_recipe_listing(FakeClient(responses), capsys)
+    # Served words rank Re-check first; without them (404) every row still prints.
+    assert sorted(lines) == ["never", "updated"]
+    if served:
+        assert lines == ["updated", "never"]

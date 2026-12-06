@@ -31,15 +31,21 @@ from cluster_profiles.cli_render.fleet import (
 from cluster_profiles.cli_render.library import (
     _applied_filters,
     _needs_download,
+    _qualification_evidence,
     _qualification_status,
+    ranked_recipes,
 )
 from cluster_profiles.cli_render.operations import stalls
 from cluster_profiles.cli_render.profile import EndpointListing, endpoint_listing
 from cluster_profiles.cli_render.progress import progress_line
 from cluster_profiles.cli_render.review import ReviewVerdict, review_verdict
+from cluster_profiles.cli_render.vocabulary import use_vocabulary
 from cluster_profiles.cli_states_generated import GpuClockMetric, QualificationStatus
 from cluster_profiles.control_client.errors import ControlMalformedResponse
 from cluster_profiles.controller_cli.parser import add_controller_commands
+from cluster_profiles.generated_control.models.catalog_vocabulary import (
+    CatalogVocabulary,
+)
 from cluster_profiles.generated_control.models.gpu_clock_observation import (
     GpuClockObservation,
 )
@@ -393,7 +399,83 @@ def _recipe_library_payload(count: int) -> dict[str, object]:
     }
 
 
-def test_bare_recipe_listing_lists_every_recipe_ranked_not_cut(capsys):
+@pytest.fixture
+def served_words():
+    """The served vocabulary of a release that counts Working and Re-check as verified."""
+    use_vocabulary(
+        CatalogVocabulary.from_dict(
+            {
+                "categories": [],
+                "capabilities": [],
+                "statuses": [
+                    {"status": "Working", "meaning": "m", "verified": True},
+                    {
+                        "status": "Re-check: worked before",
+                        "meaning": "m",
+                        "verified": True,
+                    },
+                    {"status": "Not yet verified", "meaning": "m", "verified": False},
+                ],
+            }
+        )
+    )
+    yield
+    use_vocabulary(None)
+
+
+def test_recheck_ranks_with_working_ahead_of_never_tested(served_words):
+    rows = [
+        {
+            "selector": name,
+            "local": {},
+            "qualification": {"status": status, "required_sparks": 1},
+        }
+        for name, status in (
+            ("never", "Not yet verified"),
+            ("updated", "Re-check: worked before"),
+            ("working", "Working"),
+        )
+    ]
+    assert [row.get("selector") for row in ranked_recipes(rows)] == [
+        "updated",
+        "working",
+        "never",
+    ]
+
+
+_PASSED = {
+    "identity": {"content_sha256": "a" * 64, "required_sparks": 1},
+    "outcome": "passed",
+    "cause_code": "qualification.hardware_pass",
+    "cause_summary": "Hardware checks passed",
+    "tested_at": "2026-11-01T10:00:00Z",
+    "platform": {"controller_version": "1.2.3", "spark_count": 1, "topology": "single"},
+}
+
+
+def test_the_pass_line_names_what_changed_since_and_a_failure_line_does_not():
+    recheck = {
+        "status": "Re-check: worked before",
+        "required_sparks": 1,
+        "changed": ["image"],
+    }
+    passed = _qualification_evidence({**recheck, "last_pass": _PASSED})
+    assert passed is not None
+    assert "(image)" in passed[1]
+    failure = {
+        **_PASSED,
+        "outcome": "failed",
+        "blame": "recipe",
+        "cause_code": "qualification.recipe_failure",
+        "cause_summary": "Recipe checks failed; needs fix",
+    }
+    fix = {"status": "Fix to verify", "required_sparks": 1, "changed": ["recipe"]}
+    failed = _qualification_evidence({**fix, "last_failure": failure})
+    assert failed is not None
+    assert "(recipe)" not in failed[1]
+
+
+def test_bare_recipe_listing_lists_every_recipe_ranked_not_cut(capsys, served_words):
     # Break caught: the bare listing dropping recipes that are not Working
     # (a top-N cut ranked by status hides Untested recipes).
     payload = _recipe_library_payload(30)

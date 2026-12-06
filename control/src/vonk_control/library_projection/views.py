@@ -191,7 +191,7 @@ def models(
         **storage.observation.model_dump(),
         catalog_observed_at=_utc(self._catalog_observed_at),
         generated_at=_utc(self._clock()),
-        library=self._library_release(),
+        library=self._library_sync().release,
         models=[],
         facets=self._facet_values(entries),
         next_cursor=None,
@@ -398,7 +398,11 @@ def recipe_library(
         )
         and (updated_since is None or item.updated_at >= _utc(updated_since))
     ]
-    key = self._recipe_sort_key(sort, working_first=bool(fits_fleet))
+    library = self._library_sync()
+    # With --fits-fleet, recipes the synced release counts as verified lead.
+    key = self._recipe_sort_key(
+        sort, verified_first=library.verified if fits_fleet else frozenset()
+    )
     filtered.sort(key=key, reverse=sort == "updated")
     readiness_filters = {"readiness": ready, "fleet_fit": fits_fleet}
     filtering_assessment = any(
@@ -473,7 +477,7 @@ def recipe_library(
     response = RecipeLibraryResponse(
         catalog_observed_at=_utc(self._catalog_observed_at),
         generated_at=_utc(self._clock()),
-        library=self._library_release(),
+        library=library.release,
         recipes=[],
         facets=self._recipe_facet_values(model_entries, entries),
         next_cursor=None,
