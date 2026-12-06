@@ -40,3 +40,14 @@ export function useStatusMeaning(): (status: string) => string | undefined {
     return (status: string) => meanings.get(status);
   }, [vocabulary]);
 }
+
+/** Whether the release counts a qualification status as verified (worked on hardware). */
+export function useStatusVerified(): (status: string) => boolean {
+  const vocabulary = useContext(VocabularyContext);
+  return useMemo(() => {
+    const verified = new Set(
+      vocabulary?.statuses.filter((item) => item.verified).map((item) => item.status),
+    );
+    return (status: string) => verified.has(status);
+  }, [vocabulary]);
+}

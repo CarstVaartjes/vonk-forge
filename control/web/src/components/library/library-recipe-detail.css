@@ -299,6 +299,9 @@
   border-color: color-mix(in srgb, var(--green-text) 40%, transparent);
   color: var(--green-text);
 }
+.library-badge[data-qualification="pass"][data-updated] {
+  border-style: dashed;
+}
 .library-badge[data-qualification="recheck"] {
   border-color: color-mix(in srgb, var(--warn) 40%, transparent);
   color: var(--warn);

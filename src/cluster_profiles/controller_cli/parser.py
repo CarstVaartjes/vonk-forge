@@ -324,7 +324,7 @@ def add_controller_commands[ControllerParserT: argparse.ArgumentParser](
         action="store_true",
         default=None,
         help="Require a placement fitting fresh current fleet capacity; with the "
-        "default sort, Working recipes come first, then the newest",
+        "default sort, verified recipes (Working, Re-check) come first, then the newest",
     )
     _value_list(
         recipe_library,

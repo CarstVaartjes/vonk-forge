@@ -46,3 +46,13 @@ def status_meaning(status: str) -> str | None:
             if entry.status == status:
                 return entry.meaning
     return None
+
+
+def status_verified(status: str) -> bool:
+    """Whether the release counts a qualification status as verified (worked on
+    hardware); without a served vocabulary no status is."""
+    if _served.vocabulary is not None:
+        for entry in _served.vocabulary.statuses:
+            if entry.status == status:
+                return entry.verified
+    return False
