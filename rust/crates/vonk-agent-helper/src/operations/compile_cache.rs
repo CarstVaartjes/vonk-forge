@@ -5,6 +5,7 @@ use std::{
     os::unix::fs::DirBuilderExt,
     time::SystemTime,
 };
+use vonk_agent_protocol::generated::CompileCacheModels;
 use vonk_agent_protocol::store_retention::{GRACE, MODEL_STORE, STORAGE_POLICY};
 
 pub(super) const GPU_QUERY: &str = "--query-gpu=compute_cap,driver_version";
@@ -12,15 +13,6 @@ const STORE: &str = "compile-cache";
 const FALLBACK_STORE: &str = "compile-cache-fallback";
 /// Beside a key's `data`, out of the container's reach.
 const MODELS_FILE: &str = "models.json";
-
-/// The model objects (by content digest, never revision) a key was built
-/// from. Newest launch wins. A key without this record, or whose record cannot
-/// be read, follows storage pressure only.
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CacheModels {
-    sha256: BTreeSet<String>,
-}
 
 impl<R: CommandRunner> OperationExecutor<R> {
     /// Called only after exact-plan validation and proven container absence,
@@ -151,8 +143,8 @@ impl<R: CommandRunner> OperationExecutor<R> {
             if digests.is_empty() {
                 return Err(OperationError::InvalidOperation);
             }
-            let bytes = canonical_json(&CacheModels {
-                sha256: digests.clone(),
+            let bytes = canonical_json(&CompileCacheModels {
+                sha256: digests.iter().cloned().collect(),
             })
             .map_err(|_| OperationError::InvalidOperation)?;
             if fs::read(&path).is_ok_and(|current| current == bytes) {
@@ -428,7 +420,7 @@ impl ModelLinks {
     /// Whether a model object the key was built from has left the store.
     fn gone(&self, key: &Path) -> bool {
         let record = match fs::read(key.join(MODELS_FILE)) {
-            Ok(bytes) => match serde_json::from_slice::<CacheModels>(&bytes) {
+            Ok(bytes) => match serde_json::from_slice::<CompileCacheModels>(&bytes) {
                 Ok(record) => record,
                 Err(error) => return self.keep("models.json", &error),
             },
