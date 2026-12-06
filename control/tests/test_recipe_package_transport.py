@@ -1649,6 +1649,9 @@ def test_a_release_token_is_sent_to_the_listing_only_and_a_refused_one_falls_bac
         assert snapshot.items
         assert snapshot.read_failure is not None
         assert client.list().read_failure is not None  # still reported
+        failure = snapshot.read_failure
+        assert failure.retry_after_seconds is not None
+        assert failure.retry_after_seconds >= 300  # no faster than anonymous
         listings = [auth for path, auth in seen if path == RELEASES]
         assert listings == ["Bearer revoked-token", None, None]
         token.write_text(f"{accepted}\n")  # a rotation is adopted without restart

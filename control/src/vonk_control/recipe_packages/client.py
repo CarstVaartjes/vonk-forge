@@ -77,6 +77,7 @@ from vonk_control.recipe_packages.release import (
     parse_release_checksums,
     verify_release_checksums,
 )
+from vonk_control.settings import RECIPE_LIBRARY_UNAUTHENTICATED_SYNC_INTERVAL_SECONDS
 from vonk_control.source_bundles import SourceBundleError, generate_source_bundle
 
 PACKAGE_REPOSITORY = "CarstVaartjes/vonk-forge-recipes"
@@ -428,8 +429,12 @@ class RecipePackageClient:
                 raw = handle.read(_MAX_TOKEN_BYTES + 1)
             value = raw.strip().decode("ascii")
         except OSError, UnicodeDecodeError:
+            self._read_failure = _TOKEN_UNUSABLE
             return None
-        if not value or len(raw) > _MAX_TOKEN_BYTES or not value.isprintable():
+        if not value:
+            return None
+        if len(raw) > _MAX_TOKEN_BYTES or not value.isprintable():
+            self._read_failure = _TOKEN_UNUSABLE
             return None
         if value == self._rejected_token:
             self._read_failure = _TOKEN_REFUSED
@@ -1341,6 +1346,14 @@ _DEFAULT_PUBLISHER_WAIT_SECONDS = 60.0
 _TOKEN_REFUSED = RecipeLibraryReadFailure(
     RecipePackageCode.UNAVAILABLE,
     "GitHub refused the release token; reading without it until the token file changes",
+    # The anonymous fallback keeps to the anonymous cadence: a refused token
+    # must not turn the shared 60/h quota into a faster poll.
+    retry_after_seconds=RECIPE_LIBRARY_UNAUTHENTICATED_SYNC_INTERVAL_SECONDS,
+)
+_TOKEN_UNUSABLE = RecipeLibraryReadFailure(
+    RecipePackageCode.UNAVAILABLE,
+    "the release token file is not a usable token; reading without it",
+    retry_after_seconds=RECIPE_LIBRARY_UNAUTHENTICATED_SYNC_INTERVAL_SECONDS,
 )
 
 

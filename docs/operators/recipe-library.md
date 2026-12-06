@@ -192,17 +192,19 @@ listing is read every minute.
 To use a token, create a fine-grained personal access token with read-only access
 to public repositories (no permissions) and write it to `secrets/github-token`
 in the bundle (an owner-only file; the installer asks for it and accepts a blank
-answer, which leaves the file empty), then recreate the Controller services. The token is read from the file on every
-listing, so a rotation needs no restart; it is sent only to `api.github.com`'s
-release listing, never to downloads, and is never logged. A missing or empty
-file means anonymous reads. If GitHub answers 401 to the token the sync reads
-anonymously instead, `sync-status` shows the refusal as `last_error`, and the
-token is tried again only after the file changes.
+answer, which leaves the file empty). After writing or rotating the token,
+recreate the Controller services (or restart runtime-init and the worker): the
+secret is staged once per container start and the cadence is chosen at worker
+start. The token is sent only to `api.github.com`'s release listing, never to
+downloads, and is never logged. A missing or empty file means anonymous reads
+every 5 minutes. If GitHub answers 401 to the token, or the file is not a usable
+token, the sync reads anonymously instead, `sync-status` shows the problem as
+`last_error`, and the anonymous reads keep to the 5-minute cadence.
 
 When GitHub cannot be read (rate limited, unreachable) the Controller keeps
 serving the library it holds and says so: `sync-status` shows `last_error` (the
 last time the held library was confirmed is the last successful run) and a wait
-with reason `observation-unavailable`. A 403/429 with `Retry-After` or an
+with reason `recipe_package.unavailable`. A 403/429 with `Retry-After` or an
 exhausted `x-ratelimit-remaining` makes the next check wait until
 `Retry-After` / `x-ratelimit-reset` (at most an hour) and keeps the listing's
 ETag; other failures retry from 30 seconds, doubling up to the sync interval.
