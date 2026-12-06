@@ -438,7 +438,7 @@ A timeout or Ctrl-C ends observation without cancelling removal.
 ```bash
 vonkctl recipe
 vonkctl recipe sync-status
-vonkctl recipe library --fits-fleet --limit 5   # first success: with the default sort, Working recipes that fit come first
+vonkctl recipe library --fits-fleet --limit 5   # first success: with the default sort, recipes that worked on hardware (Working, Re-check) and fit come first
 vonkctl recipe library
 vonkctl recipe library --cached
 vonkctl recipe library --model "Qwen 3.8"
@@ -465,7 +465,9 @@ Spark count and the Controller's readiness verdict; `recipe detail` explains
 the verdict. Every recipe is listed whatever its qualification status (Working,
 Re-check, Untested, Not yet verified, ...), with the status on its row: the bare
 `vonkctl recipe` lists every cached recipe, running ones first, then preparing,
-then Working, and filters are only the ones you pass.
+then Working and Re-check (worked on hardware; Re-check was updated since its
+pass and awaits a re-test, and its evidence line says what changed), and filters
+are only the ones you pass.
 
 Recipe removal requires an explicit `--keep-model` or `--with-model` choice.
 The read-only `--review` form reports the exact recipe revision and affected

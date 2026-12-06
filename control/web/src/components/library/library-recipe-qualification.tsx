@@ -7,12 +7,16 @@ import { useStatusMeaning } from "./library-vocabulary";
 type PublishedStatus = RecipeQualification["status"];
 type QualificationRecord = NonNullable<RecipeQualification["last_pass"]>;
 
-/** One tone per published status, for the badge colour only. */
-type QualificationTone = "pass" | "recheck" | "fail" | "unverified";
+/**
+ * One tone per published status, for the badge colour only. Re-check worked on hardware and
+ * awaits a re-test after an update: green like Working (marked as updated), never grey like a
+ * recipe that was never tested.
+ */
+type QualificationTone = "pass" | "updated" | "fix" | "fail" | "unverified";
 const QUALIFICATION_TONES: Record<PublishedStatus, QualificationTone> = {
   [QualificationStatus.WORKING]: "pass",
-  [QualificationStatus.RECHECK]: "recheck",
-  [QualificationStatus.FIX_TO_VERIFY]: "recheck",
+  [QualificationStatus.RECHECK]: "updated",
+  [QualificationStatus.FIX_TO_VERIFY]: "fix",
   [QualificationStatus.FAILED_RECIPE]: "fail",
   [QualificationStatus.NOT_YET_VERIFIED]: "unverified",
 };
@@ -58,6 +62,12 @@ function newest(qualification: RecipeQualification): QualificationRecord | null 
   return Date.parse(failure.tested_at) > Date.parse(pass.tested_at) ? failure : pass;
 }
 
+/** What changed since the last test, as the marker after the evidence; empty when nothing did. */
+function updatedSince(qualification: RecipeQualification): string {
+  const changed = qualification.changed ?? [];
+  return changed.length ? ` · updated since (${changed.join(", ")}), awaiting re-test` : "";
+}
+
 /** "Last passed <date> on <sparks>" or "Last failure: <reason>", newest evidence first. */
 export function RecipeQualificationEvidence({
   qualification,
@@ -77,12 +87,14 @@ export function RecipeQualificationEvidence({
       <small data-qualification-evidence="pass">
         Last passed <Time value={record.tested_at} />
         {count == null ? "" : ` on ${sparks(count)}`}
+        {updatedSince(qualification)}
       </small>
     );
   }
   return (
     <small data-qualification-evidence="failure">
       Last failure: {record.cause_summary} (<Time value={record.tested_at} />)
+      {updatedSince(qualification)}
     </small>
   );
 }

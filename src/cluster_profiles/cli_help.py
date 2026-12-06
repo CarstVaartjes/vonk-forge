@@ -18,7 +18,7 @@ START_HERE = (
     ("vonkctl fleet", "What every Spark runs and what needs attention"),
     (
         "vonkctl recipe library --fits-fleet --limit 5",
-        "Recipes that fit your Sparks, Working first",
+        "Recipes that fit your Sparks, Working and Re-check first",
     ),
     (
         "vonkctl run <recipe> --profile <n>",

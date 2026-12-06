@@ -31,7 +31,9 @@ from cluster_profiles.cli_render.fleet import (
 from cluster_profiles.cli_render.library import (
     _applied_filters,
     _needs_download,
+    _qualification_evidence,
     _qualification_status,
+    ranked_recipes,
 )
 from cluster_profiles.cli_render.operations import stalls
 from cluster_profiles.cli_render.profile import EndpointListing, endpoint_listing
@@ -391,6 +393,44 @@ def _recipe_library_payload(count: int) -> dict[str, object]:
         ],
         "next_cursor": None,
     }
+
+
+def test_recheck_ranks_with_working_ahead_of_never_tested():
+    # Re-check worked on hardware and awaits a re-test: it ranks with Working.
+    rows = [
+        {
+            "selector": name,
+            "local": {},
+            "qualification": {"status": status, "required_sparks": 1},
+        }
+        for name, status in (
+            ("never", "Not yet verified"),
+            ("updated", "Re-check: worked before"),
+            ("working", "Working"),
+        )
+    ]
+    assert [row.get("selector") for row in ranked_recipes(rows)] == [
+        "updated",
+        "working",
+        "never",
+    ]
+    passed = {
+        "identity": {"content_sha256": "a" * 64, "required_sparks": 1},
+        "outcome": "passed",
+        "cause_code": "qualification.hardware_pass",
+        "cause_summary": "Hardware checks passed",
+        "tested_at": "2026-11-01T10:00:00Z",
+        "platform": {
+            "controller_version": "1.2.3",
+            "spark_count": 1,
+            "topology": "single",
+        },
+    }
+    evidence = _qualification_evidence(
+        {**rows[1]["qualification"], "changed": ["image"], "last_pass": passed}
+    )
+    assert evidence is not None
+    assert "(image)" in evidence[1]
 
 
 def test_bare_recipe_listing_lists_every_recipe_ranked_not_cut(capsys):

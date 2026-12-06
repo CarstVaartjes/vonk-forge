@@ -72,6 +72,13 @@ REQUEST_BUDGET_SECONDS = 8.0
 IMAGE_BUDGET_SECONDS = 2.0
 
 
+#: Statuses that worked on hardware: Working, and Re-check (updated since its pass,
+#: awaiting a re-test). Ranked together; never with never-tested recipes.
+_WORKED_ON_HARDWARE = frozenset(
+    {QualificationStatus.WORKING, QualificationStatus.RECHECK}
+)
+
+
 class LibraryProjection:
     """Read active canonical Model and Recipe revisions only."""
 
@@ -339,15 +346,16 @@ class LibraryProjection:
     def _recipe_sort_key(
         sort: str, *, working_first: bool = False
     ) -> Callable[[LibraryRecipeProjection], tuple[str, ...]]:
-        """The recency order; ``working_first`` ranks Working recipes ahead of it
-        (the list is read newest first, so the flag leads the timestamp)."""
+        """The recency order; ``working_first`` ranks recipes that worked on hardware
+        (Working, and Re-check: updated since its pass) ahead of it (the list is read
+        newest first, so the flag leads the timestamp)."""
         if sort == "updated":
             return lambda item: (
                 (
                     "1"
                     if working_first
                     and item.qualification is not None
-                    and item.qualification.status == QualificationStatus.WORKING
+                    and item.qualification.status in _WORKED_ON_HARDWARE
                     else "0"
                 )
                 + item.updated_at.strftime("%Y%m%dT%H%M%SZ"),

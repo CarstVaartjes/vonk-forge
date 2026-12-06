@@ -299,7 +299,12 @@
   border-color: color-mix(in srgb, var(--green-text) 40%, transparent);
   color: var(--green-text);
 }
-.library-badge[data-qualification="recheck"] {
+.library-badge[data-qualification="updated"] {
+  border-color: color-mix(in srgb, var(--green-text) 40%, transparent);
+  border-style: dashed;
+  color: var(--green-text);
+}
+.library-badge[data-qualification="fix"] {
   border-color: color-mix(in srgb, var(--warn) 40%, transparent);
   color: var(--warn);
 }

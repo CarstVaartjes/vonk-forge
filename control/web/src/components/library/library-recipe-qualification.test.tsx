@@ -3,6 +3,10 @@ import type { RecipeQualification } from "../../api/types";
 import { LibraryPath, modelKey, recipeLibraryPath } from "../../lib/library-route";
 import { libraryViewSnapshot, minimalLibraryDetail } from "../../test-fixtures/library";
 import { LibraryRecipeAuthority } from "./library-recipe-detail";
+import {
+  RecipeQualificationBadge,
+  RecipeQualificationEvidence,
+} from "./library-recipe-qualification";
 import { EMPTY_LIBRARY_WORKCELL_FILTERS, LibraryWorkcell } from "./library-workcell";
 
 const identity = { content_sha256: "a".repeat(64), required_sparks: 2 };
@@ -100,4 +104,27 @@ test("the recipe detail shows the status and last pass, and an unknown status as
   expect(document.querySelector('[data-badge="qualification"]')).toHaveTextContent(
     "Not yet verified",
   );
+});
+
+test("a recipe updated since its pass is green like Working, apart from never tested, and says what changed", () => {
+  const tone = (qualification: RecipeQualification | null) => {
+    const { container, unmount } = render(
+      <RecipeQualificationBadge qualification={qualification} />,
+    );
+    const value = container
+      .querySelector("[data-qualification]")!
+      .getAttribute("data-qualification");
+    unmount();
+    return value;
+  };
+  const updated: RecipeQualification = {
+    status: "Re-check: worked before",
+    required_sparks: 2,
+    changed: ["image"],
+    last_pass: lastPass,
+  };
+  expect(tone(updated)).not.toBe(tone(null));
+  expect(tone(updated)).not.toBe(tone({ ...updated, status: "Fix to verify" }));
+  render(<RecipeQualificationEvidence qualification={updated} />);
+  expect(screen.getByText(/Last passed/)).toHaveTextContent(/\(image\)/);
 });
