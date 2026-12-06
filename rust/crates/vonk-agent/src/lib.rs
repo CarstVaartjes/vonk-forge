@@ -11,6 +11,7 @@ pub mod executor;
 pub mod fabric_traffic;
 pub mod failure_evidence;
 mod gpu_health;
+mod hardware_clock;
 pub mod health;
 mod held_lock;
 pub mod helper_codes;

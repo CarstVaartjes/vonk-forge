@@ -8400,6 +8400,18 @@
           "title": "Graphical Default Target",
           "type": "boolean"
         },
+        "kernel_writes_rtc": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kernel Writes Rtc"
+        },
         "memory_fragmentation": {
           "anyOf": [
             {
@@ -13569,6 +13581,7 @@
         "host.display-memory",
         "host.gpu-clock-uncapped",
         "host.memory-fragmented",
+        "host.hardware-clock-writes",
         "host.oom-kill",
         "host.swap-short",
         "model.store_layout",

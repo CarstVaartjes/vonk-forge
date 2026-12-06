@@ -93,6 +93,9 @@ class ProjectionCode(WireEnum):
     #: Kernel page tables left by exited workloads fragment memory; only a
     #: reboot returns them. Advice, never an action.
     HOST_MEMORY_FRAGMENTED = "host.memory-fragmented"
+    #: The kernel writes the hardware clock at NTP syncs; on a GB10 that write
+    #: can latch the GPU clock until AC power is removed. Advice, never an action.
+    HOST_HARDWARE_CLOCK_WRITES = "host.hardware-clock-writes"
     #: The kernel OOM killer ended a process in the last hour; advice, never an action.
     HOST_OOM_KILL = "host.oom-kill"
     #: Active swap is below the desired size: big loads lose their cushion.

@@ -520,6 +520,8 @@ impl<R: ProcessRunner> InventoryCollector<'_, R> {
                 // Sequential like the other host-settings queries: one local,
                 // 5 s-bounded systemctl call per inventory (every 2 minutes);
                 // a thread here would save milliseconds.
+                host.kernel_writes_rtc =
+                    crate::hardware_clock::observe(self.runner, Path::new("/"));
                 host.tuning = Some(crate::host_tuning::observe(
                     self.runner,
                     Path::new("/"),
@@ -585,6 +587,7 @@ fn host_settings<R: ProcessRunner>(
         tuning: None,
         memory_fragmentation: None,
         fabric_devices: Vec::new(),
+        kernel_writes_rtc: None,
     })
 }
 

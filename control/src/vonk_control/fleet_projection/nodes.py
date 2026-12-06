@@ -44,6 +44,7 @@ from vonk_control.fleet_projection.fabric_health import (
     fabric_health_warnings,
 )
 from vonk_control.fleet_projection.fabric_rails import fabric_rails_warning
+from vonk_control.fleet_projection.hardware_clock import hardware_clock_warning
 from vonk_control.fleet_projection.host_checks import host_checks, host_checks_note
 from vonk_control.fleet_projection.memory_fragmentation import (
     memory_fragmentation_warning,
@@ -568,6 +569,8 @@ def _host_settings_warnings(
         warnings.append(rails)
     if host is not None:
         warnings.extend(fabric_health_warnings(host, fabric_bandwidth_mbps))
+    if host is not None and (clock := hardware_clock_warning(host)):
+        warnings.append(clock)
     return warnings
 
 

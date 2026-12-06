@@ -160,6 +160,11 @@ class HostSettings(WireModel):
     # Traffic per RDMA device over the window since the last report; empty
     # before the agent has a previous reading.
     fabric_devices: list[FabricDevice] = Field(default=[], max_length=16)
+    # The kernel copies NTP time into a hardware clock (RTC) at every sync:
+    # a time daemon clears STA_UNSYNC (systemd-timesyncd always, chrony with
+    # ``rtcsync``) and an RTC device exists. None: unknown (an older agent,
+    # systemd gave no answer, or neither daemon runs).
+    kernel_writes_rtc: bool | None = None
 
 
 class ModelStoreObject(WireModel):

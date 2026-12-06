@@ -1194,6 +1194,19 @@ def test_a_spark_off_its_headless_settings_needs_attention() -> None:
     assert _host_codes(None) == []
 
 
+def test_a_kernel_writing_the_hardware_clock_needs_attention_until_fixed() -> None:
+    # Catches the fact lost in storage, or unknown raised as a warning.
+    headless: dict[str, object] = {
+        "display_manager_active": False,
+        "graphical_default_target": False,
+    }
+    assert _host_codes(headless | {"kernel_writes_rtc": True}) == [
+        ProjectionCode.HOST_HARDWARE_CLOCK_WRITES
+    ]
+    assert _host_codes(headless | {"kernel_writes_rtc": False}) == []
+    assert _host_codes(headless) == []
+
+
 def _shared_tuning() -> dict[str, object]:
     vector = json.loads(
         files("vonk_agent_protocol")
