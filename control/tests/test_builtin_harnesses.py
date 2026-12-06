@@ -43,6 +43,7 @@ BUILTINS = (
     "gr8",
     "tessera",
     "qwengb10",
+    "flare",
     "diffusers",
     "comfyui",
     "pytorch-pipeline",
@@ -61,6 +62,7 @@ OPENAI_BUILTINS = {
     "gr8",
     "tessera",
     "qwengb10",
+    "flare",
 }
 ENTRYPOINTS = {
     "vllm": ["/opt/vonk/bin/vllm", "serve", "/models"],
@@ -74,6 +76,7 @@ ENTRYPOINTS = {
     "gr8": ["/opt/vonk/bin/gr8-serve"],
     "tessera": ["/opt/vonk/bin/tessera-serve"],
     "qwengb10": ["/opt/vonk/bin/qwengb10-serve"],
+    "flare": ["/opt/vonk/bin/flare-serve"],
     "diffusers": ["/opt/vonk/bin/diffusers-job"],
     "comfyui": ["/opt/vonk/bin/comfyui-job"],
     "pytorch-pipeline": ["/opt/vonk/bin/pytorch-pipeline"],
@@ -133,6 +136,10 @@ ARGS = {
         {"name": "port", "value": 8080},
     ],
     "qwengb10": [
+        {"name": "host", "value": "0.0.0.0"},
+        {"name": "port", "value": 8000},
+    ],
+    "flare": [
         {"name": "host", "value": "0.0.0.0"},
         {"name": "port", "value": 8000},
     ],

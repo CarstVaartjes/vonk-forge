@@ -217,12 +217,16 @@ impl<R: CommandRunner> OperationExecutor<R> {
         deadline: Instant,
         mounts: &HashSet<PathBuf>,
     ) {
-        self.collect_compile_cache_store(&self.roots.data.join(STORE), now, deadline, mounts);
+        // Keyed caches are derived engine state that can take hours to rebuild:
+        // like model files they stay until space runs short, least recently
+        // used first. Per-run fallback scratch has no later run to reuse it.
+        self.collect_compile_cache_store(&self.roots.data.join(STORE), now, deadline, mounts, true);
         self.collect_compile_cache_store(
             &self.roots.data.join(FALLBACK_STORE),
             now,
             deadline,
             mounts,
+            false,
         );
     }
 
@@ -232,6 +236,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         now: SystemTime,
         deadline: Instant,
         mounts: &HashSet<PathBuf>,
+        keep_until_pressure: bool,
     ) {
         if require_exact_directory(root, Some(rustix::process::geteuid().as_raw()), 0o700).is_err()
         {
@@ -277,7 +282,11 @@ impl<R: CommandRunner> OperationExecutor<R> {
                     stat.f_bavail.saturating_mul(stat.f_frsize) < request.required_free_bytes
                 })
             });
-            if !pressured && age.is_none_or(|age| age < GRACE) {
+            // Only a keyed directory is kept past the grace; a stray file is
+            // not a cache and goes with the grace like any unowned scratch.
+            let kept =
+                keep_until_pressure && metadata.is_dir() && !metadata.file_type().is_symlink();
+            if !pressured && (kept || age.is_none_or(|age| age < GRACE)) {
                 continue;
             }
             let result = (|| {

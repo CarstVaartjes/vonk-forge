@@ -186,6 +186,10 @@ names them. The inode change time records the last installation link added or
 removed, so dropping the final link starts a full 24-hour grace. A later load
 copies a collected object from the NAS through the normal cache-miss path.
 NAS model files stay until disk pressure requires least-recently-used eviction.
+A Spark's keyed compile cache (`compile-cache/`, the derived engine state under
+`/outputs/cache`) follows the same rule: an unused key stays until the low-space
+line needs it, then goes least recently used first; only per-run fallback scratch
+and stray entries use the 24-hour grace.
 Pressure can also remove younger unused Spark copies, installations or runtime images.
 
 The inventory response carries the current waiting load's disk target and the

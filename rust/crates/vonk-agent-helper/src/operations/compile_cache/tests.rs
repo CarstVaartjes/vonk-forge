@@ -187,9 +187,9 @@ fn corrupted_unwritable_or_unknown_cache_falls_back_without_poisoning_next_start
 }
 
 #[test]
-fn unused_keys_expire_but_mounted_keys_get_a_full_day_after_last_use() {
-    // Catches TTL measured from creation, deleting a mounted key, and orphan
-    // caches with no retention owner.
+fn unused_keys_are_kept_without_pressure_and_strays_expire() {
+    // Catches a keyed cache expiring by age like scratch (hours of recompilation
+    // lost), and a stray non-directory entry with no retention owner.
     let (_root, executor, mut run) = fixture();
     executor.bind_compile_cache(&mut run).unwrap();
     let data = source(&run);
@@ -210,12 +210,8 @@ fn unused_keys_expire_but_mounted_keys_get_a_full_day_after_last_use() {
         &HashSet::new(),
     );
     assert!(data.exists());
-    executor.collect_compile_caches(
-        now + GRACE * 3 + Duration::from_secs(60),
-        deadline(),
-        &HashSet::new(),
-    );
-    assert!(!data.exists());
+    executor.collect_compile_caches(now + GRACE * 30, deadline(), &HashSet::new());
+    assert!(data.exists());
     assert!(!malformed.exists());
 }
 
