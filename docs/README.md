@@ -73,6 +73,7 @@ flowchart LR
 - [`vonkctl` controller CLI](runbooks/vonkctl.md)
 - [PostgreSQL authority administration](runbooks/authority-administration.md)
 - [Node onboarding and health](runbooks/node-onboarding.md)
+- [NVIDIA kernel module missing for a kernel](runbooks/nvidia-kernel-modules.md)
 - [Display reserved memory](runbooks/display-reserved-memory.md)
 - [Hardware clock writes (GB10 GPU clock latch)](runbooks/hardware-clock-writes.md)
 - [Agent installation and enrollment](operations/install-vonk-agent.md)

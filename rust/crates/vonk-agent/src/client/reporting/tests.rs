@@ -350,6 +350,7 @@ fn inventory_with_all_evidence() -> InventoryRequest {
         gpu_clock_support: None,
         display_memory: None,
         swap: None,
+        nvidia_modules: None,
         tuning: None,
         memory_fragmentation: None,
         fabric_devices: Vec::new(),

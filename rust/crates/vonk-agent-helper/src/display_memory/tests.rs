@@ -119,6 +119,7 @@ fn agent_unknown_observation_matches_the_controller_shared_vector() {
         display_memory: Some(observe(root.path(), None)),
         gpu_clock_support: None,
         swap: None,
+        nvidia_modules: None,
         tuning: None,
         memory_fragmentation: None,
         fabric_devices: Vec::new(),
