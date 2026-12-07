@@ -3598,6 +3598,15 @@
         "reservations": {
           "$ref": "#/$defs/CapacityReservations"
         },
+        "run_exits": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/RunExit"
+          },
+          "maxItems": 16,
+          "title": "Run Exits",
+          "type": "array"
+        },
         "swap_desired": {
           "anyOf": [
             {
@@ -18113,6 +18122,68 @@
       ],
       "title": "RunDegradedReason",
       "type": "string"
+    },
+    "RunExit": {
+      "description": "One rank's last workload exit on this Spark, as the agent reported it.\n\nThe typed facts of ``run_nodes.last_exit_diagnostics``: kept past the\nrecovery that restarts the rank and past the run's end, so a client sees\nwhy a workload died even once the run has left ``loaded``.",
+      "properties": {
+        "cause": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cause"
+        },
+        "killed_from_outside": {
+          "title": "Killed From Outside",
+          "type": "boolean"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "rank": {
+          "maximum": 499,
+          "minimum": 0,
+          "title": "Rank",
+          "type": "integer"
+        },
+        "run_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "trigger": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trigger"
+        }
+      },
+      "required": [
+        "run_id",
+        "rank",
+        "observed_at",
+        "killed_from_outside"
+      ],
+      "title": "RunExit",
+      "type": "object"
     },
     "RunMemoryResidualRange": {
       "description": "Possible remaining bytes for one exact active run reservation.",

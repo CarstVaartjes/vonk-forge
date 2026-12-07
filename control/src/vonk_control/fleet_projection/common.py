@@ -501,6 +501,32 @@ class CapacityReservations(StrictModel):
     port_count: int = Field(ge=0, le=_MAX_SIGNED_BIGINT)
 
 
+#: The most recent rank exits one Spark reports in the fleet view.
+RUN_EXIT_LIMIT = 16
+
+
+class RunExit(StrictModel):
+    """One rank's last workload exit on this Spark, as the agent reported it.
+
+    The typed facts of ``run_nodes.last_exit_diagnostics``: kept past the
+    recovery that restarts the rank and past the run's end, so a client sees
+    why a workload died even once the run has left ``loaded``.
+    """
+
+    run_id: Text128
+    rank: Rank
+    #: When the agent collected the exit's account (its ``collected_at``).
+    observed_at: datetime
+    #: The helper's ``ExitCause`` token; null when it recorded none the
+    #: Controller knows.
+    cause: Text64 | None = None
+    #: The host memory guard's trigger word, for a ``host_memory_exhausted`` exit.
+    trigger: Text64 | None = None
+    #: Killed from outside (``FailureDiagnostics.killed_from_outside``): this rank's exit
+    #: decided the run, the other ranks' exits may be only its consequence.
+    killed_from_outside: bool
+
+
 class FleetNode(StrictModel):
     agent_runtime: AgentRuntimeIdentity | None = None
     #: Whether the release's agent differs from what this Spark runs and the
@@ -529,6 +555,8 @@ class FleetNode(StrictModel):
     host_checks: list[HostCheckAdvice] = Field(default=[], max_length=len(HostCheck))
     # Shown once above the checks; absent when there are none.
     host_checks_note: Text1024 | None = None
+    # The newest rank exits on this Spark within ``RUN_EXIT_LOOKBACK``, newest first.
+    run_exits: list[RunExit] = Field(default=[], max_length=RUN_EXIT_LIMIT)
 
 
 class FleetSnapshot(StrictModel):

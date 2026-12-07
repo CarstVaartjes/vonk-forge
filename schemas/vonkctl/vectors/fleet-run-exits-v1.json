@@ -1,0 +1,34 @@
+{
+  "_comment": "Producer: control/tests/test_fleet_run_exits.py projects the agent's exit accounts (agent_protocol vectors/recipe-run-observation-exited-v1.json) into FleetNode.run_exits of the vonkctl fleet document (fleet-v1). Consumers vendor these bytes.",
+  "nodes": [
+    {
+      "id": "spk_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "run_exits": [
+        {
+          "run_id": "00000000-0000-4000-8000-000000000001",
+          "rank": 0,
+          "observed_at": "2026-10-17T08:00:00Z",
+          "cause": "python_exception",
+          "trigger": null,
+          "killed_from_outside": false
+        },
+        {
+          "run_id": "00000000-0000-4000-8000-000000000002",
+          "rank": 1,
+          "observed_at": "2026-10-17T08:00:00Z",
+          "cause": "host_memory_exhausted",
+          "trigger": "nvidia_allocation_failure",
+          "killed_from_outside": true
+        },
+        {
+          "run_id": "00000000-0000-4000-8000-000000000003",
+          "rank": 0,
+          "observed_at": "2026-10-17T08:00:00Z",
+          "cause": null,
+          "trigger": null,
+          "killed_from_outside": false
+        }
+      ]
+    }
+  ]
+}
