@@ -121,17 +121,17 @@ documents that need no API (jobs, download, connection, error).
 ## Shared vectors
 
 A fact another repository decides by gets a vector in `schemas/vonkctl/vectors/`
-that a Controller test produces byte for byte; consumers vendor the bytes with
+that a Controller test produces from what `vonkctl --json` prints; consumers vendor the bytes with
 their source commit and digest, never a hand-written copy.
 
 | Vector | Field | Producer test |
 | --- | --- | --- |
-| `fleet-run-exits-v1.json` | `fleet` `nodes[].run_exits` | `control/tests/test_fleet_run_exits.py` |
+| `fleet-run-exits-v1.json` | `fleet` `nodes[].run_exits` | `control/tests/test_vonkctl_json_contract.py` |
 
 `run_exits` lists each Spark's newest rank exits of the last hour (at most 16,
 newest first) from the rank's kept exit account (`run_nodes.last_exit_diagnostics`):
-`run_id`, `rank`, `observed_at`, `cause` (the helper's `ExitCause` token, null when the
-Controller knows none), the memory guard's `trigger` and `killed_from_outside`
+`run_id`, `rank`, `observed_at`, `cause` (the helper's `ExitCause` token; absent, null on the API,
+when the Controller knows none), the memory guard's `trigger` and `killed_from_outside`
 (that exit decided the run: order a run's ranks by it, as `decisive_first` does). It outlives the rank's
 recovery and the run leaving `loaded`, so a client sees why a workload died
 without reading log text (`fleet loginfo` stays narration for people).

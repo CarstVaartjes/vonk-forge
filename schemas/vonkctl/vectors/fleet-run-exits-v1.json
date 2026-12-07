@@ -1,32 +1,29 @@
 {
-  "_comment": "Producer: control/tests/test_fleet_run_exits.py projects the agent's exit accounts (agent_protocol vectors/recipe-run-observation-exited-v1.json) into FleetNode.run_exits of the vonkctl fleet document (fleet-v1). Consumers vendor these bytes.",
+  "_comment": "Producer: control/tests/test_vonkctl_json_contract.py::test_the_fleet_document_carries_each_ranks_exit_as_the_shared_vector_says prints `vonkctl --json fleet` (fleet-v1) over the agent's own exit accounts (agent_protocol vectors/recipe-run-observation-exited-v1.json); nodes[].run_exits sorted by run_id. Consumers vendor these bytes.",
   "nodes": [
     {
-      "id": "spk_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "id": "spk_11111111111111111111111111111111",
       "run_exits": [
         {
-          "run_id": "00000000-0000-4000-8000-000000000001",
-          "rank": 0,
-          "observed_at": "2026-10-17T08:00:00Z",
           "cause": "python_exception",
-          "trigger": null,
-          "killed_from_outside": false
-        },
-        {
-          "run_id": "00000000-0000-4000-8000-000000000002",
-          "rank": 1,
-          "observed_at": "2026-10-17T08:00:00Z",
-          "cause": "host_memory_exhausted",
-          "trigger": "nvidia_allocation_failure",
-          "killed_from_outside": true
-        },
-        {
-          "run_id": "00000000-0000-4000-8000-000000000003",
+          "killed_from_outside": false,
+          "observed_at": "2026-09-09T23:59:00Z",
           "rank": 0,
-          "observed_at": "2026-10-17T08:00:00Z",
-          "cause": null,
-          "trigger": null,
-          "killed_from_outside": false
+          "run_id": "00000000-0000-4000-8000-000000000001"
+        },
+        {
+          "cause": "host_memory_exhausted",
+          "killed_from_outside": true,
+          "observed_at": "2026-09-09T23:59:00Z",
+          "rank": 1,
+          "run_id": "00000000-0000-4000-8000-000000000002",
+          "trigger": "nvidia_allocation_failure"
+        },
+        {
+          "killed_from_outside": false,
+          "observed_at": "2026-09-09T23:59:00Z",
+          "rank": 0,
+          "run_id": "00000000-0000-4000-8000-000000000003"
         }
       ]
     }

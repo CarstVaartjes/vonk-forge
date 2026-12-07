@@ -51,8 +51,11 @@ def recent_run_exits(
         .where(
             RunNode.node_id.in_(node_ids),
             RunNode.last_exit_diagnostics.is_not(None),
+            # Every write of an exit account also stamps its observation, so an older
+            # observation holds no exit inside the lookback.
+            RunNode.observation_observed_at >= cutoff,
         )
-        .order_by(RunNode.updated_at.desc(), RunNode.id)
+        .order_by(RunNode.observation_observed_at.desc(), RunNode.id)
         .limit(RUN_EXIT_LIMIT * 4 * max(1, len(node_ids)))
     )
     found: dict[str, list[RunExit]] = {}
