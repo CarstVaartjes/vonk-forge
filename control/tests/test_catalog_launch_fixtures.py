@@ -14,6 +14,9 @@ qwengb10 recipe and model documents copied verbatim from the recipes PR, until i
 publishes; it covers the qwengb10 harness only. ``qwen4-35b-a3b-flare-dual`` is
 that recipe with the engine swapped (hand-made until a flare recipe publishes);
 it covers the flare harness only.
+``deepseek-v4-1-flash-1017-bonellisystems-dsgb10-four`` is the bonellisystems recipe
+document copied verbatim from its recipes PR, until it publishes; it covers the
+dsgb10 harness only.
 
 Needs no recipe library checkout: everything is committed.
 """

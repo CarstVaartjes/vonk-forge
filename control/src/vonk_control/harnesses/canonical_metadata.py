@@ -153,6 +153,15 @@ CANONICAL_HARNESSES: tuple[CanonicalHarnessMetadata, ...] = (
         wrapper="/opt/vonk/bin/flare-serve",
     ),
     CanonicalHarnessMetadata(
+        slug="dsgb10",
+        adapters=("openai",),
+        capability_requirements=("nvidia-gpu",),
+        topology_modes=("single", "distributed"),
+        security_exceptions=(),
+        executables=("dsgb10-serve", "dsgb10_rank"),
+        wrapper="/opt/vonk/bin/dsgb10-serve",
+    ),
+    CanonicalHarnessMetadata(
         slug="diffusers",
         adapters=("image-job", "audio-job", "video-job", "artifact-job"),
         capability_requirements=("nvidia-gpu",),
