@@ -19,6 +19,7 @@ _check_environment = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_check_environment)
 
 
+@cache
 def recipe_library_root() -> Path:
     configured = os.environ.get("VONK_RECIPE_LIBRARY_ROOT")
     if not configured:

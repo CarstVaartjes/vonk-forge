@@ -146,6 +146,7 @@ def _systemd() -> str | None:
     return _linux() or (None if shutil.which("systemd-analyze") else "systemd-analyze")
 
 
+@functools.cache
 def _recipe_library() -> str | None:
     configured = os.environ.get("VONK_RECIPE_LIBRARY_ROOT")
     if configured and check_environment.catalog_is_current(Path(configured)):
