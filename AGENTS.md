@@ -150,8 +150,9 @@ empty or multiline arguments, or reject them at the owning compile/admission
 boundary before effects. The compiled plan's environment has no count cap:
 the helper's `execve` accounting and the helper request budget bound it, as
 the argv byte budget bounds argv (`MAX_ARGV_ITEMS` is only the schema's
-structural mirror). `scripts/recipes/validate-recipe-library` compiles every
-recipe at each option choice and at its worst combination against the plan's
+structural mirror). `scripts/recipes/validate-recipe-library` reads each
+Recipe from the built catalog index row, never the authored `recipes/*.json`
+file, and compiles every recipe at each option choice and at its worst combination against the plan's
 own argv and environment rules, so a plan the Controller would refuse fails
 recipes CI.
 

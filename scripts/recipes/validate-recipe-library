@@ -629,7 +629,6 @@ def _validate_v2(library_root: Path, platform_root: Path) -> dict[str, Any]:
             f"model reference graph is invalid: {error}"
         ) from error
     canonical_harness = _canonical_harness_from(platform_root)
-    recipe_keys: set[tuple[str, str]] = set()
     digests: list[str] = []
     try:
         index = json.loads((library_root / "catalog-index.json").read_bytes())
@@ -694,20 +693,20 @@ def _validate_v2(library_root: Path, platform_root: Path) -> dict[str, Any]:
                 f"catalog index duplicates recipe {key[0]}/{key[1]}"
             )
         indexed[key] = row
-    for path in sorted(recipe_root.glob("*.json")):
+    # The index row is the published, signed Recipe; the authored file under
+    # recipes/ is only the build's input, so only its name binds to the row.
+    for row in rows:
+        recipe_document = row["document"]
+        source_path = row.get("source_path")
+        path = library_root / str(source_path)
         try:
-            recipe_document = json.loads(path.read_bytes())
             recipe = read_recipe(recipe_document)
-        except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as error:
+        except ValueError as error:
             raise LibraryValidationError(
                 f"{path}: RecipeDefinition is invalid"
             ) from error
-        key = (recipe.identity.publisher, recipe.identity.slug)
-        if path.name != f"{recipe.identity.slug}.json" or key in recipe_keys:
-            raise LibraryValidationError(
-                f"{path}: Recipe identity or filename is duplicated/invalid"
-            )
-        recipe_keys.add(key)
+        if source_path != f"recipes/{recipe.identity.slug}.json":
+            raise LibraryValidationError(f"{path}: Recipe source path is invalid")
         try:
             validate_recipe_models(recipe, by_digest)
             # The package, rather than a sibling checkout, is the source of
@@ -745,9 +744,8 @@ def _validate_v2(library_root: Path, platform_root: Path) -> dict[str, Any]:
         if launcher is not None:
             raise LibraryValidationError(f"{path}: {launcher}")
         _validate_recipe_runtime(recipe, path, platform_root)
-        row = indexed.get(key)
         digest = document_sha256(recipe_document)
-        if row is None or row.get("content_sha256") != digest:
+        if row.get("content_sha256") != digest:
             raise LibraryValidationError(
                 f"{path}: catalog index digest does not match RecipeDefinition"
             )
@@ -797,7 +795,10 @@ def _validate_v2(library_root: Path, platform_root: Path) -> dict[str, Any]:
             )
         _validate_v2_package(package_bytes, recipe_document, models, package_path)
         digests.append(digest)
-    if set(indexed) != recipe_keys:
+    # Sorted lists, not sets: two rows naming one authored file also differ.
+    if sorted(f"recipes/{path.name}" for path in recipe_root.glob("*.json")) != sorted(
+        str(row.get("source_path")) for row in indexed.values()
+    ):
         raise LibraryValidationError(
             "catalog index and recipe directory identities differ"
         )
