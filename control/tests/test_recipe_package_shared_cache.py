@@ -137,3 +137,19 @@ def test_a_killed_writers_old_private_files_are_removed_at_start(
 
     assert [path for path in old if path.exists()] == []
     assert all(path.exists() for path in live)
+
+
+def test_publishing_onto_a_winners_directory_accepts_it_and_cleans_up(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "digest" / "closure"
+    target.mkdir(parents=True)
+    (target / ".complete").write_text("digest")
+    staged = tmp_path / "digest" / ".staged"
+    staged.mkdir()
+    (staged / ".complete").write_text("digest")
+
+    recipe_packages._publish_directory(staged, target)
+
+    assert (target / ".complete").read_text() == "digest"
+    assert not staged.exists()
