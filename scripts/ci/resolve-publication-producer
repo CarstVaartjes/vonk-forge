@@ -177,6 +177,7 @@ PRODUCERS = {
             "nas_setup/pyproject.toml",
             "nas_setup/src/**",
             "pyproject.toml",
+            "qualification/pyproject.toml",
             "uv.lock",
             "schemas/install-release-manifest.schema.json",
             "scripts/images/accept-development-image-archive",

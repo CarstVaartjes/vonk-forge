@@ -79,6 +79,7 @@ deploy/compose/tailscale/*
 !nas_setup/hatch_build.py
 !nas_setup/src/
 !nas_setup/src/**
+!qualification/pyproject.toml
 !agent_protocol/pyproject.toml
 !agent_protocol/src/**
 !control/openapi-python-client.yaml

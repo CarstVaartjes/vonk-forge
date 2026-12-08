@@ -92,6 +92,9 @@ COPY agent_protocol/pyproject.toml ./agent_protocol/
 # complete local editable project in this build stage; it never reaches runtime.
 COPY nas_setup/pyproject.toml nas_setup/hatch_build.py ./nas_setup/
 COPY nas_setup/src/ ./nas_setup/src/
+# The internal qualification member is a dev-group test dependency: uv and the
+# environment fingerprint need its pyproject; its sources never enter an image.
+COPY qualification/pyproject.toml ./qualification/
 # Install the locked generator dependencies before any application source. The
 # locked public-contracts wheel is a uv path source, so it must be present.
 COPY inventory/wheels/vonk_forge_public_contracts-5.11.0-py3-none-any.whl ./inventory/wheels/

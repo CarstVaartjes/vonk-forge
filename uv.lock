@@ -8,6 +8,7 @@ members = [
     "vonk-cluster-profiles",
     "vonk-control",
     "vonk-nas-setup",
+    "vonk-qualification",
 ]
 
 [[package]]
@@ -1369,11 +1370,9 @@ name = "vonk-cluster-profiles"
 version = "1.0.2"
 source = { editable = "." }
 dependencies = [
-    { name = "argon2-cffi" },
     { name = "attrs" },
     { name = "httpx2", extra = ["socks"] },
     { name = "jsonschema" },
-    { name = "pillow" },
     { name = "securesystemslib", extra = ["crypto"] },
     { name = "tuf" },
 ]
@@ -1389,11 +1388,9 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "argon2-cffi", specifier = ">=25.1.0" },
     { name = "attrs", specifier = ">=26.1.0" },
     { name = "httpx2", extras = ["socks"], specifier = ">=2.13.1" },
     { name = "jsonschema", specifier = ">=4.23" },
-    { name = "pillow", specifier = ">=13.0.0" },
     { name = "securesystemslib", extras = ["crypto"], specifier = ">=1.5.1" },
     { name = "tuf", specifier = ">=7.0.1" },
 ]
@@ -1441,6 +1438,7 @@ dev = [
     { name = "ruff" },
     { name = "vonk-cluster-profiles" },
     { name = "vonk-nas-setup" },
+    { name = "vonk-qualification" },
 ]
 
 [package.metadata]
@@ -1474,6 +1472,7 @@ dev = [
     { name = "ruff", specifier = ">=0.16.9" },
     { name = "vonk-cluster-profiles", editable = "." },
     { name = "vonk-nas-setup", editable = "nas_setup" },
+    { name = "vonk-qualification", editable = "qualification" },
 ]
 
 [[package]]
@@ -1509,4 +1508,21 @@ requires-dist = [
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pyyaml", specifier = ">=6.0.3" },
+]
+
+[[package]]
+name = "vonk-qualification"
+version = "0.0.0"
+source = { editable = "qualification" }
+dependencies = [
+    { name = "jsonschema" },
+    { name = "pillow" },
+    { name = "vonk-cluster-profiles" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "jsonschema", specifier = ">=4.23" },
+    { name = "pillow", specifier = ">=13.0.0" },
+    { name = "vonk-cluster-profiles", editable = "." },
 ]

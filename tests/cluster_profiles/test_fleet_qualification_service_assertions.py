@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from cluster_profiles.fleet_qualification import _assert_service_response
-from cluster_profiles.fleet_qualification_observation import (
+from vonk_qualification.fleet_qualification import _assert_service_response
+from vonk_qualification.fleet_qualification_observation import (
     QualificationObservationUnknown,
     QualificationQualityFailure,
 )

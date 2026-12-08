@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling==1.32.4"]
+build-backend = "hatchling.build"
+
+# Internal fleet qualification tooling: never published and never part of the
+# end-user vonkctl wheel. Internal runners use it from a checkout
+# (docs/runbooks/vonkctl.md, "Batched recipe qualification").
+[project]
+name = "vonk-qualification"
+version = "0.0.0"
+description = "Internal Vonk Forge fleet qualification campaign, fixtures and GLB validation"
+requires-python = ">=3.15"
+dependencies = [
+  "jsonschema>=4.23",
+  # GLB validation verifies embedded JPEG/WebP textures with Pillow.
+  "pillow>=13.0.0",
+  "vonk-cluster-profiles",
+]
+
+[project.scripts]
+vonk-fleet-qualify-campaign = "vonk_qualification.fleet_qualification_campaign_cli.cli:main"
+
+[tool.uv.sources]
+vonk-cluster-profiles = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vonk_qualification"]
+
+[tool.uv]
+required-version = ">=0.13.7"

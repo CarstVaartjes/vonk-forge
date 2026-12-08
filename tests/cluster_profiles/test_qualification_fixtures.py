@@ -12,34 +12,35 @@ from pathlib import Path
 
 import pytest
 
-from cluster_profiles import fleet_qualification, serving_execution
+from cluster_profiles import serving_execution
 from cluster_profiles.control_client.errors import ControlTransportError
 from cluster_profiles.control_client.schema import validate_control_document
-from cluster_profiles.fleet_qualification import ArtifactJobSmokeAdapter
 from cluster_profiles.generated_control.models.artifact_job_response import (
     ArtifactJobResponse,
 )
-from cluster_profiles.qualification_fixtures import media, outputs
-from cluster_profiles.qualification_fixtures.assertions import _parse_assertion
-from cluster_profiles.qualification_fixtures.contracts import (
+from control.tests.consumer_outcomes import not_adopted
+from tests.cluster_profiles.test_glb_validation import Glb
+from vonk_qualification import fleet_qualification
+from vonk_qualification.fleet_qualification import ArtifactJobSmokeAdapter
+from vonk_qualification.qualification_fixtures import media, outputs
+from vonk_qualification.qualification_fixtures.assertions import _parse_assertion
+from vonk_qualification.qualification_fixtures.contracts import (
     Fixture,
     FixtureError,
     RecipeFixture,
 )
-from cluster_profiles.qualification_fixtures.media import (
+from vonk_qualification.qualification_fixtures.media import (
     _safe_zip_entries,
     _validate_magic,
 )
-from cluster_profiles.qualification_fixtures.outputs import validate_outputs
-from cluster_profiles.qualification_fixtures.recipe_cases import _parse_recipe_fixture
-from cluster_profiles.qualification_fixtures.registry import FixtureRegistry
-from cluster_profiles.qualification_fixtures.semantic import (
+from vonk_qualification.qualification_fixtures.outputs import validate_outputs
+from vonk_qualification.qualification_fixtures.recipe_cases import _parse_recipe_fixture
+from vonk_qualification.qualification_fixtures.registry import FixtureRegistry
+from vonk_qualification.qualification_fixtures.semantic import (
     _validate_document_archive,
     _validate_realtime_transcript,
     _validate_synchronized_media_receipt,
 )
-from control.tests.consumer_outcomes import not_adopted
-from tests.cluster_profiles.test_glb_validation import Glb
 
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAYElEQVR4nO3PwQkAIBDAMAX3H/lwCB9BaCZo96y/HR3wqgGtAa0BrQGtAa0BrQGtAa0BrQGtAa0BrQGtAa0BrQGtAa0BrQGtAa0BrQGtAa0BrQGtAa0BrQGtAa0BrQHtAgK6AfwYG1VIAAAAAElFTkSuQmCC"

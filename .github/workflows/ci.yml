@@ -1371,12 +1371,17 @@ jobs:
           UV_CACHE_DIR="$RUNNER_TEMP/signed-update-cache" \
           UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/signed-update-dependencies" \
             scripts/ci/retry-dependency-fetch uv sync --project . --frozen --no-dev --no-install-project
-          uv export --project . --frozen --no-dev --no-emit-project \
-            --output-file "$RUNNER_TEMP/signed-update-requirements.txt"
-          UV_CACHE_DIR="$RUNNER_TEMP/signed-update-cache" \
-            scripts/ci/retry-dependency-fetch uv pip install \
-              --python "$RUNNER_TEMP/signed-update-dependencies/bin/python" \
-              --reinstall --require-hashes -r "$RUNNER_TEMP/signed-update-requirements.txt"
+          # The frozen prior stable CLI installs offline with the dependencies its
+          # own lock declares (some of which this vonkctl no longer has), so both
+          # locks fill the one cache.
+          for project in . "$VONK_PRIOR_STABLE_CLI_ROOT"; do
+            uv export --project "$project" --frozen --no-dev --no-emit-project \
+              --output-file "$RUNNER_TEMP/signed-update-requirements.txt"
+            UV_CACHE_DIR="$RUNNER_TEMP/signed-update-cache" \
+              scripts/ci/retry-dependency-fetch uv pip install \
+                --python "$RUNNER_TEMP/signed-update-dependencies/bin/python" \
+                --reinstall --require-hashes -r "$RUNNER_TEMP/signed-update-requirements.txt"
+          done
           test -d "$RUNNER_TEMP/signed-update-cache"
       - name: Prove the signed updater, manifest refusal, signed bootstrap and installed NDJSON command
         shell: bash

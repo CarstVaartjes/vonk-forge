@@ -8,18 +8,15 @@ version = "1.0.2"
 description = "Vonk Forge cluster workload-profile contracts"
 requires-python = ">=3.15"
 dependencies = [
-  "argon2-cffi>=25.1.0",
   "attrs>=26.1.0",
   "httpx2[socks]>=2.13.1",
   "jsonschema>=4.23",
-  "pillow>=13.0.0",
   "securesystemslib[crypto]>=1.5.1",
   "tuf>=7.0.1",
 ]
 
 [project.scripts]
 vonkctl = "cluster_profiles.cli:main"
-vonk-fleet-qualify-campaign = "cluster_profiles.fleet_qualification_campaign_cli.cli:main"
 
 [dependency-groups]
 dev = [
@@ -31,7 +28,7 @@ dev = [
 ]
 
 [tool.uv.workspace]
-members = ["agent_protocol", "control", "nas_setup"]
+members = ["agent_protocol", "control", "nas_setup", "qualification"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cluster_profiles"]
@@ -44,9 +41,6 @@ path = "tools/hatch_build.py"
 [tool.hatch.build.targets.wheel.force-include]
 "schemas/install-release-manifest.schema.json" = "cluster_profiles/schemas/install-release-manifest.schema.json"
 "install/installer-release-public.pem" = "cluster_profiles/installer-release-public.pem"
-"src/cluster_profiles/schemas/qualification-manifest-v2.schema.json" = "cluster_profiles/schemas/qualification-manifest-v2.schema.json"
-"src/cluster_profiles/schemas/qualification-authority-v5.schema.json" = "cluster_profiles/schemas/qualification-authority-v5.schema.json"
-"src/cluster_profiles/schemas/qualification-campaign-manifest-v2.schema.json" = "cluster_profiles/schemas/qualification-campaign-manifest-v2.schema.json"
 "src/cluster_profiles/schemas/cli-update-contract.schema.json" = "cluster_profiles/schemas/cli-update-contract.schema.json"
 "src/cluster_profiles/schemas/cli-release-projection.schema.json" = "cluster_profiles/schemas/cli-release-projection.schema.json"
 
@@ -142,7 +136,7 @@ ignore = [
 # Absolute imports only inside the installable packages, where the absolute name
 # is unambiguous (control/tests is `tests.*` under pytest but `control.tests.*`
 # as a module).
-"!{src,control/src,agent_protocol/src,nas_setup/src}/**" = ["TID252"]
+"!{src,control/src,agent_protocol/src,nas_setup/src,qualification/src}/**" = ["TID252"]
 # The one place that may hold threads on a raw barrier.
 "control/tests/insert_collision_support.py" = ["TID251"]
 # Pytest fixtures imported from the publication support module (a shared
@@ -152,7 +146,7 @@ ignore = [
 
 [tool.ruff.lint.isort]
 # Classification must not depend on the generated client being present.
-known-first-party = ["cluster_profiles", "vonk_control", "vonk_agent_protocol", "vonk_nas_setup"]
+known-first-party = ["cluster_profiles", "vonk_control", "vonk_agent_protocol", "vonk_nas_setup", "vonk_qualification"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
@@ -174,7 +168,7 @@ pythonPlatform = "Linux"
 typeCheckingMode = "standard"
 # Mirror the import roots the test suites add to sys.path, so static analysis
 # resolves the same modules the runtime does.
-extraPaths = ["src", "scripts/ci", "scripts/dev", "scripts/fleet", "scripts/release", "agent_protocol/src", "control/src", "tests/scripts", "nas_setup/src"]
+extraPaths = ["src", "scripts/ci", "scripts/dev", "scripts/fleet", "scripts/release", "agent_protocol/src", "control/src", "tests/scripts", "nas_setup/src", "qualification/src"]
 # The extensionless scripts are not globbed (pyright reads *.py only);
 # scripts/dev/check-python-types passes them, from Ruff's file selection.
 include = [
@@ -182,6 +176,7 @@ include = [
     "src",
     "nas_setup/src",
     "nas_setup/hatch_build.py",
+    "qualification/src",
     "agent_protocol/src",
     "agent_protocol/tests",
     "tests",
