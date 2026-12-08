@@ -5,7 +5,6 @@
 and route candidate each kept a 63-character copy: the profile saved, then the
 load could not be planned and its endpoint never published. These nets find
 every alias slot by what it carries, not by a literal, and check how it behaves.
-Code that checks an alias by hand is the ``alias-rules`` added-line guard.
 """
 
 from __future__ import annotations

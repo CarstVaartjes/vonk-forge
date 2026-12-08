@@ -28,7 +28,7 @@ Every change lands through an integration PR: a same-repository
 
 | Run | What runs |
 | --- | --- |
-| Member PR | The quick tier only, a few minutes on standard runners: `Ruff` (lint, format, Python types, the added-line guards), the web typecheck and Biome (`member-web`), and `cargo fmt` plus clippy (`rust-quality`) only when the change touches Rust or an input of the Rust build (`rust_changed` in `scripts/ci/select-ci-areas`, which reads the input list from the wire crate's `build.rs`). A member push costs about 5-6 standard runner-minutes (Ruff, web, and Rust when it changed), which compete with batch CI for the concurrency limit. No full suite, proof or acceptance. The gate reports `CI gate (member PR)`, never the required `CI gate`, so a member PR cannot merge; it leaves no receipt for Release. The quick tier is a fast signal, not proof: check member work locally (`scripts/test changed`); its integration PR proves it. |
+| Member PR | The quick tier only, a few minutes on standard runners: `Ruff` (lint, format, Python types), the web typecheck and Biome (`member-web`), and `cargo fmt` plus clippy (`rust-quality`) only when the change touches Rust or an input of the Rust build (`rust_changed` in `scripts/ci/select-ci-areas`, which reads the input list from the wire crate's `build.rs`). A member push costs about 5-6 standard runner-minutes (Ruff, web, and Rust when it changed), which compete with batch CI for the concurrency limit. No full suite, proof or acceptance. The gate reports `CI gate (member PR)`, never the required `CI gate`, so a member PR cannot merge; it leaves no receipt for Release. The quick tier is a fast signal, not proof: check member work locally (`scripts/test changed`); its integration PR proves it. |
 | Dependabot PR | Nothing, not even the selector or the gate: every job that could start on its own skips a PR authored by `dependabot[bot]`, so it uses no runner. Its skipped gate keeps the raw name expression, never the required `CI gate`. Fold it into an integration PR, which runs CI once (`tests/test_dependabot_updates.py`). |
 | Integration PR | The complete sharded Controller and repository suites, web tests, Rust tests/lint/platform, wire contracts, every selected integration, candidate acceptance with the upgrade carry, and every selected proof (agent repair recovery, client compatibility report, installed CLI, model-cache cancellation, OCI link fallback, privileged helper, profile-effect consumer). |
 | Main / Release | `ci.yml` in full, unless Release reuses the integration PR's run for the identical tree, then release acceptance. On a signed `v*` tag `ci.yml` also calls `stable-release.yml` after `ci-gate`; that file holds the stable-channel publication jobs, and the stable package signature identity names it. `scripts/release/stable-preflight` is the read-only check of that path's settings before tagging. |
@@ -132,7 +132,7 @@ commands and a writable task-specific cache. Keep `tests` and `control/tests`
 in separate invocations.
 
 **The local check before pushing is `scripts/test changed [--base REF]`** (base
-defaults to `origin/main`). It runs the fast guards (`scripts/test guards`), then
+defaults to `origin/main`). It runs the structural guards (`scripts/test guards`), then
 only the test files your diff edits and those that import a touched module,
 statically (an `ast` import graph over `tests/`, `control/tests/`,
 `agent_protocol/tests/` and `deploy/compose/tests/`, followed through test support modules and conftests; a
@@ -282,11 +282,6 @@ where selected. Record the exercised runner platform with each acceptance
 result. Source tests and package checks remain separate from deployment and
 physical Spark qualification.
 
-The repository scanners (vocabulary, blocker, lifecycle, coordination, content
-identity) parse each Python file once per session through
-`control/tests/parsed_sources.py`; a new scanner reads the tree through it and
-treats the trees as read-only.
-
 No test builds a container image. Checks that need the real Controller or
 worker image carry `@pytest.mark.built_image` and take the image from
 `VONK_TEST_CONTROLLER_IMAGE` or `VONK_TEST_WORKER_IMAGE`: each is a quick
@@ -337,9 +332,8 @@ On the `vonk-ci` OrbStack VM the port forwarder (`machines.forward_ports`, sourc
 test. `127.0.0.2` reaches the same loopback interface and is not probed, so every
 Rust TCP test fixture binds there (`FIXTURE_BIND` / `FIXTURE_HOST` /
 `FIXTURE_IP` in vonk-agent `client/test_support.rs`; a constant in
-`vonk-build-egress/src/tests.rs`). The `loopback-bind` added-line guard rejects a
-new `127.0.0.1` bind in Rust test code; Unix sockets bind a path and are not
-affected. GitHub runners have no probe.
+`vonk-build-egress/src/tests.rs`). Never bind `127.0.0.1` in Rust test code;
+Unix sockets bind a path and are not affected. GitHub runners have no probe.
 
 ### Local Linux and container testing
 
@@ -582,7 +576,7 @@ makes every extensionless file under `scripts/` (all group directories) and `bin
 `extend-exclude` names it as a shell script, so a new script is either linted or
 fails Ruff loudly. Imports sit at module level (PLC0415, E402): a cycle is broken
 by moving shared definitions into a lower module, never by a function-local or
-`TYPE_CHECKING` import, and `tests/test_package_import_direction.py` keeps the
+`TYPE_CHECKING` import, and `tests/guards/test_package_import_direction.py` keeps the
 runtime import graph of the four installable packages acyclic. Inside those
 packages imports are absolute (TID252); tests, scripts and tools keep relative
 ones, whose absolute name depends on how pytest roots them.
@@ -598,49 +592,23 @@ Both run pyright through `pyright_environment()` in `scripts/dev/check_environme
 the version is the one `uv.lock` installs (`importlib.metadata`), with the nodejs
 wheel and no global Node, so hook and CI cannot use different pyright builds.
 
-New syntax is checked by `scripts/dev/check-added-lines [PATCH_FILE|-]`, which consumes
-an externally supplied unified diff. CI creates that patch against its explicit
-PR/merge-group base over the pathspec in `ci.yml`'s `lint` job (a workflow test keeps the hook's list equal to it). Only added lines can fail. The adapter, scanners and fixture
-tests never read Git.
-The same step pipes the diff of `Cargo.toml` and the two `AGENT_PROTOCOL_VERSION`
-definitions into `scripts/dev/check-agent-protocol-bump`, which fails a protocol
-change without a minor or major workspace bump in the same patch.
-The pre-commit hook (`scripts/dev/check-staged-code`) runs the same guards on the
-staged diff with the same path set as CI, preparing the control environment
-through the same preparer as the Python checks. A violation fails the commit.
-If a staged file also has unstaged edits the hook names it and skips the guards
-for that commit (CI still gates).
-There are no debt counts, category ledgers, baseline updates, or PR count reports.
+The `lint` job also pipes the diff of `Cargo.toml` and the two
+`AGENT_PROTOCOL_VERSION` definitions into `scripts/dev/check-agent-protocol-bump`,
+which fails a protocol change without a minor or major workspace bump in the
+same patch.
 
-In Rust and TypeScript a contract literal is new only when the change spells
-that word more often in a file than its removed lines did, so a formatter reflow
-or an edit of an old line passes while an extra spelling fails every added line
-that carries it. Python keeps reporting every added line the scanner flags: its
-scanner also reports reason codes that are not words and skips comments and
-docstrings the removed text would count.
-
-The guards reject new handwritten contract literals, untyped mapping annotations,
-provenance comparisons, security refusals outside ingress owners, unbounded waits,
-read refusals, a captured Docker listing or ranged inspection in the helper (read it line by line),
-anti-principle
-test assertions, vonkctl tests that assert wording in printed output (`printed-output`), short wall-clock limits on test work, and the existing
-coordination syntax violations. The `job-limits` guard refuses an added `MAX_INPUT_*`, `MAX_OUTPUT_*` or `MAX_TIMEOUT_SECONDS` assignment outside `agent_protocol/src/vonk_agent_protocol/job_limits.py`, the one owner of artifact-job limits. The `prebuilt-key` guard refuses an added `executable_build_key(` call or `build_key` read (attribute, subscript or `.get`) in `control/src/`, `src/` or `scripts/` outside `control/src/vonk_control/catalog/` ingest: the Controller trusts the signed pin's digest. The `role-memory` guard refuses an added `resources.memory` read (attribute or `["resources"]["memory"]` subscript) in `control/src/` outside `resource_planning/role_memory.py` and the Library projection's declared-default display: a launch's option choices may replace a role's memory block, so placements read it through `launch_role_memory`. The retry guard also rejects attempt/repetition
-comparisons that end standing intent or remove its next action; explicit
-cancellation and request-local retries remain valid. A broad handler that parks
-or defers work must consult `disposition()` or `is_definite()` first
-(`retry-dispositions`). Retention never decides "is this the head" by content
-digest (`head-digests`), and no reader matches a cached model set by its
-first-requester Model digest, nor reads a Spark's installations by Model digest
-(`set-first-requester`). A whole-tree policy-user
-check requires ongoing-intent scheduling for durable recovery owners. Small fixtures
-prove that added violations fail, untouched old occurrences do not, and bounded
-waits and security ingress remain valid. Detection is a syntax check; behavior,
-process and PostgreSQL tests establish recovery and fresh admission.
-
-The model registry, Rust serde and TypeScript shape registries,
-and generated wire/client/vocabulary checks retain their existing contracts.
-Controller startup and sparse-serialization exceptions remain semantic registries.
-Lifecycle writer ownership remains checked without a baseline.
+Artifact-job limits (`MAX_INPUT_*`, `MAX_OUTPUT_*`, `MAX_TIMEOUT_SECONDS`) are
+assigned only in `agent_protocol/src/vonk_agent_protocol/job_limits.py`. The
+Controller never calls `executable_build_key(` or reads `build_key` outside
+`control/src/vonk_control/catalog/` ingest: it trusts the signed pin's digest. A
+role's `resources.memory` is read only through `resource_planning/role_memory.py`
+(and the Library projection's declared-default display): a launch's option
+choices may replace a role's memory block, so placements read it through
+`launch_role_memory`. An attempt or repetition count never ends standing intent
+or removes its next action; explicit cancellation and request-local retries
+remain valid. Behaviour, process and PostgreSQL tests establish recovery and
+fresh admission. The rules and the five structural guards are in
+[principle guards](principle-guards.md).
 
 The lifecycle also has a hardware canary that nothing in CI runs:
 `scripts/fleet/lifecycle-canary` drives one load, one cancel during start and one
@@ -688,7 +656,7 @@ success for missing environment inputs.
 
 Remove only what you created, and only through a path from `mktemp -d`: assign
 it once, check it is non-empty (`"${dir:?}"`), and never build a path under
-`$HOME` from a variable that may be empty. `tests/test_shell_destructive_guard.py`
+`$HOME` from a variable that may be empty. `tests/guards/test_shell_destructive_guard.py`
 rejects an unguarded `rm -rf` in repository scripts and runs `shellcheck` with
 SC2115 and SC2086 as errors; CI installs `shellcheck` for it.
 
@@ -698,8 +666,7 @@ Run `scripts/release/verify-supply-chain --json` to validate authored lockfiles,
 third-party contract wheel digest, and image pins. CI builds the protocol
 wheel, generates SPDX documents and a digest manifest, and uploads them as
 verified release evidence. These generated files are not committed or staged
-by the pre-commit hook, which runs lint, format, types and the added-line
-guards. See the
+by the pre-commit hook, which runs lint, format and types. See the
 [development workflow](runbooks/development-workflow.md#generated-artifacts-and-release-evidence).
 
 ### Image vulnerability scanning
@@ -761,10 +728,7 @@ otherwise have to reason about by hand:
   in `cluster_profiles/cli_render` returning an enum, dataclass or typed value,
   tested on data; the renderer only prints it. Wording is not tested. A secret or terminal control in any output is a leak, not wording, and
   a line shown twice is a duplication fault: absence, count and emptiness
-  checks on captured stdout/stderr stay valid, new ones included. The
-  `printed-output` added-line guard refuses only a new positive wording
-  assertion on captured output (a string literal `in` `.out`, `.err` or
-  `.getvalue()`) anywhere else in `tests/cluster_profiles`.
+  checks on captured stdout/stderr stay valid, new ones included.
 - **Keep the fast tier fast and hermetic.** A host-dependent test belongs in the
   lane tier, which the collection-time marker applies automatically, rather than
   being skipped or made conditional. The fast tier should stay under a couple of
@@ -815,44 +779,16 @@ upgrade baseline. PR acceptance cannot substitute for production acceptance.
 
 ### Repository guards run for every change
 
-`Repository guards` runs the fast cross-area checks on every CI invocation,
-including documentation-only and control-only PRs, merge queues, and releases
-that need fresh CI. `CI gate` requires its success independently
-of `scripts/ci/select-ci-areas`. The sharded repository suite runs on every full run and excludes the same files/nodes
-to avoid running guards twice.
-
-A guard in `tests/test_workflow_assertions.py` requires every `uses: owner/action@<sha>` under
-`.github/` (workflows and composite actions, `.yml` and `.yaml`) to name the same SHA for the same action;
-Dependabot covers `/.github/actions/*` so a bump moves all sites together.
-
-`tests/repository_guards.py` owns the guard selection and the reviewed scope of
-all other test files under `tests/`. The inventory test rejects new or stale
-unclassified files, including scans delegated to helpers. A new whole-tree guard
-belongs in `GUARDS`; a narrower test needs its owning boundary in `SCOPED`.
-Mixed integration files select their cross-area guard nodes individually. The
-local command `scripts/test guards` runs them in parallel (`-n auto`; they share no state). The runner
-`python3 scripts/ci/repository-guards` prints that selection; `--exclusions`
-prints its complement's pytest options. No test reads Git history for this decision.
-
-`tests/test_guard_paths_exist.py` fails when a plain repository path string literal names
-nothing. It reads the `added_line_guards/` package, `principle_guards.py`, `repository_guards.py`,
-`scripts/ci/select-ci-areas`, the boundary and reader tables (`document_read_boundaries.py`,
-`untyped_mapping_boundaries.py`, `whole_collection_readers.py`,
-`deterministic_retries.py`, `lifecycle_writer_boundaries.py`) and `tools/*.json`. A prefix
-passes when it matches at least one path. There is no allowlist. It cannot see a scope
-that is composed (`Path / "a" / "b"`, an f-string, a regex), so write a scope as a plain
-full-path literal; move or delete the literal with the code it guards.
-
-`tests/test_package_no_reexports.py` fails when an `__init__.py` under `control/src/vonk_control`,
-`src/cluster_profiles` (not the generated `generated_control`) or
-`agent_protocol/src/vonk_agent_protocol` binds imported names (`from .x import Y`,
-`from vonk_control.x import Y`) or declares `__all__`. Import from the module that defines the
-name. The only `__init__` files that import anything import modules, not names: `models/`
-registers every mapped table on `Base.metadata`, and `vonk_agent_protocol` imports `contracts`
-first because the contracts, recipe operations and host helper modules import each other.
-The same test fails a `from module import name` in those packages when `module` only imports
-`name` (a facade) instead of defining it, so every name has one defining module and one import
-path; importing a submodule by name is allowed.
+`Repository guards` (`scripts/test guards`) runs the structural guards in
+`tests/guards/` on every full CI run; `CI gate` requires its success
+independently of `scripts/ci/select-ci-areas`. The sharded repository suite
+runs `tests/` minus `tests/guards/`, so no guard runs twice. A test file needs
+no registration: pytest discovers it. Add a guard to `tests/guards/` only for a
+whole-tree structural invariant no Ruff, Pyright or Clippy rule and no
+behaviour test covers. `tests/guards/test_actions_pinned.py` requires every
+external `uses: owner/action@<sha>` under `.github/` to be a full commit SHA and
+the same SHA for the same action; Dependabot covers `/.github/actions/*` so a
+bump moves all sites together.
 
 A test module that grows past about 1,500 lines is split by topic into `test_<area>_<topic>.py`
 files next to it, never by line count. The helpers, constants and fixtures the files share live

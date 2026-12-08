@@ -140,7 +140,7 @@ _ARTIFACT_JOB_ACTIONS = frozenset(
 
 def document_kind(
     args: argparse.Namespace,
-    document: Mapping,  # pyright: ignore[reportMissingTypeArgument]  # JSON document: the untyped-mapping guard refuses dict[str, object]
+    document: Mapping,  # pyright: ignore[reportMissingTypeArgument]  # JSON document of any shape
     *,
     error: bool,
 ) -> DocumentKind | None:
@@ -195,7 +195,7 @@ def document_kind(
     return None
 
 
-def stamp(document: Mapping, kind: DocumentKind | None) -> Mapping:  # pyright: ignore[reportMissingTypeArgument]  # JSON document: the untyped-mapping guard refuses dict[str, object]
+def stamp(document: Mapping, kind: DocumentKind | None) -> Mapping:  # pyright: ignore[reportMissingTypeArgument]  # JSON document of any shape
     """The document with its ``schema_version`` (unchanged when it has no kind)."""
 
     if kind is None or kind in SELF_VERSIONED:
@@ -210,10 +210,10 @@ _NO_RESULT_KINDS = frozenset(
 
 def stamp_document(
     args: argparse.Namespace,
-    document: Mapping,  # pyright: ignore[reportMissingTypeArgument]  # JSON document: the untyped-mapping guard refuses dict[str, object]
+    document: Mapping,  # pyright: ignore[reportMissingTypeArgument]  # JSON document of any shape
     *,
     error: bool,
-) -> Mapping:  # pyright: ignore[reportMissingTypeArgument]  # JSON document: the untyped-mapping guard refuses dict[str, object]
+) -> Mapping:  # pyright: ignore[reportMissingTypeArgument]  # JSON document of any shape
     """The document as printed: stamped, with a followed result stamped inside it.
 
     A followed command that stops early prints the last confirmed document of

@@ -615,7 +615,8 @@ def test_recovery_refuses_missing_or_invalid_original_start_authority(
         # it stays stoppable for whoever needs that Spark next.
         assert run.state == "lost"
         assert run.route_state == "withdrawn"
-        assert run.route_error is not None and "start authority" in run.route_error
+        assert run.route_error is not None
+        assert "start authority" in run.route_error
         assert not tuple(session.scalars(select(Job).where(Job.kind == "recipe.stop")))
 
 

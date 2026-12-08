@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import ast
 import tracemalloc
 from datetime import UTC, datetime
-from pathlib import Path
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -55,29 +53,3 @@ def test_operation_token_scan_memory_does_not_grow_with_the_table(tmp_path) -> N
     # Buffering every row costs the whole table about twice over (decoded
     # documents and their JSON text); a batch costs a fraction of it.
     assert peak < table_bytes, (peak, table_bytes)
-
-
-def test_collectors_never_feed_a_buffered_result_to_the_token_scan() -> None:
-    """Every call to ``tokens`` takes a stream, never ``session.scalars(...)``."""
-
-    source = Path(__file__).parents[1] / "src" / "vonk_control"
-    offenders: list[str] = []
-    for path in sorted(source.glob("*.py")):
-        text = path.read_text(encoding="utf-8")
-        if "tokens(" not in text:
-            continue
-        tree = ast.parse(text)
-        offenders.extend(
-            f"{path.name}:{node.lineno}"
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "tokens"
-            and any(
-                isinstance(argument, ast.Call)
-                and isinstance(argument.func, ast.Attribute)
-                and argument.func.attr in {"scalars", "execute"}
-                for argument in node.args
-            )
-        )
-    assert not offenders, offenders

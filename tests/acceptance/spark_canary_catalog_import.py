@@ -86,8 +86,7 @@ class FixtureReader:
     This program runs inside whichever Controller the lane installed: the
     previous release and then the candidate. It never builds Controller types
     itself; the snapshot is exactly what that Controller's release reader makes
-    of the same signed index, so it has that Controller's shape by construction
-    (tests/test_baseline_program_surface.py keeps it that way).
+    of the same signed index, so it has that Controller's shape by construction.
     """
 
     def __init__(self, index: dict[str, Any], archives: dict[str, Path]) -> None:

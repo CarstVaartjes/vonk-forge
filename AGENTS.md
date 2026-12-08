@@ -140,7 +140,7 @@ memory floors and account for unified memory as one physical pool.
 The recipe's `reserve_bytes` is informational; never add it to `peak_bytes`
 or create an additional reservation from it. A launch's role memory is the
 recipe merged with its option choices, read only through
-`resource_planning.role_memory` (the `role-memory` added-line guard); measured
+`resource_planning.role_memory`; measured
 and observed peaks apply only to roles on the default launch's envelope.
 
 Derive bounds from bytes, time, disk, memory, or another protected resource.
@@ -176,10 +176,8 @@ before changing persistence. The full rules are in
   contract per item in a typed column of `node_inventory_snapshots` or
   `node_telemetry_samples`; contact observations use `agent_node_contacts`,
   written only through `agent_contacts.py`. Do not add per-feature fact tables,
-  ad hoc JSON, duplicate fact owners or authoritative in-memory copies. The
-  `rank-installed`, `live-reservation`, `newest-snapshot`, `head-digests`,
-  `set-first-requester` and `model-sets` added-line guards enforce the shared
-  readers named in the full rules.
+  ad hoc JSON, duplicate fact owners or authoritative in-memory copies. Read
+  through the shared readers named in the full rules.
 - Contact, claim and result recording never lock `agent_nodes`; admission locks
   that row FOR NO KEY UPDATE. Intent numbering goes through `workload_intent.py`
   only. A one-shot JobRun belongs to its run and is cancelled only by that run's
@@ -227,23 +225,22 @@ budgets and never span transfer, build, subprocess, external HTTP or retry
 sleep. An expired lease does not prove the old executor stopped: fence old
 results and reconcile exact effects first. Scope failures to their owner. Verify
 with concurrent PostgreSQL/process tests, not mocked locks or SQLite. A handler
-that parks work on a broad exception classifies it with `disposition()` first
-(the `retry-dispositions` guard). Full text:
+that parks work on a broad exception classifies it with `disposition()` first.
+Full text:
 [Deadlock prevention](docs/agent-rules.md#deadlock-prevention-is-an-architectural-requirement).
 
 ## Verification and completion
 
 The [testing policy](docs/testing-and-ci.md) owns verification commands,
 worktree-local environments, OrbStack setup, lane selection, pinned checks and
-the added-line principle guards; use them from the active task worktree. Full
+the structural guards in `tests/guards/`; use them from the active task worktree. Full
 text of this section:
 [Verification and completion](docs/agent-rules.md#verification-and-completion).
 
-- The pre-commit hook (`scripts/dev/check-staged-code`) runs the CI added-line
-  guards on the staged diff. A plain path literal in a guard module,
-  `scripts/ci/select-ci-areas` or a `tools/*.json` allowlist must name a path or a
-  path prefix (`tests/test_guard_paths_exist.py`); write guard scopes as plain
-  full-path literals and move or delete the literal with the code.
+- The pre-commit hook (`scripts/dev/check-staged-code`) runs Ruff, format and
+  types on the staged files, plus Biome and the Rust checks when those change.
+  New test files need no registration; pytest discovers them. Prefer a lint rule
+  or a behaviour test over a new source-scanning guard.
 - One uv workspace owns every Python package, with the single root `uv.lock`
   and one environment. Never exact-sync a subset (`uv sync --package X`); use
   `uv sync --inexact --package X`, `uv run --package X` or
@@ -280,8 +277,6 @@ text of this section:
   storage, workers and consumers, including recovery after an injected fault
   clears. Source completion, merge, publication, deployment and physical
   acceptance are distinct claims; record exact revisions and remaining gaps.
-- The coordination scanner detects defined syntax patterns only. New violations
-  fail only on added lines; there are no debt counts or ledgers to update.
 - Recipes CI validates with the signed per-channel recipe-tools bundle
   (`scripts/recipes/build-recipe-tools-bundle`, entry point
   `scripts/recipes/validate-recipe-checkout`). Its `platform-features.json`
@@ -360,10 +355,9 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
   (`[tool.ruff]`, `[tool.pyright]`). Silence a finding only on the line it is
   reported, with its reason: `# noqa: RULE -- reason` or
   `# pyright: ignore[rule]  # reason`. Never add a `# type: ignore`, a
-  file-level `# ruff: noqa`, or a per-file ignore; the per-file entries that
-  exist are guard-blocked sites awaiting their class follow-up.
-- Python code runs on 3.15 (`.python-version` is the single owner; a guard
-  checks the spellings in `.github/`, `install/`, `scripts/`, `src/` and the
+  file-level `# ruff: noqa`, or a per-file ignore.
+- Python code runs on 3.15 (`.python-version` is the single owner;
+  `tests/guards/test_single_source_values.py` checks the spellings in `.github/`, `install/`, `scripts/`, `src/` and the
   Controller/LiteLLM images against it, allowing 3.12 only at the adapter-venv
   sites). Ruff stays at py314 on purpose: py314 rejects PEP 810 `lazy import` as
   invalid syntax, enforcing the
@@ -393,7 +387,7 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
 
 A recipe image is identified by its manifest digest: the Controller uses the
 signed catalog's pin for a revision's content digest and never derives or reads
-its `build_key` (the `prebuilt-key` guard), and the helper authorizes by the
+its `build_key`, and the helper authorizes by the
 signed digest, never by an image label or the image's `USER`. See
 [Profile cache contract](docs/agent-rules.md#profile-cache-contract).
 
@@ -532,6 +526,5 @@ wipe a database, and a deliberate reset needs its own explicit authorization.
 See [Schema implementation, merge, and deployment](docs/agent-rules.md#schema-implementation-merge-and-deployment).
 
 The agent validates a compiled execution plan once, through `executor/plans.rs`
-`refuse_invalid_plan`; the `plan-validation` guard refuses other `.validate()`
-calls on a plan. The exact scope is in
+`refuse_invalid_plan`; no other `.validate()` call on a plan repeats it. The exact scope is in
 [docs/agent-rules.md](docs/agent-rules.md#the-agent-validates-a-compiled-execution-plan-once).

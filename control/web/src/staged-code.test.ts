@@ -30,14 +30,7 @@ test("generated-only commit checks skip formatting and still reject invalid type
     ]) {
       copyFileSync(join(workspace, "scripts/dev", script), join(root, "scripts/dev", script));
     }
-    // This fixture tests check dispatch: the added-line guards are a stub and the
-    // control environment is not prepared.
-    mkdirSync(join(root, "control/tests"), { recursive: true });
-    writeFileSync(join(root, "control/tests/__init__.py"), "");
-    writeFileSync(
-      join(root, "control/tests/added_line_guards.py"),
-      "import sys\nsys.stdin.read()\nraise SystemExit(0)\n",
-    );
+    // This fixture tests check dispatch: the control environment is not prepared.
     appendFileSync(
       join(root, "scripts/dev/check_environment.py"),
       "\n\ndef ensure_control(root, environment):\n    return None\n",

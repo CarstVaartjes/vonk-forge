@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from control.tests.added_line_guards.patch import (  # noqa: E402 -- the repository imports follow the repository root's sys.path entry
+from tools.patch_lines import (  # noqa: E402 -- the repository imports follow the repository root's sys.path entry
     added_lines,
 )
 

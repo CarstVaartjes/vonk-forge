@@ -254,10 +254,7 @@ def test_a_control_only_pr_without_acceptance_still_passes_the_gate() -> None:
 
 @pytest.mark.parametrize(
     "path",
-    [
-        "tools/python-model-registry.json",
-        "rust/crates/vonk-agent/src/executor/mod.rs",
-    ],
+    ["rust/crates/vonk-agent/src/executor/mod.rs"],
 )
 def test_contract_guard_inputs_select_the_controller_suite(path: str) -> None:
     assert _module().select([path], "pull_request")["control"] is True

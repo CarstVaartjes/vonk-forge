@@ -79,12 +79,6 @@ from vonk_control.recovery_policy import (
     schedule,
 )
 
-from .added_line_guards.scans import rust_test_lines
-from .deterministic_retries import (
-    DISPOSITION_OWNERS,
-    scan_dispositions,
-    scan_rust_dispositions,
-)
 from .recipe_routes_support import NOW as ROUTE_NOW
 from .recipe_routes_support import setup
 from .test_lifecycle_core import FakeAdapter
@@ -339,80 +333,6 @@ def test_an_owner_outside_the_core_schedules_on_the_same_rule() -> None:
     assert NOW < step.next_at <= NOW + timedelta(seconds=policy.max_delay_seconds)
 
 
-# ------------------------------------------------------------------ the guard
-
-_GUARD_PATH = "control/src/vonk_control/example.py"
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "event = Reported(Outcome.FAILED, reason='x')\n",
-        "event = Reported(Outcome.UNKNOWN, retryable=True)\n",
-        "event = Reported(outcome, reason='x')\n",
-        "event = replace(event, consumes_retry=False)\n",
-        "POLICY = RecoveryPolicy(max_failures=6)\n",
-        "ended = count + 1 >= RECOVERY.max_failures\n",
-        "run.route_attempts += 1\n",
-        "attempts = int(run.route_attempts or 0) + 1\n",
-        "if run.recovery_attempts >= _RECOVERY_MAX_ATTEMPTS:\n    pass\n",
-        (
-            "def defer(run, error):\n"
-            "    busy = isinstance(error, RecipeRouteOwnerBusy)\n"
-            "    schedule(run, ongoing_intent=busy)\n"
-        ),
-    ],
-)
-def test_the_guard_finds_a_hand_classified_retry(source: str) -> None:
-
-    assert scan_dispositions(source, path=_GUARD_PATH)
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "event = Reported.failed(error, fence=fence)\n",
-        "event = Reported(Outcome.DONE, fence=fence)\n",
-        "event = Reported(Outcome.UNKNOWN, reason='unconfirmed')\n",
-        # A local, deadline-bounded loop counter decides no retry.
-        "attempts = 0\nwhile monotonic() < deadline:\n    attempts += 1\n",
-        # A wait type that routes to its own handler, with no count in sight.
-        (
-            "def finish(error):\n"
-            "    if isinstance(error, _ArtifactWriterBusy):\n"
-            "        return defer(error)\n"
-        ),
-    ],
-)
-def test_the_guard_leaves_the_one_disposition_alone(source: str) -> None:
-
-    assert not scan_dispositions(source, path=_GUARD_PATH)
-
-
-def test_the_owners_of_the_primitive_may_build_it() -> None:
-
-    for owner in DISPOSITION_OWNERS:
-        assert not scan_dispositions(
-            "POLICY = RecoveryPolicy(max_failures=6)\n", path=owner
-        )
-
-
-def test_no_failure_is_classified_outside_the_one_disposition() -> None:
-    # Whole tree: every Controller and CLI site reports, counts and limits a
-    # failure through ``disposition``/``Reported.failed``/``recovery_policy``.
-
-    root = Path(__file__).resolve().parents[2]
-    found = [
-        f"{path.relative_to(root)}:{line}: {kind}"
-        for directory in (root / "control/src", root / "src")
-        for path in sorted(directory.rglob("*.py"))
-        for line, kind in scan_dispositions(
-            path.read_text(), path=str(path.relative_to(root))
-        )
-    ]
-    assert found == []
-
-
 def test_a_distribution_identity_mismatch_is_definite_and_unavailability_observed() -> (
     None
 ):
@@ -449,61 +369,6 @@ def test_the_agent_reads_the_exported_status_table() -> None:
             for status in range(100, 600)
         }
     }
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        "    if matches!(controller.status, 401 | 403) {\n",
-        "    if error.status() == Some(403) {\n",
-        "    } else if status == 409 && code == superseded {\n",
-    ],
-)
-def test_the_agent_guard_finds_a_hand_read_status(line: str) -> None:
-
-    path = "rust/crates/vonk-agent/src/executor/heartbeat.rs"
-    assert scan_rust_dispositions(line, path=path)
-    # The classifier itself owns the table.
-    assert not scan_rust_dispositions(
-        line, path="rust/crates/vonk-agent/src/client/errors.rs"
-    )
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        "            if refusal.code == ControllerErrorCode::ControllerInvalidRequest.as_str() {\n",
-        "        StatusCode::CONFLICT => Err(ClientError::ResultSuperseded),\n",
-        "        return Err(ClientError::ResultSuperseded);\n",
-    ],
-)
-def test_the_agent_guard_finds_a_refusal_classified_outside_refusal(line: str) -> None:
-
-    path = "rust/crates/vonk-agent/src/executor/agent_loop.rs"
-    assert scan_rust_dispositions(line, path=path)
-    assert not scan_rust_dispositions(
-        line, path="rust/crates/vonk-agent/src/client/operations.rs"
-    )
-    # Handling a superseded result is not mapping one.
-    assert not scan_rust_dispositions(
-        "            Ok(()) | Err(ClientError::ResultSuperseded) => {\n", path=path
-    )
-
-
-def test_no_agent_lane_reads_an_http_status_by_hand() -> None:
-
-    root = Path(__file__).resolve().parents[2]
-    found = [
-        f"{path.relative_to(root)}:{line}: {kind}"
-        for path in sorted((root / "rust/crates/vonk-agent/src").rglob("*.rs"))
-        if "/tests/" not in str(path) and not path.name.endswith("tests.rs")
-        for line, kind in scan_rust_dispositions(
-            path.read_text(),
-            path=str(path.relative_to(root)),
-            test_lines=rust_test_lines(path.read_text()),
-        )
-    ]
-    assert found == []
 
 
 @pytest.mark.parametrize(

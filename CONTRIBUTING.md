@@ -36,13 +36,12 @@ releases). See
 [Testing and CI](docs/testing-and-ci.md) for focused commands and the other
 acceptance lanes.
 
-## Added-line guards
+## Structural guards
 
-`scripts/dev/check-added-lines` runs no git: it reads a patch file or stdin, so
-pipe the diff in (`git diff origin/main...HEAD | scripts/dev/check-added-lines`);
-CI supplies the PR base. Only new syntax on added lines fails, with no debt or category
-ledger and no before/after count report. Keep behavior tests and generated
-contract checks. See [principle guards](docs/principle-guards.md).
+A few whole-tree structural guards live in `tests/guards/` and run with
+`scripts/test guards`; everything else is checked by Ruff, Pyright, Clippy and
+behaviour tests. New test files need no registration. See
+[principle guards](docs/principle-guards.md).
 
 ## CI and pre-merge release acceptance
 

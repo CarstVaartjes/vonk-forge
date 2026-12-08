@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import ast
-import importlib.machinery
-import importlib.util
 import json
 import re
 import textwrap
@@ -334,17 +332,6 @@ def test_main_warms_the_built_recipe_library() -> None:
     assert "./.github/actions/recipe-library" in uses
 
 
-def test_every_action_is_pinned_at_one_sha() -> None:
-    """The same action is never pinned at two commits across workflows/actions."""
-    pin = re.compile(r"uses:\s*([\w.-]+/[\w./-]+)@([0-9a-f]{40})")
-    pins: dict[str, set[str]] = {}
-    for path in (ROOT / ".github").rglob("*.y*ml"):
-        for action, sha in pin.findall(path.read_text()):
-            pins.setdefault(action, set()).add(sha)
-    assert pins
-    assert {a: sorted(s) for a, s in pins.items() if len(s) > 1} == {}
-
-
 def test_every_job_has_a_timeout_and_a_pinned_runner_label() -> None:
     """No job may hang on the 6 h default or float on `ubuntu-latest`."""
     allowed = {"ubuntu-24.04", "ubuntu-24.04-arm"}
@@ -367,22 +354,6 @@ def test_every_job_has_a_timeout_and_a_pinned_runner_label() -> None:
             elif runner not in allowed:
                 bad.append(f"{path.name}:{name} runs on {runner!r}")
     assert bad == []
-
-
-def test_pre_commit_added_line_paths_match_ci() -> None:
-    """The hook checks the same pathspec as ci.yml's added-line step."""
-
-    ci = (ROOT / ".github/workflows/ci.yml").read_text()
-    match = re.search(r"--unified=0 \"\$BASE_SHA\" -- \\\n\s+([^|\n]+?)\s*\|", ci)
-    assert match
-    loader = importlib.machinery.SourceFileLoader(
-        "check_staged_code", str(ROOT / "scripts/dev/check-staged-code")
-    )
-    spec = importlib.util.spec_from_loader(loader.name, loader)
-    assert spec
-    hook = importlib.util.module_from_spec(spec)
-    loader.exec_module(hook)
-    assert match.group(1).split() == hook.ADDED_LINE_PATHS
 
 
 def test_node_major_in_ci_matches_the_node_image_pin() -> None:

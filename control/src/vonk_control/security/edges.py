@@ -42,8 +42,8 @@ _SIGNED = SecurityEdge.SIGNED_METADATA
 _DIGEST = SecurityEdge.INGRESS_DIGEST
 _FENCE = SecurityEdge.FENCE
 
-#: Every closed security reason and the one edge it guards.  A new reason must
-#: name its edge here, or ``test_security_classes`` fails.
+#: Every closed security reason and the one edge it guards.  A new reason
+#: names its edge here.
 SECURITY_REFUSAL_EDGES = MappingProxyType(
     {
         Reason.HTTP_401: _AUTHN,

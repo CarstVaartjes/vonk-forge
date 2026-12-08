@@ -12,10 +12,8 @@ the recipe, slug or revision; ``build_id``; ``distribution_publisher``,
 of the asker. Comparing provenance refuses an identical image the first time a
 sibling recipe, an editorial successor or an upgraded builder reaches it.
 
-Every such decision goes through this module, and
-``control/tests/content_identity_boundaries.py`` fails the control suite on a
-comparison of a provenance field anywhere else unless the site is named, with a
-reason, as a real security or ownership edge.
+Every such decision goes through this module; a provenance field is compared
+anywhere else only at a real security or ownership edge.
 
 A field that only one side states does not contradict the other side, because
 receipts, plans, rows and observations carry different subsets. The digest or

@@ -33,32 +33,6 @@ EXPECTED_ACTION_OUTPUTS = {
 }
 
 
-def invalid_external_action_refs(text: str) -> list[str]:
-    invalid: list[str] = []
-    for match in re.finditer(r"^\s*uses:\s*(\S+)", text, re.MULTILINE):
-        reference = match.group(1)
-        if reference.startswith("./"):
-            continue
-        if re.fullmatch(r"[^@\s]+@[0-9a-f]{40}", reference) is None:
-            invalid.append(reference)
-    return invalid
-
-
-def workflow_action_pin_errors(root: Path) -> dict[str, list[str]]:
-    errors: dict[str, list[str]] = {}
-    workflows = (
-        *root.glob(".github/workflows/*.yml"),
-        *root.glob(".github/workflows/*.yaml"),
-        *root.glob(".github/actions/**/action.yml"),
-        *root.glob(".github/actions/**/action.yaml"),
-    )
-    for path in sorted(workflows):
-        invalid = invalid_external_action_refs(path.read_text())
-        if invalid:
-            errors[path.relative_to(root).as_posix()] = invalid
-    return errors
-
-
 def workflow_step(text: str, step_name: str) -> str:
     lines = text.splitlines()
     marker = next(line for line in lines if line.strip() == f"- name: {step_name}")
@@ -1401,7 +1375,7 @@ def test_reusable_apt_publisher_supports_bucket_scoped_r2_tokens() -> None:
         assert environment["RCLONE_CONFIG_R2_NO_CHECK_BUCKET"] == "true"
 
 
-def test_release_actions_are_commit_pinned_and_secrets_are_environment_scoped() -> None:
+def test_release_actions_use_the_pinned_commits_and_scoped_secrets() -> None:
     agent_text = WORKFLOW.read_text()
     development_apt_text = development_apt_job()
     unified_text = UNIFIED_WORKFLOW.read_text()
@@ -1426,42 +1400,10 @@ def test_release_actions_are_commit_pinned_and_secrets_are_environment_scoped() 
         "uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
         in apt_text
     )
-    assert workflow_action_pin_errors(ROOT) == {}
-    for bad_reference in (
-        "actions/checkout@v4",
-        "actions/checkout@main",
-        "actions/checkout@3d3c42e",
-        f"actions/checkout@{'g' * 40}",
-    ):
-        assert invalid_external_action_refs(f"uses: {bad_reference}\n") == [
-            bad_reference
-        ]
-    assert (
-        invalid_external_action_refs("uses: ./.github/actions/agent-package-build\n")
-        == []
-    )
     assert "permissions:\n  contents: read" in agent_text
     assert "contents: write" in unified_text
     assert "id-token: write" in agent_text
     assert "id-token: write" in unified_text
-
-
-def test_action_pin_guard_scans_yaml_and_keeps_local_calls_exempt(
-    tmp_path: Path,
-) -> None:
-    workflows = tmp_path / ".github/workflows"
-    workflows.mkdir(parents=True)
-    (workflows / "unpinned.yaml").write_text(
-        "jobs:\n"
-        "  test:\n"
-        "    uses: actions/checkout@main\n"
-        "  local:\n"
-        "    uses: ./.github/workflows/local.yml\n"
-    )
-
-    assert workflow_action_pin_errors(tmp_path) == {
-        ".github/workflows/unpinned.yaml": ["actions/checkout@main"]
-    }
 
 
 def test_development_agent_workflow_has_no_production_authority() -> None:

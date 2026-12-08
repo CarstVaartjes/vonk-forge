@@ -450,7 +450,8 @@ def test_one_admission_failure_does_not_suppress_other_children(update_env):
         service.run_update_claim(claim)
         now[0] += timedelta(seconds=3)
     result = service.get_operator_operation(parent.id)
-    assert result.state == LifecycleState.FAILED and result.partial is True
+    assert result.state == LifecycleState.FAILED
+    assert result.partial is True
     assert [child.state for child in result.children] == ["failed", "succeeded"]
     assert result.progress.completed_items == 2
     service._authority = normal_authority

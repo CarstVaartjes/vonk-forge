@@ -82,6 +82,7 @@ dbg_macro = "warn"
 string_slice = "warn"
 wildcard_enum_match_arm = "warn"
 let_underscore_must_use = "warn"
+unused_result_ok = "warn"
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 

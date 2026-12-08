@@ -20,7 +20,7 @@ from collections import defaultdict
 from functools import cache
 from pathlib import Path
 
-from control.tests.added_line_guards.patch import added_lines
+from tools.patch_lines import added_lines
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST_TREES = ("tests", "control/tests", "agent_protocol/tests", "deploy/compose/tests")

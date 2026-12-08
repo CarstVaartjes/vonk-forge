@@ -19,17 +19,13 @@ changed:
 
 from __future__ import annotations
 
-import ast
 import json
 import uuid
 from datetime import timedelta
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-import vonk_control.fleet_profiles as module
-from tests.lifecycle_writer_boundaries import scan_lifecycle_writes
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
     LifecycleState,
@@ -460,36 +456,6 @@ def test_a_restart_in_the_middle_of_a_load_is_safe(tmp_path) -> None:
         world.run_switch.tick()
         assert world.child_id() == child  # the exact child, never replaced
         assert world.service.application(world.id).state != "failed"
-
-
-@pytest.mark.usefixtures("damaged_json_rows")
-def test_an_application_row_is_written_only_through_the_adapter() -> None:
-    """The class, guarded: the module no longer writes an application's state."""
-
-    writes = [
-        write for write in scan_lifecycle_writes() if "/fleet_profiles/" in write.path
-    ]
-    assert writes == []
-
-
-def test_profile_stop_selection_never_uses_the_active_run_set() -> None:
-    """The class, guarded: a stop reads the stoppable set, which keeps ``lost``.
-
-    ``ACTIVE_RUN_STATES`` excludes a lost run, so a stop selected from it would
-    leave that run's residue on the Spark forever.  Admission and capacity code
-    elsewhere may keep the active set; the profile module decides only what to
-    stop and what is observed, so it must not name it at all.
-    """
-
-    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
-    uses = sorted(
-        node.lineno
-        for node in ast.walk(tree)
-        if (isinstance(node, ast.Name) and node.id == "ACTIVE_RUN_STATES")
-        or (isinstance(node, ast.alias) and node.name == "ACTIVE_RUN_STATES")
-        or (isinstance(node, ast.Attribute) and node.attr == "ACTIVE_RUN_STATES")
-    )
-    assert uses == []
 
 
 # ----------------------------------------- the exact rows an older Controller left

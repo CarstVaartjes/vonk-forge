@@ -159,7 +159,8 @@ def test_a_stored_order_maps_onto_the_core_states(agent_service) -> None:
     # A waiting order is a wait; a backing-off one with a schedule is a retry.
     _park(sessions, queued.id)
     parked = adapter.adopt(_stored(sessions, queued.id))
-    assert parked.state is State.NEEDS_OPERATOR and parked.next_action_at is None
+    assert parked.state is State.NEEDS_OPERATOR
+    assert parked.next_action_at is None
     with sessions.begin() as session:
         stored = session.get(AgentOperation, queued.id)
         stored.state, stored.next_action_at = LifecycleState.BACKOFF.value, clock.now

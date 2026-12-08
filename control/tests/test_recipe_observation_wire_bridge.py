@@ -965,7 +965,8 @@ def test_newer_workload_intent_wins_over_singleton_reboot_recovery(
         # A newer intent owns the Spark: the run is settled as failed with its
         # reason instead of recovered, and its claims are released so the
         # newer intent can be admitted.
-        assert run is not None and run.state == "failed"
+        assert run is not None
+        assert run.state == "failed"
         assert run.route_state == "withdrawn"
         assert "newer workload intent" in (run.route_error or "")
         assert run.run_generation == 1
@@ -1503,7 +1504,8 @@ def test_singleton_recovery_checks_compiled_lifecycle_authority(
                 )
             )
         )
-        assert run is not None and run.state == "failed"
+        assert run is not None
+        assert run.state == "failed"
         assert run.route_state == "withdrawn"
         assert "lifecycle" in (run.route_error or "")
         # A failed run can no longer be stopped by a plan, so it holds nothing.

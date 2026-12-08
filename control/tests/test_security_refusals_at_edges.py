@@ -23,6 +23,7 @@ from vonk_agent_protocol.host_helper import ContainerRuntimeAction
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
     LifecycleState,
+    SecurityRefusalReason,
 )
 from vonk_agent_protocol.outcome import InvalidRequestError, SecurityRefusalError
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
@@ -39,6 +40,7 @@ from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
 from vonk_control.models.telemetry import NodeInventorySnapshot
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
+from vonk_control.security.edges import SECURITY_REFUSAL_EDGES
 
 from . import recipe_operations_support as recipe_fixtures
 from .test_profile_port_claims import _load, _ready_profile
@@ -330,3 +332,8 @@ def test_grant_for_another_nodes_plan_is_still_refused_closed(tmp_path) -> None:
             )
     assert is_security_failure(error_code(raised.value))
     assert is_definite(raised.value)
+
+
+def test_every_security_reason_names_its_edge() -> None:
+    assert set(SECURITY_REFUSAL_EDGES) == set(SecurityRefusalReason)
+    assert all(is_security_failure(reason.value) for reason in SecurityRefusalReason)
