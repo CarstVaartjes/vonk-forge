@@ -1,0 +1,4493 @@
+{
+ "execution": {
+  "build": {
+   "base_image": {
+    "digest": "bbfc230dfd4c3bb2eadacdc22cb7e2ea3453e93bb3ee40e241357eb0bcd5c6a6",
+    "repository": "nvcr.io/nvidia/cuda"
+   },
+   "context": {
+    "path": "adapters/kimi/knapcio-kimi-fast-six"
+   },
+   "dockerfile": "adapters/kimi/knapcio-kimi-fast-six/Dockerfile",
+   "network": {
+    "hosts": [
+     "archive.ubuntu.com",
+     "ports.ubuntu.com",
+     "security.ubuntu.com",
+     "codeload.github.com",
+     "index.crates.io",
+     "static.crates.io"
+    ]
+   },
+   "patches": []
+  }
+ },
+ "identity": {
+  "publisher": "vonk-forge",
+  "slug": "kimi-k3-1-pro-exlr8-k1p5-knapcio-kimi-fast-six"
+ },
+ "interfaces": [
+  {
+   "adapter": "openai",
+   "health_path": "/health",
+   "model_aliases": [
+    "kimi-k3.1-pro"
+   ],
+   "port": 8199
+  }
+ ],
+ "kind": "recipe",
+ "models": [
+  {
+   "files": [
+    {
+     "file_id": "license-da05c356f773-c693279643",
+     "id": "primary-license-da05c356f773-c693279643",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "readme-a697d1e96a7f-b335630551",
+     "id": "primary-readme-a697d1e96a7f-b335630551",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "sha256sums-9d075448e393-e6351d3766",
+     "id": "primary-sha256sums-9d075448e393-e6351d3766",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "config-d95037631e3f-587cb980af",
+     "id": "primary-config-d95037631e3f-587cb980af",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "configuration-kimi-k3-7156d9489ee9-21a3142fcd",
+     "id": "primary-configuration-kimi-k3-7156d9489ee9-21a3142fcd",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-000-e9cf09c6eabb-51947aaf0d",
+     "id": "primary-exlr8-dense-000-e9cf09c6eabb-51947aaf0d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-001-4bea7f4a88f5-8cc362a719",
+     "id": "primary-exlr8-dense-001-4bea7f4a88f5-8cc362a719",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-002-154a8f0bbac5-74cbf10e66",
+     "id": "primary-exlr8-dense-002-154a8f0bbac5-74cbf10e66",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-003-d1df0c6a1f45-a44f1ac729",
+     "id": "primary-exlr8-dense-003-d1df0c6a1f45-a44f1ac729",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-004-107b0b4b4acd-272d98fea0",
+     "id": "primary-exlr8-dense-004-107b0b4b4acd-272d98fea0",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-005-4b2e662edba8-aa1ef0c078",
+     "id": "primary-exlr8-dense-005-4b2e662edba8-aa1ef0c078",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-006-140d665ac337-9d225c117b",
+     "id": "primary-exlr8-dense-006-140d665ac337-9d225c117b",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-007-7c386ee1e218-799203e611",
+     "id": "primary-exlr8-dense-007-7c386ee1e218-799203e611",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-008-c34513f02aa8-98d9fe7a41",
+     "id": "primary-exlr8-dense-008-c34513f02aa8-98d9fe7a41",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-009-bfd6c2cb6aaf-9d8452e154",
+     "id": "primary-exlr8-dense-009-bfd6c2cb6aaf-9d8452e154",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-010-58b570269892-c61e074532",
+     "id": "primary-exlr8-dense-010-58b570269892-c61e074532",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-011-b53395205c79-5cae372cbb",
+     "id": "primary-exlr8-dense-011-b53395205c79-5cae372cbb",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-012-9429bb738937-6b11d33b39",
+     "id": "primary-exlr8-dense-012-9429bb738937-6b11d33b39",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-013-a13db67cc89c-cfb7f7a169",
+     "id": "primary-exlr8-dense-013-a13db67cc89c-cfb7f7a169",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-014-874c1c52e6b8-5ef5cb1d4b",
+     "id": "primary-exlr8-dense-014-874c1c52e6b8-5ef5cb1d4b",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-015-93eff6d674f9-be0eac9cf7",
+     "id": "primary-exlr8-dense-015-93eff6d674f9-be0eac9cf7",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-016-83768f1df117-f404f3a2e2",
+     "id": "primary-exlr8-dense-016-83768f1df117-f404f3a2e2",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-017-88f98b3abe5d-d95ac54bc2",
+     "id": "primary-exlr8-dense-017-88f98b3abe5d-d95ac54bc2",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-018-1399a9791417-b0d85fbc9a",
+     "id": "primary-exlr8-dense-018-1399a9791417-b0d85fbc9a",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-019-f22d65a36ca9-4091c23183",
+     "id": "primary-exlr8-dense-019-f22d65a36ca9-4091c23183",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-020-fa0adf2a2e7d-9d9e68be2d",
+     "id": "primary-exlr8-dense-020-fa0adf2a2e7d-9d9e68be2d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-021-45d5c648bbba-fc1ecf28e7",
+     "id": "primary-exlr8-dense-021-45d5c648bbba-fc1ecf28e7",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-022-e839100d1eda-d002187ce2",
+     "id": "primary-exlr8-dense-022-e839100d1eda-d002187ce2",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-023-563bc10a4972-c5bb197010",
+     "id": "primary-exlr8-dense-023-563bc10a4972-c5bb197010",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-024-774e18c2d53c-cff7de341b",
+     "id": "primary-exlr8-dense-024-774e18c2d53c-cff7de341b",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-025-bd88c426b277-26ba26706d",
+     "id": "primary-exlr8-dense-025-bd88c426b277-26ba26706d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-026-16ed0a3c7ea6-b388661b40",
+     "id": "primary-exlr8-dense-026-16ed0a3c7ea6-b388661b40",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-027-f0612f5fb6d2-9fa7dbefbe",
+     "id": "primary-exlr8-dense-027-f0612f5fb6d2-9fa7dbefbe",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-028-1b23df09477c-21b3cc3862",
+     "id": "primary-exlr8-dense-028-1b23df09477c-21b3cc3862",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-029-deb6c5666936-47d93b616e",
+     "id": "primary-exlr8-dense-029-deb6c5666936-47d93b616e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-030-3363507b9314-0f9a5a209b",
+     "id": "primary-exlr8-dense-030-3363507b9314-0f9a5a209b",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-031-c52d7fd56c41-d22f50fb99",
+     "id": "primary-exlr8-dense-031-c52d7fd56c41-d22f50fb99",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-032-826c83eafafa-d07358b4ee",
+     "id": "primary-exlr8-dense-032-826c83eafafa-d07358b4ee",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-033-c60a2ffea5ee-965ed5c1e1",
+     "id": "primary-exlr8-dense-033-c60a2ffea5ee-965ed5c1e1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-034-62fdf5e1aacc-4ff8cad3c1",
+     "id": "primary-exlr8-dense-034-62fdf5e1aacc-4ff8cad3c1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-035-1eb9b41c645d-6ae952d7dd",
+     "id": "primary-exlr8-dense-035-1eb9b41c645d-6ae952d7dd",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-036-e1b09b3c8ccc-b450f027f5",
+     "id": "primary-exlr8-dense-036-e1b09b3c8ccc-b450f027f5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-037-6347e3d13e96-6aea31aead",
+     "id": "primary-exlr8-dense-037-6347e3d13e96-6aea31aead",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-038-2a9904884c0b-06947fd382",
+     "id": "primary-exlr8-dense-038-2a9904884c0b-06947fd382",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-039-bd3ce278cdf8-0001cd0810",
+     "id": "primary-exlr8-dense-039-bd3ce278cdf8-0001cd0810",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-040-02bb7bd0b35e-8f6ac0f2c3",
+     "id": "primary-exlr8-dense-040-02bb7bd0b35e-8f6ac0f2c3",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-041-3e52fd732981-6485510758",
+     "id": "primary-exlr8-dense-041-3e52fd732981-6485510758",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-042-2a0274ccf8a2-d6adbd24da",
+     "id": "primary-exlr8-dense-042-2a0274ccf8a2-d6adbd24da",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-043-49ea20f89fd9-387d76978c",
+     "id": "primary-exlr8-dense-043-49ea20f89fd9-387d76978c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-044-d84f5d31b38b-6611154d07",
+     "id": "primary-exlr8-dense-044-d84f5d31b38b-6611154d07",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-045-547b65a51435-24b2fae1ee",
+     "id": "primary-exlr8-dense-045-547b65a51435-24b2fae1ee",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-046-8d6da724e662-976186c370",
+     "id": "primary-exlr8-dense-046-8d6da724e662-976186c370",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-047-2571f1f70964-47ce3d067e",
+     "id": "primary-exlr8-dense-047-2571f1f70964-47ce3d067e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-048-c83f12365e00-be900a9269",
+     "id": "primary-exlr8-dense-048-c83f12365e00-be900a9269",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-049-6da8192db943-79d6b00d27",
+     "id": "primary-exlr8-dense-049-6da8192db943-79d6b00d27",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-050-e4b3318d6a2f-a386dc3cb5",
+     "id": "primary-exlr8-dense-050-e4b3318d6a2f-a386dc3cb5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-051-e01cb044c319-8ad7a11f2f",
+     "id": "primary-exlr8-dense-051-e01cb044c319-8ad7a11f2f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-052-b4bd1157ee35-eedac2a1cb",
+     "id": "primary-exlr8-dense-052-b4bd1157ee35-eedac2a1cb",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-053-d717c3534fcd-27959d9a8f",
+     "id": "primary-exlr8-dense-053-d717c3534fcd-27959d9a8f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-054-18b99ea3dac4-21639dc85e",
+     "id": "primary-exlr8-dense-054-18b99ea3dac4-21639dc85e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-055-735d766a240d-8035b513f9",
+     "id": "primary-exlr8-dense-055-735d766a240d-8035b513f9",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-056-6da3dc3349c5-8440a457fb",
+     "id": "primary-exlr8-dense-056-6da3dc3349c5-8440a457fb",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-057-21af6233db2d-4c106fc065",
+     "id": "primary-exlr8-dense-057-21af6233db2d-4c106fc065",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-058-87f4869f139a-185fb869b0",
+     "id": "primary-exlr8-dense-058-87f4869f139a-185fb869b0",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-059-ebba39dd3bd0-f9b9903fb6",
+     "id": "primary-exlr8-dense-059-ebba39dd3bd0-f9b9903fb6",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-060-118662d4286e-17bb16e1e3",
+     "id": "primary-exlr8-dense-060-118662d4286e-17bb16e1e3",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-061-02958fe68654-b628dd3fa8",
+     "id": "primary-exlr8-dense-061-02958fe68654-b628dd3fa8",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-062-727072471dde-0aac1b5c4c",
+     "id": "primary-exlr8-dense-062-727072471dde-0aac1b5c4c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-063-f4766325ef60-89cf645b77",
+     "id": "primary-exlr8-dense-063-f4766325ef60-89cf645b77",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-064-241fe3b94638-d3653b72a0",
+     "id": "primary-exlr8-dense-064-241fe3b94638-d3653b72a0",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-065-403627339dfd-9981a3a37c",
+     "id": "primary-exlr8-dense-065-403627339dfd-9981a3a37c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-066-347449b22ce7-a095388090",
+     "id": "primary-exlr8-dense-066-347449b22ce7-a095388090",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-067-25a84546709e-148525640b",
+     "id": "primary-exlr8-dense-067-25a84546709e-148525640b",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-068-580f00b7f769-a5d2483094",
+     "id": "primary-exlr8-dense-068-580f00b7f769-a5d2483094",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-069-e10ce6a7c44a-325b10e3f8",
+     "id": "primary-exlr8-dense-069-e10ce6a7c44a-325b10e3f8",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-070-e3494892cd9f-9d1c4acd1e",
+     "id": "primary-exlr8-dense-070-e3494892cd9f-9d1c4acd1e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-071-facd89e53d1b-2349233c0a",
+     "id": "primary-exlr8-dense-071-facd89e53d1b-2349233c0a",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-072-36a319d2f4f3-624bb08e47",
+     "id": "primary-exlr8-dense-072-36a319d2f4f3-624bb08e47",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-073-db6e25f4334c-9f72d1b1bf",
+     "id": "primary-exlr8-dense-073-db6e25f4334c-9f72d1b1bf",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-074-63f0dcb84121-2a77f9f934",
+     "id": "primary-exlr8-dense-074-63f0dcb84121-2a77f9f934",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-075-de9847a5421d-b7788fc506",
+     "id": "primary-exlr8-dense-075-de9847a5421d-b7788fc506",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-076-665010c99172-c8209981a3",
+     "id": "primary-exlr8-dense-076-665010c99172-c8209981a3",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-077-15cc58d33422-b2b1338169",
+     "id": "primary-exlr8-dense-077-15cc58d33422-b2b1338169",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-078-20a3d4a3a952-a11ba9c797",
+     "id": "primary-exlr8-dense-078-20a3d4a3a952-a11ba9c797",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-079-b93b209cf599-da778b99bf",
+     "id": "primary-exlr8-dense-079-b93b209cf599-da778b99bf",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-080-2e1e4a67c56e-7f12b07317",
+     "id": "primary-exlr8-dense-080-2e1e4a67c56e-7f12b07317",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-081-a695d2f9871d-0a6dbd8397",
+     "id": "primary-exlr8-dense-081-a695d2f9871d-0a6dbd8397",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-082-06737dead48a-b891d53191",
+     "id": "primary-exlr8-dense-082-06737dead48a-b891d53191",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-083-ed7a4f78e96a-d6f6b15a8c",
+     "id": "primary-exlr8-dense-083-ed7a4f78e96a-d6f6b15a8c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-084-9fbf987ac8dc-21e75ad4e5",
+     "id": "primary-exlr8-dense-084-9fbf987ac8dc-21e75ad4e5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-085-9f2b10988f03-16b96000d2",
+     "id": "primary-exlr8-dense-085-9f2b10988f03-16b96000d2",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-086-a0075f67954d-c91c379984",
+     "id": "primary-exlr8-dense-086-a0075f67954d-c91c379984",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-087-d5131b98eb18-c8768f508d",
+     "id": "primary-exlr8-dense-087-d5131b98eb18-c8768f508d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-088-eeef011cd705-4b016f7910",
+     "id": "primary-exlr8-dense-088-eeef011cd705-4b016f7910",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-089-cf16df1d7c93-26278151e9",
+     "id": "primary-exlr8-dense-089-cf16df1d7c93-26278151e9",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-090-4b0648d7dd20-4d0bfa1053",
+     "id": "primary-exlr8-dense-090-4b0648d7dd20-4d0bfa1053",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-091-4db71783723e-995e1ed134",
+     "id": "primary-exlr8-dense-091-4db71783723e-995e1ed134",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-dense-092-bcacd235e6de-75c23701e8",
+     "id": "primary-exlr8-dense-092-bcacd235e6de-75c23701e8",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-vocab-764e912c96d1-979774f613",
+     "id": "primary-exlr8-vocab-764e912c96d1-979774f613",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "encoding-k3-12f5e7ef5833-73275c405e",
+     "id": "primary-encoding-k3-12f5e7ef5833-73275c405e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-001-index-3f5128699451-a665024423",
+     "id": "primary-exlr8-layer-001-index-3f5128699451-a665024423",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-001-k1p5-58b18481d157-65e4c5bbcf",
+     "id": "primary-exlr8-layer-001-k1p5-58b18481d157-65e4c5bbcf",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-001-k2-6f14bfc36e33-7a34e79d2d",
+     "id": "primary-exlr8-layer-001-k2-6f14bfc36e33-7a34e79d2d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-002-index-ac37c61a76e2-5207f40c18",
+     "id": "primary-exlr8-layer-002-index-ac37c61a76e2-5207f40c18",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-002-k1p5-6d11406e3304-106cf7c66b",
+     "id": "primary-exlr8-layer-002-k1p5-6d11406e3304-106cf7c66b",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-002-k2-a6b51b943165-9de490ee2a",
+     "id": "primary-exlr8-layer-002-k2-a6b51b943165-9de490ee2a",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-003-index-c2736212e04f-7ab6eaa95f",
+     "id": "primary-exlr8-layer-003-index-c2736212e04f-7ab6eaa95f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-003-k1p5-eb46dc18a6f6-dc35c6f515",
+     "id": "primary-exlr8-layer-003-k1p5-eb46dc18a6f6-dc35c6f515",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-003-k2-9fe94372e375-2d5320ea8c",
+     "id": "primary-exlr8-layer-003-k2-9fe94372e375-2d5320ea8c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-004-index-494e5434f097-005de8a357",
+     "id": "primary-exlr8-layer-004-index-494e5434f097-005de8a357",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-004-k1p5-fbd158fa0dfa-412075b78f",
+     "id": "primary-exlr8-layer-004-k1p5-fbd158fa0dfa-412075b78f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-004-k2-840222b011c4-9b48b970f0",
+     "id": "primary-exlr8-layer-004-k2-840222b011c4-9b48b970f0",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-005-index-7070ea4c113f-04ec9839f3",
+     "id": "primary-exlr8-layer-005-index-7070ea4c113f-04ec9839f3",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-005-k1p5-b80ee26c1ab6-a45d07c529",
+     "id": "primary-exlr8-layer-005-k1p5-b80ee26c1ab6-a45d07c529",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-005-k2-732c23631ecb-d5a71bcca6",
+     "id": "primary-exlr8-layer-005-k2-732c23631ecb-d5a71bcca6",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-006-index-90f4308b9c3f-789bd75844",
+     "id": "primary-exlr8-layer-006-index-90f4308b9c3f-789bd75844",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-006-k1p5-44a500b2f22b-5fe437b1ac",
+     "id": "primary-exlr8-layer-006-k1p5-44a500b2f22b-5fe437b1ac",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-006-k2-50945da909d1-c451dbda9e",
+     "id": "primary-exlr8-layer-006-k2-50945da909d1-c451dbda9e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-007-index-741db4d6592c-0c6bc69a7d",
+     "id": "primary-exlr8-layer-007-index-741db4d6592c-0c6bc69a7d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-007-k1p5-34a65528d002-ecf59bf601",
+     "id": "primary-exlr8-layer-007-k1p5-34a65528d002-ecf59bf601",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-007-k2-3ea6f851c76a-ed50ee7f65",
+     "id": "primary-exlr8-layer-007-k2-3ea6f851c76a-ed50ee7f65",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-008-index-652a57a31af8-92e6e43b69",
+     "id": "primary-exlr8-layer-008-index-652a57a31af8-92e6e43b69",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-008-k1p5-d1fc522b5f76-412cc1907a",
+     "id": "primary-exlr8-layer-008-k1p5-d1fc522b5f76-412cc1907a",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-008-k2-7376f5a6e965-a2a1b36e86",
+     "id": "primary-exlr8-layer-008-k2-7376f5a6e965-a2a1b36e86",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-009-index-b48cfbe21c08-6058df00ce",
+     "id": "primary-exlr8-layer-009-index-b48cfbe21c08-6058df00ce",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-009-k1p5-3f848d5365cb-d8fbbb5ddb",
+     "id": "primary-exlr8-layer-009-k1p5-3f848d5365cb-d8fbbb5ddb",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-009-k2-feef8051ff82-b139d0c62f",
+     "id": "primary-exlr8-layer-009-k2-feef8051ff82-b139d0c62f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-010-index-92b5431ad16f-25e593ffe8",
+     "id": "primary-exlr8-layer-010-index-92b5431ad16f-25e593ffe8",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-010-k1p5-9731be9250c0-9f40e102e4",
+     "id": "primary-exlr8-layer-010-k1p5-9731be9250c0-9f40e102e4",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-010-k2-ae8a54e0f04d-f6be6331a4",
+     "id": "primary-exlr8-layer-010-k2-ae8a54e0f04d-f6be6331a4",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-011-index-d3960129b76c-1a2c2aaa55",
+     "id": "primary-exlr8-layer-011-index-d3960129b76c-1a2c2aaa55",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-011-k1p5-15d9bde95b1b-8ae0de74c3",
+     "id": "primary-exlr8-layer-011-k1p5-15d9bde95b1b-8ae0de74c3",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-011-k2-a8ed164d1c6f-5bc6bfd86e",
+     "id": "primary-exlr8-layer-011-k2-a8ed164d1c6f-5bc6bfd86e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-012-index-3c77c9e514ef-2c42799346",
+     "id": "primary-exlr8-layer-012-index-3c77c9e514ef-2c42799346",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-012-k1p5-f8e0b6e82e9c-7c5484fcf0",
+     "id": "primary-exlr8-layer-012-k1p5-f8e0b6e82e9c-7c5484fcf0",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-012-k2-0aee7ff36505-c3e937efbd",
+     "id": "primary-exlr8-layer-012-k2-0aee7ff36505-c3e937efbd",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-013-index-d05cf883c3a4-3ecd5a9252",
+     "id": "primary-exlr8-layer-013-index-d05cf883c3a4-3ecd5a9252",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-013-k1p5-f3cc60e3234b-160bf52c8d",
+     "id": "primary-exlr8-layer-013-k1p5-f3cc60e3234b-160bf52c8d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-013-k2-26f144103dc9-e86c116535",
+     "id": "primary-exlr8-layer-013-k2-26f144103dc9-e86c116535",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-014-index-6ff15440c952-308cc91170",
+     "id": "primary-exlr8-layer-014-index-6ff15440c952-308cc91170",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-014-k1p5-03abe12ac8df-f90def97d5",
+     "id": "primary-exlr8-layer-014-k1p5-03abe12ac8df-f90def97d5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-014-k2-b09559e7ea1b-4ad7690250",
+     "id": "primary-exlr8-layer-014-k2-b09559e7ea1b-4ad7690250",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-015-index-dd23271ec804-500606880c",
+     "id": "primary-exlr8-layer-015-index-dd23271ec804-500606880c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-015-k1p5-6fdc60173119-459336d0b3",
+     "id": "primary-exlr8-layer-015-k1p5-6fdc60173119-459336d0b3",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-015-k2-398252d7bc81-e4fc5b5958",
+     "id": "primary-exlr8-layer-015-k2-398252d7bc81-e4fc5b5958",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-016-index-a391a50c4a87-678af4205e",
+     "id": "primary-exlr8-layer-016-index-a391a50c4a87-678af4205e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-016-k1p5-2ab70a6ee91a-1fb51f45e1",
+     "id": "primary-exlr8-layer-016-k1p5-2ab70a6ee91a-1fb51f45e1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-016-k2-2bcc5de3103e-f9fbbb8142",
+     "id": "primary-exlr8-layer-016-k2-2bcc5de3103e-f9fbbb8142",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-017-index-6d1a9e8f6e90-19df999dfc",
+     "id": "primary-exlr8-layer-017-index-6d1a9e8f6e90-19df999dfc",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-017-k1p5-a39709c398ce-7ba1cc5827",
+     "id": "primary-exlr8-layer-017-k1p5-a39709c398ce-7ba1cc5827",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-017-k2-c062cc0bdd21-794126eb8f",
+     "id": "primary-exlr8-layer-017-k2-c062cc0bdd21-794126eb8f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-018-index-d771c3011456-42bad1244b",
+     "id": "primary-exlr8-layer-018-index-d771c3011456-42bad1244b",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-018-k1p5-a8267597e0cd-5d8dc7e731",
+     "id": "primary-exlr8-layer-018-k1p5-a8267597e0cd-5d8dc7e731",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-018-k2-f40504e39532-78733387be",
+     "id": "primary-exlr8-layer-018-k2-f40504e39532-78733387be",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-019-index-7f974c9ec670-9700fc735c",
+     "id": "primary-exlr8-layer-019-index-7f974c9ec670-9700fc735c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-019-k1p5-33e62649d046-76a919f780",
+     "id": "primary-exlr8-layer-019-k1p5-33e62649d046-76a919f780",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-019-k2-1bb4fc2712e1-4bb5b6a534",
+     "id": "primary-exlr8-layer-019-k2-1bb4fc2712e1-4bb5b6a534",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-020-index-f6e2b4039898-29070bbd53",
+     "id": "primary-exlr8-layer-020-index-f6e2b4039898-29070bbd53",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-020-k1p5-6a9b6f65bb7c-bbdc597aab",
+     "id": "primary-exlr8-layer-020-k1p5-6a9b6f65bb7c-bbdc597aab",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-020-k2-38899fa3e5e4-fe431a2e5c",
+     "id": "primary-exlr8-layer-020-k2-38899fa3e5e4-fe431a2e5c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-021-index-c6a67257d174-173789eb7e",
+     "id": "primary-exlr8-layer-021-index-c6a67257d174-173789eb7e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-021-k1p5-931b3801faf8-9a5b037f80",
+     "id": "primary-exlr8-layer-021-k1p5-931b3801faf8-9a5b037f80",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-021-k2-77d19cd3ad95-d218595299",
+     "id": "primary-exlr8-layer-021-k2-77d19cd3ad95-d218595299",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-022-index-50c36818ee21-5834457032",
+     "id": "primary-exlr8-layer-022-index-50c36818ee21-5834457032",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-022-k1p5-11f021af252e-808a5b6d50",
+     "id": "primary-exlr8-layer-022-k1p5-11f021af252e-808a5b6d50",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-022-k2-a9155c4cd010-afd8c021dc",
+     "id": "primary-exlr8-layer-022-k2-a9155c4cd010-afd8c021dc",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-023-index-891f35ebd167-94a087abb1",
+     "id": "primary-exlr8-layer-023-index-891f35ebd167-94a087abb1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-023-k1p5-c76994a889b4-9e2afc2d6d",
+     "id": "primary-exlr8-layer-023-k1p5-c76994a889b4-9e2afc2d6d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-023-k2-e8dd6c103c20-be93f0dc7e",
+     "id": "primary-exlr8-layer-023-k2-e8dd6c103c20-be93f0dc7e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-024-index-6d96792a3a55-3243c55553",
+     "id": "primary-exlr8-layer-024-index-6d96792a3a55-3243c55553",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-024-k1p5-769db931f7b8-8a4f335f86",
+     "id": "primary-exlr8-layer-024-k1p5-769db931f7b8-8a4f335f86",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-024-k2-abdf1ffa524a-99a611ef3b",
+     "id": "primary-exlr8-layer-024-k2-abdf1ffa524a-99a611ef3b",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-025-index-e33b8d8804bf-e1f3c5c0e7",
+     "id": "primary-exlr8-layer-025-index-e33b8d8804bf-e1f3c5c0e7",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-025-k1p5-27c2696989ad-4f3727ac08",
+     "id": "primary-exlr8-layer-025-k1p5-27c2696989ad-4f3727ac08",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-025-k2-9f0a39283b1e-390affb7a7",
+     "id": "primary-exlr8-layer-025-k2-9f0a39283b1e-390affb7a7",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-026-index-f35a2805be83-ebf02ef8cb",
+     "id": "primary-exlr8-layer-026-index-f35a2805be83-ebf02ef8cb",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-026-k1p5-129b95f2f05a-b3a984615f",
+     "id": "primary-exlr8-layer-026-k1p5-129b95f2f05a-b3a984615f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-026-k2-a8dcc1cef1de-2bb084a6e2",
+     "id": "primary-exlr8-layer-026-k2-a8dcc1cef1de-2bb084a6e2",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-027-index-fb724cc6ef1c-e0c2162c11",
+     "id": "primary-exlr8-layer-027-index-fb724cc6ef1c-e0c2162c11",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-027-k1p5-2e16a9b4df7f-9c1f8aacb1",
+     "id": "primary-exlr8-layer-027-k1p5-2e16a9b4df7f-9c1f8aacb1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-027-k2-b92b1dc945f9-e3a49f3c32",
+     "id": "primary-exlr8-layer-027-k2-b92b1dc945f9-e3a49f3c32",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-028-index-749fd46c1d80-78390d0499",
+     "id": "primary-exlr8-layer-028-index-749fd46c1d80-78390d0499",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-028-k1p5-e0fe002095a5-67ec953f7c",
+     "id": "primary-exlr8-layer-028-k1p5-e0fe002095a5-67ec953f7c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-028-k2-eedfbd616b3f-8835e784bf",
+     "id": "primary-exlr8-layer-028-k2-eedfbd616b3f-8835e784bf",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-029-index-bbf256d0d284-004ddd7ed8",
+     "id": "primary-exlr8-layer-029-index-bbf256d0d284-004ddd7ed8",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-029-k1p5-5787569227a8-f888e4c256",
+     "id": "primary-exlr8-layer-029-k1p5-5787569227a8-f888e4c256",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-029-k2-b31a28ece087-0a1914827e",
+     "id": "primary-exlr8-layer-029-k2-b31a28ece087-0a1914827e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-030-index-f94d1c04fbcf-980e35a5a1",
+     "id": "primary-exlr8-layer-030-index-f94d1c04fbcf-980e35a5a1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-030-k1p5-574d159d6da5-140cca09a4",
+     "id": "primary-exlr8-layer-030-k1p5-574d159d6da5-140cca09a4",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-030-k2-9d37c5d3eb43-623576b4fe",
+     "id": "primary-exlr8-layer-030-k2-9d37c5d3eb43-623576b4fe",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-031-index-48cad9618280-6a86afee31",
+     "id": "primary-exlr8-layer-031-index-48cad9618280-6a86afee31",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-031-k1p5-d42bed021991-89083857f6",
+     "id": "primary-exlr8-layer-031-k1p5-d42bed021991-89083857f6",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-031-k2-0443be525a9e-e63d36e724",
+     "id": "primary-exlr8-layer-031-k2-0443be525a9e-e63d36e724",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-032-index-1c19a0dde5c0-b16b347400",
+     "id": "primary-exlr8-layer-032-index-1c19a0dde5c0-b16b347400",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-032-k1p5-40ca1333260e-5012db01b1",
+     "id": "primary-exlr8-layer-032-k1p5-40ca1333260e-5012db01b1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-032-k2-42af09cfc1d9-8dfca246b3",
+     "id": "primary-exlr8-layer-032-k2-42af09cfc1d9-8dfca246b3",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-033-index-af7efb961551-7b47497256",
+     "id": "primary-exlr8-layer-033-index-af7efb961551-7b47497256",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-033-k1p5-f0657320dbb9-68bb14aecb",
+     "id": "primary-exlr8-layer-033-k1p5-f0657320dbb9-68bb14aecb",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-033-k2-7ba73e648c42-15c0328179",
+     "id": "primary-exlr8-layer-033-k2-7ba73e648c42-15c0328179",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-034-index-53d58ed8fa1b-099103151d",
+     "id": "primary-exlr8-layer-034-index-53d58ed8fa1b-099103151d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-034-k1p5-c94283611109-0f9aec2f4f",
+     "id": "primary-exlr8-layer-034-k1p5-c94283611109-0f9aec2f4f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-034-k2-5079f2201534-a634e6bca5",
+     "id": "primary-exlr8-layer-034-k2-5079f2201534-a634e6bca5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-035-index-f19d3c9c49df-27d4ad6c3a",
+     "id": "primary-exlr8-layer-035-index-f19d3c9c49df-27d4ad6c3a",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-035-k1p5-a28ea784b174-da8f0d2855",
+     "id": "primary-exlr8-layer-035-k1p5-a28ea784b174-da8f0d2855",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-035-k2-5dbdf3d38ed4-352cc133c7",
+     "id": "primary-exlr8-layer-035-k2-5dbdf3d38ed4-352cc133c7",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-036-index-3b4bba76d57e-feeb9fd23c",
+     "id": "primary-exlr8-layer-036-index-3b4bba76d57e-feeb9fd23c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-036-k1p5-40b9d1aff404-ea5b9c98d1",
+     "id": "primary-exlr8-layer-036-k1p5-40b9d1aff404-ea5b9c98d1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-036-k2-ee8d1a6660b5-5705f21271",
+     "id": "primary-exlr8-layer-036-k2-ee8d1a6660b5-5705f21271",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-037-index-affdb1d5b8a1-c8cb52166c",
+     "id": "primary-exlr8-layer-037-index-affdb1d5b8a1-c8cb52166c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-037-k1p5-bd0310175398-2e649c0677",
+     "id": "primary-exlr8-layer-037-k1p5-bd0310175398-2e649c0677",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-037-k2-4f3f649d1313-657a96c5c5",
+     "id": "primary-exlr8-layer-037-k2-4f3f649d1313-657a96c5c5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-038-index-ae7381c88a93-48edcaca99",
+     "id": "primary-exlr8-layer-038-index-ae7381c88a93-48edcaca99",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-038-k1p5-0ae7fdee42d1-dc08b2f766",
+     "id": "primary-exlr8-layer-038-k1p5-0ae7fdee42d1-dc08b2f766",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-038-k2-d701e46b44bb-686045a411",
+     "id": "primary-exlr8-layer-038-k2-d701e46b44bb-686045a411",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-039-index-f3c5975afa04-60b302cac5",
+     "id": "primary-exlr8-layer-039-index-f3c5975afa04-60b302cac5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-039-k1p5-4040a80a0ddf-97604b4584",
+     "id": "primary-exlr8-layer-039-k1p5-4040a80a0ddf-97604b4584",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-039-k2-aa4da1537224-cd7af14ac7",
+     "id": "primary-exlr8-layer-039-k2-aa4da1537224-cd7af14ac7",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-040-index-091c1214aba4-587db1c594",
+     "id": "primary-exlr8-layer-040-index-091c1214aba4-587db1c594",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-040-k1p5-eb0cafacfd0d-5c58fd38ea",
+     "id": "primary-exlr8-layer-040-k1p5-eb0cafacfd0d-5c58fd38ea",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-040-k2-a55e8a019c95-f117c3af54",
+     "id": "primary-exlr8-layer-040-k2-a55e8a019c95-f117c3af54",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-041-index-4221fea37166-c5fcbd5713",
+     "id": "primary-exlr8-layer-041-index-4221fea37166-c5fcbd5713",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-041-k1p5-a06e329de79c-89f0dd682a",
+     "id": "primary-exlr8-layer-041-k1p5-a06e329de79c-89f0dd682a",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-041-k2-2b3090665c78-547067a3f8",
+     "id": "primary-exlr8-layer-041-k2-2b3090665c78-547067a3f8",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-042-index-d13a726e78c2-4d75684ffd",
+     "id": "primary-exlr8-layer-042-index-d13a726e78c2-4d75684ffd",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-042-k1p5-db0d7180e3d5-4804e9a2ce",
+     "id": "primary-exlr8-layer-042-k1p5-db0d7180e3d5-4804e9a2ce",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-042-k2-296dcb4ba106-7c1c6ab07f",
+     "id": "primary-exlr8-layer-042-k2-296dcb4ba106-7c1c6ab07f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-043-index-a32266a2f90e-701d7d10eb",
+     "id": "primary-exlr8-layer-043-index-a32266a2f90e-701d7d10eb",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-043-k1p5-7a94931bad11-4f363a5e4e",
+     "id": "primary-exlr8-layer-043-k1p5-7a94931bad11-4f363a5e4e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-043-k2-f4d974977103-1865ed7845",
+     "id": "primary-exlr8-layer-043-k2-f4d974977103-1865ed7845",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-044-index-15cc2e518646-68737ffa50",
+     "id": "primary-exlr8-layer-044-index-15cc2e518646-68737ffa50",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-044-k1p5-b0bd81450103-26a3fdfbff",
+     "id": "primary-exlr8-layer-044-k1p5-b0bd81450103-26a3fdfbff",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-044-k2-70358c81dfa6-de0e1aa91c",
+     "id": "primary-exlr8-layer-044-k2-70358c81dfa6-de0e1aa91c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-045-index-abdc3d4670fa-501151f4e3",
+     "id": "primary-exlr8-layer-045-index-abdc3d4670fa-501151f4e3",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-045-k1p5-bfc0ad31ff29-0c23391c06",
+     "id": "primary-exlr8-layer-045-k1p5-bfc0ad31ff29-0c23391c06",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-045-k2-658646c5900e-35686055d6",
+     "id": "primary-exlr8-layer-045-k2-658646c5900e-35686055d6",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-046-index-c14f8317ea90-f439ce5097",
+     "id": "primary-exlr8-layer-046-index-c14f8317ea90-f439ce5097",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-046-k1p5-f77c3d083159-6c20f9d3b5",
+     "id": "primary-exlr8-layer-046-k1p5-f77c3d083159-6c20f9d3b5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-046-k2-0e3fe298c32f-b17e81fd74",
+     "id": "primary-exlr8-layer-046-k2-0e3fe298c32f-b17e81fd74",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-047-index-f3f9ac412f05-b205eece08",
+     "id": "primary-exlr8-layer-047-index-f3f9ac412f05-b205eece08",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-047-k1p5-e19106cd69e4-a908267f3c",
+     "id": "primary-exlr8-layer-047-k1p5-e19106cd69e4-a908267f3c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-047-k2-47df501e9f3e-669a3c165d",
+     "id": "primary-exlr8-layer-047-k2-47df501e9f3e-669a3c165d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-048-index-0fea31f52731-95fd30c8f5",
+     "id": "primary-exlr8-layer-048-index-0fea31f52731-95fd30c8f5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-048-k1p5-33af5c58d22c-764f989930",
+     "id": "primary-exlr8-layer-048-k1p5-33af5c58d22c-764f989930",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-048-k2-b72f56e52626-099c8730bd",
+     "id": "primary-exlr8-layer-048-k2-b72f56e52626-099c8730bd",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-049-index-02f57c836edf-504587900d",
+     "id": "primary-exlr8-layer-049-index-02f57c836edf-504587900d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-049-k1p5-b0ff37206ffc-ce6616b7b9",
+     "id": "primary-exlr8-layer-049-k1p5-b0ff37206ffc-ce6616b7b9",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-049-k2-edd46403acc9-0d5cd5a626",
+     "id": "primary-exlr8-layer-049-k2-edd46403acc9-0d5cd5a626",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-050-index-b6c4b50cc429-8d6276d3be",
+     "id": "primary-exlr8-layer-050-index-b6c4b50cc429-8d6276d3be",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-050-k1p5-b680bb7b6c3f-25466ef82e",
+     "id": "primary-exlr8-layer-050-k1p5-b680bb7b6c3f-25466ef82e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-050-k2-3f6a1709f1f5-65fabc3197",
+     "id": "primary-exlr8-layer-050-k2-3f6a1709f1f5-65fabc3197",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-051-index-aa1952e7da5c-05d877fe1a",
+     "id": "primary-exlr8-layer-051-index-aa1952e7da5c-05d877fe1a",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-051-k1p5-31f841ca7811-f1ad4c6dc1",
+     "id": "primary-exlr8-layer-051-k1p5-31f841ca7811-f1ad4c6dc1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-051-k2-5ecda10305fa-933a85d1e1",
+     "id": "primary-exlr8-layer-051-k2-5ecda10305fa-933a85d1e1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-052-index-035dbcd1dccc-8a784c0e44",
+     "id": "primary-exlr8-layer-052-index-035dbcd1dccc-8a784c0e44",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-052-k1p5-d0441b0c7c83-7178d1df0e",
+     "id": "primary-exlr8-layer-052-k1p5-d0441b0c7c83-7178d1df0e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-052-k2-2048a42b453e-d43fc73e45",
+     "id": "primary-exlr8-layer-052-k2-2048a42b453e-d43fc73e45",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-053-index-48c5c7bb462b-fe30ff83af",
+     "id": "primary-exlr8-layer-053-index-48c5c7bb462b-fe30ff83af",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-053-k1p5-1cfb95c5baaa-cbf0a06ee6",
+     "id": "primary-exlr8-layer-053-k1p5-1cfb95c5baaa-cbf0a06ee6",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-053-k2-1777fcc59cc4-786f89cf75",
+     "id": "primary-exlr8-layer-053-k2-1777fcc59cc4-786f89cf75",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-054-index-56d56b972def-0d31895fcd",
+     "id": "primary-exlr8-layer-054-index-56d56b972def-0d31895fcd",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-054-k1p5-29ae5dc4fea8-2c05367c92",
+     "id": "primary-exlr8-layer-054-k1p5-29ae5dc4fea8-2c05367c92",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-054-k2-be98bb4336ec-f17b4ed4ae",
+     "id": "primary-exlr8-layer-054-k2-be98bb4336ec-f17b4ed4ae",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-055-index-afd1cc9ce345-ac820fee49",
+     "id": "primary-exlr8-layer-055-index-afd1cc9ce345-ac820fee49",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-055-k1p5-021cb25d6955-e379aa68be",
+     "id": "primary-exlr8-layer-055-k1p5-021cb25d6955-e379aa68be",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-055-k2-d6975b141d35-bc9ea4d265",
+     "id": "primary-exlr8-layer-055-k2-d6975b141d35-bc9ea4d265",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-056-index-ee6f5704bd8e-3f84047f59",
+     "id": "primary-exlr8-layer-056-index-ee6f5704bd8e-3f84047f59",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-056-k1p5-8fdb01de32ab-97f6784d36",
+     "id": "primary-exlr8-layer-056-k1p5-8fdb01de32ab-97f6784d36",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-056-k2-aaea320a3d2b-37f94b535e",
+     "id": "primary-exlr8-layer-056-k2-aaea320a3d2b-37f94b535e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-057-index-29502d0ba83b-4dd0d0e032",
+     "id": "primary-exlr8-layer-057-index-29502d0ba83b-4dd0d0e032",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-057-k1p5-5beca90242fa-6ba7233327",
+     "id": "primary-exlr8-layer-057-k1p5-5beca90242fa-6ba7233327",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-057-k2-91ec90b311b7-ee4661fdb6",
+     "id": "primary-exlr8-layer-057-k2-91ec90b311b7-ee4661fdb6",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-058-index-bdefb99376e9-4af143b7c5",
+     "id": "primary-exlr8-layer-058-index-bdefb99376e9-4af143b7c5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-058-k1p5-c858ec1efada-9aafb2f8f6",
+     "id": "primary-exlr8-layer-058-k1p5-c858ec1efada-9aafb2f8f6",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-058-k2-dfd18bb260e5-caf3962c44",
+     "id": "primary-exlr8-layer-058-k2-dfd18bb260e5-caf3962c44",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-059-index-0abdbd8019ee-21cbb755be",
+     "id": "primary-exlr8-layer-059-index-0abdbd8019ee-21cbb755be",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-059-k1p5-a17eaef87bb7-56cc508f38",
+     "id": "primary-exlr8-layer-059-k1p5-a17eaef87bb7-56cc508f38",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-059-k2-fe11c3472bb8-fdd987d003",
+     "id": "primary-exlr8-layer-059-k2-fe11c3472bb8-fdd987d003",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-060-index-e6067d1ea9b8-b1f8ffe109",
+     "id": "primary-exlr8-layer-060-index-e6067d1ea9b8-b1f8ffe109",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-060-k1p5-a3b5948d3391-e2d17c9145",
+     "id": "primary-exlr8-layer-060-k1p5-a3b5948d3391-e2d17c9145",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-060-k2-6ad7ad39b4f8-61669d2ac5",
+     "id": "primary-exlr8-layer-060-k2-6ad7ad39b4f8-61669d2ac5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-061-index-d1d8cedd0b7f-92600f72c3",
+     "id": "primary-exlr8-layer-061-index-d1d8cedd0b7f-92600f72c3",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-061-k1p5-0a4f7947f4fd-1671f372c2",
+     "id": "primary-exlr8-layer-061-k1p5-0a4f7947f4fd-1671f372c2",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-061-k2-d59359d49c44-575d8219c1",
+     "id": "primary-exlr8-layer-061-k2-d59359d49c44-575d8219c1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-062-index-cb96f5917bc1-fbadeb93a4",
+     "id": "primary-exlr8-layer-062-index-cb96f5917bc1-fbadeb93a4",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-062-k1p5-a56b8e6355a4-c8444049e0",
+     "id": "primary-exlr8-layer-062-k1p5-a56b8e6355a4-c8444049e0",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-062-k2-b4c51147c4c8-453d20597a",
+     "id": "primary-exlr8-layer-062-k2-b4c51147c4c8-453d20597a",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-063-index-66b4e4b890a4-fb351808ee",
+     "id": "primary-exlr8-layer-063-index-66b4e4b890a4-fb351808ee",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-063-k1p5-4894b9c40400-b7e385c360",
+     "id": "primary-exlr8-layer-063-k1p5-4894b9c40400-b7e385c360",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-063-k2-cf610e9a1001-d252490332",
+     "id": "primary-exlr8-layer-063-k2-cf610e9a1001-d252490332",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-064-index-560013cc14dc-ff9c997ffd",
+     "id": "primary-exlr8-layer-064-index-560013cc14dc-ff9c997ffd",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-064-k1p5-ec2e4eba2476-a9f25050e9",
+     "id": "primary-exlr8-layer-064-k1p5-ec2e4eba2476-a9f25050e9",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-064-k2-b7d6056c1fac-152e75d1b3",
+     "id": "primary-exlr8-layer-064-k2-b7d6056c1fac-152e75d1b3",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-065-index-161977aa240f-f5dfb5823c",
+     "id": "primary-exlr8-layer-065-index-161977aa240f-f5dfb5823c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-065-k1p5-a39a1114a8c3-eaeb7296b0",
+     "id": "primary-exlr8-layer-065-k1p5-a39a1114a8c3-eaeb7296b0",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-065-k2-f37f0fbf51e5-526ace3dcd",
+     "id": "primary-exlr8-layer-065-k2-f37f0fbf51e5-526ace3dcd",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-066-index-d8a4edc66cf1-20f3c2752c",
+     "id": "primary-exlr8-layer-066-index-d8a4edc66cf1-20f3c2752c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-066-k1p5-12a36a11f893-56fa1d59d4",
+     "id": "primary-exlr8-layer-066-k1p5-12a36a11f893-56fa1d59d4",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-066-k2-5c83854e367f-10c95e9a72",
+     "id": "primary-exlr8-layer-066-k2-5c83854e367f-10c95e9a72",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-067-index-54eaffc8209b-48714bfdc3",
+     "id": "primary-exlr8-layer-067-index-54eaffc8209b-48714bfdc3",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-067-k1p5-fded19e6911a-a8f7a8624c",
+     "id": "primary-exlr8-layer-067-k1p5-fded19e6911a-a8f7a8624c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-067-k2-49637ace7615-c93eea2a31",
+     "id": "primary-exlr8-layer-067-k2-49637ace7615-c93eea2a31",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-068-index-c9a81217f184-dcfb6defbd",
+     "id": "primary-exlr8-layer-068-index-c9a81217f184-dcfb6defbd",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-068-k1p5-8b66606a9f91-133c0f236e",
+     "id": "primary-exlr8-layer-068-k1p5-8b66606a9f91-133c0f236e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-068-k2-c00927b5b159-b91b1e3309",
+     "id": "primary-exlr8-layer-068-k2-c00927b5b159-b91b1e3309",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-069-index-dfa054b0e9d9-3350225306",
+     "id": "primary-exlr8-layer-069-index-dfa054b0e9d9-3350225306",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-069-k1p5-a0934ef61daa-a3ead3ea0d",
+     "id": "primary-exlr8-layer-069-k1p5-a0934ef61daa-a3ead3ea0d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-069-k2-fbc14a212719-29a7801b56",
+     "id": "primary-exlr8-layer-069-k2-fbc14a212719-29a7801b56",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-070-index-dcf0cc3c6720-61852dd311",
+     "id": "primary-exlr8-layer-070-index-dcf0cc3c6720-61852dd311",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-070-k1p5-ac7fa8eed3e4-df94999100",
+     "id": "primary-exlr8-layer-070-k1p5-ac7fa8eed3e4-df94999100",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-070-k2-23693f9daf48-52f4269ef5",
+     "id": "primary-exlr8-layer-070-k2-23693f9daf48-52f4269ef5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-071-index-10bdcdde9dea-94c591f520",
+     "id": "primary-exlr8-layer-071-index-10bdcdde9dea-94c591f520",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-071-k1p5-247dff18a1d8-7dd7d5d885",
+     "id": "primary-exlr8-layer-071-k1p5-247dff18a1d8-7dd7d5d885",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-071-k2-b3931181c826-dadab316e3",
+     "id": "primary-exlr8-layer-071-k2-b3931181c826-dadab316e3",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-072-index-605e409e286c-28b7725125",
+     "id": "primary-exlr8-layer-072-index-605e409e286c-28b7725125",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-072-k1p5-09c4dba0de1b-3808a07388",
+     "id": "primary-exlr8-layer-072-k1p5-09c4dba0de1b-3808a07388",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-072-k2-c11341ce05a7-624584677a",
+     "id": "primary-exlr8-layer-072-k2-c11341ce05a7-624584677a",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-073-index-6e17ee598d97-2054ab8b02",
+     "id": "primary-exlr8-layer-073-index-6e17ee598d97-2054ab8b02",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-073-k1p5-3dc0578da237-ca2cb79bc4",
+     "id": "primary-exlr8-layer-073-k1p5-3dc0578da237-ca2cb79bc4",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-073-k2-b9b144a7edf9-87fe1a105e",
+     "id": "primary-exlr8-layer-073-k2-b9b144a7edf9-87fe1a105e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-074-index-92bf0956d5b4-8e21e3c5c9",
+     "id": "primary-exlr8-layer-074-index-92bf0956d5b4-8e21e3c5c9",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-074-k1p5-209f5212e3d0-28883988b1",
+     "id": "primary-exlr8-layer-074-k1p5-209f5212e3d0-28883988b1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-074-k2-9dcd063f43fb-58a0246d2d",
+     "id": "primary-exlr8-layer-074-k2-9dcd063f43fb-58a0246d2d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-075-index-e051e549946f-c3937da55a",
+     "id": "primary-exlr8-layer-075-index-e051e549946f-c3937da55a",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-075-k1p5-6c3356c68a28-1d9e8c77c2",
+     "id": "primary-exlr8-layer-075-k1p5-6c3356c68a28-1d9e8c77c2",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-075-k2-3c4ada0349c6-b82f3e96c5",
+     "id": "primary-exlr8-layer-075-k2-3c4ada0349c6-b82f3e96c5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-076-index-956dba85de0e-fab7d03db0",
+     "id": "primary-exlr8-layer-076-index-956dba85de0e-fab7d03db0",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-076-k1p5-10990fd02d96-1a939d9702",
+     "id": "primary-exlr8-layer-076-k1p5-10990fd02d96-1a939d9702",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-076-k2-e92598816153-ab0bb83566",
+     "id": "primary-exlr8-layer-076-k2-e92598816153-ab0bb83566",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-077-index-5fb620990e5e-95e7a32961",
+     "id": "primary-exlr8-layer-077-index-5fb620990e5e-95e7a32961",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-077-k1p5-d8f54c25722b-ae9e5e8bbd",
+     "id": "primary-exlr8-layer-077-k1p5-d8f54c25722b-ae9e5e8bbd",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-077-k2-d73b2748e8d4-429bd78ce0",
+     "id": "primary-exlr8-layer-077-k2-d73b2748e8d4-429bd78ce0",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-078-index-0700a59078e8-5f3b3faf18",
+     "id": "primary-exlr8-layer-078-index-0700a59078e8-5f3b3faf18",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-078-k1p5-efc6198166d9-346a0af1e0",
+     "id": "primary-exlr8-layer-078-k1p5-efc6198166d9-346a0af1e0",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-078-k2-7e7fcb469fb7-89980150d5",
+     "id": "primary-exlr8-layer-078-k2-7e7fcb469fb7-89980150d5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-079-index-e85d46399e80-9d6771b280",
+     "id": "primary-exlr8-layer-079-index-e85d46399e80-9d6771b280",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-079-k1p5-970154025c38-3307ecb8d4",
+     "id": "primary-exlr8-layer-079-k1p5-970154025c38-3307ecb8d4",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-079-k2-df284540c409-6b960af6a5",
+     "id": "primary-exlr8-layer-079-k2-df284540c409-6b960af6a5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-080-index-c36576310994-715c689a7b",
+     "id": "primary-exlr8-layer-080-index-c36576310994-715c689a7b",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-080-k1p5-0695bc40b9d1-67de795689",
+     "id": "primary-exlr8-layer-080-k1p5-0695bc40b9d1-67de795689",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-080-k2-97a9346e4c8e-f2b007559e",
+     "id": "primary-exlr8-layer-080-k2-97a9346e4c8e-f2b007559e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-081-index-c7e130a91839-cd9c43c3d7",
+     "id": "primary-exlr8-layer-081-index-c7e130a91839-cd9c43c3d7",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-081-k1p5-8d93b2e5e906-4e8eb4ebeb",
+     "id": "primary-exlr8-layer-081-k1p5-8d93b2e5e906-4e8eb4ebeb",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-081-k2-1ca71ee4b82d-76f4b3cdf2",
+     "id": "primary-exlr8-layer-081-k2-1ca71ee4b82d-76f4b3cdf2",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-082-index-00c11895479e-c893f3b183",
+     "id": "primary-exlr8-layer-082-index-00c11895479e-c893f3b183",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-082-k1p5-043bd1ebec35-c7ed372fb9",
+     "id": "primary-exlr8-layer-082-k1p5-043bd1ebec35-c7ed372fb9",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-082-k2-a5939bda368a-cae5342a38",
+     "id": "primary-exlr8-layer-082-k2-a5939bda368a-cae5342a38",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-083-index-c1d84b62fe46-035547ffd8",
+     "id": "primary-exlr8-layer-083-index-c1d84b62fe46-035547ffd8",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-083-k1p5-5bbab2fc80b1-45496aed46",
+     "id": "primary-exlr8-layer-083-k1p5-5bbab2fc80b1-45496aed46",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-083-k2-a251f048dfcf-5fc6501994",
+     "id": "primary-exlr8-layer-083-k2-a251f048dfcf-5fc6501994",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-084-index-817c23f66017-f2b52c69c2",
+     "id": "primary-exlr8-layer-084-index-817c23f66017-f2b52c69c2",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-084-k1p5-eb6984390ac8-ccd68ca60d",
+     "id": "primary-exlr8-layer-084-k1p5-eb6984390ac8-ccd68ca60d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-084-k2-2d977a70e5a7-32367192b0",
+     "id": "primary-exlr8-layer-084-k2-2d977a70e5a7-32367192b0",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-085-index-a2c7e43e045c-0c40e46eff",
+     "id": "primary-exlr8-layer-085-index-a2c7e43e045c-0c40e46eff",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-085-k1p5-2e71eb0baf6b-dd960938f2",
+     "id": "primary-exlr8-layer-085-k1p5-2e71eb0baf6b-dd960938f2",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-085-k2-eea53b577453-2f27575c80",
+     "id": "primary-exlr8-layer-085-k2-eea53b577453-2f27575c80",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-086-index-180b2e7e96d0-af9f72574a",
+     "id": "primary-exlr8-layer-086-index-180b2e7e96d0-af9f72574a",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-086-k1p5-807e2abcf99b-aa6c1683cb",
+     "id": "primary-exlr8-layer-086-k1p5-807e2abcf99b-aa6c1683cb",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-086-k2-cf7b0d412b7b-4539397fcb",
+     "id": "primary-exlr8-layer-086-k2-cf7b0d412b7b-4539397fcb",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-087-index-6d7040019643-e82bd8d2a4",
+     "id": "primary-exlr8-layer-087-index-6d7040019643-e82bd8d2a4",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-087-k1p5-b35d0e7ed334-2699379bfb",
+     "id": "primary-exlr8-layer-087-k1p5-b35d0e7ed334-2699379bfb",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-087-k2-4a5b53c051f3-3a323b0f3f",
+     "id": "primary-exlr8-layer-087-k2-4a5b53c051f3-3a323b0f3f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-088-index-f752cc518dc3-a31a7a9ccf",
+     "id": "primary-exlr8-layer-088-index-f752cc518dc3-a31a7a9ccf",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-088-k1p5-90d3e1a429f3-b773c6899b",
+     "id": "primary-exlr8-layer-088-k1p5-90d3e1a429f3-b773c6899b",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-088-k2-62204c6dde87-5636180e56",
+     "id": "primary-exlr8-layer-088-k2-62204c6dde87-5636180e56",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-089-index-36276dfc6b1f-e2d6565d05",
+     "id": "primary-exlr8-layer-089-index-36276dfc6b1f-e2d6565d05",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-089-k1p5-52a6dd8014ba-5a5687fd48",
+     "id": "primary-exlr8-layer-089-k1p5-52a6dd8014ba-5a5687fd48",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-089-k2-75ae890b3c9d-5a1bf7a44d",
+     "id": "primary-exlr8-layer-089-k2-75ae890b3c9d-5a1bf7a44d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-090-index-8e33245044fa-fcbd8c9df7",
+     "id": "primary-exlr8-layer-090-index-8e33245044fa-fcbd8c9df7",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-090-k1p5-4a6efe908741-b6d53e6c79",
+     "id": "primary-exlr8-layer-090-k1p5-4a6efe908741-b6d53e6c79",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-090-k2-c485730bc885-edb91facae",
+     "id": "primary-exlr8-layer-090-k2-c485730bc885-edb91facae",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-091-index-4b70211381cc-7f2f28af05",
+     "id": "primary-exlr8-layer-091-index-4b70211381cc-7f2f28af05",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-091-k1p5-f9a8c2c7cf95-b3f54ce11c",
+     "id": "primary-exlr8-layer-091-k1p5-f9a8c2c7cf95-b3f54ce11c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-091-k2-db768cca4b36-a0e7a5a99e",
+     "id": "primary-exlr8-layer-091-k2-db768cca4b36-a0e7a5a99e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-092-index-581c6342f9a0-8c7b58bb88",
+     "id": "primary-exlr8-layer-092-index-581c6342f9a0-8c7b58bb88",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-092-k1p5-d7f49d7a789e-0b4c166fa2",
+     "id": "primary-exlr8-layer-092-k1p5-d7f49d7a789e-0b4c166fa2",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-layer-092-k2-f7af8ec72ec2-f46d07d542",
+     "id": "primary-exlr8-layer-092-k2-f7af8ec72ec2-f46d07d542",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "generation-config-c6648c25e970-97dd3d578b",
+     "id": "primary-generation-config-c6648c25e970-97dd3d578b",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "kimi-k3-processor-ec9f7e86d2ab-2e23d7db1e",
+     "id": "primary-kimi-k3-processor-ec9f7e86d2ab-2e23d7db1e",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "kimi-k3-vision-processing-d122b30bfd3a-fb5ef212c6",
+     "id": "primary-kimi-k3-vision-processing-d122b30bfd3a-fb5ef212c6",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "exlr8-manifest-k1p5-1bc519199151-d24af8d950",
+     "id": "primary-exlr8-manifest-k1p5-1bc519199151-d24af8d950",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "media-utils-78403540328f-e315c7f888",
+     "id": "primary-media-utils-78403540328f-e315c7f888",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "preprocessor-config-4be333605990-36afccab5d",
+     "id": "primary-preprocessor-config-4be333605990-36afccab5d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "tiktoken-b6c497a7469b-da7e85ec11",
+     "id": "primary-tiktoken-b6c497a7469b-da7e85ec11",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "tokenization-kimi-204ee39fbf13-f19fab0009",
+     "id": "primary-tokenization-kimi-204ee39fbf13-f19fab0009",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "tokenizer-fbd7008738e8-224931eb13",
+     "id": "primary-tokenizer-fbd7008738e8-224931eb13",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "tokenizer-config-9fc322181b8e-94d5c6ba8f",
+     "id": "primary-tokenizer-config-9fc322181b8e-94d5c6ba8f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    }
+   ],
+   "id": "primary",
+   "model": {
+    "content_sha256": "6592a04a9ada5ec9224b95ff18d04745bedc22665f5fef656ea0293041143ba8",
+    "kind": "model",
+    "publisher": "kindlingai",
+    "slug": "kimi-k3-1-pro-exlr8-k1p5-84b2e312"
+   }
+  },
+  {
+   "files": [
+    {
+     "file_id": "config-9f1317c5767d-587cb980af",
+     "id": "drafter-config-9f1317c5767d-587cb980af",
+     "mount": {
+      "target": "/models/draft"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-83a4f35d3a68-9d75c1098f",
+     "id": "drafter-model-83a4f35d3a68-9d75c1098f",
+     "mount": {
+      "target": "/models/draft"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    }
+   ],
+   "id": "drafter",
+   "model": {
+    "content_sha256": "046216048845558b17cb8d299aa3344062e2f0066953ead57bbb442b62e3941a",
+    "kind": "model",
+    "publisher": "inferact",
+    "slug": "kimi-k3-1-pro-dspark-50f5a10c"
+   }
+  }
+ ],
+ "provenance": {
+  "attribution": [
+   "Inferact",
+   "KindlingAI",
+   "Moonshot AI",
+   "knapcio"
+  ],
+  "source_reference": "https://github.com/knapcio/kimi-fast/blob/7d231b3af0824e9a3949d538ed5cb9bec5b9413b/docs/running.md"
+ },
+ "release": {
+  "released_at": "2026-12-07",
+  "version": "1.0.0"
+ },
+ "runtime": {
+  "arguments": [
+   {
+    "name": "served-model-name",
+    "setting": null,
+    "value": "kimi-k3.1-pro"
+   },
+   {
+    "name": "host",
+    "setting": null,
+    "value": "0.0.0.0"
+   },
+   {
+    "name": "port",
+    "setting": null,
+    "value": 8199
+   },
+   {
+    "name": "max-model-len",
+    "setting": "context_tokens",
+    "value": null
+   },
+   {
+    "name": "kv-cache-tokens",
+    "setting": null,
+    "value": 2097152
+   },
+   {
+    "name": "max-concurrency",
+    "setting": "concurrency",
+    "value": null
+   }
+  ],
+  "engine": "kimi-fast",
+  "entrypoint": [
+   "/opt/vonk/bin/kimi-fast-serve"
+  ],
+  "environment": [],
+  "lifecycle": {
+   "stop_timeout_seconds": 30
+  }
+ },
+ "settings": {
+  "concurrency": {
+   "change_effect": "restart",
+   "value": 16
+  },
+  "context_tokens": {
+   "change_effect": "restart",
+   "value": 1048576
+  },
+  "kind": "generation",
+  "knobs": {},
+  "max_batch_tokens": null
+ },
+ "topology": {
+  "name": "six",
+  "node_count": 6,
+  "parallelism": {
+   "backend": "native",
+   "data": 1,
+   "pipeline": 1,
+   "tensor": 6
+  },
+  "roles": [
+   {
+    "count": 1,
+    "endpoint_owner": true,
+    "name": "entrypoint",
+    "resources": {
+     "disk": {
+      "artifact_bytes": 610098921824,
+      "image_bytes": 8000000000,
+      "safety_margin_bytes": 10000000000,
+      "working_bytes": 110000000000
+     },
+     "memory": {
+      "peak_bytes": 120462684160,
+      "reserve_bytes": 8000000000
+     }
+    }
+   },
+   {
+    "count": 5,
+    "endpoint_owner": false,
+    "name": "worker",
+    "resources": {
+     "disk": {
+      "artifact_bytes": 610098921824,
+      "image_bytes": 8000000000,
+      "safety_margin_bytes": 10000000000,
+      "working_bytes": 110000000000
+     },
+     "memory": {
+      "peak_bytes": 120462684160,
+      "reserve_bytes": 8000000000
+     }
+    }
+   }
+  ],
+  "start_order": [
+   "worker",
+   "entrypoint"
+  ]
+ },
+ "validation": {
+  "serving": {
+   "checks": [
+    {
+     "assertions": [
+      "endpoint.healthy"
+     ],
+     "kind": "openai.health",
+     "name": "health",
+     "request": {
+      "body": null,
+      "method": "GET",
+      "path": "/health",
+      "transport": "http"
+     }
+    },
+    {
+     "assertions": [
+      "chat.nonempty",
+      "chat.output-cap"
+     ],
+     "kind": "openai.chat",
+     "name": "bounded-chat",
+     "request": {
+      "body": {
+       "max_tokens": 2048,
+       "messages": [
+        {
+         "content": "hello",
+         "role": "user"
+        }
+       ],
+       "model": "kimi-k3.1-pro"
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "transport": "http"
+     }
+    }
+   ],
+   "interface": "openai"
+  }
+ }
+}

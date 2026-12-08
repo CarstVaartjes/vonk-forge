@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 from importlib.resources import files
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -45,6 +46,7 @@ BUILTINS = (
     "qwengb10",
     "flare",
     "dsgb10",
+    "kimi-fast",
     "diffusers",
     "comfyui",
     "pytorch-pipeline",
@@ -65,6 +67,7 @@ OPENAI_BUILTINS = {
     "qwengb10",
     "flare",
     "dsgb10",
+    "kimi-fast",
 }
 ENTRYPOINTS = {
     "vllm": ["/opt/vonk/bin/vllm", "serve", "/models"],
@@ -80,6 +83,7 @@ ENTRYPOINTS = {
     "qwengb10": ["/opt/vonk/bin/qwengb10-serve"],
     "flare": ["/opt/vonk/bin/flare-serve"],
     "dsgb10": ["/opt/vonk/bin/dsgb10-serve"],
+    "kimi-fast": ["/opt/vonk/bin/kimi-fast-serve"],
     "diffusers": ["/opt/vonk/bin/diffusers-job"],
     "comfyui": ["/opt/vonk/bin/comfyui-job"],
     "pytorch-pipeline": ["/opt/vonk/bin/pytorch-pipeline"],
@@ -150,6 +154,10 @@ ARGS = {
         {"name": "host", "value": "0.0.0.0"},
         {"name": "port", "value": 8000},
     ],
+    "kimi-fast": [
+        {"name": "host", "value": "0.0.0.0"},
+        {"name": "port", "value": 8000},
+    ],
     "diffusers": [
         {"name": "pipeline", "value": "text-to-image"},
         {"name": "output-mime", "value": "image/png"},
@@ -185,7 +193,8 @@ def test_every_registered_harness_produces_launch_authority() -> None:
 
 def test_every_distributed_harness_places_its_ranks() -> None:
     # Break caught: an engine declared distributed in its metadata (which the
-    # recipe library validates against) that the compiler then refuses.
+    # recipe library validates against, through the shared vector) that the
+    # compiler then refuses.
     for metadata in CANONICAL_HARNESSES:
         if "distributed" not in metadata.topology_modes:
             continue
@@ -198,6 +207,26 @@ def test_every_distributed_harness_places_its_ranks() -> None:
             ),
         )
         _distributed_args(cast(Any, recipe), [], role="worker", rank=1)
+
+
+# The shared vector the recipe library vendors (by source commit and digest) and
+# checks every recipe's runtime engine and topology mode against.
+HARNESS_VECTOR = (
+    Path(__file__).resolve().parents[2] / "schemas/recipes/execution-harnesses-v1.json"
+)
+
+
+def test_the_shared_harness_vector_is_the_canonical_harness_table() -> None:
+    # Break caught: a harness registered, removed or given another topology mode
+    # without the vector, so the recipe library passes a recipe the Controller
+    # refuses (or refuses one it runs).
+    assert json.loads(HARNESS_VECTOR.read_text(encoding="utf-8")) == {
+        "schema_version": 1,
+        "harnesses": [
+            {"slug": item.slug, "topology_modes": list(item.topology_modes)}
+            for item in sorted(CANONICAL_HARNESSES, key=lambda item: item.slug)
+        ],
+    }
 
 
 def test_vllm_omni_is_a_distributed_video_job_with_platform_owned_telemetry() -> None:

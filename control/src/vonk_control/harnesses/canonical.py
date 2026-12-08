@@ -360,7 +360,17 @@ def _model_mounts(
 
 
 _PLACED_BY_ENVIRONMENT = frozenset(
-    {"diffusers", "ds4", "dsgb10", "flare", "gr8", "qwengb10", "tessera", "vllm-omni"}
+    {
+        "diffusers",
+        "ds4",
+        "dsgb10",
+        "flare",
+        "gr8",
+        "kimi-fast",
+        "qwengb10",
+        "tessera",
+        "vllm-omni",
+    }
 )
 
 
@@ -468,8 +478,8 @@ def validate_runtime_policy(recipe: RecipeDefinition) -> None:
     This is the check ``compile_canonical_harness`` makes on the arguments and
     environment, followed by the agent launch plan's own argv and environment
     rules on the compiled result (platform entries included). The recipe
-    library runs it on every recipe at its option combinations, so a recipe
-    the compiled plan would refuse fails in recipes CI, not at install time.
+    library does not run it: it checks each recipe's engine and topology mode
+    against the shared vector ``schemas/recipes/execution-harnesses-v1.json``.
     """
 
     environment, _paths = _environment(recipe)

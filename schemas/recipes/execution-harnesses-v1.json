@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "harnesses": [
+    {
+      "slug": "comfyui",
+      "topology_modes": [
+        "single"
+      ]
+    },
+    {
+      "slug": "diffusers",
+      "topology_modes": [
+        "single",
+        "distributed"
+      ]
+    },
+    {
+      "slug": "ds4",
+      "topology_modes": [
+        "single",
+        "distributed"
+      ]
+    },
+    {
+      "slug": "dsgb10",
+      "topology_modes": [
+        "distributed"
+      ]
+    },
+    {
+      "slug": "exllamav3",
+      "topology_modes": [
+        "single"
+      ]
+    },
+    {
+      "slug": "flare",
+      "topology_modes": [
+        "single",
+        "distributed"
+      ]
+    },
+    {
+      "slug": "gr8",
+      "topology_modes": [
+        "single",
+        "distributed"
+      ]
+    },
+    {
+      "slug": "kimi-fast",
+      "topology_modes": [
+        "distributed"
+      ]
+    },
+    {
+      "slug": "llama-cpp",
+      "topology_modes": [
+        "single"
+      ]
+    },
+    {
+      "slug": "pytorch-pipeline",
+      "topology_modes": [
+        "single"
+      ]
+    },
+    {
+      "slug": "pytorch-server",
+      "topology_modes": [
+        "single"
+      ]
+    },
+    {
+      "slug": "qwengb10",
+      "topology_modes": [
+        "single",
+        "distributed"
+      ]
+    },
+    {
+      "slug": "sglang",
+      "topology_modes": [
+        "single",
+        "distributed"
+      ]
+    },
+    {
+      "slug": "tensorfold",
+      "topology_modes": [
+        "single",
+        "distributed"
+      ]
+    },
+    {
+      "slug": "tensorrt-llm",
+      "topology_modes": [
+        "single"
+      ]
+    },
+    {
+      "slug": "tessera",
+      "topology_modes": [
+        "single",
+        "distributed"
+      ]
+    },
+    {
+      "slug": "vllm",
+      "topology_modes": [
+        "single",
+        "distributed"
+      ]
+    },
+    {
+      "slug": "vllm-omni",
+      "topology_modes": [
+        "distributed"
+      ]
+    }
+  ]
+}

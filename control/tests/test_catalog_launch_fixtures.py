@@ -17,6 +17,9 @@ it covers the flare harness only.
 ``deepseek-v4-1-flash-1017-bonellisystems-dsgb10-four`` is the bonellisystems recipe
 document copied verbatim from its recipes PR, until it publishes; it covers the
 dsgb10 harness only.
+``kimi-k3-1-pro-exlr8-k1p5-knapcio-kimi-fast-six`` is the knapcio recipe and its two
+model documents copied verbatim from its recipes PR, until it publishes; it covers
+the kimi-fast harness only.
 
 Needs no recipe library checkout: everything is committed.
 """

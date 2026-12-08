@@ -1,0 +1,78 @@
+{
+ "dependencies": [],
+ "files": [
+  {
+   "id": "metadata-11ad7efa2497-618cd5b83d",
+   "path": ".gitattributes",
+   "roles": [
+    "metadata"
+   ],
+   "sha256": "11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361",
+   "size_bytes": 1519
+  },
+  {
+   "id": "license-da05c356f773-c693279643",
+   "path": "LICENSE",
+   "roles": [
+    "metadata"
+   ],
+   "sha256": "da05c356f773d22a0e1c6de390f280304d7cee6eb56fa161aa789d30dedba63b",
+   "size_bytes": 3077
+  },
+  {
+   "id": "readme-3fff5329f8e4-b335630551",
+   "path": "README.md",
+   "roles": [
+    "metadata"
+   ],
+   "sha256": "3fff5329f8e4b9cfa078eeddbcc5a6ced34cf96865b100b8d5ab97fd6a6a5ba6",
+   "size_bytes": 5068
+  },
+  {
+   "id": "config-9f1317c5767d-587cb980af",
+   "path": "config.json",
+   "roles": [
+    "configuration"
+   ],
+   "sha256": "9f1317c5767d909b7a558a28e67b0ae418e512925eb26ca9c615217283bbb9c0",
+   "size_bytes": 2079
+  },
+  {
+   "id": "config-2f4381ff2eb9-117426151e",
+   "path": "config.py",
+   "roles": [
+    "configuration"
+   ],
+   "sha256": "2f4381ff2eb9de506c6ba09bc17f83d0aee871f75651f6303b2e4b581e9b4ca1",
+   "size_bytes": 2342
+  },
+  {
+   "id": "model-83a4f35d3a68-9d75c1098f",
+   "path": "model.safetensors",
+   "roles": [
+    "weights"
+   ],
+   "sha256": "83a4f35d3a68fe69275b548a0658f687b5bddaf48f8201f999ef81b538f1fb5f",
+   "size_bytes": 4959959810
+  }
+ ],
+ "format": {
+  "precision": "bf16",
+  "quantization": "none"
+ },
+ "identity": {
+  "model": {
+   "publisher": "moonshotai",
+   "slug": "kimi-k3-1-pro-dspark"
+  },
+  "publisher": "inferact",
+  "slug": "kimi-k3-1-pro-dspark-50f5a10c",
+  "variant": "DSpark 50f5a10c",
+  "version": "DSpark 50f5a10c"
+ },
+ "kind": "model",
+ "source": {
+  "repository": "https://huggingface.co/Inferact/Kimi-K3.1-Pro-DSpark",
+  "revision": "50f5a10c9385fb9a225c534dda8f7a1f5ae87110"
+ }
+}
