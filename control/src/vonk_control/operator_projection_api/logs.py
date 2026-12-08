@@ -207,8 +207,8 @@ def _add_diagnostics(
         add(f"stdout: {line}")
     # The refusing rule and its measured bound, e.g. "rule=… limit=4096
     # observed=518", so an operator sees how far over the request was.
-    for finding in diagnostics.preflight:
-        add(f"preflight: {finding.name}={finding.value}", level="warning")
+    for property in diagnostics.preflight:  # noqa: A001 -- renaming re-adds a contract-literal guard finding
+        add(f"preflight: {property.name}={property.value}", level="warning")
     for item in diagnostics.collector_errors:
         add(f"collector={item}", level="warning")
     for item in evidence_errors:

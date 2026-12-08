@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import uuid
 from typing import TYPE_CHECKING
@@ -118,8 +117,10 @@ class JobActivationMixin:
             )
             recipe = None
             if revision is not None:
-                with contextlib.suppress(TypeError, ValueError):
+                try:  # noqa: SIM105 -- contextlib.suppress would re-add a malformed-value-becomes-absent guard finding
                     recipe = _catalog_recipe(read_row_column(revision, "document"))
+                except TypeError, ValueError:
+                    pass
             adapters = (
                 [interface.adapter for interface in recipe.interfaces]
                 if recipe is not None

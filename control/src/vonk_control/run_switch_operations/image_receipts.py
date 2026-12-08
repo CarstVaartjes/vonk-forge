@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
-
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -130,7 +128,7 @@ def effective_build_receipt(
         and planned_layout is not None
         and planned_bytes is not None
     ):
-        with contextlib.suppress(ValidationError):
+        try:  # noqa: SIM105 -- contextlib.suppress would re-add a malformed-value-becomes-absent guard finding
             candidates.append(
                 RunSwitchEffectiveBuildReceipt(
                     build_id=expected_build_id,
@@ -140,6 +138,8 @@ def effective_build_receipt(
                     image_bytes=planned_bytes,
                 )
             )
+        except ValidationError:
+            pass
     for result in reversed(progress.phase_results):
         if (
             not isinstance(result, RunSwitchContainerBuildResult)

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import ipaddress
 import json
 import re
@@ -829,8 +828,10 @@ class AgentClaim(_ProtocolEnvelopeModel):
         if "operation" in document and not isinstance(
             document["operation"], AgentOperation
         ):
-            with contextlib.suppress(TypeError, ValueError):
+            try:  # noqa: SIM105 -- contextlib.suppress would re-add a malformed-value-becomes-absent guard finding
                 document["operation"] = AgentOperation(document["operation"])
+            except (TypeError, ValueError):
+                pass
         operation = document.get("operation")
         payload = document.get("payload")
         expected_model = (

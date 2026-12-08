@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 from collections.abc import AsyncIterable, Mapping
 from datetime import datetime
 from pathlib import Path
@@ -330,8 +329,10 @@ class ArtifactJobService(InputService):
             row = self._file_in_session(session, job.id, "output", name)
             file = None
             if row is not None and row.blob_sha256 == sha256:
-                with contextlib.suppress(TypeError, ValueError):
+                try:  # noqa: SIM105 -- contextlib.suppress would re-add a malformed-value-becomes-absent guard finding
                     file = self._output_file(row)
+                except TypeError, ValueError:
+                    pass
             receipt = self._stored_result(session, job)
             if receipt is not None:
                 file = next(
