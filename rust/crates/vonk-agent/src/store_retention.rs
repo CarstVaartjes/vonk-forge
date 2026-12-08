@@ -36,11 +36,11 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use crate::held_lock::HeldLock;
 use Collector::{
     BaseImages, Bookkeeping, BuildStaging, Claim, ControllerOrder, Ended, ModelObjects, Ownership,
     Reconciliation, UntrackedRuns,
 };
+use vonk_host_util::HeldLock;
 
 /// How long an unused entry stays after its last use or change: a claim that
 /// ended on a fault resumes from it within this time.
