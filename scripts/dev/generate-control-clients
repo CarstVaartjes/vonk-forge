@@ -5,8 +5,8 @@ Generator provenance:
 - openapi-python-client==0.29.1 from the workspace uv.lock
 - openapi-typescript==7.13.0 from tools/openapi-client/package-lock.json
 
-The TypeScript transport uses pinned openapi-fetch. Its DTOs and standalone
-runtime validators are generated together from this same canonical document.
+The TypeScript transport uses pinned openapi-fetch. Its compile-time DTO types
+are generated from this same canonical document.
 """
 
 from __future__ import annotations
@@ -439,7 +439,7 @@ def main() -> None:
         _run(
             [
                 str(_node_wheel_root() / "bin/node"),
-                str(ROOT / "tools/openapi-client/generate-runtime.mjs"),
+                str(ROOT / "tools/openapi-client/generate-types.mjs"),
                 str(OPENAPI),
             ],
         )

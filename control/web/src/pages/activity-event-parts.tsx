@@ -1,5 +1,4 @@
 import { useId, useState } from "react";
-import { formatWire, type WireNumber } from "../api/contract-numeric";
 import { exactTime, relativeTime } from "../lib/time";
 import { type ActivityRecord, targetSummaryNames } from "./activity-records";
 
@@ -84,11 +83,11 @@ export function CopyableValue({
   );
 }
 
-export function DiagnosticDownload({ id, attempt }: { id: string; attempt: WireNumber }) {
+export function DiagnosticDownload({ id, attempt }: { id: string; attempt: number }) {
   return (
     <a
       className="button secondary"
-      href={`/api/operations/${encodeURIComponent(id)}/evidence?attempt=${encodeURIComponent(formatWire(attempt))}`}
+      href={`/api/operations/${encodeURIComponent(id)}/evidence?attempt=${encodeURIComponent(String(attempt))}`}
       download
     >
       Download diagnostics

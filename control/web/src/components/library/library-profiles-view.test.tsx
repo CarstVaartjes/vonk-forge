@@ -1,7 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
-import { LosslessNumber } from "lossless-json";
 import { ApiError } from "../../api/client";
 import type {
   ControlApi,
@@ -783,8 +782,8 @@ test("refuses an out-of-domain URL profile through the canonical path contract",
 
 test("preserves legitimate wide byte progress while presenting its ratio", async () => {
   const user = userEvent.setup();
-  const completed = new LosslessNumber("9007199254740992");
-  const total = new LosslessNumber("18014398509481984");
+  const completed = 2 ** 53;
+  const total = 2 ** 54;
   const wide = {
     ...application,
     progress: {
@@ -812,8 +811,6 @@ test("preserves legitimate wide byte progress while presenting its ratio", async
   await user.click(await screen.findByRole("button", { name: "Load profile" }));
   const bars = await screen.findAllByRole("progressbar");
   expect(bars.map((bar) => bar.getAttribute("aria-valuenow"))).toEqual(["50", "10", "20"]);
-  expect(completed.value).toBe("9007199254740992");
-  expect(total.value).toBe("18014398509481984");
 });
 
 test("a profile in maintenance wait shows the deadline and resume condition the CLI shows", async () => {

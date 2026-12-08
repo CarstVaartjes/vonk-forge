@@ -1,5 +1,3 @@
-import { type WireNumber, formatWire } from "../api/contract-numeric";
-
 // NVML nvmlClocksEventReason* bits (nvml.h), in bit order. `throttling` is false for the reasons that
 // are the clock working as designed (idle, an applications-clocks setting, a software power cap, sync boost, a display setting).
 const REASONS = [
@@ -19,11 +17,11 @@ const KNOWN = REASONS.reduce((all, reason) => all | reason.bit, 0n);
  * The driver's clock event (throttle) bitmask in words: zero says none active, known bits in bit order, and any bit
  * outside the table adds "state unknown". `mood` says whether anything is actually throttling the clock.
  */
-export function throttleReasons(reasons: WireNumber): {
+export function throttleReasons(reasons: number): {
   words: string;
   mood: "clear" | "throttled" | "unrecognised";
 } {
-  const mask = BigInt(formatWire(reasons));
+  const mask = BigInt(reasons);
   const present = REASONS.filter((reason) => mask & reason.bit);
   const extra = (mask & ~KNOWN) !== 0n;
   const words = [...present.map((reason) => reason.word), ...(extra ? ["state unknown"] : [])];

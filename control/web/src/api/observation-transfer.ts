@@ -1,7 +1,5 @@
-import { contractRoutes } from "./runtime.generated.js";
 import type { components } from "./generated";
-import { ContractViolation, validateComponent, validateControlBody } from "./contract-json";
-import { formatWire } from "./contract-numeric";
+import { ContractViolation } from "./errors";
 
 type Record = components["schemas"]["ObservationTransferRecord"];
 type ErrorReason =
@@ -18,17 +16,19 @@ export class ObservationUnavailable extends Error {
 }
 const MEDIA = "application/x-vonk-observation+ndjson";
 
-/** A record allocation does not cap the completed model or the browser heap. */
+/** Reassemble one transfer: start, ordered base64 chunks, then a complete record with the digest. */
 export async function readObservationTransfer(response: Response, path: string): Promise<unknown> {
-  const owner = contractRoutes.find((route) => route.method === "GET" && route.route === path);
-  const limit = owner?.recordMaxBytes;
-  const payload = owner?.observationPayload;
   const invalid = () => new ContractViolation("GET", path, response.status);
+  const parse = (text: string): unknown => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw invalid();
+    }
+  };
   if (
     response.status !== 200 ||
     response.headers.get("content-type")?.split(";")[0]?.trim() !== MEDIA ||
-    !limit ||
-    !payload ||
     !response.body
   )
     throw invalid();
@@ -49,8 +49,7 @@ export async function readObservationTransfer(response: Response, path: string):
       line.set(part, offset);
       offset += part.byteLength;
     }
-    // The only type boundary follows the canonical generated union validator.
-    const value = validateControlBody("GET", path, 200, MEDIA, decoder.decode(line)) as Record;
+    const value = parse(decoder.decode(line)) as Record;
     if (!transferId) {
       if (
         value.type !== "start" ||
@@ -62,7 +61,7 @@ export async function readObservationTransfer(response: Response, path: string):
     }
     if (value.transfer_id !== transferId) throw invalid();
     if (value.type === "chunk") {
-      if (BigInt(formatWire(value.ordinal)) !== ordinal) throw invalid();
+      if (BigInt(value.ordinal) !== ordinal) throw invalid();
       const binary = atob(value.data);
       // The schema owns canonical base64; this check also fences host decoders.
       if (btoa(binary) !== value.data || binary.length === 0) throw invalid();
@@ -71,8 +70,7 @@ export async function readObservationTransfer(response: Response, path: string):
       ordinal += 1n;
       bytes += BigInt(fragment.byteLength);
     } else if (value.type === "complete") {
-      if (BigInt(formatWire(value.chunks)) !== ordinal || BigInt(formatWire(value.bytes)) !== bytes)
-        throw invalid();
+      if (BigInt(value.chunks) !== ordinal || BigInt(value.bytes) !== bytes) throw invalid();
       complete = value;
     } else if (value.type === "error")
       throw new ObservationUnavailable(value.reason_code, value.detail);
@@ -86,7 +84,6 @@ export async function readObservationTransfer(response: Response, path: string):
       for (let index = 0; index < value.byteLength; index += 1) {
         if (value[index] !== 10) continue;
         const part = value.subarray(start, index);
-        if (pendingBytes + part.byteLength + 1 > limit) throw invalid();
         pending.push(part);
         record(pending, pendingBytes + part.byteLength);
         pending = [];
@@ -94,21 +91,18 @@ export async function readObservationTransfer(response: Response, path: string):
         start = index + 1;
       }
       const tail = value.subarray(start);
-      if (pendingBytes + tail.byteLength + 1 > limit) throw invalid();
       if (tail.byteLength) {
         pending.push(tail.slice());
         pendingBytes += tail.byteLength;
       }
     }
     if (pendingBytes || !complete) throw invalid();
-    // The final model inherently requires aggregate memory. No snapshot size is
-    // guessed from a per-record transport allocation, and no facts are clipped.
     const blob = new Blob(fragments);
     const buffer = await blob.arrayBuffer();
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", buffer));
     const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
     if (hex !== complete.sha256) throw invalid();
-    return validateComponent(payload, decoder.decode(buffer));
+    return parse(decoder.decode(buffer));
   } catch (cause) {
     try {
       await reader.cancel();

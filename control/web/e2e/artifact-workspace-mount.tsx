@@ -1,14 +1,13 @@
 import {createElement} from "react";
 import {createRoot} from "react-dom/client";
 import {ApiClient} from "../src/api/client";
-import {validateComponent} from "../src/api/contract-json";
 import type {LibraryViewRecipeDetail, RecipeDefinition} from "../src/api/types";
 import {withObservedFleet} from "../src/pages/library";
 import {ArtifactJobWorkspace} from "../src/components/artifact-job/artifact-job-workspace";
 
-/** Mount the real component using schema-validated native producer documents. */
+/** Mount the real component using native producer documents. */
 export async function mountArtifactWorkspace(definitionJson: string, revisionId: string, digest: string): Promise<void> {
-  const definition = validateComponent("RecipeDefinition", definitionJson) as RecipeDefinition;
+  const definition = JSON.parse(definitionJson) as RecipeDefinition;
   const api = new ApiClient();
   const fleet = await api.visualFleet();
   const detail: LibraryViewRecipeDetail = {

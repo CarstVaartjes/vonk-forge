@@ -50,8 +50,6 @@ CLIENT_OUTPUTS: tuple[str, ...] = (
     "src/cluster_profiles/schemas/cli-update-contract.schema.json",
     "src/cluster_profiles/generated_control",
     "control/web/src/api/generated.d.ts",
-    "control/web/src/api/runtime.generated.d.ts",
-    "control/web/src/api/runtime.generated.js",
     "control/web/src/api/vocabulary.generated.ts",
 )
 #: Outputs of scripts/dev/generate-agent-wire: the exported schema and the Rust

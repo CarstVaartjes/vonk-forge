@@ -1,6 +1,4 @@
 import { FleetEventConnection, readFleetEvents } from "./fleet-event-connection";
-import { ContractViolation, validateComponent } from "./contract-json";
-import { stringifyContractJson } from "./contract-numeric";
 
 function response(body: string) {
   const bytes = new TextEncoder().encode(body);
@@ -16,7 +14,7 @@ function response(body: string) {
   );
 }
 const notice = { reset_reason: "initial", event_cursor: 5 };
-const frame = `id: 5\nevent: fleet-refresh\ndata: ${stringifyContractJson(notice)}\n\n`;
+const frame = `id: 5\nevent: fleet-refresh\ndata: ${JSON.stringify(notice)}\n\n`;
 const connections = new Set<FleetEventConnection>();
 function connectionFor(
   ...args: ConstructorParameters<typeof FleetEventConnection>
@@ -52,32 +50,11 @@ test("reads SSE BOM, CRLF/CR/LF, multiline data, retry, persistent IDs and empty
   expect(retries).toEqual([2500n]);
 });
 
-test("rejects a malformed peer's oversized unterminated frame before dispatch and cancels it", async () => {
-  let cancelled = false;
-  const dispatch = vi.fn();
-  const malicious = new Response(
-    new ReadableStream({
-      start(controller) {
-        controller.enqueue(new Uint8Array(1048577).fill(120));
-      },
-      cancel() {
-        cancelled = true;
-      },
-    }),
-    { headers: { "Content-Type": "text/event-stream" } },
-  );
-  await expect(readFleetEvents(malicious, dispatch, () => undefined)).rejects.toBeInstanceOf(
-    ContractViolation,
-  );
-  expect(dispatch).not.toHaveBeenCalled();
-  expect(cancelled).toBe(true);
-});
-
-test("schema-validates actual streamed refresh data before it can request snapshot adoption", async () => {
+test("delivers streamed refresh data intact", async () => {
   const received: unknown[] = [];
   await readFleetEvents(
     response(frame),
-    (event) => received.push(validateComponent("FleetRefreshEvent", event.data)),
+    (event) => received.push(JSON.parse(event.data)),
     () => undefined,
   );
   expect(received).toEqual([notice]);
@@ -151,46 +128,6 @@ test("204 closes permanently and 401 invokes the existing authentication owner w
   }
 });
 
-test("canonical frame issues refuse contradictory cause evidence", () => {
-  const document = (
-    reason_code: string,
-    observed_bytes_at_least: number | null,
-    budget_bytes = 1048576,
-  ) =>
-    stringifyContractJson({
-      reset_reason: "frame-unavailable",
-      event_cursor: 7,
-      issue: { reason_code, observed_bytes_at_least, budget_bytes },
-    });
-  expect(() =>
-    validateComponent("FleetRefreshEvent", document("fleet.frame_encoding_unavailable", 1048577)),
-  ).toThrow();
-  expect(() =>
-    validateComponent("FleetRefreshEvent", document("fleet.frame_budget_exceeded", null)),
-  ).toThrow();
-  expect(() =>
-    validateComponent("FleetRefreshEvent", document("fleet.frame_budget_exceeded", 1048576)),
-  ).toThrow();
-  expect(() =>
-    validateComponent("FleetRefreshEvent", document("fleet.frame_budget_exceeded", 1048577, 2)),
-  ).toThrow();
-  expect(() =>
-    validateComponent("FleetRefreshEvent", document("fleet.frame_encoding_unavailable", null)),
-  ).not.toThrow();
-  expect(() =>
-    validateComponent(
-      "FleetRefreshEvent",
-      document("fleet.stored_event_payload_unavailable", null),
-    ),
-  ).not.toThrow();
-  expect(() =>
-    validateComponent(
-      "FleetRefreshEvent",
-      document("fleet.stored_event_payload_unavailable", 1048577),
-    ),
-  ).toThrow();
-});
-
 test("rejects canonical payload/header mismatch before dispatch and reconnects from applied authority", async () => {
   vi.useFakeTimers();
   const requests: RequestInit[] = [];
@@ -251,7 +188,7 @@ test("502 repair resumes the same connection from applied cursor without adoptin
         headers: { "Content-Type": "text/plain", "Retry-After": "5" },
       });
     const bytes = new TextEncoder().encode(
-      `id: 7\nevent: fleet-refresh\ndata: ${stringifyContractJson({ reset_reason: "retention-gap", event_cursor: 7 })}\n\n`,
+      `id: 7\nevent: fleet-refresh\ndata: ${JSON.stringify({ reset_reason: "retention-gap", event_cursor: 7 })}\n\n`,
     );
     return new Response(
       new ReadableStream({

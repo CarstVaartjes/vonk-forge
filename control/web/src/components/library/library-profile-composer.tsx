@@ -1,7 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { addWire, compareWire, formatWire } from "../../api/contract-numeric";
-import type { WireNumber } from "../../api/contract-numeric";
-import { validateControlParameters } from "../../api/contract-json";
 import { canonicalRecipeSelector, readableProfile } from "../../api/types";
 import type {
   ControlApi,
@@ -12,21 +9,12 @@ import type {
   LibraryViewRecipeDetail,
 } from "../../api/types";
 import { useLibraryNodeName } from "./library-node-names";
+import { profileNumber } from "./library-profile-selection";
 import { RecipeOptionSelects, effectiveChoices } from "../ui/recipe-option-selects";
 import type { OptionChoices } from "../ui/recipe-option-selects";
 
 function nextProfileNumber(profiles: FleetProfileRead[]): FleetProfileNumber {
-  const number = addWire(
-    profiles.reduce<WireNumber>(
-      (largest, profile) => (compareWire(profile.number, largest) > 0 ? profile.number : largest),
-      0,
-    ),
-    1,
-  );
-  validateControlParameters("PUT", `/api/profile/${formatWire(number)}`, { path: { number } });
-  if (typeof number !== "number")
-    throw new Error("The next profile number cannot be represented by the profile contract.");
-  return number;
+  return profileNumber(Math.max(0, ...profiles.map((profile) => profile.number)) + 1, "PUT");
 }
 
 function inputFromProfile(profile: FleetProfile): FleetProfileInput {
@@ -116,9 +104,7 @@ export function LibraryProfileComposer({
       const existing =
         target === "new"
           ? undefined
-          : profiles
-              .filter(readableProfile)
-              .find((profile) => formatWire(profile.number) === target);
+          : profiles.filter(readableProfile).find((profile) => String(profile.number) === target);
       if (target !== "new" && !existing) throw new Error("Choose a saved profile.");
       if (
         existing?.assignments.some(
@@ -177,12 +163,12 @@ export function LibraryProfileComposer({
         <div>
           <strong>{saved.name} is ready</strong>
           <p>
-            {detail.recipe.title} is saved on profile {formatWire(saved.number)} across{" "}
+            {detail.recipe.title} is saved on profile {saved.number} across{" "}
             {group?.nodes.length ?? 0} Sparks.
           </p>
         </div>
-        <a className="button" href={`/library/profiles?profile=${formatWire(saved.number)}`}>
-          Review and load profile {formatWire(saved.number)}
+        <a className="button" href={`/library/profiles?profile=${saved.number}`}>
+          Review and load profile {saved.number}
         </a>
       </section>
     );
@@ -212,17 +198,12 @@ export function LibraryProfileComposer({
             <option value="new">New Fleet Profile</option>
             {profiles.map((profile) =>
               readableProfile(profile) ? (
-                <option key={formatWire(profile.number)} value={formatWire(profile.number)}>
-                  Profile {formatWire(profile.number)} · {profile.name} ·{" "}
-                  {profile.assignments.length} workloads
+                <option key={profile.number} value={profile.number}>
+                  Profile {profile.number} · {profile.name} · {profile.assignments.length} workloads
                 </option>
               ) : (
-                <option
-                  key={formatWire(profile.number)}
-                  value={formatWire(profile.number)}
-                  disabled
-                >
-                  Profile {formatWire(profile.number)} · Definition unavailable
+                <option key={profile.number} value={profile.number} disabled>
+                  Profile {profile.number} · Definition unavailable
                 </option>
               ),
             )}
