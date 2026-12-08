@@ -8,7 +8,7 @@ the probe's stdin, and parses the probe's stdout. Those probes are Linux-only,
 so the whole tier -- Python, uv, cargo and pytest -- has to run inside Linux.
 That is what this developer lane does through Docker/OrbStack.
 
-The command it runs is the ``controller-spark-wire`` command from
+The command it runs is the ``contract-checks`` command from
 ``.github/workflows/ci.yml``, whitespace for whitespace. The lane refuses to run
 when the workflow and this lane drift apart, and refuses to report success when
 the container exited zero without the wire suites actually passing.
@@ -41,13 +41,13 @@ from check_environment import (  # noqa: E402 -- imports follow this entry point
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # --- CI lane contract -------------------------------------------------------
-# Everything below mirrors the ``controller-spark-wire`` job in
+# Everything below mirrors the ``contract-checks`` job in
 # .github/workflows/ci.yml. ``check_lane_consistency`` fails the run when the
 # workflow and these values disagree, and tests/scripts/test_dev_agent_wire_linux.py
 # asserts the same inside the ordinary repository suite so the drift cannot be
 # committed.
 CI_WORKFLOW = Path(".github/workflows/ci.yml")
-CI_JOB = "controller-spark-wire"
+CI_JOB = "contract-checks"
 CI_RUNNER = "ubuntu:24.04"
 # Container base images are pinned by tag *and* index digest. The digest is the
 # one `docker buildx imagetools inspect ubuntu:24.04` reported when it was
@@ -496,7 +496,7 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
         prog="scripts/dev/dev-agent-wire-linux",
         description=(
             "Run the Controller/Spark wire-contract tier (the CI "
-            "controller-spark-wire job) inside a local Linux container."
+            "contract-checks job) inside a local Linux container."
         ),
     )
     parser.add_argument(

@@ -49,7 +49,7 @@ Useful flags:
 - **The CI command, not a paraphrase.** It runs
   `uv run --project control --frozen python
   scripts/tests/run_agent_wire_contracts.py -- -q -n 4 --dist loadfile`, the exact
-  `controller-spark-wire` step. The protocol is an editable workspace member, so
+  `contract-checks` step. The protocol is an editable workspace member, so
   the control environment needs no wheel. Before starting Docker it extracts that step,
   the Rust/uv/Python pins and the recipe-revision file from
   `.github/workflows/ci.yml` and refuses to run when they disagree with the
@@ -117,7 +117,7 @@ the BuildKit layer cache is intact takes seconds, so `--rebuild` alone is cheap.
 ## Limits
 
 - It runs only the job's final wire step, not the API response witness run that
-  precedes it in `controller-spark-wire`. Recipe launch projections, API
+  precedes it in `contract-checks`. Recipe launch projections, API
   contract completeness and generated-wire drift are ordinary control and
   repository tests, so the macOS fast tier already covers them.
 - No systemd, no GPU, no NVIDIA hardware, no physical Spark. It cannot produce

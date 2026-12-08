@@ -83,5 +83,15 @@ store), `privileged-helper-oci-process` (the signed helper on ARM64 systemd),
 `model-cache-unknown-expiry`, `profile-effect-consumer`, `installed-cli-proof`
 and `client-compatibility-report`, which gates only against a stable release of 1.0 or later.
 
+2026-12 follow-up (VF-10): those single-check jobs are steps of three grouped
+`ci.yml` jobs that prepare their shared inputs once: `contract-checks`
+(supply-chain evidence, `controller-spark-wire`, `consumer-probe`,
+`client-compatibility-report`), `rust-integration` (`rust-tests`,
+`rust-platform`, `oci-link-fallback`) and `python-integration`
+(`corpus-acceptance`, `installed-cli-proof`, `model-cache-unknown-expiry`,
+`profile-effect-consumer`). `control-image-build` is a step of `nas-install`,
+which builds the same images. `privileged-helper-oci-process` stays its own
+ARM64 job.
+
 The `agent-repair-recovery` job and its repair matrix were deleted with the node-bound
 repair capsule.

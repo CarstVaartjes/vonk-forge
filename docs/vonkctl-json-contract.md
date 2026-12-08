@@ -95,7 +95,7 @@ the page is the last.
   it does not guess at the fields. `--check-connection --json` `.client.version`
   identifies the CLI build.
 - CI refuses a kind that changed incompatibly since the tested commit's first
-  parent (on a pull request, main): the `client-compatibility-report` job
+  parent (on a pull request, main): the `contract-checks` job
   generates the parent's schema set with the parent's own tool and runs
   `scripts/dev/export-vonkctl-schemas DIR --previous PARENT`. Every commit is
   compatible with the one before it, so every release is compatible with the

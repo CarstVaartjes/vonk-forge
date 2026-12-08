@@ -21,16 +21,9 @@ AREAS = (
     "lane",
 )
 AREA_JOBS = {
-    "rust": ("rust-platform", "oci-link-fallback", "privileged-helper-oci-process"),
+    "rust": ("privileged-helper-oci-process",),
     "repository": ("repository",),
-    "control": (
-        "control",
-        "corpus-acceptance",
-        "client-compatibility-report",
-        "installed-cli-proof",
-        "model-cache-unknown-expiry",
-        "profile-effect-consumer",
-    ),
+    "control": ("control",),
     "web": ("web",),
     "generated": ("generated",),
     "compose": ("compose",),
@@ -58,13 +51,11 @@ RULED_JOBS = frozenset(
     {
         "lint",
         "member-web",
-        "supply-chain",
         "rust-quality",
-        "rust-tests",
-        "controller-spark-wire",
         "repository-guards",
-        "consumer-probe",
-        "control-image-build",
+        "contract-checks",
+        "rust-integration",
+        "python-integration",
     }
     | {job for jobs in AREA_JOBS.values() for job in jobs}
 )
@@ -123,9 +114,10 @@ def verify(
             )
 
     for job in (
-        "supply-chain",
         "repository-guards",
-        "consumer-probe",
+        "contract-checks",
+        "rust-integration",
+        "python-integration",
     ):
         expect(job, run=full)
 
@@ -153,9 +145,6 @@ def verify(
             for job in AREA_JOBS[area]:
                 expect(job, run=chosen(area))
     expect("rust-quality", run=chosen("rust") or (not full and rust_changed == "true"))
-    expect("rust-tests", run=chosen("rust"))
-    expect("control-image-build", run=chosen("control") and chosen("nas-install"))
-    expect("controller-spark-wire", run=chosen("rust") or chosen("control"))
     return errors
 
 
