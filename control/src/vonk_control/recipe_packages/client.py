@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import contextlib
+import errno
 import hashlib
 import io
 import json
@@ -1326,17 +1326,25 @@ class RecipePackageClient:
                 destination.write_bytes(content)
             marker_path = temporary / ".complete"
             marker_path.write_text(digest, encoding="ascii")
-            with contextlib.suppress(FileExistsError):
-                temporary.replace(target)
+            _publish_directory(temporary, target)
         finally:
-            if temporary.exists():
-                for path in sorted(temporary.rglob("*"), reverse=True):
-                    if path.is_file() or path.is_symlink():
-                        path.unlink()
-                    elif path.is_dir():
-                        path.rmdir()
-                temporary.rmdir()
+            shutil.rmtree(temporary, ignore_errors=True)
         return target
+
+
+def _publish_directory(temporary: Path, target: Path) -> None:
+    """Atomically publish a staged directory; a concurrent winner's copy stands.
+
+    Renaming onto a non-empty directory raises ENOTEMPTY (or EEXIST), not
+    ``FileExistsError``.  The content is addressed by digest, so the copy
+    that got there first is the same one and is accepted.
+    """
+    try:
+        temporary.replace(target)
+    except OSError as error:
+        if error.errno not in {errno.ENOTEMPTY, errno.EEXIST}:
+            raise
+        shutil.rmtree(temporary, ignore_errors=True)
 
 
 _MAX_TOKEN_BYTES = 1024
