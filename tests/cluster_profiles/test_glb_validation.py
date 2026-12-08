@@ -15,8 +15,8 @@ from types import ModuleType
 
 import pytest
 
-from cluster_profiles.glb_validation import validation
-from cluster_profiles.qualification_fixtures.media import _glb_metadata
+from vonk_qualification.glb_validation import validation
+from vonk_qualification.qualification_fixtures.media import _glb_metadata
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTEXTS = ("platform",)
@@ -338,7 +338,11 @@ class ThreeDGlbValidationTests(unittest.TestCase):
             return result
 
         platform_validator = declarations(
-            tuple((ROOT / "src/cluster_profiles/glb_validation").glob("*.py"))
+            tuple(
+                (ROOT / "qualification/src/vonk_qualification/glb_validation").glob(
+                    "*.py"
+                )
+            )
         )
         recipe_validators = tuple(
             declarations((path,))

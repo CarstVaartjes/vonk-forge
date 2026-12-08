@@ -20,6 +20,7 @@ def clone(tmp_path: Path) -> Path:
     (tmp_path / "control").mkdir()
     (tmp_path / "agent_protocol/src").mkdir(parents=True)
     (tmp_path / "nas_setup").mkdir()
+    (tmp_path / "qualification").mkdir()
     (tmp_path / "scripts").mkdir()
     for name in (
         "pyproject.toml",
@@ -27,6 +28,7 @@ def clone(tmp_path: Path) -> Path:
         "agent_protocol/pyproject.toml",
         "nas_setup/pyproject.toml",
         "nas_setup/hatch_build.py",
+        "qualification/pyproject.toml",
     ):
         (tmp_path / name).write_text("")
     (tmp_path / "agent_protocol/pyproject.toml").write_bytes(

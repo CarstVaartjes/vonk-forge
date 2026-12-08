@@ -186,6 +186,7 @@ def test_python_targets_agree_across_projects() -> None:
         "pyproject.toml",
         "control/pyproject.toml",
         "nas_setup/pyproject.toml",
+        "qualification/pyproject.toml",
     ):
         assert load(path)["project"]["requires-python"] == f">={PYTHON}", path
     protocol = load("agent_protocol/pyproject.toml")

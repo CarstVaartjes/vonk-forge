@@ -5,11 +5,16 @@
 ## Package boundaries and implementation languages
 
 Package direction is one way: the Controller (`vonk_control`) and `nas_setup`
-may import `vonk_agent_protocol`; nothing else imports a sibling package, and
-the server never imports vonkctl (`cluster_profiles`). Facts reach the CLI only
+may import `vonk_agent_protocol`, and the internal qualification tooling
+(`qualification/`, package `vonk_qualification`) may import vonkctl; nothing
+else imports a sibling package, and the server never imports vonkctl
+(`cluster_profiles`). The qualification member is a workspace member that is
+never published: the end-user vonkctl wheel and its dependencies (no Pillow)
+stay free of it, and the Controller environment carries it only in its dev group
+for tests and type checks. Facts reach the CLI only
 through the generated client (`scripts/dev/generate-control-clients`);
 `tests/guards/test_package_import_direction.py` enforces it, function-level imports
-included, and also fails any import cycle within or across the four packages:
+included, and also fails any import cycle within or across the packages:
 imports sit at module level, and a shared name moves to a lower module instead
 of being imported late.
 Every `vonk_control`, `cluster_profiles` and `vonk_agent_protocol` package
@@ -283,7 +288,8 @@ from the tables the platform executes (`scripts/recipes/platform-features`), nev
 `fuzz.yml` (daily, dispatch only otherwise) fuzzes the parsers in `rust/fuzz` (outside the Cargo workspace); a red run is a crash, and the fix adds one case to the parser's existing test (docs/testing-and-ci.md, Fuzzing).
 
 One uv workspace owns every Python package: the root `vonk-cluster-profiles`
-(vonkctl) plus `agent_protocol`, `control` and `nas_setup`, with the single
+(vonkctl) plus `agent_protocol`, `control`, `nas_setup` and the internal,
+never-published `qualification` (in the control dev group), with the single
 root `uv.lock` and one environment, the root `.venv`. The protocol is an editable
 member, so a fresh clone needs no wheel before tests; `scripts/build-control-wheel`
 only builds the protocol wheel the Controller image and the release carry, and

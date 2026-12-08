@@ -997,7 +997,17 @@ plan has changed since.
 ### Batched recipe qualification
 
 `vonk-fleet-qualify-campaign` runs a qualification authority batch by batch on
-one dedicated profile. The profile is labelled
+one dedicated profile. It is internal tooling, not part of the vonkctl wheel:
+it lives in the `qualification/` workspace member (package
+`vonk_qualification`, which also holds the qualification fixtures and GLB
+validation) and runs from a checkout with the same Controller login as vonkctl.
+A fresh checkout first generates the Controller client the installed wheel
+otherwise bundles:
+
+```
+scripts/dev/generate-control-clients --python-only
+uv run --project control --frozen vonk-fleet-qualify-campaign status ...
+``` The profile is labelled
 `qualification-authority=<authority ID>` on first use; a profile carrying any
 other label is never overwritten. Two single-Spark recipes share a batch;
 a dual-Spark recipe has a batch of its own.

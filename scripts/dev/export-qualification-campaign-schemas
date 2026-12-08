@@ -28,7 +28,7 @@ def rendered() -> dict[Path, str]:
         "qualification-campaign-manifest-v2.schema.json": campaign_manifest_json_schema(),
     }
     return {
-        ROOT / "src/cluster_profiles/schemas" / name: json.dumps(
+        ROOT / "qualification/src/vonk_qualification/schemas" / name: json.dumps(
             schema, sort_keys=True, indent=2
         )
         + "\n"

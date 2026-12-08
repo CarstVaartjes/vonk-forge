@@ -12,6 +12,7 @@ PYPROJECTS = (
     "control/pyproject.toml",
     "agent_protocol/pyproject.toml",
     "nas_setup/pyproject.toml",
+    "qualification/pyproject.toml",
 )
 
 
