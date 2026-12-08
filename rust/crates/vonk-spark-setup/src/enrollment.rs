@@ -264,12 +264,7 @@ pub(super) fn valid_hostname(value: &str) -> bool {
         && value.parse::<Ipv4Addr>().is_err()
 }
 
-pub(super) fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
+pub(super) use vonk_agent_protocol::valid_sha256;
 
 pub(super) fn valid_package_version(value: &str) -> bool {
     !value.is_empty()
