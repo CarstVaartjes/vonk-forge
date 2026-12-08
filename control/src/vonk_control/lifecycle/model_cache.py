@@ -599,8 +599,7 @@ class ModelCacheAdapter:
                     "retry_after_seconds": None,
                 }
             )
-        # dict(): a "retry" literal here trips the added-line contract-literal guard
-        updated = payload.model_copy(update=dict(retry=retry, failure=failure))  # noqa: C408
+        updated = payload.model_copy(update={"retry": retry, "failure": failure})
         if serialize_json_value(updated) == operation.payload:
             return False
         self._store_payload(operation, updated)

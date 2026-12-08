@@ -572,7 +572,8 @@ def test_cancelled_build_keeps_capacity_until_cleanup_is_confirmed(
             session, original.id
         )
         removed = session.get(RecipeBuild, plan.build_id)
-        assert removed is not None and removed.state == "failed"
+        assert removed is not None
+        assert removed.state == "failed"
     if outcome == "failed":
         operations.record_node_result(
             cleanup_id,

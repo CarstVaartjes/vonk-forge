@@ -112,7 +112,8 @@ def test_accepted_service_stop_resumes_same_review_after_withdrawal_restart(
         assert accepted.payload.get("phases") is None
         assert accepted.payload["plan_digest"] == preview.plan_digest
         assert accepted.payload["service_stop_review"]["stage"] == "withdrawal-claimed"
-        assert run.route_state == "withdrawn" and run.state == "running"
+        assert run.route_state == "withdrawn"
+        assert run.state == "running"
         assert (
             session.scalar(
                 select(AgentOperation.id).where(
@@ -136,7 +137,8 @@ def test_accepted_service_stop_resumes_same_review_after_withdrawal_restart(
     assert len(publisher.aliases) == generations
     with sessions() as session:
         run = session.get(RecipeRun, run_id)
-        assert run is not None and run.route_state == "withdrawn"
+        assert run is not None
+        assert run.route_state == "withdrawn"
     restarted = RecipeOperationService(
         sessions,
         install_admission=service._install_admission,
@@ -464,7 +466,8 @@ def test_profile_adopts_exact_accepted_stop_before_native_dispatch(
     routes.maintain()
     with sessions() as session:
         run = session.get(RecipeRun, run_id)
-        assert run is not None and run.route_state == "withdrawn"
+        assert run is not None
+        assert run.route_state == "withdrawn"
     assert len(publisher.aliases) == count
     blocked[0] = False
     restarted = RecipeOperationService(
@@ -657,7 +660,8 @@ def test_lost_service_start_history_exact_stop_restart_releases_fresh_run(
         )
         assert accepted.payload.get("phases") is None
         run = session.get(RecipeRun, run_id)
-        assert run is not None and run.route_state == "withdrawn"
+        assert run is not None
+        assert run.route_state == "withdrawn"
     assert claims(sessions, run_id) == before_claims
     clock = NOW + timedelta(seconds=6)
     jobs = AgentJobService(sessions, clock=lambda: clock)

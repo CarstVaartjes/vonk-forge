@@ -39,7 +39,7 @@ def _lanes_from_sparks(
 def _lanes_from_profile(
     client: Any, number: int, campaign: Campaign, batch: Batch
 ) -> list[Lane]:
-    profile = _profile(client, number, campaign.authority_id)
+    profile = _profile(client, number)
     assigned = {
         item.get("recipe_selector"): tuple(item.get("spark_ids") or ())
         for item in profile.get("assignments") or []

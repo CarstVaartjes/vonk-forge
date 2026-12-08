@@ -47,7 +47,7 @@ def _alias(campaign: Campaign, row: Row) -> tuple[str, str]:
     raise QualificationObservationUnknown(f"{row.key} fixture is not yet observed")
 
 
-def _profile(client: Any, number: int, authority_id: str) -> dict[str, Any]:
+def _profile(client: Any, number: int) -> dict[str, Any]:
     profile = client.request("GET", f"/api/profile/{number}")
     if profile.get("status") is None:
         raise QualificationObservationUnknown(
@@ -62,7 +62,7 @@ def _save_profile(
     authority_id: str,
     assignments: Sequence[Mapping[str, object]],
 ) -> None:
-    profile = _profile(client, number, authority_id)
+    profile = _profile(client, number)
     labels = profile.get("labels") or {}
     # Consent covers an existing campaign draft or creation of an absent one.
     # The Controller revision fence decides whether that exact effect is valid;
