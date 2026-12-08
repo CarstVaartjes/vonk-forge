@@ -23,16 +23,13 @@ from cluster_profiles.generated_control.models.fleet_profile_input import (
 )
 from vonk_control.fleet_profiles.projection_support import _effective_option_choices
 
-from .recipe_library_source import recipe_library_root
+from .recipe_library_source import published_recipe_documents, recipe_library_root
 
 ROOT = recipe_library_root()
 
 
 def _recipes() -> list[dict[str, object]]:
-    return [
-        json.loads(path.read_text(encoding="utf-8"))
-        for path in sorted((ROOT / "recipes").glob("*.json"))
-    ]
+    return list(published_recipe_documents(ROOT).values())
 
 
 def test_every_library_recipe_replaces_stale_choices_with_its_defaults() -> None:

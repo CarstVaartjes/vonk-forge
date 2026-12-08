@@ -175,42 +175,75 @@ def test_contract_recipe_library_snapshot_is_validated_end_to_end() -> None:
     assert report["contract_source"] == "contracts/"
 
 
-def test_contract_recipe_library_rejects_an_archive_without_recipe_entrypoint(
-    tmp_path: Path,
-) -> None:
+def _one_recipe_library(tmp_path: Path) -> tuple[Path, dict[str, Any]]:
+    """The built candidate cut down to its first packaged Recipe, read from its index row."""
+
     candidate = _candidate_library_or_skip()
+    index = json.loads((candidate / "catalog-index.json").read_text())
+    row = index["recipes"][0]
     library = tmp_path / "library"
-    library.mkdir()
-    for directory in ("models", "recipes", "contracts"):
+    (library / "recipes").mkdir(parents=True)
+    (library / "packages").mkdir()
+    for directory in ("models", "contracts"):
         (library / directory).symlink_to(
             candidate / directory, target_is_directory=True
         )
-    package_dir = library / "packages"
-    package_dir.mkdir()
-    for source in (candidate / "packages").glob("*.tar.gz"):
-        shutil.copy2(source, package_dir / source.name)
+    for path in (row["source_path"], row["package"]["path"]):
+        shutil.copy2(candidate / path, library / path)
+    index["recipes"] = [row]
+    return library, index
 
-    recipe_path = None
-    recipe_document = None
-    for path in sorted((candidate / "recipes").glob("*.json")):
-        document = json.loads(path.read_text())
-        package_path = candidate / "packages" / f"{path.stem}.tar.gz"
-        if package_path.is_file():
-            recipe_path = path
-            recipe_document = document
-            break
-    if recipe_path is None or recipe_document is None:
-        pytest.fail("current recipe library has no packaged build recipe fixture")
-    recipe_slug = recipe_path.stem
-    context_path = recipe_document["execution"]["build"]["context"]["path"]
-    shutil.copytree(candidate / context_path, library / context_path)
-    package_name = f"{recipe_slug}.tar.gz"
-    source_package = candidate / "packages" / package_name
-    if not source_package.is_file():
-        pytest.skip(f"candidate package is unavailable: {package_name}")
+
+def _write_index(library: Path, index: dict[str, Any]) -> None:
+    (library / "catalog-index.json").write_text(json.dumps(index))
+
+
+def test_the_index_row_not_the_authored_file_is_the_validated_recipe(
+    tmp_path: Path,
+) -> None:
+    library, index = _one_recipe_library(tmp_path)
+    _write_index(library, index)
+    (library / index["recipes"][0]["source_path"]).write_text('{"authored": true}')
+
+    assert (
+        _run("--library-root", str(library), "--platform-root", str(ROOT)).returncode
+        == 0
+    )
+
+
+def test_an_index_row_whose_digest_does_not_match_its_document_fails(
+    tmp_path: Path,
+) -> None:
+    library, index = _one_recipe_library(tmp_path)
+    index["recipes"][0]["content_sha256"] = "0" * 64
+    _write_index(library, index)
+
+    assert (
+        _run("--library-root", str(library), "--platform-root", str(ROOT)).returncode
+        != 0
+    )
+
+
+def test_an_authored_file_without_an_index_row_fails(tmp_path: Path) -> None:
+    library, index = _one_recipe_library(tmp_path)
+    _write_index(library, index)
+    (library / "recipes" / "unbuilt.json").write_text("{}")
+
+    assert (
+        _run("--library-root", str(library), "--platform-root", str(ROOT)).returncode
+        != 0
+    )
+
+
+def test_contract_recipe_library_rejects_an_archive_without_recipe_entrypoint(
+    tmp_path: Path,
+) -> None:
+    library, index = _one_recipe_library(tmp_path)
+    row = index["recipes"][0]
+    package = library / row["package"]["path"]
     invalid_package = io.BytesIO()
     with (
-        tarfile.open(source_package, mode="r:gz") as source_archive,
+        tarfile.open(package, mode="r:gz") as source_archive,
         tarfile.open(fileobj=invalid_package, mode="w:gz") as target_archive,
     ):
         for member in source_archive.getmembers():
@@ -219,23 +252,12 @@ def test_contract_recipe_library_rejects_an_archive_without_recipe_entrypoint(
             payload = source_archive.extractfile(member)
             target_archive.addfile(member, payload)
     invalid_bytes = invalid_package.getvalue()
-    (package_dir / package_name).unlink()
-    (package_dir / package_name).write_bytes(invalid_bytes)
+    package.write_bytes(invalid_bytes)
+    row["package"]["sha256"] = hashlib.sha256(invalid_bytes).hexdigest()
+    row["package"]["expected_bytes"] = len(invalid_bytes)
+    _write_index(library, index)
 
-    index = json.loads((candidate / "catalog-index.json").read_text())
-    for row in index["recipes"]:
-        if row["document"]["identity"]["slug"] == recipe_slug:
-            row["package"]["sha256"] = hashlib.sha256(invalid_bytes).hexdigest()
-            row["package"]["expected_bytes"] = len(invalid_bytes)
-            break
-    (library / "catalog-index.json").write_text(json.dumps(index))
-
-    result = _run(
-        "--library-root",
-        str(library),
-        "--platform-root",
-        str(ROOT),
-    )
+    result = _run("--library-root", str(library), "--platform-root", str(ROOT))
 
     assert result.returncode != 0
     assert "exactly one recipe.json entrypoint" in result.stderr

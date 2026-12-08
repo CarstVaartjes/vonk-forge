@@ -239,7 +239,11 @@ Forge channel ships: each leg (dev, stable) fetches that channel's signed
 recipe-tools bundle (built by `scripts/recipes/build-recipe-tools-bundle` and
 attested by this repository's release workflow) and runs its entry point; there
 is no pinned forge commit. Publication is GitHub Actions-only and has no access
-to runtime secrets. The validator compiles every recipe, with or without
+to runtime secrets. The validator reads each Recipe from the catalog index the
+checkout build just produced, the published document, never from the authored
+`recipes/*.json` file: every authored file must have exactly one index row (by
+`source_path`) and each row's `content_sha256` must match its document, so any
+authoring form the recipe build expands validates the same. It compiles every recipe, with or without
 options, at each option choice and at its worst combination (per option the
 choice adding the most environment entries) through the Controller's own argv and
 environment compile steps (platform engine defaults included) and checks the
@@ -270,7 +274,11 @@ history), which writes the ignored `catalog-index.json`,
 `qualification/qualification-index.json` and `packages/` build outputs in
 place. Platform CI, the reusable recipe validator, `scripts/dev/qualify-recipe`,
 the campaign runner and the tests read those outputs; run the command again
-after changing the checkout.
+after changing the checkout. `scripts/dev/qualify-recipe` and the dev wire
+lane (`ensure_catalog`) rebuild on their own when any file under `recipes/`
+or `models/` is newer than `catalog-index.json`; build-context (adapter) edits
+still need the command run by hand. The standalone validator never builds: run
+the build first, as above.
 
 Set the library path to its owning task worktree when recipe edits are in
 progress; do not regenerate over another task's uncommitted library files.
@@ -288,8 +296,9 @@ To run structural qualification for one recipe from the external checkout:
   --level structural
 ```
 
-Structural qualification resolves the selected `RecipeDefinition` and its
-immutable package. It verifies the exact Model snapshots and selected files,
+Structural qualification resolves the selected `RecipeDefinition` from the
+catalog index row built from `--recipe` (the authored file names the row; its
+content is not read) and its immutable package. It verifies the exact Model snapshots and selected files,
 package manifest and source/job closure, pinned direct-image or source-build
 inputs, and the current runtime compiler projection for engine arguments,
 topology, interface, serving checks, writable paths, and security. The
