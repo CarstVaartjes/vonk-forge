@@ -216,7 +216,7 @@ class _CollectorEvidence:
     runs and builds still name. The ordering sets (``recent_sets``,
     ``recent_archives``) replay the last 24 hours and exist only for the sweep's
     ordering; a verify under the gate reads ``ordering=False`` and leaves them
-    empty. No request path may build this (guarded in ``test_principle_guards``).
+    empty. No request path builds this.
     """
 
     reference: _Evidence

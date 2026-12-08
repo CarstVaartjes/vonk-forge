@@ -268,7 +268,7 @@ equal to the server's as a drift net. The end-to-end proof is the Release NAS
 acceptance: it reads `build-identity.json` from the signed release's CLI wheel
 and requires its `control_contract_sha256` to equal the served
 `/api/cli/contract` `api.control_contract_sha256`.
-`tests/test_package_import_direction.py` guards the direction.
+`tests/guards/test_package_import_direction.py` guards the direction.
 
 Rust wire structs and enums are generated from the authoritative Pydantic
 models by the `vonk-wire-codegen` renderer, using pinned typify 0.8.0. Cargo's
@@ -482,10 +482,8 @@ carries them into `wire.json` and the Rust declarations, and
 `scripts/dev/generate-control-clients` into the OpenAPI document, the generated
 TypeScript types and the runtime constants in
 `control/web/src/api/vocabulary.generated.ts`. `vonk_control/lifecycle/types.py`,
-the adapters, `failures.classification` and the syntax guards import them;
-none keeps a second list. Add a word to the contract and regenerate; never spell
-one by hand (the added-line vocabulary guard in
-[testing and CI](testing-and-ci.md) fails the change).
+the adapters and `failures.classification` import them; none keeps a second
+list. Add a word to the contract and regenerate; never spell one by hand.
 
 The stored `state` of a lifecycle subject speaks the nine words of
 `LifecycleState` (`queued`, `running`, `observing`, `backoff`, `succeeded`,
@@ -555,9 +553,8 @@ and the kebab-case podman build diagnostic is derived from the finding code
 (`PodmanBuildDiagnostic::finding_code`), so one fact has one spelling; the `diagnostic`
 sentence stays text.
 
-The added-line vocabulary guard rejects new occurrences: a literal equal to a member, and
-any string constant in a code position (see [testing and CI](testing-and-ci.md)),
-fails. A new code is added to its domain enum first.
+Code never spells a member as a literal or a string constant in a code
+position. A new code is added to its domain enum first.
 The stored records that are not lifecycle subjects have their own closed state
 machines in `agent_protocol/src/vonk_agent_protocol/state_machines.py`: the
 installation and its ranks (`InstallationState`, `InstallationNodeState`), the
@@ -571,8 +568,8 @@ placement words. They are carried by the same `LifecycleVocabulary` and so reach
 the Rust declarations, the OpenAPI document and the generated TypeScript. The
 Controller's CHECK constraints are generated from them (`machine_check`), models
 and projections validate through `vonk_control.machine_states` (which adopts an
-old spelling through `MACHINE_ALIASES`, empty until a word is renamed), and the
-added-line vocabulary guard rejects new hand-spelled contract words.
+old spelling through `MACHINE_ALIASES`, empty until a word is renamed), and code
+never spells a contract word by hand.
 
 A stored record that never crosses the wire (a catalog document revision, a
 library sync run, a cluster mapping) has its closed state words in
@@ -581,8 +578,7 @@ library sync run, a cluster mapping) has its closed state words in
 build states do cross the wire (`RunSwitchContainerBuildResult.state`, built by
 `run_switch_contract/vocabulary.py` into `control/openapi.json`); that Literal is
 a second spelling of the same words, to be built from the enum later. Each model
-generates its column CHECK with `machine_check` and its code uses the members;
-the added-line vocabulary guard knows these words too.
+generates its column CHECK with `machine_check` and its code uses the members.
 
 Every agent operation result is one `OperationOutcome`
 (`agent_protocol/src/vonk_agent_protocol/outcome.py`), tagged by `kind`:
@@ -670,7 +666,7 @@ its current one (`class AuthError(SecurityRefusalError, ValueError)`), which
 changes no `except` clause; the optional keyword-only `reason=` names a closed
 reason and `typed_error()` returns the wire `SecurityRefusal` / `InvalidRequest` /
 `UnknownError` for it. A raise in a lifecycle or operation path must use one of
-these types; the guard is described in [testing and CI](testing-and-ci.md).
+these types.
 
 ### Persisted Controller waits
 

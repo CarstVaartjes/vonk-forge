@@ -198,7 +198,7 @@ the default launch, so a role running on a choice's own block is admitted and
 reserved on that declared block alone, an estimate until tried, and its run
 does not raise the observed row. Run admission, the run/switch fit behind
 profile loads, and the compiled placement read role memory only through
-`resource_planning.role_memory` (the `role-memory` added-line guard).
+`resource_planning.role_memory`.
 
 The declared peak must fit observed available memory minus the platform floor,
 including on an idle Spark. A shortfall is a typed capacity refusal through the

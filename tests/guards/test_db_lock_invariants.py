@@ -1,0 +1,102 @@
+"""Agent-facing writes never lock ``agent_nodes``; table locks stay at reviewed sites.
+
+Kept because a lock is invisible to behaviour tests on SQLite and to a single
+PostgreSQL client: admission and publication own the node row, and an agent
+request that locks it (or a whole table) queues every Spark's contact behind it.
+"""
+
+import ast
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / "control/src/vonk_control"
+AGENT_FACING = (
+    *sorted((SRC / "telemetry").glob("*.py")),
+    *sorted((SRC / "agent_api").glob("*.py")),
+    SRC / "inventory/repository.py",
+    SRC / "agent_contacts.py",
+    SRC / "installations/installed_bytes.py",
+)
+# Startup column adoption and the first-administrator bootstrap.
+TABLE_LOCK_OWNERS = {"exact_integer_adoption.py", "security/browser_auth.py"}
+_RAW_NODE_LOCK = re.compile(
+    r"agent_nodes.*\bFOR\s+(NO\s+KEY\s+)?UPDATE\b|\bLOCK\s+TABLE\s+agent_nodes\b",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _names_agent_node(node: ast.AST) -> bool:
+    return any(
+        isinstance(child, ast.Name) and child.id == "AgentNode"
+        for child in ast.walk(node)
+    )
+
+
+def _sql_strings(tree: ast.Module) -> list[ast.Constant | ast.JoinedStr]:
+    docstrings = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(
+            node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+        )
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+    }
+    return [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant | ast.JoinedStr) and id(node) not in docstrings
+    ]
+
+
+def agent_node_locks(source: str) -> list[int]:
+    tree = ast.parse(source)
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr == "with_for_update":
+            targets = [k.value for k in node.keywords if k.arg == "of"] or [func.value]
+            if any(_names_agent_node(target) for target in targets):
+                found.append(node.lineno)
+        elif (
+            isinstance(func, ast.Attribute)
+            and func.attr == "get"
+            and node.args
+            and _names_agent_node(node.args[0])
+            and any(k.arg == "with_for_update" for k in node.keywords)
+        ):
+            found.append(node.lineno)
+    found += [
+        node.lineno
+        for node in _sql_strings(tree)
+        if _RAW_NODE_LOCK.search(ast.unparse(node))
+    ]
+    return sorted(found)
+
+
+def test_agent_facing_modules_never_lock_agent_nodes() -> None:
+    assert all(path.is_file() for path in AGENT_FACING)
+    locks = {
+        path.relative_to(ROOT).as_posix(): lines
+        for path in AGENT_FACING
+        if (lines := agent_node_locks(path.read_text(encoding="utf-8")))
+    }
+    assert locks == {}
+    assert agent_node_locks("s.scalar(select(AgentNode).with_for_update(of=AgentNode))")
+    assert agent_node_locks("s.execute(text('SELECT 1 FROM agent_nodes FOR UPDATE'))")
+
+
+def test_whole_table_locks_only_at_their_reviewed_owners() -> None:
+    table_lock = re.compile(r"\bLOCK\s+TABLE\b")
+    owners = {
+        path.relative_to(SRC).as_posix()
+        for path in SRC.rglob("*.py")
+        if any(
+            table_lock.search(ast.unparse(node))
+            for node in _sql_strings(ast.parse(path.read_text(encoding="utf-8")))
+        )
+    }
+    assert owners <= TABLE_LOCK_OWNERS

@@ -8,16 +8,14 @@ Package direction is one way: the Controller (`vonk_control`) and `nas_setup`
 may import `vonk_agent_protocol`; nothing else imports a sibling package, and
 the server never imports vonkctl (`cluster_profiles`). Facts reach the CLI only
 through the generated client (`scripts/dev/generate-control-clients`);
-`tests/test_package_import_direction.py` enforces it, function-level imports
+`tests/guards/test_package_import_direction.py` enforces it, function-level imports
 included, and also fails any import cycle within or across the four packages:
 imports sit at module level, and a shared name moves to a lower module instead
 of being imported late.
-`tests/test_package_no_reexports.py` keeps every `vonk_control`, `cluster_profiles` and
-`vonk_agent_protocol` package `__init__` to a docstring, `__version__` and module-only
-`from . import x`: import a name from the module that
-defines it, never through its package. The same test fails any `from module import name`
-inside those packages where `module` only imports `name` (a facade): import it from the
-module that defines it.
+Every `vonk_control`, `cluster_profiles` and `vonk_agent_protocol` package
+`__init__` holds only a docstring, `__version__` and module-only
+`from . import x`: import a name from the module that defines it, never through
+its package or through a module that only imports it (a facade).
 
 Every model an `/agent/` route takes or returns (grant requests and replies, the
 bounded error envelope, the capability-unavailable reply, the enrollment
@@ -42,7 +40,7 @@ maintainer scripts (`packaging/debian/{postinst,prerm,postrm}`) are shims that
 exec it, and `scripts/agent/verify-agent-deb` requires them to equal the packaged
 shim sources. A new dpkg action is a new `Hook` variant (the `match` is
 exhaustive), never new shell. `packaging/systemd` units run binaries, not
-`/bin/sh -c`. The `maintainershim` added-line guard enforces both. The rollback
+`/bin/sh -c`. The rollback
 preflight `prerequisites()` lists exactly the executables the shims, the hooks,
 the watchdog and dpkg's own checkpath run (a missing one makes the restore fail
 after the agent is stopped): a hook that runs a new program adds it there.
@@ -61,9 +59,7 @@ lives in a small pure function in `cluster_profiles/cli_render` that returns an
 enum, a dataclass or a typed value the renderer prints. A secret or terminal
 control in any output is a leak, not wording, and a line shown twice is a
 duplication fault: absence, count and emptiness checks on captured stdout/stderr
-stay valid. Artifact-job size, count and timeout limits live only in `agent_protocol/src/vonk_agent_protocol/job_limits.py`; import them from there (the `job-limits` added-line guard refuses a restated assignment). The `printed-output` added-line guard refuses only a new positive
-wording assertion on captured output (`assert "<literal>" in captured.out`) in
-the rest of `tests/cluster_profiles`.
+stay valid. Artifact-job size, count and timeout limits live only in `agent_protocol/src/vonk_agent_protocol/job_limits.py`; import them from there.
 In the web the text is the one `NOT_REPORTED_TEXT` in `control/web/src/lib/fleet.ts`; a component never
 types the words. Fleet totals (power, tokens, energy, decode speed) are the Controller's fleet line or total of
 the metric series, never a sum made in the browser.
@@ -126,16 +122,15 @@ helper keeps an image whose installation plan is on the host): Run/Switch and
 install admission read `reservations.disk.runtime_images_named_on_nodes` (one
 query for all target Sparks), and any other image is charged. Whether a rank is
 installed is `machine_states.rank_installed`, for a stored state or the
-`InstallationNode.state` column; the `rank-installed` added-line guard refuses
-an inline `== InstallationNodeState.INSTALLED`. Admission row locks cover only live reservations (`machine_states.reservation_live`; released rows are 24 h history), and the `live-reservation` added-line guard refuses an inline `ResourceReservation.state != RELEASED`. A node's newest inventory report is `inventory.repository.newest_snapshot_ids` (one indexed probe per node); the `newest-snapshot` added-line guard refuses a window or grouped max over `node_id`. The Controller records no image or model-file availability receipts
+`InstallationNode.state` column, never an inline
+`== InstallationNodeState.INSTALLED`. Admission row locks cover only live reservations (`machine_states.reservation_live`; released rows are 24 h history), never an inline `ResourceReservation.state != RELEASED`. A node's newest inventory report is `inventory.repository.newest_snapshot_ids` (one indexed probe per node), never a window or grouped max over `node_id`. The Controller records no image or model-file availability receipts
 of its own. Contact,
 claim and result recording take no explicit lock on `agent_nodes` and never
 update it; admission locks that identity/intent row FOR NO KEY UPDATE, which a
 child row's foreign-key KEY SHARE never blocks. The recipe intent check reads the
 ordinal without a lock; numbering goes through `workload_intent.py`, the only
 writer of `workload_intent_ordinal` (a fenced conditional UPDATE through
-`allocate_workload_intent` / `take_workload_intent`), guarded by
-`control/tests/intent_ordinal_writers.py`. A one-shot JobRun is never fenced
+`allocate_workload_intent` / `take_workload_intent`). A one-shot JobRun is never fenced
 by a Spark's intent: it belongs to its run (run and RunNode RUNNING, run
 generation), and only the run's own Stop cancels it
 (`request_run_job_cancellation_in_session`). A job plan may be one rank of a
@@ -159,14 +154,13 @@ port by passing `0` instead of one. Decide an intent fence by kind
 (`fencing_intent`), never by a stored ordinal alone. Admission still locks target nodes
 through `lock_admission_rows`, and the cleanup Stop a failed start enqueues
 does too until lock-plan step 6. Telemetry, inventory and contact writes never
-lock `agent_nodes` (`test_agent_node_lock_tree.py`). An artifact-job submit or create never calls a Stop (a run Stop ends the whole run and every job on it): an unobservable previous job answers a bounded retryable wait (`tests/test_submit_never_stops_guard.py`). A recipe revision's source bundle digest is the typed, indexed column
+lock `agent_nodes` (`tests/guards/test_db_lock_invariants.py`). An artifact-job submit or create never calls a Stop (a run Stop ends the whole run and every job on it): an unobservable previous job answers a bounded retryable wait. A recipe revision's source bundle digest is the typed, indexed column
 `catalog_document_revisions.source_bundle_sha256`, written by the import and read
 by every lookup (build planning, reconcile, collection); the `projected` JSON
 carries no copy. Do not add per-feature fact tables, ad hoc JSON, duplicate fact
 owners, or authoritative in-memory copies. Operation intent/history, grants,
 and desired configuration are distinct from observed Spark facts. Existing
-misplaced fields require an owner-approved move; do not extend them. The
-per-node fact guard freezes audited outside columns and checks JSON bindings.
+misplaced fields require an owner-approved move; do not extend them.
 
 Move each producer, reader, API projection, and meaningful test together, then
 remove its obsolete persistence path. Never add dual writers, fallback readers,
@@ -193,16 +187,15 @@ or a schema-1 compatibility path to make the transition appear complete.
   Retention decides "is this what the head runs" by the head revision or
   `content_identity.runs_identically` (equal execution keys, source bundles,
   options and Model files), never by content digest: a metadata-only release
-  must not uninstall anything (the `head-digests` added-line guard).
+  must not uninstall anything.
   A cached model set serves its first requester and its verified bindings:
   read them through `model_cache.lineage`, or an installation's
   `model_artifact_set_sha256`, never by comparing
   `ModelCacheSet.model_content_sha256` with a Model digest. Likewise "does this
   Spark already hold the model" is the set its installations run
-  (`reservations.disk.model_sets_stored_on_node`), never their Model digests
-  (both: the `set-first-requester` added-line guard).
+  (`reservations.disk.model_sets_stored_on_node`), never their Model digests.
   NAS coverage is required only by the copy that reads NAS bytes; planning and
-  compilation see model identity only (the `model-sets` added-line guard).
+  compilation see model identity only.
 - Test process death, restart, duplicate requests, cancellation, storage loss,
   and eventual recovery through the real storage and worker boundaries. Keep
   repository, deployment, and physical acceptance claims separate.
@@ -232,7 +225,7 @@ unavailable source into a barrier for unrelated eligible work. Verify these
 rules with concurrent PostgreSQL/process tests, not mocked locks or SQLite.
 A handler that parks or defers work on a broad exception classifies it with
 `disposition()` first: a deterministic refusal ends the work with its evidence
-instead of repeating on every retry (the `retry-dispositions` added-line guard).
+instead of repeating on every retry.
 The agent applies the same rule to the privileged helper. Its answers are
 declared once, per `HelperErrorCode`, in
 `rust/crates/vonk-agent/src/helper_codes/retry.rs` (`helper_retry`): an
@@ -268,16 +261,15 @@ current-generation request stall, never on a failing probe alone.
 
 The [testing policy](testing-and-ci.md) owns verification commands,
 worktree-local environments, OrbStack setup, lane selection, pinned lint/type/
-generation checks, and added-line principle guards. Use those instructions from the
-active task worktree. In Rust and TypeScript the contract-literal guard reports a
-word only when the change adds it to a file more often than it removes it there
-(a reflow is not new). On macOS, check the intended OrbStack engine before
+generation checks, and the structural guards in `tests/guards/`. Use those
+instructions from the active task worktree. On macOS, check the intended OrbStack engine before
 calling a container/Linux lane unavailable. Physical NVIDIA, fabric, and model
 quality evidence still requires its designated lane.
-The pre-commit hook (`scripts/dev/check-staged-code`) also runs the CI added-line
-guards on the staged diff, so a violation fails before push; it skips with a
-message only when a staged file also has unstaged edits.
-A plain path literal in a guard module, `scripts/ci/select-ci-areas` or a `tools/*.json` allowlist must name a path or the prefix of one (`tests/test_guard_paths_exist.py`); write guard scopes as plain full-path literals (composed or regex scopes are invisible to it), and move or delete the literal with the code.
+The pre-commit hook (`scripts/dev/check-staged-code`) runs Ruff, format and
+types on the staged files, plus Biome and the Rust checks when those change.
+A new test file needs no registration: pytest discovers it. A new guard goes in
+`tests/guards/` only for a whole-tree structural invariant no Ruff, Pyright or
+Clippy rule and no behaviour test covers.
 The public contracts are pinned to the attested wheel asset of one recipes release, never a git
 ref or a sibling checkout; `scripts/dev/refresh-public-contracts` is the one ingress that verifies
 its attestation, and the acceptance pin is its own input. At every forge batch cut the merge
@@ -490,9 +482,9 @@ never become profile authority.
 
 A recipe image is identified by its manifest digest. Build planning uses the
 image the signed catalog pins for a revision's exact content digest and never
-derives or reads the pin's `build_key`, the recipes CI's own handle (the
-`prebuilt-key` added-line guard refuses `executable_build_key(` or a
-`build_key` read in `control/src/`, `src/` or `scripts/` outside catalog ingest). The privileged
+derives or reads the pin's `build_key`, the recipes CI's own handle: no
+`executable_build_key(` call or `build_key` read in `control/src/`, `src/` or
+`scripts/` outside catalog ingest. The privileged
 helper authorizes an image by the signed plan's digest and its Linux/ARM64
 platform, never by an image label or the image's own `USER`; the launch forces
 the plan's numeric user, the read-only rootfs with `/tmp` bound to the run's
@@ -623,4 +615,4 @@ or merge.
 
 ## The agent validates a compiled execution plan once
 
-The agent validates a compiled execution plan once, through `executor/plans.rs` `refuse_invalid_plan`, which `executor/dispatch.rs` calls right after `RecipeOperationRequest::parse` and the wire probes call too (`parse_compiled_execution_plan` in the same file is the probe/test document parser). The `plan-validation` added-line guard refuses added `.validate()` calls on a plan (including the split-line shape) in `vonk-agent/src` and `vonk-agent-protocol/src/compiled_oci/` outside that file. `oci/custody.rs` and `oci/observation.rs` still re-validate persisted copies read back from disk; removing those is a known follow-up. `parse` stays structural so journal re-observation of a claim's plan survives upgrades that tighten rules.
+The agent validates a compiled execution plan once, through `executor/plans.rs` `refuse_invalid_plan`, which `executor/dispatch.rs` calls right after `RecipeOperationRequest::parse` and the wire probes call too (`parse_compiled_execution_plan` in the same file is the probe/test document parser). No other `.validate()` call on a plan in `vonk-agent/src` or `vonk-agent-protocol/src/compiled_oci/` repeats it. `oci/custody.rs` and `oci/observation.rs` still re-validate persisted copies read back from disk; removing those is a known follow-up. `parse` stays structural so journal re-observation of a claim's plan survives upgrades that tighten rules.

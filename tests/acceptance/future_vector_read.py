@@ -20,8 +20,8 @@ It stops at the snapshot. The vector's kept entries are rebound to new digests
 while their package archives are not, so no package is loaded from it.
 
 The Spark lane runs this program inside the installed Controller, the stable
-one on the stable channel, so it names only entry points every release ships
-(``tests/test_baseline_program_surface.py``). ``control/tests`` runs the same
+one on the stable channel, so it names only entry points every release ships.
+``control/tests`` runs the same
 checks in process against this tree's parser.
 
 Input (stdin): the vector's bytes. Output (stdout, JSON): ``failures`` (empty

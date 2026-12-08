@@ -1,7 +1,7 @@
 """The memory each topology role of one launch runs on.
 
-This is the one Controller reader of role memory for a placement (the
-``role-memory`` added-line guard). A launch's role envelope is the recipe
+This is the one Controller reader of role memory for a placement. A launch's
+role envelope is the recipe
 merged with the launch's option choices by the contract
 (``RecipeDefinition.with_option_choices``): a choice may replace a role's whole
 memory block (``RecipeDefinition.chosen_role_memory``).

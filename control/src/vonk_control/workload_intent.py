@@ -10,8 +10,7 @@ or number an intent, so agent traffic and admission never wait on each other
 for it; the claim fence still refuses an order whose ordinal is no longer the
 Spark's.
 
-Only this module assigns the column or computes the next ordinal; an
-added-line guard refuses both anywhere else.
+Only this module assigns the column or computes the next ordinal.
 """
 
 from __future__ import annotations

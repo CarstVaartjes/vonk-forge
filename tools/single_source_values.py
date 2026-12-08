@@ -12,7 +12,6 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-from control.tests.parsed_sources import parse_file
 from scripts.release.protocol_wheel import protocol_wheel_name
 
 
@@ -22,25 +21,21 @@ class Family(StrEnum):
     MIRROR_INPUT = "mirror_input"
 
 
-class SingleSourceFixtureException(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    file: str
-    function: str
-    reason: str
-
-
 class SingleSourceRegistration(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     semantic_id: str
     owner: str
     selector: str
     family: Family
-    exceptions: tuple[SingleSourceFixtureException, ...] = ()
 
 
 class SingleSourceRegistry(BaseModel):
     model_config = ConfigDict(extra="forbid")
     values: list[SingleSourceRegistration]
+
+
+def _parse(path: Path) -> ast.Module:
+    return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 
 
 def tracked_files(root: Path) -> list[str]:
@@ -73,7 +68,7 @@ def registrations(root: Path, files: list[str]) -> list[SingleSourceRegistration
 def _owner_assignment(root: Path, value: SingleSourceRegistration) -> ast.Assign:
     definitions = [
         node
-        for node in parse_file(root / value.owner).tree.body
+        for node in _parse(root / value.owner).body
         if isinstance(node, ast.Assign)
         and any(
             isinstance(t, ast.Name) and t.id == value.selector for t in node.targets
@@ -89,7 +84,7 @@ def owner_value(root: Path, value: SingleSourceRegistration) -> object:
     if value.family == Family.PROTOCOL_WHEEL:
         definitions = [
             node
-            for node in parse_file(path).tree.body
+            for node in _parse(path).body
             if isinstance(node, ast.FunctionDef) and node.name == value.selector
         ]
         if len(definitions) != 1:
@@ -122,30 +117,6 @@ def _executable_text(file: str, text: str) -> str:
     return "".join(lines)
 
 
-def _fixture_lines(root: Path, exception: SingleSourceFixtureException) -> range:
-    if (
-        not exception.file.startswith(("tests/", "control/tests/"))
-        or not exception.function.startswith("test_")
-        or not exception.reason.strip()
-        or any(c in exception.file + exception.function for c in "*?[")
-    ):
-        raise ValueError(
-            "fixture exceptions require an exact adversarial test function and reason"
-        )
-    functions = [
-        node
-        for node in ast.walk(parse_file(root / exception.file).tree)
-        if isinstance(node, ast.FunctionDef) and node.name == exception.function
-    ]
-    if len(functions) != 1:
-        raise ValueError(f"missing or ambiguous fixture: {exception.function}")
-    function = functions[0]
-    return range(
-        min([function.lineno, *[d.lineno for d in function.decorator_list]]),
-        (function.end_lineno or function.lineno) + 1,
-    )
-
-
 def violations(root: Path, files: list[str] | None = None) -> list[str]:
     files = tracked_files(root) if files is None else files
     errors: list[str] = []
@@ -153,7 +124,6 @@ def violations(root: Path, files: list[str] | None = None) -> list[str]:
         owned = owner_value(
             root, value
         )  # Missing selectors must fail, never skip a class.
-        exceptions = [(e.file, _fixture_lines(root, e)) for e in value.exceptions]
         owner_lines: range = range(0)
         if value.family == Family.FLOATING_TAGS:
             assignment = _owner_assignment(root, value)
@@ -204,9 +174,7 @@ def violations(root: Path, files: list[str] | None = None) -> list[str]:
                 ]
             for offset, observed in matches:
                 line = text.count("\n", 0, offset) + 1
-                if (file == value.owner and line in owner_lines) or any(
-                    file == path and line in lines for path, lines in exceptions
-                ):
+                if file == value.owner and line in owner_lines:
                     continue
                 errors.append(
                     f"{value.semantic_id}: {file}:{line}: {observed!r}; owner {value.owner}:{value.selector}; derive from owner"

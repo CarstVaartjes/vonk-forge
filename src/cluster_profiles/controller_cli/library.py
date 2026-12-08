@@ -212,8 +212,6 @@ def _recipe(
         # load beside the listing, not after it.
         with ThreadPoolExecutor(max_workers=1) as pool:
             words = pool.submit(_release_words, client, args)
-            # The enum, not the literal the file spells elsewhere: the added-line
-            # contract-literal check reports a moved "recipe" line as new.
             overview = _overview(client, LibraryNoun.RECIPE, args)
             words.result()
         return overview
