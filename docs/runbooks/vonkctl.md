@@ -1007,7 +1007,9 @@ otherwise bundles:
 ```
 scripts/dev/generate-control-clients --python-only
 uv run --project control --frozen vonk-fleet-qualify-campaign status ...
-``` The profile is labelled
+```
+
+The profile is labelled
 `qualification-authority=<authority ID>` on first use; a profile carrying any
 other label is never overwritten. Two single-Spark recipes share a batch;
 a dual-Spark recipe has a batch of its own.
