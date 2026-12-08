@@ -11,7 +11,7 @@ from jsonschema import Draft202012Validator
 from pydantic import BaseModel, Field, ValidationError
 
 from vonk_agent_protocol.failure_evidence import MAX_DROPPED_COUNT, FailureLogTail
-from vonk_control.openapi_numbers import canonical_openapi, install_canonical_openapi
+from vonk_control.openapi_numbers import install_canonical_openapi
 
 
 @pytest.mark.parametrize("field", ["dropped_bytes", "dropped_lines"])
@@ -84,7 +84,8 @@ def test_openapi_numeric_constraints_reject_only_out_of_bound_values() -> None:
         int, Query(ge=9223372036854775806, le=9223372036854775807)
     ]
     app.get("/rules", response_model=NumericRules)(read_rules)
-    emitted = canonical_openapi(title=app.title, version=app.version, routes=app.routes)
+    install_canonical_openapi(app)
+    emitted = app.openapi()
     schema = emitted["components"]["schemas"]["NumericRules"]
     parameter = Draft202012Validator(
         emitted["paths"]["/rules"]["get"]["parameters"][0]["schema"]

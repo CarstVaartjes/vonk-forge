@@ -349,6 +349,10 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
   typed field with a producer-run vector in `schemas/vonkctl/vectors/`, never
   narrated log text: for example each Spark's rank exits, `fleet` `nodes[].run_exits`
   ([shared vectors](docs/vonkctl-json-contract.md#shared-vectors)).
+- The `vonkctl --json` kind schemas and vectors in `schemas/vonkctl/` are
+  committed; the shared `definitions.schema.json` is generated, never committed,
+  and ships in the vonkctl wheel. CI compares every kind with the tested
+  commit's first parent's own export ([changing a contract](docs/vonkctl-json-contract.md#changing-a-contract)).
 - The Rust toolchain version lives only in `rust-toolchain.toml` (plus `rust-version` in the
   root `Cargo.toml`). Workflows run bare `rustup toolchain install`; scripts read the file.
   Agent builds stay on `ubuntu-24.04` (Spark glibc baseline).
@@ -412,7 +416,7 @@ release's own words: the Controller stores them at sync and serves
 library|detail` render them from there. Never type one in a client; a name the
 release does not list shows as the name, and a missing value is `Not reported`
 in both clients. A capability is served as its name (`LibraryModelDisplay`, the
-open `CapabilityName` in `schemas/vonkctl`), so the sync keeps one a newer
+open `CapabilityName` in the published `vonkctl --json` schemas), so the sync keeps one a newer
 contract minor added and a new capability needs no Controller or vonkctl
 release; an executed word it cannot keep withholds only that entry, with a
 note, and pauses retraction so its older revision stays offered.

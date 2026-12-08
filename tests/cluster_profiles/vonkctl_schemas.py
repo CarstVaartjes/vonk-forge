@@ -9,8 +9,7 @@ from typing import Any
 
 from cluster_profiles.cli_json_contract import DocumentKind
 
-SCHEMAS = Path(__file__).resolve().parents[2] / "schemas" / "vonkctl"
-_TOOL = SCHEMAS.parents[1] / "tools" / "vonkctl_json_contract.py"
+_TOOL = Path(__file__).resolve().parents[2] / "tools" / "vonkctl_json_contract.py"
 
 
 def validator(kind: DocumentKind) -> Any:
@@ -22,4 +21,4 @@ def validator(kind: DocumentKind) -> Any:
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module
         spec.loader.exec_module(module)
-    return sys.modules[name].validator(kind, SCHEMAS)
+    return sys.modules[name].validator(kind)
