@@ -65,6 +65,8 @@ def install_canonical_openapi(app: FastAPI) -> None:
     def openapi() -> dict[str, Any]:
         if app.openapi_schema is None:
             document = rendered()
+            # FastAPI cached its float-rounded document; never serve it.
+            app.openapi_schema = None
             authored = _authored(app)
             raw = authored["components"]["schemas"]
             schemas = document["components"]["schemas"]

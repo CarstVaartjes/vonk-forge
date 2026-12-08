@@ -3,11 +3,16 @@
 
 Arguments are the tool's: ``DIR [--previous OLD]``. The wheel build hook calls
 this, so the published ``vonkctl --json`` schemas ship in the vonkctl wheel.
+The tool imports the generated Python client; a fresh tree (a release wheel
+build) has none yet, so it is generated in place first, as the python-env CI
+action does. An existing client is never rewritten: a test session may be
+importing it.
 """
 
 from __future__ import annotations
 
 import runpy
+import subprocess
 from pathlib import Path
 
 from check_environment import run_in_control
@@ -16,4 +21,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 if __name__ == "__main__":
     run_in_control(ROOT)
+    if not (ROOT / "src/cluster_profiles/generated_control").exists():
+        subprocess.run(
+            [str(ROOT / "scripts/dev/generate-control-clients"), "--python-only"],
+            cwd=ROOT,
+            check=True,
+            timeout=1200,
+        )
     runpy.run_path(str(ROOT / "tools/vonkctl_json_contract.py"), run_name="__main__")
