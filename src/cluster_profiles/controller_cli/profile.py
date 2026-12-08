@@ -8,11 +8,11 @@ import time
 from collections.abc import Callable, Mapping
 
 from cluster_profiles.cli_outcome import operation_state
+from cluster_profiles.control_client.common import checked
 from cluster_profiles.control_client.errors import (
     ControlClientError,
     ControlMalformedResponse,
 )
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.controller_cli.common import (
     ControllerClient,
     NoLoadedProfile,
@@ -28,6 +28,12 @@ from cluster_profiles.controller_cli.profile_authoring import _profile_authoring
 from cluster_profiles.controller_cli.profile_load import _load_profile
 from cluster_profiles.controller_cli.selection import _read_concurrently, _spark_names
 from cluster_profiles.controller_cli.submission import _submit_idempotent_request
+from cluster_profiles.generated_control.models.fleet_profile_deletion import (
+    FleetProfileDeletion,
+)
+from cluster_profiles.generated_control.models.fleet_profile_endpoints_view import (
+    FleetProfileEndpointsView,
+)
 
 
 def _list_profiles(client: ControllerClient, remaining: float) -> object:
@@ -138,7 +144,7 @@ def _profile(
 
         def endpoint_view(observed: object) -> None:
             try:
-                validate_control_document("FleetProfileEndpointsView", observed)
+                checked(FleetProfileEndpointsView.from_dict, observed)
             except ControlClientError:
                 raise ControlMalformedResponse(
                     "profile endpoint projection is unreadable"
@@ -355,7 +361,7 @@ def _profile(
 
         def delete_validated(observed: object) -> None:
             try:
-                validate_control_document("FleetProfileDeletion", observed)
+                checked(FleetProfileDeletion.from_dict, observed)
             except ControlClientError:
                 raise ControlMalformedResponse(
                     "profile deletion answer is unreadable"

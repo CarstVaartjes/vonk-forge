@@ -1,4 +1,11 @@
-"""Bounded HTTPS requests, observation transfer, and generated API calls."""
+"""Bounded HTTPS requests, observation transfer and typed reads.
+
+Every Controller call goes through ``request``: one bounded read over the HTTPS
+transport, typed HTTP errors, bounded retries for re-readable answers. Typed
+accessors parse inside that boundary, so a document their generated model
+cannot read is a ``ControlSchemaRejected`` that can still name a contract
+mismatch. Strict schema conformance is proven by the contract tests in CI.
+"""
 
 from __future__ import annotations
 
@@ -15,51 +22,16 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from email.message import Message
-from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Never, Self
-
-import httpx2
+from typing import Never, Self
+from urllib.parse import quote
 
 from cluster_profiles.cli_states import FAILED_JOB_STATES
 from cluster_profiles.cli_states_generated import NEEDS_OPERATOR, SUCCEEDED
-from cluster_profiles.control_transport import open_https
-from cluster_profiles.error_reporting import (
-    ClientCode,
-    protocol_context,
-    safe_endpoint,
-    safe_request_id,
-    transport_context,
-)
-from cluster_profiles.generated_control.api.default import (
-    get_job,
-    get_metrics_catalogue,
-    get_profile_endpoints,
-)
-from cluster_profiles.generated_control.client import AuthenticatedClient
-from cluster_profiles.generated_control.limits import MAX_CONTROL_DOCUMENT_BYTES
-from cluster_profiles.generated_control.models.fleet_snapshot import FleetSnapshot
-from cluster_profiles.observation_transfer_reader import (
-    ObservationTransferInvalid,
-    ObservationTransferUnavailable,
-    receive_observation,
-)
-from cluster_profiles.runtime_identity import stamped_runtime_identity
-
-if TYPE_CHECKING:
-    from cluster_profiles.generated_control.models.fleet_profile_endpoints_view import (
-        FleetProfileEndpointsView,
-    )
-    from cluster_profiles.generated_control.models.job_detail_response import (
-        JobDetailResponse,
-    )
-    from cluster_profiles.generated_control.models.metric_spec import MetricSpec
-    from cluster_profiles.generated_control.types import Response as GeneratedResponse
-
-
 from cluster_profiles.control_client.common import (
     observation_delay,
     observation_unknown,
+    typed,
 )
 from cluster_profiles.control_client.connection import (
     expiry_warning,
@@ -84,27 +56,55 @@ from cluster_profiles.control_client.errors import (
     _retry_after_seconds,
     _structured_http_error_fields,
 )
-from cluster_profiles.control_client.schema import (
-    _request_contract,
-    _response_contract,
-    _response_definition,
-    _response_media_contract,
-    _validate_schema,
-    validate_control_document,
-)
 from cluster_profiles.control_client.transport import (
-    _observation_payload,
-    _OpenerTransport,
     _read_control_response,
     _read_token_file,
-    _RecordingTransport,
 )
+from cluster_profiles.control_transport import open_https
+from cluster_profiles.error_reporting import (
+    ClientCode,
+    protocol_context,
+    safe_request_id,
+    transport_context,
+)
+from cluster_profiles.generated_control.limits import MAX_CONTROL_DOCUMENT_BYTES
+from cluster_profiles.generated_control.models.fleet_profile_endpoints_view import (
+    FleetProfileEndpointsView,
+)
+from cluster_profiles.generated_control.models.fleet_snapshot import FleetSnapshot
+from cluster_profiles.generated_control.models.job_detail_response import (
+    JobDetailResponse,
+)
+from cluster_profiles.generated_control.models.metric_spec import MetricSpec
+from cluster_profiles.observation_transfer_reader import (
+    ObservationTransferInvalid,
+    ObservationTransferUnavailable,
+    receive_observation,
+)
+from cluster_profiles.runtime_identity import stamped_runtime_identity
 
 #: Expiry warnings already printed by this process: one line per message.
 _WARNED: set[str] = set()
 
 #: Compatibility reads one client may make while none has answered.
 _CONTRACT_READS = 3
+
+#: Routes the Controller streams as a framed NDJSON observation, by resource.
+OBSERVATION_RESOURCES = {"/api/fleet": "fleet", "/api/platform": "platform"}
+
+_OBSERVATION_MEDIA_TYPE = "application/x-vonk-observation+ndjson"
+
+
+def json_object(document: object) -> dict[str, object]:
+    if not isinstance(document, dict):
+        raise ControlMalformedResponse("control API response must be an object")
+    return document
+
+
+def _metric_specs(document: object) -> list[MetricSpec]:
+    if not isinstance(document, list):
+        raise ControlSchemaRejected("metric catalogue must be a list")
+    return [typed(MetricSpec.from_dict, item) for item in document]
 
 
 class ControlClient:
@@ -128,7 +128,6 @@ class ControlClient:
         self._base = base_url.rstrip("/")
         self._token = token
         self._opener = opener if opener is not None else open_https
-        self._transport = _OpenerTransport(self._opener, timeout_seconds)
         self._timeout = timeout_seconds
         self._artifact_transfer_timeout = artifact_transfer_timeout_seconds
         #: Whether the Controller serves another control contract: None until
@@ -143,168 +142,10 @@ class ControlClient:
 
         return self._timeout
 
-    def _generated_client(
-        self,
-        transport: httpx2.BaseTransport,
-        headers: Mapping[str, str] | None = None,
-        *,
-        timeout_seconds: float | None = None,
-    ) -> AuthenticatedClient:
-
-        return AuthenticatedClient(
-            base_url=self._base,
-            token=self._token,
-            headers={"Accept": "application/json", **dict(headers or {})},
-            timeout=httpx2.Timeout(timeout_seconds or self._timeout),
-            verify_ssl=True,
-            follow_redirects=False,
-            httpx_args={"transport": transport},
-        )
-
-    def _raise_http_status(
-        self,
-        status_code: int,
-        parsed: object,
-        headers: Mapping[str, str],
-        *,
-        operation: str = "control.http",
-        endpoint: str | None = None,
-    ) -> None:
-        if status_code < 400:
-            return
-        error_type = _STATUS_ERRORS.get(status_code, ControlHTTPError)
-        detail = getattr(parsed, "detail", "control API request failed")
-        if not isinstance(detail, str):
-            detail = "control API request failed"
-        context = getattr(parsed, "context", None)
-        code = getattr(parsed, "reason", getattr(parsed, "code", None))
-        if not isinstance(code, str) or not code:
-            code = getattr(parsed, "error_code", None)
-        if (not isinstance(code, str) or not code) and context is not None:
-            code = getattr(context, "code", None)
-        if not isinstance(code, str) or not code:
-            code = headers.get("x-vonk-error-code")
-        if not isinstance(code, str) or not code:
-            code = None
-        recovery_value = getattr(
-            parsed, "recovery_actions", getattr(parsed, "recovery", ())
-        )
-        if isinstance(recovery_value, str):
-            recovery = (recovery_value,)
-        elif isinstance(recovery_value, (list, tuple)):
-            recovery = tuple(item for item in recovery_value if isinstance(item, str))[
-                :8
-            ]
-        else:
-            recovery = ()
-        retry_time = getattr(parsed, "retry_time", None)
-        if not isinstance(retry_time, str):
-            retry_time = getattr(parsed, "retry_at", None)
-        if not isinstance(retry_time, str):
-            retry_time = None
-        preserved = getattr(parsed, "preserved", None)
-        if not isinstance(preserved, str):
-            preserved = None
-        numeric_fields: dict[str, int | None] = {}
-        for key in ("required_bytes", "free_bytes", "shortfall_bytes"):
-            value = getattr(parsed, key, None)
-            numeric_fields[key] = value if type(value) is int and value >= 0 else None
-        log_excerpt = getattr(parsed, "log_excerpt", None)
-        if not isinstance(log_excerpt, str):
-            log_excerpt = None
-        retryable = status_code == 429 or 500 <= status_code <= 599
-        if status_code == 500 and getattr(context, "retryable", None) is False:
-            retryable = False
-        candidates = getattr(parsed, "candidates", None)
-        retry_after = _retry_after_seconds(headers.get("retry-after"))
-        if retry_after is None:
-            parsed_retry_after = getattr(
-                parsed, "retry_after", getattr(parsed, "retry_after_seconds", None)
-            )
-            if type(parsed_retry_after) is int and parsed_retry_after >= 0:
-                retry_after = parsed_retry_after
-        raise error_type(
-            status_code,
-            detail,
-            retry_after,
-            code=code,
-            recovery=recovery,
-            candidates=tuple(candidates) if isinstance(candidates, list) else (),
-            retryable=retryable,
-            retry_time=retry_time,
-            preserved=preserved,
-            **numeric_fields,
-            log_excerpt=log_excerpt,
-            sensitive_values=(self._token,),
-            operation=operation,
-            endpoint=endpoint,
-            request_id=headers.get("x-request-id")
-            or getattr(context, "request_id", None),
-        )
-
-    def _call_generated(
-        self,
-        operation: Callable[..., GeneratedResponse[Any]],
-        *args: object,
-        headers: Mapping[str, str] | None = None,
-        timeout_seconds: float | None = None,
-        **kwargs: object,
-    ) -> object:
-        timeout = self._request_timeout(timeout_seconds)
-        deadline = time.monotonic() + timeout
-        attempt = 0
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise ControlTransportError("control observation deadline elapsed")
-            transport = _RecordingTransport(
-                _OpenerTransport(self._opener, remaining, deadline=deadline)
-            )
-            try:
-                result = self._call_generated_once(
-                    operation,
-                    *args,
-                    headers=headers,
-                    timeout_seconds=remaining,
-                    recording_transport=transport,
-                    **kwargs,
-                )
-                if time.monotonic() >= deadline:
-                    raise ControlTransportError("control observation deadline elapsed")
-                return result
-            except ControlClientError as error:
-                if (
-                    isinstance(error, ControlMalformedResponse)
-                    and transport.response is not None
-                ):
-                    error.retry_after_seconds = _retry_after_seconds(
-                        transport.response.headers.get("retry-after")
-                    )
-                self._raise_contract_mismatch(error)
-                # Generated functions declare their method through _get_kwargs;
-                # the actual request is recorded below, rather than inferred
-                # from an endpoint's name. Only read-only calls can be retried.
-                if (
-                    transport.request is None
-                    or (
-                        transport.request.method != "GET"
-                        and transport.request_validated
-                    )
-                    or not observation_unknown(error)
-                ):
-                    raise
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise
-                time.sleep(observation_delay(error, attempt, remaining))
-                attempt += 1
-                if time.monotonic() >= deadline:
-                    raise
-
     def _raise_contract_mismatch(self, error: ControlClientError) -> None:
         """Name a schema rejection from a Controller on another control contract.
 
-        Only a well-formed success answer the bundled contract rejects asks;
+        Only a well-formed success answer that its typed model rejects asks;
         transfer, framing, media type and JSON faults stay re-readable, and a
         received refusal (4xx/5xx) keeps its own disposition whatever its body.
         When the Controller's stable compatibility resource names a different
@@ -325,6 +166,16 @@ class ControlClient:
             f"{error}; this vonkctl and the Controller run different control contracts",
             context=replace(context, code=ClientCode.CONTRACT_MISMATCH),
         ) from None
+
+    def contract_mismatch_or(self, error: ControlClientError) -> ControlClientError:
+        """The contract mismatch ``error`` stands for, else ``error`` itself."""
+        if error.context is None:
+            error.context = protocol_context(operation="control.typed_read")
+        try:
+            self._raise_contract_mismatch(error)
+        except ControlContractMismatch as mismatch:
+            return mismatch
+        return error
 
     def _controller_contract_differs(self) -> bool:
         """Read the Controller's contract identity; keep only an answer.
@@ -362,68 +213,6 @@ class ControlClient:
             raise ControlClientError("request timeout must be finite and positive")
         return self._timeout if requested is None else min(self._timeout, requested)
 
-    def _call_generated_once(
-        self,
-        operation: Callable[..., GeneratedResponse[Any]],
-        *args: object,
-        headers: Mapping[str, str] | None = None,
-        timeout_seconds: float | None = None,
-        recording_transport: _RecordingTransport | None = None,
-        **kwargs: object,
-    ) -> object:
-        timeout = min(self._timeout, timeout_seconds or self._timeout)
-        transport = recording_transport or _RecordingTransport(
-            _OpenerTransport(self._opener, timeout)
-        )
-        try:
-            with self._generated_client(
-                transport, headers, timeout_seconds=timeout
-            ) as client:
-                response = operation(*args, client=client, **kwargs)
-        except (
-            RecursionError,
-            UnicodeDecodeError,
-            AttributeError,
-            KeyError,
-            TypeError,
-            ValueError,
-        ):
-            request = transport.request
-            received = transport.response
-            raise ControlSchemaRejected(
-                "control API response does not match the generated schema",
-                context=replace(
-                    protocol_context(
-                        operation=f"{request.method} {safe_endpoint(str(request.url))}"
-                        if request
-                        else "control.http",
-                        endpoint=str(request.url) if request else None,
-                    ),
-                    http_status=received.status_code if received is not None else None,
-                    request_id=safe_request_id(received.headers.get("x-request-id"))
-                    if received is not None
-                    else None,
-                ),
-            ) from None
-        request = transport.request
-        self._raise_http_status(
-            response.status_code,
-            response.parsed,
-            response.headers,
-            operation=f"{request.method} {safe_endpoint(str(request.url))}"
-            if request
-            else "control.http",
-            endpoint=str(request.url) if request else None,
-        )
-        if 200 <= response.status_code < 300 and response.parsed is not None:
-            media_type = response.headers.get("content-type", "").split(";", 1)[0]
-            if media_type.strip().lower() != "application/json":
-                raise ControlMalformedResponse(
-                    "control API returned an invalid content type"
-                )
-            return response.parsed
-        raise ControlMalformedResponse("control API returned no canonical receipt")
-
     @classmethod
     def from_environment(
         cls, *, now: Callable[[], datetime] = lambda: datetime.now(UTC)
@@ -446,6 +235,35 @@ class ControlClient:
         timeout_seconds: float | None = None,
         retry: bool = True,
     ) -> dict[str, object]:
+        """One Controller JSON object (``{}`` for an empty success)."""
+        return self._exchange(
+            method,
+            path,
+            payload,
+            parse=json_object,
+            extra_headers=extra_headers,
+            query=query,
+            timeout_seconds=timeout_seconds,
+            retry=retry,
+        )
+
+    def _exchange[Result](
+        self,
+        method: str,
+        path: str,
+        payload: Mapping[str, object] | None = None,
+        *,
+        parse: Callable[[object], Result],
+        extra_headers: Mapping[str, str] | None = None,
+        query: Mapping[str, object] | None = None,
+        timeout_seconds: float | None = None,
+        retry: bool = True,
+    ) -> Result:
+        """Send once, re-read a re-readable answer within budget, then parse it.
+
+        Only a read (or a request that never left) is sent again; ``parse``
+        runs inside the attempt, so its typed rejection keeps HTTP evidence.
+        """
         timeout = self._request_timeout(timeout_seconds)
         if not path.startswith("/api/") or ".." in path:
             raise ControlClientError("control API path is invalid")
@@ -466,6 +284,7 @@ class ControlClient:
             self._base + path, data=data, headers=headers, method=method
         )
         operation = f"{method} {route_path}"[:160]
+        resource = OBSERVATION_RESOURCES.get(route_path) if method == "GET" else None
         deadline = time.monotonic() + timeout
         attempt = 0
         while True:
@@ -474,31 +293,19 @@ class ControlClient:
                 raise ControlTransportError("control observation deadline elapsed")
             status = None
             response_headers = Message()
-            dispatched = False
             try:
-                _request_contract(route_path, method, payload)
-                observation_payload = _observation_payload(route_path, method)
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise ControlTransportError("control observation deadline elapsed")
-                dispatched = True
-                if observation_payload is not None:
-                    result = self._read_observation(
-                        request,
-                        remaining,
-                        route_path,
-                        observation_payload,
-                        validate_payload=partial(
-                            validate_control_document, observation_payload
-                        ),
+                if resource is not None:
+                    status, document = self._read_observation(
+                        request, remaining, route_path, resource
                     )
                 else:
                     status, content, response_headers = _read_control_response(
                         self._opener, request, remaining
                     )
-                    result = self._request_response(
+                    document = self._response_document(
                         method, route_path, status, content, response_headers
                     )
+                result = parse(document)
                 if time.monotonic() >= deadline:
                     raise ControlTransportError("control observation deadline elapsed")
                 return result
@@ -518,11 +325,7 @@ class ControlClient:
                         response_headers.get("retry-after")
                     )
                 self._raise_contract_mismatch(error)
-                if (
-                    not retry
-                    or (method != "GET" and dispatched)
-                    or not observation_unknown(error)
-                ):
+                if not retry or method != "GET" or not observation_unknown(error):
                     raise
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -532,27 +335,21 @@ class ControlClient:
                 if time.monotonic() >= deadline:
                     raise
 
-    def _read_observation[Receipt](
-        self,
-        request: urllib.request.Request,
-        timeout: float,
-        path: str,
-        payload: str,
-        *,
-        validate_payload: Callable[[object], Receipt],
-    ) -> Receipt:
-        """Verify one frozen whole observation before returning any domain fact.
+    def _read_observation(
+        self, request: urllib.request.Request, timeout: float, path: str, resource: str
+    ) -> tuple[int, object]:
+        """Return one whole observation only after its verified final receipt.
 
-        Only the declared streaming routes bypass the whole-document allocation.
-        Every record is bounded before retention; bytes are spooled, with no
-        invented aggregate size cap or claim that the final model has bounded RAM.
+        The framed transfer bounds every record and checks order, byte count and
+        SHA-256 before any domain fact is returned; bytes are spooled, so there is
+        no invented aggregate size cap.
         """
         deadline = time.monotonic() + timeout
-        media_type = "application/x-vonk-observation+ndjson"
-        request.add_header("Accept", media_type)
+        request.add_header("Accept", _OBSERVATION_MEDIA_TYPE)
         status: int | None = None
         request_id: str | None = None
         received_retry_after: int | None = None
+        context = protocol_context(operation=f"GET {path}", endpoint=path)
         try:
             try:
                 remaining = deadline - time.monotonic()
@@ -571,6 +368,7 @@ class ControlClient:
                 received_retry_after = _retry_after_seconds(
                     response.headers.get("retry-after")
                 )
+                context = replace(context, http_status=status, request_id=request_id)
                 if status in (401, 403):
                     raise _STATUS_ERRORS[status](
                         status,
@@ -595,78 +393,24 @@ class ControlClient:
                     .strip()
                     .lower()
                 )
-                _response_media_contract(
-                    path, "GET", status, actual_media, has_content=True
-                )
-                if actual_media != media_type:
+                if actual_media != _OBSERVATION_MEDIA_TYPE:
                     raise ValueError("observation transfer content type differs")
-                content = _response_definition(path, "GET", status).get("content")
-                if not isinstance(content, dict) or not isinstance(
-                    content.get(media_type), dict
-                ):
-                    raise TypeError("observation transfer schema is unavailable")
-                record_media = content[media_type]
-                if not isinstance(record_media, dict):
-                    raise TypeError("observation transfer schema is unavailable")
-                record_schema = record_media.get("schema")
-
-                def schema_failure(
-                    error: ControlClientError,
-                ) -> ControlSchemaRejected:
-                    # Only the owning canonical validators reach this boundary.
-                    # Their bounded reasons name schema rules, not payload values.
-                    return ControlSchemaRejected(
-                        f"Complete observation unavailable: {error}",
-                        context=replace(
-                            protocol_context(operation=f"GET {path}", endpoint=path),
-                            http_status=status,
-                            request_id=request_id,
-                        ),
-                    )
-
-                def validate_record(record: object) -> None:
-                    try:
-                        _validate_schema(
-                            record,
-                            record_schema,
-                            message="observation record violates canonical schema",
-                        )
-                    except ControlClientError as error:
-                        raise schema_failure(error) from None
-
-                def decode_payload(document: object) -> Receipt:
-                    try:
-                        return validate_payload(document)
-                    except ControlClientError as error:
-                        raise schema_failure(error) from None
-
-                return receive_observation(
+                return status, receive_observation(
                     response,
-                    resource="fleet" if payload == "FleetSnapshot" else "platform",
+                    resource=resource,
                     record_max_bytes=MAX_CONTROL_DOCUMENT_BYTES,
                     deadline=deadline,
-                    validate_record=validate_record,
-                    validate_payload=decode_payload,
+                    validate_payload=lambda document: document,
                 )
         except ObservationTransferUnavailable as error:
             raise ControlObservationUnavailable(
-                error.reason_code,
-                error.detail,
-                context=replace(
-                    protocol_context(operation=f"GET {path}", endpoint=path),
-                    http_status=status,
-                    request_id=request_id,
-                ),
+                error.reason_code, error.detail, context=context
             ) from None
         except ObservationTransferInvalid as error:
             raise ControlMalformedResponse(
                 f"Complete observation unavailable: {error}",
                 retry_after_seconds=received_retry_after,
-                context=replace(
-                    protocol_context(operation=f"GET {path}", endpoint=path),
-                    http_status=status,
-                    request_id=request_id,
-                ),
+                context=context,
             ) from None
         except (
             ControlHTTPError,
@@ -675,26 +419,22 @@ class ControlClient:
         ):
             raise
         except (ControlMalformedResponse, ControlResponseTooLarge) as error:
-            # The bounded HTTP error parser and canonical validators already
-            # classified this failure. Preserve that cause and attach only the
-            # status/correlation evidence received before body validation.
+            # The bounded HTTP error parser already classified this failure.
+            # Preserve that cause and attach only the status/correlation
+            # evidence received before the body was read.
             error.retry_after_seconds = received_retry_after
             if error.context is None:
-                error.context = replace(
-                    protocol_context(operation=f"GET {path}", endpoint=path),
-                    http_status=status,
-                    request_id=request_id,
-                )
+                error.context = context
             raise
         except (OSError, urllib.error.URLError, http.client.HTTPException) as error:
-            context = replace(
+            failure = replace(
                 transport_context(operation=f"GET {path}", endpoint=path, error=error),
                 http_status=status,
                 request_id=request_id,
             )
             raise ControlTransportError(
-                context.render("observation transfer failed"),
-                context=context,
+                failure.render("observation transfer failed"),
+                context=failure,
                 retry_after_seconds=received_retry_after,
             ) from None
         except (
@@ -704,13 +444,8 @@ class ControlClient:
             binascii.Error,
             ControlClientError,
         ):
-            context = replace(
-                protocol_context(operation=f"GET {path}", endpoint=path),
-                http_status=status,
-                request_id=request_id,
-            )
             raise ControlMalformedResponse(
-                "Complete observation unavailable: transfer or canonical payload validation failed",
+                "Complete observation unavailable: the transfer is unreadable",
                 retry_after_seconds=received_retry_after,
                 context=context,
             ) from None
@@ -758,15 +493,15 @@ class ControlClient:
             ),
         )
 
-    def _request_response(
+    def _response_document(
         self,
         method: str,
         route_path: str,
         status: int,
         content: bytes,
         response_headers: Message,
-    ) -> dict[str, object]:
-        """Interpret the bounded body while the caller retains HTTP evidence."""
+    ) -> object:
+        """Decode the bounded body while the caller retains HTTP evidence."""
 
         if not 200 <= status < 300:
             self._raise_http_error(
@@ -775,18 +510,14 @@ class ControlClient:
         if len(content) > MAX_CONTROL_DOCUMENT_BYTES:
             raise ControlResponseTooLarge("control API response exceeds safety limit")
         if status == 204 or not content:
-            _response_contract(route_path, method, status, {})
             return {}
-        response_media_type = response_headers.get("content-type", "").split(";", 1)[0]
-        _response_media_contract(
-            route_path,
-            method,
-            status,
-            response_media_type.strip().lower(),
-            has_content=True,
-        )
+        media_type = response_headers.get("content-type", "").split(";", 1)[0]
+        if media_type.strip().lower() != "application/json":
+            raise ControlMalformedResponse(
+                "control API returned an invalid content type"
+            )
         try:
-            decoded = json.loads(content)
+            return json.loads(content)
         except RecursionError:
             raise ControlMalformedResponse(
                 "control API response exceeds the nesting limit"
@@ -795,30 +526,32 @@ class ControlClient:
             raise ControlMalformedResponse(
                 "control API returned invalid JSON"
             ) from None
-        if not isinstance(decoded, dict):
-            raise ControlMalformedResponse("control API response must be an object")
-        _response_contract(route_path, method, status, decoded)
-        return decoded
 
     def get(self, path: str) -> dict[str, object]:
         return self.request("GET", path)
 
     def fleet(self) -> FleetSnapshot:
-
-        return FleetSnapshot.from_dict(self.request("GET", "/api/fleet"))
+        return self._exchange(
+            "GET",
+            "/api/fleet",
+            parse=lambda document: typed(FleetSnapshot.from_dict, document),
+        )
 
     def metrics_catalogue(self) -> list[MetricSpec]:
         """The metric descriptions (a JSON list, so not a ``request`` document)."""
 
-        return self._call_generated(get_metrics_catalogue.sync_detailed)  # type: ignore[return-value]
+        return self._exchange("GET", "/api/metrics/catalogue", parse=_metric_specs)
 
     def job(
         self, job_id: str, *, timeout_seconds: float | None = None
     ) -> JobDetailResponse:
-
-        return self._call_generated(
-            get_job.sync_detailed, job_id, timeout_seconds=timeout_seconds
-        )  # type: ignore[return-value]
+        return self._exchange(
+            "GET",
+            f"/api/jobs/{quote(job_id, safe='')}",
+            query={"limit": 20},
+            timeout_seconds=timeout_seconds,
+            parse=lambda document: typed(JobDetailResponse.from_dict, document),
+        )
 
     def wait_job(
         self, job_id: str, timeout: float, interval: float
@@ -874,7 +607,9 @@ class ControlClient:
     def profile_endpoints(
         self, number: int, alias: str | None = None
     ) -> FleetProfileEndpointsView:
-
-        return self._call_generated(
-            get_profile_endpoints.sync_detailed, number, alias=alias
-        )  # type: ignore[return-value]
+        return self._exchange(
+            "GET",
+            f"/api/profile/{number}/endpoints",
+            query={"alias": alias} if alias is not None else None,
+            parse=lambda document: typed(FleetProfileEndpointsView.from_dict, document),
+        )

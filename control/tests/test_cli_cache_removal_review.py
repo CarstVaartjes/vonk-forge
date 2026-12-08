@@ -12,7 +12,6 @@ import pytest
 
 from cluster_profiles import cli
 from cluster_profiles.cli_render.dispatch import render_payload
-from cluster_profiles.control_client import schema
 from cluster_profiles.control_client.errors import (
     ControlForbidden,
     ControlNotFound,
@@ -212,35 +211,17 @@ def _parse(*argv: str):
 
 
 def _accept_response_contracts(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = schema.validate_control_document
-
-    def validate(name: str, document: object) -> dict[str, object]:
-        if name in {
-            "CacheRemovalReview",
-            "ModelCacheOperatorResponse",
-            "RecipeOperatorResponse",
-        }:
-            assert isinstance(document, dict)
-            return document
-        return original(name, document)
-
-    monkeypatch.setattr(cache_removal_module, "validate_control_document", validate)
+    """FakeController answers carry only the fields these commands read."""
+    monkeypatch.setattr(
+        cache_removal_module, "checked", lambda _parse, document: document
+    )
 
 
 @pytest.fixture(autouse=True)
 def _fake_transport_reviews_are_contract_validated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """FakeController supplies reviews after the HTTP contract boundary."""
-    original = schema.validate_control_document
-
-    def validate(name: str, document: object) -> dict[str, object]:
-        if name == "CacheRemovalReview":
-            assert isinstance(document, dict)
-            return document
-        return original(name, document)
-
-    monkeypatch.setattr(cache_removal_module, "validate_control_document", validate)
+    _accept_response_contracts(monkeypatch)
 
 
 def test_json_review_command_is_read_only_and_returns_exact_owner_document(

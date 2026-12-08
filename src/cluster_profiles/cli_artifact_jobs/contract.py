@@ -16,12 +16,15 @@ from cluster_profiles.cli_artifact_jobs.client import (
 from cluster_profiles.cli_artifact_jobs.values import _integer, _mapping
 from cluster_profiles.cli_render.artifact_jobs import Knob
 from cluster_profiles.cli_states_generated import JobContractState
+from cluster_profiles.control_client.common import checked
 from cluster_profiles.control_client.errors import (
     ControlHTTPError,
     ControlMalformedResponse,
     ControlNotFound,
 )
-from cluster_profiles.control_client.schema import validate_control_document
+from cluster_profiles.generated_control.models.artifact_job_capabilities_response import (
+    ArtifactJobCapabilitiesResponse,
+)
 from cluster_profiles.generated_control.models.artifact_job_contract_response import (
     ArtifactJobContractResponse,
 )
@@ -59,7 +62,7 @@ def _contract(
     except ControlNotFound as error:
         error.recovery = _CONTRACT_NOT_FOUND_STEPS
         raise
-    answer = validate_control_document("ArtifactJobContractResponse", value)
+    answer = checked(ArtifactJobContractResponse.from_dict, value)
     if answer.get("contract") is None:
         # The Controller answered that there is no contract to give; the usual
         # error document carries the state as its code, the cause and next steps.
@@ -78,7 +81,7 @@ def _capabilities(client: ArtifactJobClient) -> dict[str, object]:
         value = client.request(
             "GET", "/api/artifact-jobs/capabilities", timeout_seconds=timeout
         )
-        return validate_control_document("ArtifactJobCapabilitiesResponse", value)
+        return checked(ArtifactJobCapabilitiesResponse.from_dict, value)
 
     return _recover(client, read, lambda _timeout: None, retry_if=_transient_failure)
 

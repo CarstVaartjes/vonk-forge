@@ -1,10 +1,10 @@
 import json
 
 from cluster_profiles import cli
-from cluster_profiles.control_client.schema import _request_contract
 from cluster_profiles.generated_control.models.gateway_key_create_request import (
     GatewayKeyCreateRequest,
 )
+from control.tests.control_schema_oracle import validate_request
 
 SECRET = "sk-client-" + "s" * 32
 REQUEST_ID = "10000000-0000-4000-8000-000000000001"
@@ -17,8 +17,8 @@ class KeyClient:
         self.calls = []
 
     def request(self, method, path, payload=None, **kwargs):
-        # Hold every call to the bundled OpenAPI contract, as the real client does.
-        _request_contract(path, method, payload)
+        # Hold every call to the canonical OpenAPI contract.
+        validate_request(path, method, payload)
         self.calls.append((method, path, payload))
         if method == "GET":
             return {

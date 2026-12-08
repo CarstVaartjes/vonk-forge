@@ -21,11 +21,9 @@ from cluster_profiles.cli_states_generated import (
     PROFILE_REVISION_CONFLICT,
 )
 from cluster_profiles.control_client.errors import (
-    ControlClientError,
     ControlConflict,
     ControlMalformedResponse,
 )
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.controller_cli.common import (
     ControllerClient,
     _quoted,
@@ -65,21 +63,16 @@ class ReviewedDraft:
     save: Callable[[], None]
 
 
+_EFFECTS_DIGEST = re.compile(r"[0-9a-f]{64}")
+
+
 def _reviewed_effects_digest(preview: object) -> str:
     """Forward the Controller binding unchanged; admission belongs to its owner."""
     if not isinstance(preview, Mapping):
         raise ControlMalformedResponse("profile review binding is unreadable")
     digest = preview.get("effects_digest")
-    if isinstance(digest, str):
-        # This is peer metadata, validated inside the owning observation retry.
-        try:
-            validate_control_document(
-                "FleetProfileLoadReview", {"effects_digest": digest}
-            )
-        except ControlClientError:
-            raise ControlMalformedResponse(
-                "profile review binding is unreadable"
-            ) from None
+    # Consent binds to one plan: only a well-formed digest may carry it.
+    if isinstance(digest, str) and _EFFECTS_DIGEST.fullmatch(digest):
         return digest
     raise ControlMalformedResponse("profile review binding is unreadable")
 
@@ -126,13 +119,7 @@ def _review_and_submit_profile_load(
 
         # Re-observe missing or unreadable bindings before asking for consent.
         # Review consent never authorizes an unbound current-plan submission.
-        body = (
-            None
-            if reviewed is None
-            else validate_control_document(
-                "FleetProfilePreviewRequest", {"definition": reviewed.definition}
-            )
-        )
+        body = None if reviewed is None else {"definition": reviewed.definition}
 
         def observe_preview(remaining: float, body=body) -> object:
             return client.request(

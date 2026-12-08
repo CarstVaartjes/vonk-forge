@@ -1,43 +1,29 @@
-"""HTTPS response reading, token validation, and transport adapters."""
+"""Bounded HTTPS response reading and private token reading."""
 
 from __future__ import annotations
 
 import http.client
 import os
 import stat
-import time
 import urllib.error
-import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import replace
 from email.message import Message
 from pathlib import Path
 
-import httpx2
-
 from cluster_profiles.control_client.errors import (
     _MAX_TOKEN,
     _STATUS_ERRORS,
     ControlClientError,
-    ControlMalformedResponse,
-    ControlResponseTooLarge,
-    ControlSchemaRejected,
     ControlTransportError,
     LocalFilesystemError,
     LocalInputError,
     _OpenedResponse,
     _retry_after_seconds,
 )
-from cluster_profiles.control_client.schema import (
-    _operation,
-    _schema_unavailable,
-    _validate_generated_request,
-    _validate_generated_response,
-)
 from cluster_profiles.error_reporting import (
     local_io_context,
-    protocol_context,
     safe_endpoint,
     safe_request_id,
     transport_context,
@@ -160,106 +146,3 @@ def _read_control_response(
             retry_after_seconds=received_retry_after,
         ) from None
     return status, content, response_headers
-
-
-def _observation_payload(path: str, method: str) -> str | None:
-    operation = _operation(path, method)
-    payload = operation.get("x-vonk-observation-payload")
-    if method != "GET" or not isinstance(payload, dict):
-        return None
-    reference = payload.get("$ref")
-    if reference not in (
-        "#/components/schemas/FleetSnapshot",
-        "#/components/schemas/PlatformObservation",
-    ):
-        _schema_unavailable("observation payload contract is unreadable")
-    return str(reference).rsplit("/", 1)[1]
-
-
-class _OpenerTransport(httpx2.BaseTransport):
-    def __init__(
-        self,
-        opener: Callable[..., _OpenedResponse],
-        timeout: float,
-        *,
-        deadline: float | None = None,
-    ) -> None:
-        self._opener = opener
-        self._timeout = timeout
-        self._deadline = deadline
-
-    def handle_request(self, request: httpx2.Request) -> httpx2.Response:
-        outgoing = urllib.request.Request(
-            str(request.url),
-            data=request.content or None,
-            headers=dict(request.headers),
-            method=request.method,
-        )
-        remaining = self._timeout
-        if self._deadline is not None:
-            remaining = min(remaining, self._deadline - time.monotonic())
-            if remaining <= 0:
-                raise ControlTransportError("control observation deadline elapsed")
-        status, content, headers = _read_control_response(
-            self._opener, outgoing, remaining
-        )
-        if len(content) > MAX_CONTROL_DOCUMENT_BYTES:
-            raise ControlResponseTooLarge(
-                "control API response exceeds safety limit",
-                context=replace(
-                    protocol_context(
-                        operation=f"{request.method} {safe_endpoint(str(request.url))}",
-                        endpoint=str(request.url),
-                    ),
-                    http_status=status,
-                    request_id=safe_request_id(headers.get("x-request-id")),
-                ),
-                retry_after_seconds=_retry_after_seconds(headers.get("retry-after")),
-            )
-        return httpx2.Response(
-            status,
-            content=content,
-            headers=httpx2.Headers(headers.items()),
-            request=request,
-        )
-
-
-class _RecordingTransport(httpx2.BaseTransport):
-    def __init__(self, transport: httpx2.BaseTransport) -> None:
-        self._transport = transport
-        self.request: httpx2.Request | None = None
-        self.response: httpx2.Response | None = None
-        self.request_validated = False
-
-    def handle_request(self, request: httpx2.Request) -> httpx2.Response:
-        self.request = request
-        _validate_generated_request(request)
-        self.request_validated = True
-        response = self._transport.handle_request(request)
-        self.response = response
-        if len(response.content) > MAX_CONTROL_DOCUMENT_BYTES:
-            raise ControlResponseTooLarge("control API response exceeds safety limit")
-        try:
-            _validate_generated_response(request, response)
-        except ControlClientError as error:
-            # A schema rejection keeps its type; other faults stay re-readable.
-            failure = (
-                ControlSchemaRejected
-                if isinstance(error, ControlSchemaRejected)
-                else ControlMalformedResponse
-            )
-            raise failure(
-                str(error),
-                context=replace(
-                    protocol_context(
-                        operation=f"{request.method} {safe_endpoint(str(request.url))}",
-                        endpoint=str(request.url),
-                    ),
-                    http_status=response.status_code,
-                    request_id=safe_request_id(response.headers.get("x-request-id")),
-                ),
-                retry_after_seconds=_retry_after_seconds(
-                    response.headers.get("retry-after")
-                ),
-            ) from None
-        return response

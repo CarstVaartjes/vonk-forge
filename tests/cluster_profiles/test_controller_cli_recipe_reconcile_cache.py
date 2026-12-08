@@ -13,7 +13,6 @@ from controller_cli_support import FakeClient, _model_detail, _removal_review, r
 
 from cluster_profiles import cli
 from cluster_profiles.cli_render.dispatch import render_payload
-from cluster_profiles.control_client import schema as schema_module
 from cluster_profiles.control_client.errors import (
     ControlConflict,
     ControlHTTPError,
@@ -145,15 +144,8 @@ def _operation_owner_page(request_key: str) -> dict[str, object]:
 
 
 def _allow_minimal_reconciliation_plan(monkeypatch) -> None:
-    original = schema_module.validate_control_document
-
-    def validate(contract: str, value: object) -> dict[str, object]:
-        if contract == "RunSwitchPlan":
-            assert isinstance(value, dict)
-            return value
-        return original(contract, value)
-
-    monkeypatch.setattr(installation_module, "validate_control_document", validate)
+    """The fake plan carries only the fields the review reads."""
+    monkeypatch.setattr(installation_module, "checked", lambda _parse, value: value)
 
 
 def test_recipe_installation_reconcile_review_uses_typed_preview_route(

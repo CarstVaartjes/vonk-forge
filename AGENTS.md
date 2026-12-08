@@ -348,6 +348,12 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
   `DECIDED_BY` in `control_client/shown_words.py` (the guard in
   `tests/test_generated_contracts.py` says so). This is forward tolerance, not
   a legacy shim; see [error reporting](docs/error-reporting.md).
+- vonkctl reads Controller answers through the generated Python models
+  (`control_client.common.typed`/`checked`); it never validates against the
+  OpenAPI at runtime and has one request path (`ControlClient.request`). Strict
+  conformance of Controller answers and of the requests the CLI sends is proven
+  in CI with `control/tests/control_schema_oracle.py`. The Controller validates
+  every request body; the CLI keeps local checks only for its own inputs' shape.
 - A fact another repository decides by (the recipe sweep reads `vonkctl --json`) is a
   typed field with a producer-run vector in `schemas/vonkctl/vectors/`, never
   narrated log text: for example each Spark's rank exits, `fleet` `nodes[].run_exits`

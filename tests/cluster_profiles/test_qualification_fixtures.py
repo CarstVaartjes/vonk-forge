@@ -14,11 +14,11 @@ import pytest
 
 from cluster_profiles import serving_execution
 from cluster_profiles.control_client.errors import ControlTransportError
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.generated_control.models.artifact_job_response import (
     ArtifactJobResponse,
 )
 from control.tests.consumer_outcomes import not_adopted
+from control.tests.control_schema_oracle import validate_control_document
 from tests.cluster_profiles.test_glb_validation import Glb
 from vonk_qualification import fleet_qualification
 from vonk_qualification.fleet_qualification import ArtifactJobSmokeAdapter

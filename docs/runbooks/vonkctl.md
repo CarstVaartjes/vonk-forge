@@ -1137,8 +1137,8 @@ the current profile before deciding how to reconcile it. Export writes only
 the canonical authoring definition. Without `--output`, stdout is JSON even
 without `--json`. A file export creates a new private file and refuses existing
 paths or symlinks. Import accepts a regular non-symlink file, or `--file -`
-for piped JSON, within the 1 MiB control-document budget. It validates the
-definition and requires an explicit `--expected-revision`: use `0` to create
+for piped JSON, within the 1 MiB control-document budget. The Controller
+validates the definition (a refusal names the field). Import requires an explicit `--expected-revision`: use `0` to create
 an unused profile number, or the current saved revision to replace it.
 Exported files carry no revision precondition; importing never loads a profile.
 

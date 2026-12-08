@@ -8,11 +8,11 @@ import uuid
 from collections.abc import Callable, Mapping
 
 from cluster_profiles.cli_states import CANCEL_ACCEPTED_STATES
+from cluster_profiles.control_client.common import typed
 from cluster_profiles.control_client.errors import (
     ControlClientError,
     ControlMalformedResponse,
 )
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.controller_cli.common import (
     ControllerClient,
     _cache_operation_id,
@@ -115,9 +115,7 @@ def _submit_model_access_resume(
         if not isinstance(document, Mapping):
             raise ControlMalformedResponse("access recheck receipt is not an object")
         try:
-            return ModelCacheOperatorResponse.from_dict(
-                validate_control_document("ModelCacheOperatorResponse", document)
-            )
+            return typed(ModelCacheOperatorResponse.from_dict, document)
         except (ControlClientError, KeyError, TypeError, ValueError) as error:
             raise ControlMalformedResponse(
                 "access recheck receipt is malformed"
@@ -249,9 +247,7 @@ def _submit_recipe_retry(
                 "recipe preparation receipt is not an object"
             )
         try:
-            return RecipeImageAvailabilityResponse.from_dict(
-                validate_control_document("RecipeImageAvailabilityResponse", value)
-            )
+            return typed(RecipeImageAvailabilityResponse.from_dict, value)
         except (ControlClientError, KeyError, TypeError, ValueError) as error:
             raise ControlMalformedResponse(
                 "recipe preparation receipt is malformed"

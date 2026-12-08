@@ -19,6 +19,7 @@ from cluster_profiles.cli_states_generated import (
     PROFILE_NOT_ISSUED,
     STOP_UNCONFIRMED,
 )
+from cluster_profiles.control_client.common import checked
 from cluster_profiles.control_client.errors import (
     ControlClientError,
     ControlForbidden,
@@ -26,7 +27,6 @@ from cluster_profiles.control_client.errors import (
     ControlNotFound,
     ControlUnauthorized,
 )
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.controller_cli.common import (
     MAX_PAGE_LIMIT,
     ControllerClient,
@@ -51,6 +51,18 @@ from cluster_profiles.controller_cli.selection import (
     _selection_remaining,
 )
 from cluster_profiles.controller_cli.submission import _submit_idempotent_request
+from cluster_profiles.generated_control.models.enrollment_grant_response import (
+    EnrollmentGrantResponse,
+)
+from cluster_profiles.generated_control.models.enrollment_grant_status import (
+    EnrollmentGrantStatus,
+)
+from cluster_profiles.generated_control.models.fleet_action_response import (
+    FleetActionResponse,
+)
+from cluster_profiles.generated_control.models.job_operator_receipt import (
+    JobOperatorReceipt,
+)
 from cluster_profiles.generated_control.models.job_resume_request import (
     JobResumeRequest,
 )
@@ -90,11 +102,9 @@ def _deliver_enrollment(
     target: dict[str, object]
     if args.fleet_action == "enroll":
         payload.update(name=args.name)
-        validate_control_document("FleetEnrollRequest", payload)
         path = "/api/fleet/enroll"
         target = {"display_name": args.name}
     else:
-        validate_control_document("FleetReenrollRequest", payload)
 
         def node_identity(observed: object) -> None:
             node_id = observed.get("id") if isinstance(observed, Mapping) else None
@@ -146,11 +156,12 @@ def _deliver_enrollment(
             destination.retain_on_failure = True
             try:
                 submission_started = True
-                response = validate_control_document(
-                    "FleetActionResponse", client.request("POST", path, payload)
+                response = checked(
+                    FleetActionResponse.from_dict,
+                    client.request("POST", path, payload),
                 )
-                grant = validate_control_document(
-                    "EnrollmentGrantResponse", response.get("grant")
+                grant = checked(
+                    EnrollmentGrantResponse.from_dict, response.get("grant")
                 )
                 if grant["id"] != identity:
                     raise ValueError("issued grant identity does not match the request")
@@ -202,7 +213,7 @@ def _deliver_enrollment(
                     try:
 
                         def grant_status(observed: object) -> None:
-                            validate_control_document("EnrollmentGrantStatus", observed)
+                            checked(EnrollmentGrantStatus.from_dict, observed)
 
                         observed = _poll_path(
                             client,
@@ -220,8 +231,8 @@ def _deliver_enrollment(
                         else:
                             receipt["grant_status"] = observed
                         if issued and observed.get("state") == ENROLLMENT_PENDING:
-                            receipt["grant_status"] = validate_control_document(
-                                "EnrollmentGrantStatus",
+                            receipt["grant_status"] = checked(
+                                EnrollmentGrantStatus.from_dict,
                                 client.request(
                                     "POST", status_path + "/revoke", timeout_seconds=5
                                 ),
@@ -413,7 +424,7 @@ def _fleet(
             resume_identity(observed)
 
         def receipt_identity(observed: object) -> str:
-            document = validate_control_document("JobOperatorReceipt", observed)
+            document = checked(JobOperatorReceipt.from_dict, observed)
             if (
                 document.get("job_id") != job_id
                 or document.get("request_id") != key

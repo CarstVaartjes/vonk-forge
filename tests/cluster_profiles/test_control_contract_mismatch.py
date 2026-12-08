@@ -27,24 +27,21 @@ from cluster_profiles import cli
 from cluster_profiles.cli_json_contract import DocumentKind
 from cluster_profiles.cli_states_generated import SUCCEEDED
 from cluster_profiles.control_client import client as client_module
+from cluster_profiles.control_client.common import checked
 from cluster_profiles.control_client.errors import (
-    ControlClientError,
     ControlContractMismatch,
     ControlSchemaRejected,
 )
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.control_client.transfers import ControlClient
+from cluster_profiles.generated_control.models.enrollment_grant_status import (
+    EnrollmentGrantStatus,
+)
 from cluster_profiles.generated_control.models.job_detail_response import (
     JobDetailResponse,
 )
 from cluster_profiles.runtime_identity import RuntimeBuildIdentity
 from control.tests.observation_transfer_peer import ObservationHTTPPeer
 from vonk_control.cli_update_contract import CliUpdateContract
-from vonk_control.library.contract import (
-    FreshnessPolicy,
-    LibraryFacetValues,
-    RecipeLibraryResponse,
-)
 from vonk_control.observation.platform import (
     ApiRuntimeObservation,
     PlatformObservation,
@@ -97,20 +94,10 @@ class _Response:
         return self._body[:maximum]
 
 
-def _newer_library() -> _Response:
-    library = RecipeLibraryResponse(
-        generated_at=datetime(2026, 11, 8, tzinfo=UTC),
-        recipes=[],
-        facets=LibraryFacetValues(
-            usage=[], family=[], line=[], version=[], quantization=[]
-        ),
-        next_cursor=None,
-        freshness_policy=FreshnessPolicy(),
-    ).model_dump(mode="json")
-    # The 4.7.0 change in miniature: a value this CLI's contract knows as a
-    # string arrives as an object tagged by ``kind``.
-    library["next_cursor"] = {"kind": "levels", "key": "reasoning_effort"}
-    return _Response(200, library)
+def _newer_catalogue() -> _Response:
+    # A required field this CLI's model reads arrives as an object tagged by
+    # ``kind`` and the rest of the entry is gone: the typed model cannot read it.
+    return _Response(200, [{"metric": {"kind": "levels", "key": "reasoning_effort"}}])
 
 
 def _compatibility(served: str = SERVED) -> _Response:
@@ -187,10 +174,10 @@ def _controller(
     )
 
 
-def _library_failure(
+def _metrics_failure(
     client: ControlClient, capsys: pytest.CaptureFixture[str]
 ) -> dict[str, object]:
-    status = cli.main(("--json", "recipe", "library"), control_client=client)
+    status = cli.main(("--json", "metrics"), control_client=client)
     document = json.loads(capsys.readouterr().out)
     assert status == 2, document
     validator(DocumentKind.ERROR).validate(document)
@@ -202,28 +189,34 @@ def test_a_controller_on_another_contract_answers_update_with_one_read(
 ) -> None:
     client, requested = _controller(
         tmp_path,
-        {"/api/recipe/library": _newer_library, "/api/cli/contract": _compatibility},
+        {
+            "/api/metrics/catalogue": _newer_catalogue,
+            "/api/cli/contract": _compatibility,
+        },
     )
 
-    document = _library_failure(client, capsys)
+    document = _metrics_failure(client, capsys)
 
     assert document["code"] == "client.contract_mismatch"
     assert document["recovery_actions"] == ["vonkctl update --apply"]
     assert document["decision"] == "exit"
     assert document["retryable"] is False
     # Re-reading cannot change the answer: one read, one compatibility check.
-    assert requested == ["/api/recipe/library", "/api/cli/contract"]
+    assert requested == ["/api/metrics/catalogue", "/api/cli/contract"]
 
 
 def test_a_long_lived_client_keeps_the_answer_it_read(tmp_path: Path) -> None:
     client, requested = _controller(
         tmp_path,
-        {"/api/recipe/library": _newer_library, "/api/cli/contract": _compatibility},
+        {
+            "/api/metrics/catalogue": _newer_catalogue,
+            "/api/cli/contract": _compatibility,
+        },
     )
 
     for _ in range(2):
         with pytest.raises(ControlContractMismatch):
-            client.request("GET", "/api/recipe/library")
+            client.metrics_catalogue()
 
     assert requested.count("/api/cli/contract") == 1
 
@@ -234,18 +227,18 @@ def test_a_failed_compatibility_read_is_asked_again_within_its_bound(
     client, requested = _controller(
         tmp_path,
         {
-            "/api/recipe/library": _newer_library,
+            "/api/metrics/catalogue": _newer_catalogue,
             "/api/cli/contract": iter([_unobservable(), _compatibility()]),
         },
     )
 
     with pytest.raises(ControlContractMismatch):
-        client.request("GET", "/api/recipe/library")
+        client.metrics_catalogue()
 
     assert requested == [
-        "/api/recipe/library",
+        "/api/metrics/catalogue",
         "/api/cli/contract",
-        "/api/recipe/library",
+        "/api/metrics/catalogue",
         "/api/cli/contract",
     ]
 
@@ -255,15 +248,18 @@ def test_an_unanswered_compatibility_read_stops_at_its_bound(
 ) -> None:
     client, requested = _controller(
         tmp_path,
-        {"/api/recipe/library": _newer_library, "/api/cli/contract": _unobservable},
+        {
+            "/api/metrics/catalogue": _newer_catalogue,
+            "/api/cli/contract": _unobservable,
+        },
     )
 
-    document = _library_failure(client, capsys)
+    document = _metrics_failure(client, capsys)
 
     assert document["code"] == "controller.protocol_invalid"
     assert not document.get("recovery_actions")
     assert requested.count("/api/cli/contract") == client_module._CONTRACT_READS
-    assert requested.count("/api/recipe/library") > client_module._CONTRACT_READS
+    assert requested.count("/api/metrics/catalogue") > client_module._CONTRACT_READS
 
 
 def test_the_same_contract_keeps_protocol_invalid_and_re_reads(
@@ -272,17 +268,17 @@ def test_the_same_contract_keeps_protocol_invalid_and_re_reads(
     client, requested = _controller(
         tmp_path,
         {
-            "/api/recipe/library": _newer_library,
+            "/api/metrics/catalogue": _newer_catalogue,
             "/api/cli/contract": lambda: _compatibility(SHIPPED),
         },
     )
 
-    document = _library_failure(client, capsys)
+    document = _metrics_failure(client, capsys)
 
     assert document["code"] == "controller.protocol_invalid"
     assert not document.get("recovery_actions")
     assert requested.count("/api/cli/contract") == 1
-    assert requested.count("/api/recipe/library") > 1
+    assert requested.count("/api/metrics/catalogue") > 1
 
 
 def test_an_unstamped_cli_never_claims_a_mismatch(
@@ -293,10 +289,13 @@ def test_an_unstamped_cli_never_claims_a_mismatch(
     stamped(None)
     client, requested = _controller(
         tmp_path,
-        {"/api/recipe/library": _newer_library, "/api/cli/contract": _compatibility},
+        {
+            "/api/metrics/catalogue": _newer_catalogue,
+            "/api/cli/contract": _compatibility,
+        },
     )
 
-    document = _library_failure(client, capsys)
+    document = _metrics_failure(client, capsys)
 
     assert document["code"] == "controller.protocol_invalid"
     assert "/api/cli/contract" not in requested
@@ -455,8 +454,15 @@ def test_a_word_the_cli_decides_by_stays_closed() -> None:
         "revoked_at": None,
     }
 
-    assert validate_control_document("EnrollmentGrantStatus", grant) == grant
-    with pytest.raises(ControlClientError):
-        validate_control_document(
-            "EnrollmentGrantStatus", {**grant, "state": "newer-state"}
-        )
+    assert checked(EnrollmentGrantStatus.from_dict, grant) == grant
+    with pytest.raises(ControlSchemaRejected):
+        checked(EnrollmentGrantStatus.from_dict, {**grant, "state": "newer-state"})
+
+
+def test_a_typed_read_outside_request_still_names_the_update(tmp_path: Path) -> None:
+    client, requested = _controller(tmp_path, {"/api/cli/contract": _compatibility})
+
+    named = client.contract_mismatch_or(ControlSchemaRejected("unreadable"))
+
+    assert isinstance(named, ControlContractMismatch)
+    assert requested == ["/api/cli/contract"]

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import json
 import math
 import os
 import re
@@ -20,6 +19,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from cluster_profiles.control_client.client import ControlClient as HTTPControlClient
+from cluster_profiles.control_client.client import json_object
 from cluster_profiles.control_client.common import _MAX_ARTIFACT_INPUT
 from cluster_profiles.control_client.errors import (
     _MAX_ARTIFACT_OUTPUT,
@@ -30,15 +30,6 @@ from cluster_profiles.control_client.errors import (
     ControlResponseTooLarge,
     ControlTransportError,
     LocalFilesystemError,
-    _retry_after_seconds,
-    _structured_http_error_fields,
-)
-from cluster_profiles.control_client.schema import (
-    _operation,
-    _request_media_contract,
-    _response_contract,
-    _response_definition,
-    _response_media_contract,
 )
 from cluster_profiles.error_reporting import (
     local_io_context,
@@ -76,7 +67,6 @@ class ControlClient(HTTPControlClient):
             raise ValueError("artifact transfer timeout must be finite and positive")
         if not path.startswith("/api/") or ".." in path:
             raise ControlClientError("control API path is invalid")
-        _request_media_contract(path, "PUT", "application/octet-stream")
         if not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
             raise ControlClientError("artifact input SHA-256 is invalid")
         if not 0 <= expected_size <= _MAX_ARTIFACT_INPUT:
@@ -167,81 +157,9 @@ class ControlClient(HTTPControlClient):
                     operation=f"PUT {path}",
                     endpoint=path,
                 )
-            if len(content) > MAX_CONTROL_DOCUMENT_BYTES:
-                raise ControlResponseTooLarge(
-                    "control API response exceeds safety limit"
-                )
-            if not 200 <= status < 300:
-                error_media_type = response_headers.get("content-type", "").split(
-                    ";", 1
-                )[0]
-                _response_media_contract(
-                    path,
-                    "PUT",
-                    status,
-                    error_media_type.strip().lower(),
-                    has_content=bool(content),
-                )
-                try:
-                    problem = json.loads(content)
-                except RecursionError:
-                    raise ControlMalformedResponse(
-                        "control API response exceeds the nesting limit"
-                    ) from None
-                except UnicodeDecodeError, json.JSONDecodeError:
-                    if error_media_type.strip().lower() == "application/json":
-                        raise ControlMalformedResponse(
-                            "control API returned invalid JSON error"
-                        ) from None
-                    problem = None
-                if error_media_type.strip().lower() == "application/json":
-                    if not isinstance(problem, dict):
-                        raise ControlMalformedResponse(
-                            "control API error does not match the OpenAPI schema"
-                        )
-                    _response_contract(path, "PUT", status, problem)
-                detail = problem.get("detail") if isinstance(problem, dict) else None
-                error_type = _STATUS_ERRORS.get(status, ControlHTTPError)
-                fields, body_retry_after = _structured_http_error_fields(problem)
-                if fields.get("code") is None:
-                    fields["code"] = response_headers.get("x-vonk-error-code")
-                retry_after = _retry_after_seconds(response_headers.get("retry-after"))
-                if retry_after is None and type(body_retry_after) is int:
-                    retry_after = body_retry_after
-                raise error_type(
-                    status,
-                    detail if isinstance(detail, str) else "control API request failed",
-                    retry_after,
-                    **fields,
-                    sensitive_values=(self._token,),
-                    operation=f"PUT {path}",
-                    endpoint=path,
-                    request_id=response_headers.get("x-request-id"),
-                )
-            try:
-                decoded = json.loads(content)
-            except RecursionError:
-                raise ControlMalformedResponse(
-                    "control API response exceeds the nesting limit"
-                ) from None
-            except UnicodeDecodeError, json.JSONDecodeError:
-                raise ControlMalformedResponse(
-                    "control API returned invalid JSON"
-                ) from None
-            if not isinstance(decoded, dict):
-                raise ControlMalformedResponse("control API response must be an object")
-            response_media_type = response_headers.get("content-type", "").split(
-                ";", 1
-            )[0]
-            _response_media_contract(
-                path,
-                "PUT",
-                status,
-                response_media_type.strip().lower(),
-                has_content=True,
+            return json_object(
+                self._response_document("PUT", path, status, content, response_headers)
             )
-            _response_contract(path, "PUT", status, decoded)
-            return decoded
         except (ControlMalformedResponse, ControlResponseTooLarge) as error:
             if error.context is None:
                 error.context = replace(
@@ -249,7 +167,6 @@ class ControlClient(HTTPControlClient):
                     http_status=status,
                     request_id=safe_request_id(response_headers.get("x-request-id")),
                 )
-            self._raise_contract_mismatch(error)
             raise
 
     def download_file(
@@ -270,7 +187,6 @@ class ControlClient(HTTPControlClient):
             raise ValueError("artifact transfer timeout must be finite and positive")
         if not path.startswith("/api/") or ".." in path:
             raise ControlClientError("control API path is invalid")
-        _operation(path, "GET")
         if not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
             raise ControlClientError("artifact output SHA-256 is invalid")
         if not 0 <= expected_size <= _MAX_ARTIFACT_OUTPUT:
@@ -317,56 +233,7 @@ class ControlClient(HTTPControlClient):
                         ) from None
                 with error:
                     content = error.read(MAX_CONTROL_DOCUMENT_BYTES + 1)
-                if len(content) > MAX_CONTROL_DOCUMENT_BYTES:
-                    raise ControlResponseTooLarge(
-                        "control API response exceeds safety limit"
-                    ) from None
-                error_media_type = error.headers.get("content-type", "").split(";", 1)[
-                    0
-                ]
-                _response_media_contract(
-                    path,
-                    "GET",
-                    error.code,
-                    error_media_type.strip().lower(),
-                    has_content=bool(content),
-                )
-                try:
-                    problem = json.loads(content)
-                except RecursionError:
-                    raise ControlMalformedResponse(
-                        "control API response exceeds the nesting limit"
-                    ) from None
-                except UnicodeDecodeError, json.JSONDecodeError:
-                    if error_media_type.strip().lower() == "application/json":
-                        raise ControlMalformedResponse(
-                            "control API returned invalid JSON error"
-                        ) from None
-                    problem = None
-                if error_media_type.strip().lower() == "application/json":
-                    if not isinstance(problem, dict):
-                        raise ControlMalformedResponse(
-                            "control API error does not match the OpenAPI schema"
-                        ) from None
-                    _response_contract(path, "GET", error.code, problem)
-                detail = problem.get("detail") if isinstance(problem, dict) else None
-                error_type = _STATUS_ERRORS.get(error.code, ControlHTTPError)
-                fields, body_retry_after = _structured_http_error_fields(problem)
-                if fields.get("code") is None:
-                    fields["code"] = error.headers.get("x-vonk-error-code")
-                retry_after = _retry_after_seconds(error.headers.get("retry-after"))
-                if retry_after is None and type(body_retry_after) is int:
-                    retry_after = body_retry_after
-                raise error_type(
-                    error.code,
-                    detail if isinstance(detail, str) else "control API request failed",
-                    retry_after,
-                    **fields,
-                    sensitive_values=(self._token,),
-                    operation=f"GET {path}",
-                    endpoint=path,
-                    request_id=error.headers.get("x-request-id"),
-                ) from None
+                self._raise_http_error("GET", path, error.code, content, error.headers)
             except (OSError, urllib.error.URLError) as error:
                 context = transport_context(
                     operation=f"GET {path}", endpoint=path, error=error
@@ -383,16 +250,6 @@ class ControlClient(HTTPControlClient):
                         endpoint=path,
                     )
                 if not 200 <= response.status < 300:
-                    response_media_type = response.headers.get(
-                        "content-type", ""
-                    ).split(";", 1)[0]
-                    _response_media_contract(
-                        path,
-                        "GET",
-                        response.status,
-                        response_media_type.strip().lower(),
-                        has_content=True,
-                    )
                     raise ControlHTTPError(
                         response.status,
                         "control API request failed",
@@ -401,7 +258,6 @@ class ControlClient(HTTPControlClient):
                         endpoint=path,
                         request_id=response.headers.get("x-request-id"),
                     )
-                _response_definition(path, "GET", response.status)
                 response_type = response.headers.get("content-type", "").split(";", 1)[
                     0
                 ]
