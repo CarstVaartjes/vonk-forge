@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 from functools import cache
@@ -7,6 +8,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+_spec = importlib.util.spec_from_file_location(
+    "vonk_check_environment",
+    Path(__file__).resolve().parents[2] / "scripts/dev/check_environment.py",
+)
+assert _spec is not None
+assert _spec.loader is not None
+_check_environment = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_check_environment)
 
 
 def recipe_library_root() -> Path:
@@ -20,11 +30,11 @@ def recipe_library_root() -> Path:
             raise RuntimeError(message)
         pytest.skip(message, allow_module_level=True)
     root = Path(configured).resolve()
-    index = root / "catalog-index.json"
-    if not index.is_file():
+    if not _check_environment.catalog_is_current(root):
         message = (
             "needs_recipe_library: VONK_RECIPE_LIBRARY_ROOT must point to a checkout "
-            f"with a built catalog-index.json; run scripts/build-recipe-library {root}"
+            "with a built catalog-index.json no older than its recipes/ and models/; "
+            f"run scripts/build-recipe-library {root}"
         )
         if os.environ.get("CI", "").lower() == "true":
             raise FileNotFoundError(message)

@@ -14,6 +14,7 @@ from threading import Thread
 from types import SimpleNamespace
 from typing import Any
 
+import check_environment
 import pytest
 from vonk_forge_contracts import read_recipe
 
@@ -36,6 +37,9 @@ def _library_root() -> Path:
         if (candidate / "contracts" / "src" / "vonk_forge_contracts").is_dir() and (
             candidate / "recipes"
         ).is_dir():
+            # A stale index would make the qualifier rebuild (minutes) inside the test.
+            if not check_environment.catalog_is_current(candidate):
+                pytest.skip(f"run scripts/build-recipe-library {candidate}")
             return candidate
     pytest.skip(
         "a published schema-2 recipe checkout is required for qualifier integration tests"

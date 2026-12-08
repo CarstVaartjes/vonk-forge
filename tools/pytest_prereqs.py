@@ -36,6 +36,14 @@ assert _spec is not None
 assert _spec.loader is not None
 cli_dependencies = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cli_dependencies)
+_spec = importlib.util.spec_from_file_location(
+    "vonk_check_environment",
+    Path(__file__).resolve().parents[1] / "scripts/dev/check_environment.py",
+)
+assert _spec is not None
+assert _spec.loader is not None
+check_environment = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(check_environment)
 
 _PLUGIN_NAME = "vonk-test-prerequisites"
 _ROOT = Path(__file__).resolve().parents[1]
@@ -140,11 +148,12 @@ def _systemd() -> str | None:
 
 def _recipe_library() -> str | None:
     configured = os.environ.get("VONK_RECIPE_LIBRARY_ROOT")
-    if configured and (Path(configured) / "catalog-index.json").is_file():
+    if configured and check_environment.catalog_is_current(Path(configured)):
         return None
     return (
         "VONK_RECIPE_LIBRARY_ROOT naming a recipe checkout with a built "
-        "catalog-index.json (scripts/build-recipe-library)"
+        "catalog-index.json no older than its recipes/ and models/ "
+        "(scripts/build-recipe-library)"
     )
 
 

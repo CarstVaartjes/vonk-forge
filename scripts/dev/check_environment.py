@@ -35,7 +35,10 @@ def run_preparation(command: list[str], root: Path, deadline: float) -> None:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise TimeoutError("Check environment preparation timed out")
-    with subprocess.Popen(command, cwd=root, start_new_session=True) as process:
+    # Progress goes to stderr: a tool's stdout (qualify-recipe's JSON) stays clean.
+    with subprocess.Popen(
+        command, cwd=root, start_new_session=True, stdout=sys.stderr
+    ) as process:
         try:
             status = process.wait(timeout=remaining)
         except BaseException:
