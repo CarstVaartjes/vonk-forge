@@ -1,6 +1,6 @@
 # Agent rules in full
 
-[AGENTS.md](../AGENTS.md) keeps the rules every task needs. This page holds the rest of its text, moved without rewording, under the headings it had. Each section below is the full rule that its short form in AGENTS.md summarises; the guards and tests named here still enforce them.
+[AGENTS.md](../AGENTS.md) keeps the rules every task needs. This page holds the rest of its text, under the headings it had. Each section below is the full rule that its short form in AGENTS.md summarises.
 
 ## Package boundaries and implementation languages
 
@@ -340,11 +340,8 @@ to a passing subset does not close an unfinished integration boundary. Record
 exact revisions, relevant checks, and remaining evidence gaps. Source completion,
 merge, accepted publication, deployment, and physical acceptance are distinct.
 
-The coordination scanner detects defined syntax patterns; a passing scan does
-not prove arbitrary runtime code deadlock-free. Use real PostgreSQL and process
-checks for the claimed concurrency behavior. New syntax violations fail only on added lines against the PR merge base.
-There are no debt counts or category ledgers to update. Keep behavior tests and
-fixture tests for the detectors; retain the contract and type registries.
+Use real PostgreSQL and process checks for the claimed concurrency behavior.
+There are no debt counts or category ledgers to update.
 
 ## Current contracts only: no legacy compatibility
 

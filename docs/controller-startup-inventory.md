@@ -65,11 +65,8 @@ The unavailable request has no effects to replay; existing service methods keep
 ownership of their own operation identity, reconciliation and cancellation.
 Factory retries do not replay a method that already performed effects.
 
-The new startup AST guard inventories reviewed direct construction. A new
-constructor in these four entry boundaries fails the always-on repository guard
-unless it is deferred to a factory or reviewed as core/pure wiring. It also
-contains a deliberate new-constructor rejection test. The registry is compared
-against working-tree sources without Git access.
+A new constructor in these four entry boundaries is deferred to a factory
+unless it is core/pure wiring.
 
 The API pre-exec and required database configuration boundaries still
 can prevent process startup. This change does not claim that an unavailable

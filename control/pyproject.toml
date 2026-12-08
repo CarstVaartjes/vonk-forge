@@ -40,7 +40,7 @@ required-version = ">=0.13.7"
 [dependency-groups]
 dev = [
     # vonkctl is a test client of the Controller (the CLI contract and installed-CLI
-    # suites), never a runtime dependency; tests/test_package_import_direction.py.
+    # suites), never a runtime dependency; tests/guards/test_package_import_direction.py.
     "vonk-cluster-profiles",
     "vonk-nas-setup",
     "hatchling>=1.32.4",

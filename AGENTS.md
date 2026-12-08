@@ -277,8 +277,6 @@ text of this section:
   storage, workers and consumers, including recovery after an injected fault
   clears. Source completion, merge, publication, deployment and physical
   acceptance are distinct claims; record exact revisions and remaining gaps.
-- The coordination scanner detects defined syntax patterns only. New violations
-  fail only on added lines; there are no debt counts or ledgers to update.
 - Recipes CI validates with the signed per-channel recipe-tools bundle
   (`scripts/recipes/build-recipe-tools-bundle`, entry point
   `scripts/recipes/validate-recipe-checkout`). Its `platform-features.json`
@@ -356,9 +354,8 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
 - Python lint and type configuration lives only in the root `pyproject.toml`
   (`[tool.ruff]`, `[tool.pyright]`). Silence a finding only on the line it is
   reported, with its reason: `# noqa: RULE -- reason` or
-  `# pyright: ignore[rule]  # reason`. Never add a `# type: ignore` or a
-  file-level `# ruff: noqa`. A per-file ignore in `pyproject.toml` names exactly
-  the files it covers and its reason.
+  `# pyright: ignore[rule]  # reason`. Never add a `# type: ignore`, a
+  file-level `# ruff: noqa`, or a per-file ignore.
 - Python code runs on 3.15 (`.python-version` is the single owner;
   `tests/guards/test_single_source_values.py` checks the spellings in `.github/`, `install/`, `scripts/`, `src/` and the
   Controller/LiteLLM images against it, allowing 3.12 only at the adapter-venv

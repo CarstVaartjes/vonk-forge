@@ -379,8 +379,8 @@ are healthy. Rank health comes from one transition (`runs/rank_liveness.py`)
 applied to every run observation: a process that exited, a readiness probe that
 failed for two minutes, or a request stall (requests pending and the engine's
 own per-step metrics flat for two minutes, latched for its run generation; see
-[workload recovery](operations/workload-recovery.md#request-stall)). The coordination scanner
-refuses a route publication reachable from a transaction.
+[workload recovery](operations/workload-recovery.md#request-stall)). A route
+publication is never reachable from a transaction.
 
 ```mermaid
 flowchart TD
