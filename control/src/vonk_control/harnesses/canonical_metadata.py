@@ -162,6 +162,15 @@ CANONICAL_HARNESSES: tuple[CanonicalHarnessMetadata, ...] = (
         wrapper="/opt/vonk/bin/dsgb10-serve",
     ),
     CanonicalHarnessMetadata(
+        slug="kimi-fast",
+        adapters=("openai",),
+        capability_requirements=("nvidia-gpu",),
+        topology_modes=("distributed",),
+        security_exceptions=(),
+        executables=("kimi-fast-serve", "kimi-serve"),
+        wrapper="/opt/vonk/bin/kimi-fast-serve",
+    ),
+    CanonicalHarnessMetadata(
         slug="diffusers",
         adapters=("image-job", "audio-job", "video-job", "artifact-job"),
         capability_requirements=("nvidia-gpu",),

@@ -360,7 +360,17 @@ def _model_mounts(
 
 
 _PLACED_BY_ENVIRONMENT = frozenset(
-    {"diffusers", "ds4", "dsgb10", "flare", "gr8", "qwengb10", "tessera", "vllm-omni"}
+    {
+        "diffusers",
+        "ds4",
+        "dsgb10",
+        "flare",
+        "gr8",
+        "kimi-fast",
+        "qwengb10",
+        "tessera",
+        "vllm-omni",
+    }
 )
 
 
