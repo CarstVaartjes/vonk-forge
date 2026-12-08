@@ -112,7 +112,7 @@ def _prove(kind: DocumentKind, document: dict[str, Any], printed: str) -> None:
     """The printed document satisfies its published schema and its strict model."""
 
     assert document["schema_version"] == schema_version(kind)
-    _contract.validator(kind, SCHEMAS).validate(document)
+    _contract.validator(kind).validate(document)
     DOCUMENTS[kind].validate_json(printed)
 
 
@@ -502,6 +502,24 @@ def test_a_kind_is_compared_only_on_the_definitions_it_reaches() -> None:
     assert incompatibilities(_contract.reachable(old), nested)
 
 
+def test_the_previous_release_gate_reads_its_shared_definitions(tmp_path) -> None:
+    """A change inside a nested definition fails; a set without definitions is no baseline."""
+
+    _contract.write_schemas(tmp_path)
+    assert _contract.incompatible_since(tmp_path) == []
+    path = tmp_path / _contract.DEFINITIONS_FILENAME
+    shared = json.loads(path.read_text())
+    published = json.loads(schema_text(DocumentKind.ERROR))
+    reached = _contract.reachable(_contract.bundled(published, shared))["$defs"]
+    name = next(name for name, schema in reached.items() if "properties" in schema)
+    shared["$defs"][name]["properties"]["zz_dropped"] = {"type": "string"}
+    path.write_text(json.dumps(shared))
+    assert _contract.incompatible_since(tmp_path)
+    path.unlink()
+    with pytest.raises(FileNotFoundError):
+        _contract.incompatible_since(tmp_path)
+
+
 def test_schema_version_is_required_and_owned_by_one_model() -> None:
     shared = _contract.definitions_schema()["$defs"]
     for kind in DOCUMENTS:
@@ -555,28 +573,27 @@ def test_a_newer_capability_reaches_vonkctl_by_name(
 def test_capability_names_are_open_in_the_published_schema() -> None:
     """A capability a newer contract adds never changes ``schemas/vonkctl``."""
 
-    shared = json.loads((SCHEMAS / _contract.DEFINITIONS_FILENAME).read_text())
+    shared = _contract.definitions_schema()
     assert "enum" not in shared["$defs"]["CapabilityName"]
 
 
 def test_published_schema_files_are_the_models_current_export() -> None:
-    assert {path.name for path in SCHEMAS.glob("*.schema.json")} == {
+    """The committed kind files; the shared definitions are generated, not committed."""
+    committed = {path.name for path in SCHEMAS.glob("*.schema.json")}
+    assert committed - {_contract.DEFINITIONS_FILENAME} == {
         schema_filename(kind) for kind in DOCUMENTS
-    } | {_contract.DEFINITIONS_FILENAME}
+    }
     for kind in DOCUMENTS:
         assert (SCHEMAS / schema_filename(kind)).read_text() == schema_text(kind), (
             f"{kind}: run python tools/vonkctl_json_contract.py schemas/vonkctl"
         )
         jsonschema.Draft202012Validator.check_schema(json.loads(schema_text(kind)))
-    assert (
-        SCHEMAS / _contract.DEFINITIONS_FILENAME
-    ).read_text() == _contract.definitions_text(), "run tools/vonkctl_json_contract.py"
 
 
 def test_definitions_live_only_in_the_shared_file() -> None:
     """A kind file keeps no ``$defs``; every ``$ref`` of it resolves in the shared file."""
 
-    shared = json.loads((SCHEMAS / _contract.DEFINITIONS_FILENAME).read_text())["$defs"]
+    shared = _contract.definitions_schema()["$defs"]
     prefix = f"{_contract.DEFINITIONS_FILENAME}#/$defs/"
     for kind in DOCUMENTS:
         text = (SCHEMAS / schema_filename(kind)).read_text()
@@ -589,7 +606,7 @@ def test_definitions_live_only_in_the_shared_file() -> None:
 def test_a_shared_definition_still_rejects_an_invalid_document() -> None:
     kind = DocumentKind.ERROR
     good = {"schema_version": schema_version(kind), "error": "x", "error_type": "local"}
-    validator = _contract.validator(kind, SCHEMAS)
+    validator = _contract.validator(kind)
     validator.validate(good)
     with pytest.raises(jsonschema.ValidationError):
         validator.validate({**good, "error_type": "not-a-type"})

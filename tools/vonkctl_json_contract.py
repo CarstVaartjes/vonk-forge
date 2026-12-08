@@ -15,15 +15,19 @@ alike for the former.
 This is a repository tool, not Controller code: it needs both the CLI vocabulary
 and the server models, so the server image never imports it. Every definition lives once in
 ``definitions.schema.json``; a kind's file holds its root and ``$ref``s into it.
-Regenerate the files
-with ``uv run --project control --frozen python tools/vonkctl_json_contract.py
-schemas/vonkctl``; a test fails when they drift.
+The kind files are committed and a test fails when they drift; the shared
+definitions are generated, never committed, and ship in the vonkctl wheel
+(``cluster_profiles/schemas/vonkctl``). Write the full set with
+``uv run --project control --frozen python tools/vonkctl_json_contract.py DIR``;
+``--previous OLD`` first refuses a kind that changed incompatibly since the set
+in ``OLD`` (CI passes the previous stable tag's own export).
 """
 
 from __future__ import annotations
 
+import argparse
 import json
-import sys
+from functools import cache
 from pathlib import Path
 from typing import (
     Annotated,
@@ -461,25 +465,20 @@ def reachable(schema: JsonSchema) -> JsonSchema:
     return {**schema, "$defs": kept}
 
 
-def schema_registry(directory: Path) -> Any:
-    """A ``referencing`` registry holding every published file by file name."""
+@cache
+def _registry() -> Any:
+    """The shared definitions, resolvable by their published file name."""
 
-    return Registry().with_resources(
-        (
-            path.name,
-            Resource.from_contents(
-                json.loads(path.read_text()), default_specification=DRAFT202012
-            ),
-        )
-        for path in directory.glob("*.schema.json")
+    return Registry().with_resource(
+        DEFINITIONS_FILENAME,
+        Resource.from_contents(definitions_schema(), default_specification=DRAFT202012),
     )
 
 
-def validator(kind: DocumentKind, directory: Path) -> Any:
+def validator(kind: DocumentKind) -> Any:
     """A validator of one published kind that resolves its shared definitions."""
 
-    schema = json.loads((directory / schema_filename(kind)).read_text())
-    return Draft202012Validator(schema, registry=schema_registry(directory))
+    return Draft202012Validator(document_schema(kind), registry=_registry())
 
 
 def schema_text(kind: DocumentKind) -> str:
@@ -583,32 +582,35 @@ def incompatibilities(
     return problems
 
 
-def write_schemas(directory: Path) -> None:
-    """Regenerate the published schemas; refuse an incompatible change in place.
+def incompatible_since(previous: Path) -> list[str]:
+    """What a client of the schema set in ``previous`` can no longer rely on.
 
-    A file is named by its version, so an incompatible change must bump the
-    version (a new file name) instead of rewriting the one clients rely on.
+    A kind is compared while its file name (its version) is unchanged; a bumped
+    version is a new file and is not compared. A set without its shared
+    definitions is no baseline, so it fails instead of passing unchecked.
     """
+
+    old_definitions = json.loads((previous / DEFINITIONS_FILENAME).read_text())
+    shared = definitions_schema()
+    problems: list[str] = []
+    for kind in DOCUMENTS:
+        target = previous / schema_filename(kind)
+        if target.exists():
+            old = bundled(json.loads(target.read_text()), old_definitions)
+            problems.extend(
+                f"{target.name}: {problem}"
+                for problem in incompatibilities(
+                    reachable(old), bundled(document_schema(kind), shared)
+                )
+            )
+    return problems
+
+
+def write_schemas(directory: Path) -> None:
+    """Write every kind file and the shared definitions; drop stale kind files."""
 
     directory.mkdir(parents=True, exist_ok=True)
     expected = {schema_filename(kind) for kind in DOCUMENTS} | {DEFINITIONS_FILENAME}
-    shared = definitions_schema()
-    previous = directory / DEFINITIONS_FILENAME
-    old_definitions = json.loads(previous.read_text()) if previous.exists() else None
-    for kind in DOCUMENTS:
-        target = directory / schema_filename(kind)
-        if target.exists():
-            old = json.loads(target.read_text())
-            if "$defs" not in old and old_definitions is not None:
-                old = bundled(old, old_definitions)
-            problems = incompatibilities(
-                reachable(old), bundled(document_schema(kind), shared)
-            )
-            if problems:
-                raise SystemExit(
-                    f"{target.name}: incompatible change without a version bump:\n"
-                    + "\n".join(problems)
-                )
     for stale in directory.glob("*.schema.json"):
         if stale.name not in expected:
             stale.unlink()
@@ -616,8 +618,18 @@ def write_schemas(directory: Path) -> None:
         (directory / schema_filename(kind)).write_text(
             schema_text(kind), encoding="utf-8"
         )
-    previous.write_text(definitions_text(), encoding="utf-8")
+    (directory / DEFINITIONS_FILENAME).write_text(definitions_text(), encoding="utf-8")
 
 
 if __name__ == "__main__":
-    write_schemas(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description="Write the vonkctl --json schemas.")
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--previous", type=Path)
+    arguments = parser.parse_args()
+    if arguments.previous is not None and (
+        problems := incompatible_since(arguments.previous)
+    ):
+        raise SystemExit(
+            "incompatible change without a version bump:\n" + "\n".join(problems)
+        )
+    write_schemas(arguments.directory)
