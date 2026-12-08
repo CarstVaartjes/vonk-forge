@@ -52,7 +52,7 @@ run_agent_protocol() {
     scripts/build-control-wheel
     [[ -x "$consumer/bin/python" ]] || uv venv --python 3.12 "$consumer"
     uv pip install --python "$consumer/bin/python" --reinstall-package vonk-agent-protocol \
-        "inventory/wheels/$(scripts/release/protocol-wheel-name)" 'pytest==9.1.1'
+        "inventory/wheels/$(scripts/release/protocol_wheel.py)" 'pytest==9.1.1'
     # The Rust-peer tests run in CI's connected lane, as in the CI step.
     "$consumer/bin/python" -m pytest -q -c /dev/null -p no:cacheprovider \
         --ignore=agent_protocol/tests/test_schema2_recipe_wire.py \

@@ -974,8 +974,8 @@ is required.
 
 ## Dependency acquisition failures
 
-`scripts/ci/retry-dependency-fetch` permits only the acquisition commands listed
-in `scripts/ci/retry_dependency_fetch.py`; `tests/test_workflow_retry_commands.py`
+`scripts/ci/retry_dependency_fetch.py` permits only the acquisition commands it
+lists; `tests/test_workflow_retry_commands.py`
 fails when any workflow or composite action wraps a command it would refuse,
 such as `cargo install`. Pinned tool downloads use the same helper with
 `curl --fail` and check the pinned SHA-256 afterwards: Cosign

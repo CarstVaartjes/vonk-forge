@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts/ci/select-pytest-shard-files"
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts/ci/pytest-durations"
 
 
 def _module():

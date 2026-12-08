@@ -38,14 +38,14 @@ acquire() {
         if docker buildx imagetools inspect "$mirror" >/dev/null 2>&1; then
             selected=$mirror
         else
-            "$root/scripts/ci/retry-dependency-fetch" docker buildx imagetools inspect "$image" >/dev/null
+            "$root/scripts/ci/retry_dependency_fetch.py" docker buildx imagetools inspect "$image" >/dev/null
             selected=$image
         fi
     else
         if docker pull --quiet "$mirror" 2>/dev/null; then
             selected=$mirror
         else
-            "$root/scripts/ci/retry-dependency-fetch" docker pull --quiet "$image"
+            "$root/scripts/ci/retry_dependency_fetch.py" docker pull --quiet "$image"
             selected=$image
         fi
     fi
@@ -91,7 +91,7 @@ while (($#)); do
             # Consumers look these up as tag@digest, which Docker resolves
             # only for an image pulled from that same repository, so a mirror
             # copy would count as absent.
-            "$root/scripts/ci/retry-dependency-fetch" docker pull --quiet "$image"
+            "$root/scripts/ci/retry_dependency_fetch.py" docker pull --quiet "$image"
             ;;
     esac
 done

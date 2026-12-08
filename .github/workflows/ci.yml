@@ -16,7 +16,7 @@ permissions:
   packages: read
 
 # Dependency fetches retry transient network failures inside the tool; the
-# pre-sync steps below additionally run under scripts/ci/retry-dependency-fetch.
+# pre-sync steps below additionally run under scripts/ci/retry_dependency_fetch.py.
 # Cargo's own settings live in .cargo/config.toml: rust-cache hashes CARGO* env.
 env:
   UV_HTTP_TIMEOUT: "60"
@@ -140,7 +140,7 @@ jobs:
             selected_name="${suite^^}_SELECTED"
             timing_file="$RUNNER_TEMP/$suite-durations.json"
             if [[ "${!selected_name}" == true ]]; then
-              scripts/ci/restore-pytest-file-durations \
+              scripts/ci/pytest-durations restore \
                 --repo "$GITHUB_REPOSITORY" --suite "$suite" \
                 --current-run-id "$GITHUB_RUN_ID" --output "$timing_file"
             else
@@ -220,7 +220,7 @@ jobs:
         with:
           cli-dependencies: "false"
       - name: Install locked admin web dependencies
-        run: scripts/ci/retry-dependency-fetch npm ci --prefix control/web
+        run: scripts/ci/retry_dependency_fetch.py npm ci --prefix control/web
       - name: Check TypeScript lint, formatting and types
         uses: ./.github/actions/web-quality
 
@@ -248,7 +248,7 @@ jobs:
       - name: Include protocol wheel with generated release evidence
         run: |
           mkdir -p "$RUNNER_TEMP/supply-chain"
-          cp "inventory/wheels/$(scripts/release/protocol-wheel-name)" "$RUNNER_TEMP/supply-chain/"
+          cp "inventory/wheels/$(scripts/release/protocol_wheel.py)" "$RUNNER_TEMP/supply-chain/"
       - name: Verify supply-chain evidence
         run: scripts/release/verify-supply-chain --output-dir "$RUNNER_TEMP/supply-chain" --json
       - name: Preserve verified SBOMs and manifest
@@ -277,7 +277,7 @@ jobs:
         with:
           shared-key: linux-amd64
       - name: Fetch locked crates
-        run: scripts/ci/retry-dependency-fetch cargo fetch --locked
+        run: scripts/ci/retry_dependency_fetch.py cargo fetch --locked
       - name: Verify Rust formatting
         run: cargo fmt --all --check
       - name: Lint Rust workspace
@@ -299,7 +299,7 @@ jobs:
         with:
           shared-key: linux-amd64
       - name: Fetch locked crates
-        run: scripts/ci/retry-dependency-fetch cargo fetch --locked
+        run: scripts/ci/retry_dependency_fetch.py cargo fetch --locked
       - name: Check deterministic wire generation
         run: scripts/dev/check-generated-determinism --wire
       # A full disk kills the runner without a log (runs 41772276715 and
@@ -327,7 +327,7 @@ jobs:
           test_binary=$(cargo test --locked -p vonk-agent --lib --no-run --message-format=json |
             python3 -c 'import json,sys; print(next(row["executable"] for line in sys.stdin if (row := json.loads(line)).get("reason") == "compiler-artifact" and row["target"]["name"] == "vonk_agent" and row.get("executable")))')
           image=$(python3 -c 'import json; print(json.load(open("deploy/compose/images.lock.json"))["ci_tools"]["ubuntu"])')
-          scripts/ci/retry-dependency-fetch docker pull "$image"
+          scripts/ci/retry_dependency_fetch.py docker pull "$image"
           docker run --rm --network none --read-only --tmpfs /tmp:rw,exec,nosuid \
             --mount "type=bind,src=$test_binary,dst=/retention-tests,readonly" \
             --entrypoint /retention-tests "$image" \
@@ -356,7 +356,7 @@ jobs:
         with:
           shared-key: linux-amd64
       - name: Fetch locked crates
-        run: scripts/ci/retry-dependency-fetch cargo fetch --locked
+        run: scripts/ci/retry_dependency_fetch.py cargo fetch --locked
       - name: Generate the Rust wire peers for the installed protocol tests
         run: scripts/dev/generate-agent-wire
       - name: Build the protocol wheel the adapter consumes
@@ -367,7 +367,7 @@ jobs:
           consumer="$RUNNER_TEMP/protocol-consumer"
           uv venv --python 3.12 "$consumer"
           uv pip install --python "$consumer/bin/python" \
-            "inventory/wheels/$(scripts/release/protocol-wheel-name)" \
+            "inventory/wheels/$(scripts/release/protocol_wheel.py)" \
             'pytest==9.1.1'
           "$consumer/bin/python" -c 'import pathlib, sys, vonk_agent_protocol; assert pathlib.Path(vonk_agent_protocol.__file__).is_relative_to(sys.prefix)'
           # Disable the producer's source pythonpath: these checks must consume
@@ -424,7 +424,7 @@ jobs:
         with:
           shared-key: linux-amd64
       - name: Fetch locked crates
-        run: scripts/ci/retry-dependency-fetch cargo fetch --locked
+        run: scripts/ci/retry_dependency_fetch.py cargo fetch --locked
       - name: Install Spark-compatible rootless Podman
         uses: ./.github/actions/apt-install
         with:
@@ -698,12 +698,12 @@ jobs:
           set -euo pipefail
           fixture_dir="$RUNNER_TEMP/compose-fixtures"
           mkdir -p "$fixture_dir"
-          scripts/ci/retry-dependency-fetch curl --fail --location --silent --show-error \
+          scripts/ci/retry_dependency_fetch.py curl --fail --location --silent --show-error \
             https://github.com/docker/compose/releases/download/v5.1.3/docker-compose-linux-x86_64 \
             --output "$fixture_dir/docker-compose-v5.1.3"
           printf '%s  %s\n' "$COMPOSE_UGREEN_SHA256" \
             "$fixture_dir/docker-compose-v5.1.3" | sha256sum --check --status
-          scripts/ci/retry-dependency-fetch curl --fail --location --silent --show-error \
+          scripts/ci/retry_dependency_fetch.py curl --fail --location --silent --show-error \
             https://github.com/docker/compose/releases/download/v2.24.6/docker-compose-linux-x86_64 \
             --output "$fixture_dir/docker-compose-v2.24.6"
           printf '%s  %s\n' "$COMPOSE_LOWER_SHA256" \
@@ -752,7 +752,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(uname -m)" = aarch64
-          scripts/ci/retry-dependency-fetch rustup target add aarch64-unknown-linux-gnu
+          scripts/ci/retry_dependency_fetch.py rustup target add aarch64-unknown-linux-gnu
       - name: Install lifecycle test dependencies
         uses: ./.github/actions/apt-install
         with:
@@ -931,7 +931,7 @@ jobs:
         shell: bash
         run: |
           if [[ -f "$RUNNER_TEMP/repository-junit.xml" ]]; then
-            scripts/ci/collect-pytest-file-durations "$RUNNER_TEMP/repository-junit.xml" \
+            scripts/ci/pytest-durations collect "$RUNNER_TEMP/repository-junit.xml" \
               --root . --output "$RUNNER_TEMP/repository-durations.json"
           fi
       - name: Upload measured file durations
@@ -974,7 +974,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          scripts/ci/retry-dependency-fetch cargo fetch --locked
+          scripts/ci/retry_dependency_fetch.py cargo fetch --locked
           uv run --project control --frozen python scripts/dev/generate-agent-wire
           cargo build --locked --package vonk-agent --example consumer_corpus_probe
       - name: Run the consumer corpus boundaries against the actual probe
@@ -1058,7 +1058,7 @@ jobs:
         shell: bash
         run: |
           if [[ -f "$RUNNER_TEMP/control-junit.xml" ]]; then
-            scripts/ci/collect-pytest-file-durations "$RUNNER_TEMP/control-junit.xml" \
+            scripts/ci/pytest-durations collect "$RUNNER_TEMP/control-junit.xml" \
               --root control --output "$RUNNER_TEMP/control-durations.json"
           fi
       - name: Upload measured file durations
@@ -1219,7 +1219,7 @@ jobs:
         with:
           cli-dependencies: "false"
       - name: Install locked admin web dependencies
-        run: scripts/ci/retry-dependency-fetch npm ci --prefix control/web
+        run: scripts/ci/retry_dependency_fetch.py npm ci --prefix control/web
       - name: Emit the actual producer corpus and observation transfers
         shell: bash
         run: |
@@ -1238,7 +1238,7 @@ jobs:
           path: artifacts/json-schema-suite
           persist-credentials: false
       - name: Install the locked schema compiler dependencies
-        run: scripts/ci/retry-dependency-fetch npm ci --prefix tools/openapi-client
+        run: scripts/ci/retry_dependency_fetch.py npm ci --prefix tools/openapi-client
       - name: Compile pinned official schemas with the production compiler
         run: python3 scripts/tests/prepare_official_schema_consumers.py --suite artifacts/json-schema-suite
       - name: Check TypeScript lint, formatting and types
@@ -1370,7 +1370,7 @@ jobs:
           scripts/dev/ensure-project-venv "$RUNNER_TEMP/signed-update-dependencies"
           UV_CACHE_DIR="$RUNNER_TEMP/signed-update-cache" \
           UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/signed-update-dependencies" \
-            scripts/ci/retry-dependency-fetch uv sync --project . --frozen --no-dev --no-install-project
+            scripts/ci/retry_dependency_fetch.py uv sync --project . --frozen --no-dev --no-install-project
           # The frozen prior stable CLI installs offline with the dependencies its
           # own lock declares (some of which this vonkctl no longer has), so both
           # locks fill the one cache.
@@ -1378,7 +1378,7 @@ jobs:
             uv export --project "$project" --frozen --no-dev --no-emit-project \
               --output-file "$RUNNER_TEMP/signed-update-requirements.txt"
             UV_CACHE_DIR="$RUNNER_TEMP/signed-update-cache" \
-              scripts/ci/retry-dependency-fetch uv pip install \
+              scripts/ci/retry_dependency_fetch.py uv pip install \
                 --python "$RUNNER_TEMP/signed-update-dependencies/bin/python" \
                 --reinstall --require-hashes -r "$RUNNER_TEMP/signed-update-requirements.txt"
           done
@@ -1478,9 +1478,9 @@ jobs:
             tools/openapi-client/package-lock.json
       - name: Generate consumers from the current cancellation owner
         run: |
-          scripts/ci/retry-dependency-fetch npm ci --prefix tools/openapi-client
+          scripts/ci/retry_dependency_fetch.py npm ci --prefix tools/openapi-client
           scripts/dev/generate-control-clients
-          scripts/ci/retry-dependency-fetch npm ci --prefix control/web
+          scripts/ci/retry_dependency_fetch.py npm ci --prefix control/web
       - name: Consume actual PostgreSQL/API cancellation observations in browser
         run: |
           npm exec -- vitest run src/components/library/model-cache-cancellation-consumer.test.tsx --reporter=junit --outputFile="$RUNNER_TEMP/model-cache-browser.xml"
@@ -1516,7 +1516,7 @@ jobs:
           shared-key: linux-amd64
       - name: Generate canonical wire and compile the exact test
         run: |
-          scripts/ci/retry-dependency-fetch cargo fetch --locked
+          scripts/ci/retry_dependency_fetch.py cargo fetch --locked
           uv run --project control --frozen python scripts/dev/generate-agent-wire
           cargo test --locked --package vonk-agent --lib --no-run
       - name: Mount only the owned model-store fixture and exercise the production hardlink fault

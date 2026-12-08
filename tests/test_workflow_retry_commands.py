@@ -1,4 +1,4 @@
-"""A command wrapped in retry-dependency-fetch must be one the script accepts.
+"""A command wrapped in retry_dependency_fetch.py must be one the script accepts.
 
 The script refuses (exit 64) anything outside its acquisition allowlist, so a
 workflow that wraps another command fails at run time, after merge. The
@@ -15,7 +15,7 @@ from retry_dependency_fetch import acquisition_prefix, locked_pip_shape
 
 ROOT = Path(__file__).resolve().parents[1]
 
-WRAPPER = "scripts/ci/retry-dependency-fetch"
+WRAPPER = "scripts/ci/retry_dependency_fetch.py"
 
 
 def wrapped_commands(script: str) -> list[tuple[str, ...]]:
@@ -71,7 +71,9 @@ def test_every_wrapper_call_on_a_line_is_checked() -> None:
 
 
 def test_every_rustup_download_goes_through_the_wrapper() -> None:
-    bare = re.compile(r"(?<!fetch )rustup (toolchain install|target add|component add)")
+    bare = re.compile(
+        r"(?<!_fetch\.py )rustup (toolchain install|target add|component add)"
+    )
     paths = [*(ROOT / ".github").rglob("*.yml")]
     problems = [
         f"{path.relative_to(ROOT)}: {line.strip()}"
