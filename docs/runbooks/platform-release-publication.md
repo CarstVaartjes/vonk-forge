@@ -84,6 +84,15 @@ accepted generation's expiry without changing images. The
 [release workflow](../operations/agent-package-release.md#the-release-workflow)
 describes the run in full.
 
+Every installer-channel step runs `scripts/release/install-release-publication`
+(`assemble`, `accept`, `payload`, `combine-nas-evidence`, `publish-candidate`,
+`promote`, `publish-recipe-tools`, `refresh`). Its code lives in
+`scripts/release/publication/`: `manifest` assembles and loads a signed
+generation, `verification` checks acceptance evidence and signs the accepted
+one, `promotion` publishes candidates and moves pointers, `rclone` writes and
+verifies objects on a filesystem or rclone remote, `common` holds the shared
+limits, signing and ingress checks, and `cli` parses the command line.
+
 PRs expose one always-running `CI gate` that checks every selected suite result,
 including selector failures. Deleted files participate in area selection.
 Repository and control shards use recent successful CI timing artifacts; missing,
