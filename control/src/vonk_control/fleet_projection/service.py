@@ -211,7 +211,7 @@ class FleetProjection:
                 session, run_rows, mapping_nodes, frozenset(node_ids), current, newest
             )
             reservations = self._reservations(session, node_ids)
-            run_exits = recent_run_exits(session, node_ids, current)
+            run_exits = recent_run_exits(session, node_ids)
             stalls = self._stalled_loads(session, node_ids)
             repeating = repeating_evidence(session, node_ids, current)
             layout_notices = model_layout_notices(session, node_ids)

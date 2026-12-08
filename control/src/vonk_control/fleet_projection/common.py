@@ -501,7 +501,7 @@ class CapacityReservations(StrictModel):
     port_count: int = Field(ge=0, le=_MAX_SIGNED_BIGINT)
 
 
-#: The most recent rank exits one Spark reports in the fleet view.
+#: How many of a Spark's rank exits, most recently written first, the fleet view lists.
 RUN_EXIT_LIMIT = 16
 
 
@@ -509,8 +509,9 @@ class RunExit(StrictModel):
     """One rank's last workload exit on this Spark, as the agent reported it.
 
     The typed facts of ``run_nodes.last_exit_diagnostics``: kept past the
-    recovery that restarts the rank and past the run's end, so a client sees
-    why a workload died even once the run has left ``loaded``.
+    recovery that restarts the rank (which clears its observation) and past the
+    run's end until retention removes the row, so a client sees why a workload
+    died even once the run has left ``loaded``.
     """
 
     run_id: Text128
@@ -555,7 +556,7 @@ class FleetNode(StrictModel):
     host_checks: list[HostCheckAdvice] = Field(default=[], max_length=len(HostCheck))
     # Shown once above the checks; absent when there are none.
     host_checks_note: Text1024 | None = None
-    # The newest rank exits on this Spark within ``RUN_EXIT_LOOKBACK``, newest first.
+    # The rank exits on this Spark written most recently (Controller time), newest first.
     run_exits: list[RunExit] = Field(default=[], max_length=RUN_EXIT_LIMIT)
 
 

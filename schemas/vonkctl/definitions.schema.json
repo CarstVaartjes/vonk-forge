@@ -18124,7 +18124,7 @@
       "type": "string"
     },
     "RunExit": {
-      "description": "One rank's last workload exit on this Spark, as the agent reported it.\n\nThe typed facts of ``run_nodes.last_exit_diagnostics``: kept past the\nrecovery that restarts the rank and past the run's end, so a client sees\nwhy a workload died even once the run has left ``loaded``.",
+      "description": "One rank's last workload exit on this Spark, as the agent reported it.\n\nThe typed facts of ``run_nodes.last_exit_diagnostics``: kept past the\nrecovery that restarts the rank (which clears its observation) and past the\nrun's end until retention removes the row, so a client sees why a workload\ndied even once the run has left ``loaded``.",
       "properties": {
         "cause": {
           "anyOf": [
