@@ -155,8 +155,10 @@ Recipe from the built catalog index row, never the authored `recipes/*.json`
 file, and compiles every recipe at each option choice and at its worst combination against the plan's
 own argv and environment rules, so a plan the Controller would refuse fails
 recipes CI. Every forge reader of a real recipe checkout (scripts and tests,
-via `published_recipe_documents`) takes Recipes from those index rows: authored
-files may use authoring-only forms the recipes build expands.
+via `published_recipe_documents`/`published_model_documents`) takes Recipes and
+Models from those index rows: authored files may use authoring-only forms the
+recipes build expands. `ensure_catalog` rebuilds an index older than any file
+under `recipes/` or `models/`, so local checks never read a stale one.
 
 ## State ownership and resilient recovery
 

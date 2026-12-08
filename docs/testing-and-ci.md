@@ -472,10 +472,10 @@ every other suite.
 `VONK_RECIPE_LIBRARY_ROOT` is a path to the sibling recipe-library checkout, not
 a secret. Catalog, canonical-consumer, and acceptance-recipe tests read the real
 library through it and fail at collection when it is unset, so export it before
-running the root or control suites. They read each Recipe from the built
-catalog index rows (`published_recipe_documents` in
-`control/tests/recipe_library_source.py`), never from the authored
-`recipes/*.json`, which may use authoring-only forms. The recipe repository does not commit its
+running the root or control suites. They read each Recipe and Model from the
+built catalog index rows (`published_recipe_documents` and
+`published_model_documents` in `control/tests/recipe_library_source.py`),
+never from the authored `recipes/*.json`, which may use authoring-only forms. The recipe repository does not commit its
 catalog index or packages: generate them once per checkout revision with
 `scripts/build-recipe-library "$VONK_RECIPE_LIBRARY_ROOT"`. In CI the
 `recipe-library` action does it with `build: "true"` and caches the built tree

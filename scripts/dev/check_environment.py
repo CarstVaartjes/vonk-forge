@@ -173,12 +173,32 @@ def ensure_web(root: Path) -> None:
     )
 
 
+def catalog_is_current(library: Path) -> bool:
+    """A built index no older than any authored Recipe or Model file.
+
+    Make-style: an index older than its sources is a miss and is rebuilt, so
+    readers never take a stale published Recipe for the authored one.
+    Build-context (adapter) edits are not covered.
+    """
+
+    try:
+        built = (library / "catalog-index.json").stat().st_mtime_ns
+    except FileNotFoundError:
+        return False
+    return all(
+        path.stat().st_mtime_ns <= built
+        for directory in ("recipes", "models")
+        for path in (library / directory).rglob("*")
+        if path.is_file()
+    )
+
+
 def ensure_catalog(root: Path, library: Path) -> None:
     prepare(
         root,
         library / ".state/check-catalog.lock",
         "recipe catalog",
-        (library / "catalog-index.json").is_file,
+        lambda: catalog_is_current(library),
         [[str(root / "scripts/build-recipe-library"), str(library)]],
     )
 

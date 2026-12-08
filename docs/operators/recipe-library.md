@@ -274,7 +274,11 @@ history), which writes the ignored `catalog-index.json`,
 `qualification/qualification-index.json` and `packages/` build outputs in
 place. Platform CI, the reusable recipe validator, `scripts/dev/qualify-recipe`,
 the campaign runner and the tests read those outputs; run the command again
-after changing the checkout.
+after changing the checkout. `scripts/dev/qualify-recipe` and the dev wire
+lane (`ensure_catalog`) rebuild on their own when any file under `recipes/`
+or `models/` is newer than `catalog-index.json`; build-context (adapter) edits
+still need the command run by hand. The standalone validator never builds: run
+the build first, as above.
 
 Set the library path to its owning task worktree when recipe edits are in
 progress; do not regenerate over another task's uncommitted library files.

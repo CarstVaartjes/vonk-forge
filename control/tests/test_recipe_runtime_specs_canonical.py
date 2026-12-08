@@ -29,7 +29,11 @@ from vonk_control.recipe_operations.runtime_specs import (
 )
 from vonk_control.runtime.spec_contract import RuntimeSpec
 
-from .recipe_library_source import published_recipe_documents, recipe_library_root
+from .recipe_library_source import (
+    published_model_documents,
+    published_recipe_documents,
+    recipe_library_root,
+)
 
 _BUILT_IMAGE: dict[str, object] = {
     "image_reference": "localhost/vonk/build@sha256:" + "d" * 64,
@@ -629,10 +633,7 @@ def _published_recipe_context(
     root = recipe_library_root()
     recipe_document = published_recipe_documents(root)[name]
     recipe = contracts.read_recipe(recipe_document)
-    models_by_digest: dict[str, dict[str, object]] = {}
-    for path in (root / "models").glob("*.json"):
-        document = json.loads(path.read_text(encoding="utf-8"))
-        models_by_digest[contracts.document_sha256(document)] = document
+    models_by_digest = published_model_documents(root)
     models = [
         models_by_digest[selection.model.content_sha256] for selection in recipe.models
     ]

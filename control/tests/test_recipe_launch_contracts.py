@@ -7,13 +7,11 @@ structure, not downloaded bytes or hardware execution.
 
 from __future__ import annotations
 
-import json
 import statistics
 from pathlib import Path
 from typing import Any
 
 from vonk_forge_contracts import (
-    ModelDefinition,
     document_sha256,
     read_model,
     read_recipe,
@@ -26,17 +24,16 @@ from vonk_agent_protocol.compiled_execution_plan import (
 from vonk_agent_protocol.wire_model import canonical_message
 
 from .catalog_launch_fixtures import _receipts, compile_launch_plan
-from .recipe_library_source import published_recipe_documents, recipe_library_root
+from .recipe_library_source import (
+    published_model_documents,
+    published_recipe_documents,
+    recipe_library_root,
+)
 
 
 def check_catalog(root: Path) -> dict[str, Any]:
-    models_by_digest: dict[str, ModelDefinition] = {}
-    raw_models: dict[str, dict[str, Any]] = {}
-    for path in (root / "models").glob("*.json"):
-        raw = json.loads(path.read_text())
-        digest = document_sha256(raw)
-        raw_models[digest] = raw
-        models_by_digest[digest] = read_model(raw)
+    raw_models = published_model_documents(root)
+    models_by_digest = {digest: read_model(raw) for digest, raw in raw_models.items()}
     rows = []
     errors = []
     for name, raw_recipe in published_recipe_documents(root).items():
