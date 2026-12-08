@@ -459,10 +459,47 @@ def test_a_word_the_cli_decides_by_stays_closed() -> None:
         checked(EnrollmentGrantStatus.from_dict, {**grant, "state": "newer-state"})
 
 
-def test_a_typed_read_outside_request_still_names_the_update(tmp_path: Path) -> None:
+RUN = "11111111-1111-4111-8111-111111111111"
+
+
+def test_a_command_s_typed_read_on_another_contract_names_the_update(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client, requested = _controller(
+        tmp_path,
+        {
+            "/api/artifact-jobs/contract/run/" + RUN: lambda: _Response(200, {}),
+            "/api/cli/contract": _compatibility,
+        },
+    )
+
+    status = cli.main(
+        ("--json", "job", "contract", "--run", RUN), control_client=client
+    )
+    document = json.loads(capsys.readouterr().out)
+
+    assert status == 2, document
+    validator(DocumentKind.ERROR).validate(document)
+    assert document["code"] == "client.contract_mismatch"
+    assert document["recovery_actions"] == ["vonkctl update --apply"]
+    assert requested == ["/api/artifact-jobs/contract/run/" + RUN, "/api/cli/contract"]
+
+
+def test_an_answer_missing_a_field_a_command_reads_is_no_traceback(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def command(*_args: object, **_kwargs: object) -> object:
+        return {}["removals"]
+
+    monkeypatch.setattr(cli, "run_controller", command)
     client, requested = _controller(tmp_path, {"/api/cli/contract": _compatibility})
 
-    named = client.contract_mismatch_or(ControlSchemaRejected("unreadable"))
+    status = cli.main(("--json", "platform"), control_client=client)
+    document = json.loads(capsys.readouterr().out)
 
-    assert isinstance(named, ControlContractMismatch)
+    assert status == 2
+    validator(DocumentKind.ERROR).validate(document)
+    assert document["code"] == "client.contract_mismatch"
     assert requested == ["/api/cli/contract"]

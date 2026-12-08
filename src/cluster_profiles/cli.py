@@ -69,7 +69,7 @@ from cluster_profiles.controller_cli.common import ControllerClient, NoLoadedPro
 from cluster_profiles.controller_cli.confirmation import ActionDeclined
 from cluster_profiles.controller_cli.dispatch import run_controller
 from cluster_profiles.controller_cli.parser import add_controller_commands
-from cluster_profiles.error_reporting import ClientCode
+from cluster_profiles.error_reporting import ClientCode, protocol_context
 from cluster_profiles.runtime_identity import packaged_runtime_identity
 
 _MAX_TEXT_CHARS = 1_024
@@ -997,17 +997,26 @@ def _main(
         _emit(error.document, args, error=True)
         return 130 if error.interrupted else 2
     except (
+        AttributeError,
         ControlClientError,
+        KeyError,
         OSError,
         TypeError,
         ValueError,
         json.JSONDecodeError,
     ) as error:
+        if isinstance(error, AttributeError | KeyError):
+            # An answer without a field this vonkctl reads is a protocol
+            # fault, never a traceback.
+            error = ControlSchemaRejected(
+                "control API answer lacks a field this vonkctl reads",
+                context=protocol_context(operation="control.read"),
+            )
         if isinstance(error, ControlSchemaRejected) and isinstance(
             client, ControlClient
         ):
-            # A typed read outside ``request`` still names a Controller on
-            # another contract, once its own re-reads ended.
+            # A read outside ``request`` still names a Controller on another
+            # contract, once its own re-reads ended.
             error = client.contract_mismatch_or(error)
         _emit(_control_error(error, args), args, error=True)
         return 2

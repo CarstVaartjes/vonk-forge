@@ -170,7 +170,7 @@ class ControlClient:
     def contract_mismatch_or(self, error: ControlClientError) -> ControlClientError:
         """The contract mismatch ``error`` stands for, else ``error`` itself."""
         if error.context is None:
-            error.context = protocol_context(operation="control.typed_read")
+            error.context = protocol_context(operation="control.read")
         try:
             self._raise_contract_mismatch(error)
         except ControlContractMismatch as mismatch:

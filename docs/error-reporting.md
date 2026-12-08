@@ -46,7 +46,10 @@ A well-formed success (2xx) response that the CLI's generated model cannot read
 (`ControlSchemaRejected`: a missing required field, or a new word in a set it
 decides by) is `controller.protocol_invalid` and is re-read while it may be
 transient. vonkctl does not validate responses against the OpenAPI at runtime;
-strict conformance is proven in CI (`control/tests/control_schema_oracle.py`). Before re-reading, the client reads the stable
+strict conformance is proven in CI (`control/tests/control_schema_oracle.py`).
+Answers a command reads without a typed parse are used as sent; a field the
+command needs and does not find (`KeyError`/`AttributeError`) becomes the same
+rejection at the CLI boundary, never a traceback. Before re-reading, the client reads the stable
 `/api/cli/contract`: when its `api.control_contract_sha256` differs from the
 contract stamped into this vonkctl's `build-identity.json`, the failure is
 `client.contract_mismatch`, final (`decision: exit`, no re-read), with
@@ -56,6 +59,11 @@ client. Transfer, framing, media type and JSON faults never ask: they stay
 re-readable. A received refusal (4xx/5xx) keeps its own disposition whatever
 its body says, so a 503 with a reason this CLI does not know still waits. An
 unstamped or damaged stamp is unknown and keeps `controller.protocol_invalid`.
+The contract read runs inside the client's own reads (`fleet`, `job`,
+`metrics_catalogue`, `profile_endpoints`) and, once a command ends, at the CLI
+boundary (`ControlClient.contract_mismatch_or`). A command that re-wraps its
+typed read into its own `ControlMalformedResponse` message keeps
+`controller.protocol_invalid`.
 
 A new word in a closed set that vonkctl only shows (a reason, attention,
 wait-owner or recovery-action code) is not a rejection: the Python client
