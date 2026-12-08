@@ -348,11 +348,7 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
 - A fact another repository decides by (the recipe sweep reads `vonkctl --json`) is a
   typed field with a producer-run vector in `schemas/vonkctl/vectors/`, never
   narrated log text: for example each Spark's rank exits, `fleet` `nodes[].run_exits`
-  ([shared vectors](docs/vonkctl-json-contract.md#shared-vectors)). The built-in
-  execution harnesses are published for the recipe library as the vector
-  `schemas/recipes/execution-harnesses-v1.json`, equal to `CANONICAL_HARNESSES` by
-  test: a new engine is registered and deployed before the recipes PR that uses it
-  ([execution harnesses](docs/operators/execution-harnesses.md)).
+  ([shared vectors](docs/vonkctl-json-contract.md#shared-vectors)).
 - The Rust toolchain version lives only in `rust-toolchain.toml` (plus `rust-version` in the
   root `Cargo.toml`). Workflows run bare `rustup toolchain install`; scripts read the file.
   Agent builds stay on `ubuntu-24.04` (Spark glibc baseline).

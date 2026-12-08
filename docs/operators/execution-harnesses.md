@@ -41,14 +41,6 @@ execution behavior, not separate catalog entities or a promise that every
 model supports every engine or topology. The selected Model, Recipe, package,
 compiler, structural qualification, and Fleet admission must agree.
 
-The platform publishes each built-in harness's slug and topology modes as the
-shared vector `schemas/recipes/execution-harnesses-v1.json`, which
-`control/tests/test_builtin_harnesses.py` proves equal to the harness table. It
-is for the recipe library to vendor with its source commit and digest, as it
-vendors the other shared vectors, and to check every recipe's engine and
-topology mode against. A new engine lands here first: register the harness and
-deploy it before the recipes PR that first uses the engine.
-
 ## Placement environment
 
 A distributed rank receives its placement as environment variables: `VONK_RANK`,

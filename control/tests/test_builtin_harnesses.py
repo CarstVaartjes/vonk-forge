@@ -3,7 +3,6 @@ from __future__ import annotations
 import copy
 import json
 from importlib.resources import files
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -193,8 +192,7 @@ def test_every_registered_harness_produces_launch_authority() -> None:
 
 def test_every_distributed_harness_places_its_ranks() -> None:
     # Break caught: an engine declared distributed in its metadata (which the
-    # shared vector publishes for the recipe library) that the compiler then
-    # refuses.
+    # recipe library validates against) that the compiler then refuses.
     for metadata in CANONICAL_HARNESSES:
         if "distributed" not in metadata.topology_modes:
             continue
@@ -207,26 +205,6 @@ def test_every_distributed_harness_places_its_ranks() -> None:
             ),
         )
         _distributed_args(cast(Any, recipe), [], role="worker", rank=1)
-
-
-# The shared vector published for the recipe library to vendor (by source commit
-# and digest) and check every recipe's runtime engine and topology mode against.
-HARNESS_VECTOR = (
-    Path(__file__).resolve().parents[2] / "schemas/recipes/execution-harnesses-v1.json"
-)
-
-
-def test_the_shared_harness_vector_is_the_canonical_harness_table() -> None:
-    # Break caught: a harness registered, removed or given another topology mode
-    # without the vector, so the recipe library passes a recipe the Controller
-    # refuses (or refuses one it runs).
-    assert json.loads(HARNESS_VECTOR.read_text(encoding="utf-8")) == {
-        "schema_version": 1,
-        "harnesses": [
-            {"slug": item.slug, "topology_modes": list(item.topology_modes)}
-            for item in sorted(CANONICAL_HARNESSES, key=lambda item: item.slug)
-        ],
-    }
 
 
 def test_vllm_omni_is_a_distributed_video_job_with_platform_owned_telemetry() -> None:
