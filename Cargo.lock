@@ -2621,15 +2621,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vonk-monitor"
-version = "1.0.2"
-dependencies = [
- "clap",
- "tokio",
- "vonk-agent",
-]
-
-[[package]]
 name = "vonk-spark-setup"
 version = "1.0.2"
 dependencies = [

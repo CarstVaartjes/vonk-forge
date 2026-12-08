@@ -743,7 +743,7 @@ they do not skip because a temporary receipt from an earlier run is missing.
   structure, provider authentication, transport failure, and an engine rejecting
   an option. Keep secrets out of errors.
 
-Telemetry preserves complete valid samples: `vonk-monitor` uploads each sample
+Telemetry preserves complete valid samples: the monitor (`vonk-agent monitor`) uploads each sample
 whole, as its own batch; upload failure handling is in the
 [telemetry runbook](runbooks/control-plane-telemetry.md). The authenticated endpoint and shared parser use the same 16 MiB
 transport memory ceiling; there is no separate serialized metrics-size limit.

@@ -3,7 +3,6 @@ members = [
     "rust/crates/vonk-wire-codegen",
     "rust/crates/vonk-agent-protocol",
     "rust/crates/vonk-agent",
-    "rust/crates/vonk-monitor",
     "rust/crates/vonk-agent-helper",
     "rust/crates/vonk-build-egress",
     "rust/crates/vonk-spark-setup",
