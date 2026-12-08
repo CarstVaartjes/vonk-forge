@@ -4,7 +4,9 @@
 extension, the recipe sweep and any third-party client. The documents listed
 below are a versioned contract. Each is defined by one Pydantic model, has a
 published JSON Schema in [`schemas/vonkctl/`](../schemas/vonkctl), and is proven
-against the real Controller in CI.
+against the real Controller in CI. Those committed kind files `$ref` the shared
+`definitions.schema.json`, which is generated and ships in the vonkctl wheel,
+not in git.
 
 Every definition lives once in `definitions.schema.json`. A kind's file holds
 only its root and refers into it with
@@ -92,10 +94,14 @@ the page is the last.
   ("unsupported vonkctl document version") and re-checks on its next refresh;
   it does not guess at the fields. `--check-connection --json` `.client.version`
   identifies the CLI build.
-- CI refuses a kind that changed incompatibly since the previous stable
-  release: the `client-compatibility-report` job checks out the newest `vX.Y.Z`
-  tag, generates that release's schema set with its own tool, and runs
-  `scripts/dev/export-vonkctl-schemas DIR --previous PRIOR`. A kind is compared
+- CI refuses a kind that changed incompatibly since the tested commit's first
+  parent (on a pull request, main): the `client-compatibility-report` job
+  generates the parent's schema set with the parent's own tool and runs
+  `scripts/dev/export-vonkctl-schemas DIR --previous PARENT`. Every commit is
+  compatible with the one before it, so every release is compatible with the
+  previous one; an addition in one batch and its removal in the next cannot
+  both pass. When CI refuses, raise that kind's version in `DOCUMENT_VERSIONS`
+  and regenerate. A kind is compared
   while its file name (its version) is unchanged, with the shared definitions it
   reaches inlined, so a change to a definition only another kind uses keeps this
   kind's version (a removed property, a `required` list that grew or shrank, a

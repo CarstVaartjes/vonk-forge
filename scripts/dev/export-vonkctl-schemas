@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """Run tools/vonkctl_json_contract.py in the control environment.
 
-Arguments are the tool's: ``DIR [--previous OLD]``. The wheel build hook calls
-this, so the published ``vonkctl --json`` schemas ship in the vonkctl wheel.
-The tool imports the generated Python client; a fresh tree (a release wheel
-build) has none yet, so it is generated in place first, as the python-env CI
-action does. An existing client is never rewritten: a test session may be
-importing it.
+Arguments are the tool's (``DIR [--previous OLD]``) plus ``--generated-root``:
+the output root of ``generate-control-clients --python-only --output-root``.
+The tool imports the generated Python client; the wheel build hook generates it
+only into that root, so it is importable from there and nothing is written into
+the source tree. Without the option the tree's own client is used.
 """
 
 from __future__ import annotations
 
+import argparse
 import runpy
-import subprocess
+import sys
 from pathlib import Path
 
 from check_environment import run_in_control
@@ -21,11 +21,16 @@ ROOT = Path(__file__).resolve().parents[2]
 
 if __name__ == "__main__":
     run_in_control(ROOT)
-    if not (ROOT / "src/cluster_profiles/generated_control").exists():
-        subprocess.run(
-            [str(ROOT / "scripts/dev/generate-control-clients"), "--python-only"],
-            cwd=ROOT,
-            check=True,
-            timeout=1200,
+
+import cluster_profiles  # noqa: E402 -- the project import follows run_in_control, which re-executes in the control environment
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--generated-root", type=Path)
+    known, tool_arguments = parser.parse_known_args()
+    if known.generated_root is not None:
+        cluster_profiles.__path__.append(
+            str(known.generated_root / "src/cluster_profiles")
         )
+    sys.argv = [sys.argv[0], *tool_arguments]
     runpy.run_path(str(ROOT / "tools/vonkctl_json_contract.py"), run_name="__main__")

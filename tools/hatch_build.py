@@ -44,6 +44,8 @@ class CustomBuildHook(BuildHookInterface[BuilderConfig]):
         subprocess.run(
             [
                 str(root / "scripts/dev/export-vonkctl-schemas"),
+                "--generated-root",
+                str(directory),
                 str(directory / "vonkctl"),
             ],
             cwd=root,

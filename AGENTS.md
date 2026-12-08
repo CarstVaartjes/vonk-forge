@@ -351,8 +351,8 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
   ([shared vectors](docs/vonkctl-json-contract.md#shared-vectors)).
 - The `vonkctl --json` kind schemas and vectors in `schemas/vonkctl/` are
   committed; the shared `definitions.schema.json` is generated, never committed,
-  and ships in the vonkctl wheel. CI compares every kind with the previous stable
-  tag's own export ([changing a contract](docs/vonkctl-json-contract.md#changing-a-contract)).
+  and ships in the vonkctl wheel. CI compares every kind with the tested
+  commit's first parent's own export ([changing a contract](docs/vonkctl-json-contract.md#changing-a-contract)).
 - The Rust toolchain version lives only in `rust-toolchain.toml` (plus `rust-version` in the
   root `Cargo.toml`). Workflows run bare `rustup toolchain install`; scripts read the file.
   Agent builds stay on `ubuntu-24.04` (Spark glibc baseline).

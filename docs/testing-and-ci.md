@@ -44,10 +44,10 @@ answers 404), an outage, or an expired manifest, is a `::warning::` and the
 job passes. vonkctl's shipped OpenAPI copy opens response objects
 (`additionalProperties: false` is dropped, `open_shown_words`), so an added
 optional response field is not reported as a break.
-The same job compares the `vonkctl --json` schemas with the previous stable
-release: it checks out the newest `vX.Y.Z` tag, generates that release's schema
-set with its own tool, and fails on a kind that changed incompatibly without a
-version bump ([`--json` client contract](vonkctl-json-contract.md#compatibility-rules)).
+The same job compares the `vonkctl --json` schemas with the tested commit's
+first parent (checkout `fetch-depth: 2`): it generates the parent's schema set
+with the parent's own tool and fails on a kind that changed incompatibly without
+a version bump ([`--json` client contract](vonkctl-json-contract.md#compatibility-rules)).
 
 A member PR is done when its review has passed.
 Adding the `release-acceptance` label re-runs `ci.yml` in full at once.

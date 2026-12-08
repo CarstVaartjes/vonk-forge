@@ -20,7 +20,7 @@ definitions are generated, never committed, and ship in the vonkctl wheel
 (``cluster_profiles/schemas/vonkctl``). Write the full set with
 ``uv run --project control --frozen python tools/vonkctl_json_contract.py DIR``;
 ``--previous OLD`` first refuses a kind that changed incompatibly since the set
-in ``OLD`` (CI passes the previous stable tag's own export).
+in ``OLD`` (CI passes the tested commit's first parent's own export).
 """
 
 from __future__ import annotations

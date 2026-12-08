@@ -1288,7 +1288,8 @@ jobs:
     # stable channel supports the previous stable vonkctl for one minor. Dev and
     # a 0.x stable are only reported; an unpublished or unreachable channel
     # does not fail it. The `vonkctl --json` schemas are generated, not
-    # committed: they are compared with the previous stable tag's own export.
+    # committed: each tested commit is compared with its first parent's own
+    # export, so release-to-release compatibility holds by induction.
     name: Response shapes the published vonkctl would refuse
     needs: changes
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.control == 'true'
@@ -1298,6 +1299,8 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The first parent is the vonkctl --json schema baseline.
+          fetch-depth: 2
           persist-credentials: false
       - name: Prepare this Controller's bundled CLI contract
         uses: ./.github/actions/python-env
@@ -1312,33 +1315,19 @@ jobs:
             --candidate src/cluster_profiles/schemas/control-openapi.json \
             --channel dev --channel stable --gate-channel stable \
             | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Resolve the previous stable release tag
-        id: prior-stable
+      - name: vonkctl --json schemas stay compatible with the first parent
         shell: bash
         run: |
           set -euo pipefail
-          tag=$(git ls-remote --tags --refs origin 'refs/tags/v*' \
-            | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
-            | sort -V | tail -n 1)
-          test -n "$tag"
-          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
-      - name: Check out the previous stable release
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ steps.prior-stable.outputs.tag }}
-          path: .prior-stable
-          persist-credentials: false
-      - name: vonkctl --json schemas stay compatible with the previous stable release
-        shell: bash
-        run: |
-          set -euo pipefail
-          prior="$RUNNER_TEMP/prior-stable-vonkctl"
+          parent="$RUNNER_TEMP/parent-tree"
+          baseline="$RUNNER_TEMP/parent-vonkctl"
+          git worktree add --detach "$parent" HEAD^1
           (
-            cd .prior-stable
+            cd "$parent"
             scripts/dev/generate-control-clients --python-only
-            uv run --project control --frozen python tools/vonkctl_json_contract.py "$prior"
+            uv run --project control --frozen python tools/vonkctl_json_contract.py "$baseline"
           )
-          scripts/dev/export-vonkctl-schemas "$RUNNER_TEMP/vonkctl" --previous "$prior"
+          scripts/dev/export-vonkctl-schemas "$RUNNER_TEMP/vonkctl" --previous "$baseline"
 
   installed-cli-proof:
     name: Actual signed wheel update and old CLI to NDJSON Controller bootstrap

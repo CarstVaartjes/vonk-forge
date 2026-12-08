@@ -87,9 +87,10 @@ every download verified. It then writes exactly:
 the same reviewed bytes), `control/Dockerfile` and
 `scripts/ci/resolve-publication-producer`; the workspace `uv.lock` (`uv lock`);
 and the regenerated contract consumers (`scripts/dev/prepare-generated-contracts`,
-`schemas/vonkctl` and `scripts/dev/generate-python-vocabulary`). When the
-vonkctl schema regeneration refuses an incompatible change, raise that kind's
-version in `DOCUMENT_VERSIONS` and run the tool again.
+`schemas/vonkctl` and `scripts/dev/generate-python-vocabulary`). Regeneration
+does not judge compatibility; the `client-compatibility-report` CI job does,
+against the first parent. When it refuses an incompatible change, raise that
+kind's version in `DOCUMENT_VERSIONS` and regenerate.
 The wheels directory is git-ignored: stage the new wheel with `git add -f`.
 The acceptance pin, `tests/acceptance/recipe-library-revision.txt` (the library
 the suites and the profile-effect proof check out), is its own input and need
