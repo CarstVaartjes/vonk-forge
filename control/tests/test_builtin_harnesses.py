@@ -193,8 +193,8 @@ def test_every_registered_harness_produces_launch_authority() -> None:
 
 def test_every_distributed_harness_places_its_ranks() -> None:
     # Break caught: an engine declared distributed in its metadata (which the
-    # recipe library validates against, through the shared vector) that the
-    # compiler then refuses.
+    # shared vector publishes for the recipe library) that the compiler then
+    # refuses.
     for metadata in CANONICAL_HARNESSES:
         if "distributed" not in metadata.topology_modes:
             continue
@@ -209,8 +209,8 @@ def test_every_distributed_harness_places_its_ranks() -> None:
         _distributed_args(cast(Any, recipe), [], role="worker", rank=1)
 
 
-# The shared vector the recipe library vendors (by source commit and digest) and
-# checks every recipe's runtime engine and topology mode against.
+# The shared vector published for the recipe library to vendor (by source commit
+# and digest) and check every recipe's runtime engine and topology mode against.
 HARNESS_VECTOR = (
     Path(__file__).resolve().parents[2] / "schemas/recipes/execution-harnesses-v1.json"
 )

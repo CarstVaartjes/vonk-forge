@@ -478,8 +478,10 @@ def validate_runtime_policy(recipe: RecipeDefinition) -> None:
     This is the check ``compile_canonical_harness`` makes on the arguments and
     environment, followed by the agent launch plan's own argv and environment
     rules on the compiled result (platform entries included). The recipe
-    library does not run it: it checks each recipe's engine and topology mode
-    against the shared vector ``schemas/recipes/execution-harnesses-v1.json``.
+    library does not run it; the platform publishes each harness's slug and
+    topology modes as the shared vector
+    ``schemas/recipes/execution-harnesses-v1.json`` for the library to vendor
+    and check its recipes against.
     """
 
     environment, _paths = _environment(recipe)
