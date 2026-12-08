@@ -10,8 +10,10 @@ from __future__ import annotations
 import io
 import json
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
 from email.message import Message
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +22,7 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 from vonk_forge_contracts import ModelDisplay, published_json
 from vonk_forge_contracts.unrecognised import read_context
@@ -40,10 +42,12 @@ from vonk_control.fleet_projection.service import FleetProjection
 from vonk_control.jobs.queue import JobService
 from vonk_control.library.api import install_library_routes
 from vonk_control.model_primitives import Base
+from vonk_control.models.execution import RunNode
 from vonk_control.operation_api.durable import durable_operation_services
 
 from .conftest import load_tools_module
 from .display_fixtures import display_of_model
+from .host_memory_guard_support import guard_diagnostics
 from .test_catalog_entities import _model, _recipe
 from .test_catalog_head_reads import _library, _publish, catalog  # noqa: F401
 from .test_fleet_profile_api import _client as _profile_api
@@ -152,7 +156,9 @@ def _kind_of(argv: tuple[str, ...], document: dict[str, Any]) -> DocumentKind:
     return kind
 
 
-def _world(tmp_path: Path) -> tuple[ControlClient, TestClient, dict[str, Any]]:
+def _world(
+    tmp_path: Path, *, seed: Callable[[sessionmaker[Session]], None] | None = None
+) -> tuple[ControlClient, TestClient, dict[str, Any]]:
     """A real Controller API with one saved empty profile, and a CLI client for it."""
 
     engine = create_engine(
@@ -164,6 +170,8 @@ def _world(tmp_path: Path) -> tuple[ControlClient, TestClient, dict[str, Any]]:
     sessions = sessionmaker(engine, expire_on_commit=False)
     # Seeds one idle Spark into the sessions; the app it returns is not used.
     _profile_api(sessions, with_idle_spark=True)
+    if seed is not None:
+        seed(sessions)
 
     def clock():
         return datetime(2026, 9, 10, tzinfo=UTC)
@@ -235,6 +243,79 @@ def test_every_fleet_and_profile_document_matches_its_published_schema(
         DocumentKind.PROFILE_APPLICATION,
         DocumentKind.PROFILE_ENDPOINTS,
     }
+
+
+RUN_EXITS_VECTOR = SCHEMAS / "vectors/fleet-run-exits-v1.json"
+
+
+def _with_facts(diagnostics: dict[str, Any], **facts: str) -> dict[str, Any]:
+    kept = [p for p in diagnostics["preflight"] if p["name"] not in facts]
+    return {
+        **diagnostics,
+        "preflight": [*kept, *({"name": k, "value": v} for k, v in facts.items())],
+    }
+
+
+def test_the_fleet_document_carries_each_ranks_exit_as_the_shared_vector_says(
+    tmp_path, capsys
+) -> None:
+    """``nodes[].run_exits`` as a client reads it, through the API and ``vonkctl --json``.
+
+    The producer of ``schemas/vonkctl/vectors/fleet-run-exits-v1.json``, which the recipe
+    sweep vendors. The exit accounts are the producers' own (the agent's exit vector, the
+    host memory guard's diagnostics), so the chain from agent report to client reading is one
+    set of bytes: a cause the Controller knows on a rank whose observation recovery cleared, the
+    memory guard's kill, and a cause it does not know (absent).
+    """
+
+    collected = datetime(2026, 9, 9, 23, 59, tzinfo=UTC)
+    crashed = {
+        **json.loads(
+            files("vonk_agent_protocol")
+            .joinpath("vectors/recipe-run-observation-exited-v1.json")
+            .read_text("utf-8")
+        )["runs"][0]["failure_diagnostics"],
+        "collected_at": collected.isoformat(),
+    }
+    guarded = guard_diagnostics(collected.isoformat()).model_dump(mode="json")
+    unknown = _with_facts(crashed, exit_cause="a_cause_nobody_named")
+    # (exit account, rank, observation stamp): recovery cleared the crashed rank's
+    # observation while it restarts; its exit stays listed.
+    rows = [(crashed, 0, None), (guarded, 1, collected), (unknown, 0, collected)]
+
+    def seed(sessions: sessionmaker[Session]) -> None:
+        with sessions.begin() as session:
+            for number, (diagnostics, rank, observed) in enumerate(rows, 1):
+                session.add(
+                    RunNode(
+                        run_id=f"00000000-0000-4000-8000-{number:012d}",
+                        node_id="spk_" + "1" * 32,
+                        rank=rank,
+                        role="worker",
+                        state="failed",
+                        port=8000 + number,
+                        reserved_memory_bytes=1,
+                        last_exit_diagnostics=diagnostics,
+                        observation_observed_at=observed,
+                        updated_at=collected,
+                    )
+                )
+
+    client, _, _ = _world(tmp_path, seed=seed)
+    fleet = _published(client, capsys, set(), "fleet")
+    printed = {
+        "nodes": [
+            {
+                "id": node["id"],
+                "run_exits": sorted(node["run_exits"], key=lambda item: item["run_id"]),
+            }
+            for node in fleet["nodes"]
+        ]
+    }
+    recovering = "00000000-0000-4000-8000-000000000001"
+    assert recovering in {item["run_id"] for item in fleet["nodes"][0]["run_exits"]}
+    vector = json.loads(RUN_EXITS_VECTOR.read_text(encoding="utf-8"))
+    assert printed == {"nodes": vector["nodes"]}
 
 
 def test_library_documents_match_their_published_schemas(

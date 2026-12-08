@@ -345,6 +345,10 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
   `DECIDED_BY` in `control_client/shown_words.py` (the guard in
   `tests/test_generated_contracts.py` says so). This is forward tolerance, not
   a legacy shim; see [error reporting](docs/error-reporting.md).
+- A fact another repository decides by (the recipe sweep reads `vonkctl --json`) is a
+  typed field with a producer-run vector in `schemas/vonkctl/vectors/`, never
+  narrated log text: for example each Spark's rank exits, `fleet` `nodes[].run_exits`
+  ([shared vectors](docs/vonkctl-json-contract.md#shared-vectors)).
 - The Rust toolchain version lives only in `rust-toolchain.toml` (plus `rust-version` in the
   root `Cargo.toml`). Workflows run bare `rustup toolchain install`; scripts read the file.
   Agent builds stay on `ubuntu-24.04` (Spark glibc baseline).

@@ -1,0 +1,31 @@
+{
+  "_comment": "Producer: control/tests/test_vonkctl_json_contract.py::test_the_fleet_document_carries_each_ranks_exit_as_the_shared_vector_says prints `vonkctl --json fleet` (fleet-v1) over the producers' own exit accounts (agent_protocol vectors/recipe-run-observation-exited-v1.json, control/tests/host_memory_guard_support.guard_diagnostics); nodes[].run_exits sorted by run_id. Consumers vendor these bytes.",
+  "nodes": [
+    {
+      "id": "spk_11111111111111111111111111111111",
+      "run_exits": [
+        {
+          "cause": "python_exception",
+          "killed_from_outside": false,
+          "observed_at": "2026-09-09T23:59:00Z",
+          "rank": 0,
+          "run_id": "00000000-0000-4000-8000-000000000001"
+        },
+        {
+          "cause": "host_memory_exhausted",
+          "killed_from_outside": true,
+          "observed_at": "2026-09-09T23:59:00Z",
+          "rank": 1,
+          "run_id": "00000000-0000-4000-8000-000000000002",
+          "trigger": "swap_nearly_full_and_filling"
+        },
+        {
+          "killed_from_outside": false,
+          "observed_at": "2026-09-09T23:59:00Z",
+          "rank": 0,
+          "run_id": "00000000-0000-4000-8000-000000000003"
+        }
+      ]
+    }
+  ]
+}

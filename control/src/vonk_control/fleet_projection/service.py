@@ -39,6 +39,7 @@ from vonk_control.fleet_projection.nodes import (
     _telemetry_state,
 )
 from vonk_control.fleet_projection.presence import _installed_presence, _loaded_presence
+from vonk_control.fleet_projection.run_exits import recent_run_exits
 from vonk_control.gpu.clock import selected_gpu_clocks
 from vonk_control.inventory.items import inventory_items
 from vonk_control.inventory.repository import (
@@ -210,6 +211,7 @@ class FleetProjection:
                 session, run_rows, mapping_nodes, frozenset(node_ids), current, newest
             )
             reservations = self._reservations(session, node_ids)
+            run_exits = recent_run_exits(session, node_ids)
             stalls = self._stalled_loads(session, node_ids)
             repeating = repeating_evidence(session, node_ids, current)
             layout_notices = model_layout_notices(session, node_ids)
@@ -260,6 +262,7 @@ class FleetProjection:
                     engine_windows=windows_by_node.get(node_id, {}),
                     installed=installed.get(node_id, ()),
                     loaded=loaded.get(node_id, ()),
+                    run_exits=run_exits.get(node_id, ()),
                     reservations=reservations.get(node_id, {}),
                     stalls=stalls.get(node_id, ()),
                     repeating=repeating.get(node_id, ()),

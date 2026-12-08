@@ -30,6 +30,7 @@ from vonk_control.fleet_projection.common import (
     LoadedPresence,
     NodeConnection,
     ProjectionReason,
+    RunExit,
     TelemetryState,
     Text64,
     Text256,
@@ -88,6 +89,7 @@ def _node(
     installed: Sequence[InstallationPresence],
     loaded: Sequence[LoadedPresence],
     reservations: Mapping[str, tuple[int, int]],
+    run_exits: Sequence[RunExit] = (),
     stalls: Sequence[str] = (),
     repeating: Sequence[str] = (),
     slow_nas: NasTransferNotice | None = None,
@@ -410,6 +412,7 @@ def _node(
         warnings=warnings,
         host_checks=advice,
         host_checks_note=host_checks_note(display_name) if advice else None,
+        run_exits=list(run_exits),
     )
 
 
