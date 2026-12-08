@@ -6,7 +6,6 @@ import json
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from importlib.resources import files
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -30,7 +29,7 @@ from vonk_control.recipe_operations.runtime_specs import (
 )
 from vonk_control.runtime.spec_contract import RuntimeSpec
 
-from .recipe_library_source import recipe_library_root
+from .recipe_library_source import published_recipe_documents, recipe_library_root
 
 _BUILT_IMAGE: dict[str, object] = {
     "image_reference": "localhost/vonk/build@sha256:" + "d" * 64,
@@ -105,19 +104,6 @@ def _runtime(spec: dict[str, object]) -> Mapping[str, object]:
     """Return the compiled ``runtime`` object of a runtime spec."""
 
     return require_mapping(spec["runtime"], "runtime projection is not an object")
-
-
-def _raw_engine(path: Path) -> str:
-    """Return the engine of an unvalidated recipe document on disk."""
-
-    document = require_mapping(
-        json.loads(path.read_text(encoding="utf-8")), "recipe document is not an object"
-    )
-    runtime = require_mapping(document["runtime"], "recipe runtime is not an object")
-    engine = text(runtime["engine"])
-    if engine is None:
-        raise BoundedJSONError("recipe engine is not a string")
-    return engine
 
 
 def _security(spec: dict[str, object]) -> Mapping[str, object]:
@@ -484,13 +470,12 @@ def test_canonical_argv_json_and_utf8_bounds() -> None:
 @pytest.mark.slow(60)
 def test_current_recipe_corpus_compiles_every_role() -> None:
     """Compile every role from the current canonical recipe checkout."""
-    root = recipe_library_root()
-    recipe_files = sorted((root / "recipes").glob("*.json"))
-    assert recipe_files
+    names = list(published_recipe_documents(recipe_library_root()))
+    assert names
     engines: set[str] = set()
     exercised_options: set[str] = set()
-    for path in recipe_files:
-        recipe_document, models, package = _published_recipe_context(path.stem)
+    for name in names:
+        recipe_document, models, package = _published_recipe_context(name)
         recipe = contracts.read_recipe(recipe_document)
         engines.add(recipe.runtime.engine)
         for index, role in enumerate(recipe.topology.roles):
@@ -642,9 +627,7 @@ def _published_recipe_context(
     name: str,
 ) -> tuple[dict[str, object], list[dict[str, object]], dict[str, object]]:
     root = recipe_library_root()
-    recipe_document = json.loads(
-        (root / "recipes" / f"{name}.json").read_text(encoding="utf-8")
-    )
+    recipe_document = published_recipe_documents(root)[name]
     recipe = contracts.read_recipe(recipe_document)
     models_by_digest: dict[str, dict[str, object]] = {}
     for path in (root / "models").glob("*.json"):
@@ -756,13 +739,11 @@ def test_published_ds4_keeps_target_and_drafter_mount_roles() -> None:
 
 
 def test_published_pipeline_has_output_contract() -> None:
-    root = recipe_library_root()
-    path = next(
-        path
-        for path in sorted((root / "recipes").glob("*.json"))
-        if _raw_engine(path) == "pytorch-pipeline"
+    recipe_name = next(
+        name
+        for name, document in published_recipe_documents(recipe_library_root()).items()
+        if document["runtime"]["engine"] == "pytorch-pipeline"
     )
-    recipe_name = path.stem
     recipe, models, package = _published_recipe_context(recipe_name)
     spec = _compile(recipe, models, package_handle=package, role="entrypoint", rank=0)
     argv = _argv(spec)

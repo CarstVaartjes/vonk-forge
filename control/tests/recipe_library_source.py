@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
 import os
+from functools import cache
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -27,3 +30,20 @@ def recipe_library_root() -> Path:
             raise FileNotFoundError(message)
         pytest.skip(message, allow_module_level=True)
     return root
+
+
+@cache
+def published_recipe_documents(root: Path) -> dict[str, dict[str, Any]]:
+    """Each published Recipe document by slug, from the built catalog index rows.
+
+    The authored ``recipes/*.json`` files are the recipe build's input, in
+    whatever authoring form; the index row is the published Recipe. Cached per
+    root, so callers must not mutate the documents.
+    """
+
+    index = json.loads((root / "catalog-index.json").read_text(encoding="utf-8"))
+    documents = (row["document"] for row in index["recipes"])
+    return {
+        document["identity"]["slug"]: document
+        for document in sorted(documents, key=lambda item: item["identity"]["slug"])
+    }

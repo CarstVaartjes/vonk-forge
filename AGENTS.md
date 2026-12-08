@@ -154,7 +154,9 @@ structural mirror). `scripts/recipes/validate-recipe-library` reads each
 Recipe from the built catalog index row, never the authored `recipes/*.json`
 file, and compiles every recipe at each option choice and at its worst combination against the plan's
 own argv and environment rules, so a plan the Controller would refuse fails
-recipes CI.
+recipes CI. Every forge reader of a real recipe checkout (scripts and tests,
+via `published_recipe_documents`) takes Recipes from those index rows: authored
+files may use authoring-only forms the recipes build expands.
 
 ## State ownership and resilient recovery
 

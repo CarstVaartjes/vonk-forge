@@ -103,8 +103,10 @@ def test_structural_qualification_uses_dynamic_published_catalog() -> None:
 def test_structural_examples_cover_service_job_and_dual_contracts() -> None:
     root = _library_root()
     selected: dict[str, Path] = {}
-    for path in _recipes(root):
-        document = json.loads(path.read_text(encoding="utf-8"))
+    index = json.loads((root / "catalog-index.json").read_text(encoding="utf-8"))
+    for row in index["recipes"]:
+        # The built row is the published Recipe; the authored file only names it.
+        path, document = root / row["source_path"], row["document"]
         adapter = document["interfaces"][0]["adapter"]
         topology = document["topology"]["node_count"] > 1
         selected.setdefault("service", path) if adapter == "openai" else None
