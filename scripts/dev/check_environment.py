@@ -121,6 +121,7 @@ def ensure_control(root: Path, environment: Path) -> None:
             "nas_setup/pyproject.toml",
             "nas_setup/hatch_build.py",
             "agent_protocol/pyproject.toml",
+            "qualification/pyproject.toml",
         ),
     )
     stamp = environment / ".commit-check-inputs"

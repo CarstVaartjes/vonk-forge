@@ -12,13 +12,13 @@ from cluster_profiles.control_client.errors import (
     ControlConflict,
     ControlTransportError,
 )
-from cluster_profiles.fleet_qualification_campaign_cli import (
+from control.tests.consumer_outcomes import not_adopted
+from vonk_qualification.fleet_qualification_campaign_cli import (
     application as load_campaign_batch,
 )
-from cluster_profiles.fleet_qualification_campaign_cli import cli
-from cluster_profiles.fleet_qualification_campaign_cli import smoke as campaign_smoke
-from cluster_profiles.fleet_qualification_observation import QualificationError
-from control.tests.consumer_outcomes import not_adopted
+from vonk_qualification.fleet_qualification_campaign_cli import cli
+from vonk_qualification.fleet_qualification_campaign_cli import smoke as campaign_smoke
+from vonk_qualification.fleet_qualification_observation import QualificationError
 
 ALPHA = "vonk-forge/alpha"
 BETA = "vonk-forge/beta"

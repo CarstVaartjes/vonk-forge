@@ -38,6 +38,7 @@ PATHS = (
     "agent_protocol/pyproject.toml",
     "agent_protocol/src",
     "nas_setup/pyproject.toml",
+    "qualification/pyproject.toml",
     "control/pyproject.toml",
     # control/pyproject.toml resolves the locked contracts wheel as a path source.
     "inventory/wheels",

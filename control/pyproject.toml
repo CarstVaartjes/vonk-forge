@@ -25,6 +25,7 @@ dependencies = [
 vonk-agent-protocol = { workspace = true }
 vonk-cluster-profiles = { workspace = true }
 vonk-nas-setup = { workspace = true }
+vonk-qualification = { workspace = true }
 # The public contract is the attested wheel of one recipes release, committed
 # under inventory/wheels and recorded in control/packaging/public-contracts.lock;
 # uv, the image build and CI install those same bytes
@@ -43,6 +44,8 @@ dev = [
     # suites), never a runtime dependency; tests/guards/test_package_import_direction.py.
     "vonk-cluster-profiles",
     "vonk-nas-setup",
+    # Internal qualification tooling and its tests (Pillow for GLB textures).
+    "vonk-qualification",
     "hatchling>=1.32.4",
     "hypothesis>=6.170.17",
     # The official OpenAI SDK is the client the gateway audio proof speaks with.

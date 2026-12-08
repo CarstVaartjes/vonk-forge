@@ -48,7 +48,6 @@ def test_built_wheel_contains_every_canonical_schema(tmp_path: Path) -> None:
             "cluster_profiles/schemas/control-openapi.json",
             "cluster_profiles/schemas/cli-update-contract.schema.json",
             "cluster_profiles/schemas/install-release-manifest.schema.json",
-            "cluster_profiles/schemas/qualification-manifest-v2.schema.json",
             "cluster_profiles/schemas/vonkctl/definitions.schema.json",
         } <= packaged_names
         for schema in sorted((MIRROR / "vonkctl").glob("*-v*.schema.json")):

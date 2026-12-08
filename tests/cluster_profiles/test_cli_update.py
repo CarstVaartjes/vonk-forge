@@ -795,6 +795,7 @@ def _prepare_signed_update_tool(
             "control",
             "agent_protocol",
             "nas_setup",
+            "qualification",
             "inventory",
         ):
             shutil.copytree(

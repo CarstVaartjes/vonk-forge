@@ -1,11 +1,14 @@
-"""The four first-party packages import each other in one direction only.
+"""The first-party packages import each other in one direction only.
 
 The Controller (``vonk_control``) and the NAS helper (``vonk_nas_setup``) may
-import the agent protocol; nothing else imports a sibling package. In
-particular the server never imports vonkctl (``cluster_profiles``): facts flow
-to the CLI through the generated client. Function-level imports count.
+import the agent protocol, and the internal qualification tooling
+(``vonk_qualification``) may import vonkctl; nothing else imports a sibling
+package. In particular the server never imports vonkctl (``cluster_profiles``):
+facts flow to the CLI through the generated client. vonkctl never imports the
+qualification tooling, which stays out of the end-user wheel. Function-level
+imports count.
 
-Within and across the four packages the runtime import graph has no cycle:
+Within and across the packages the runtime import graph has no cycle:
 every import outside ``if TYPE_CHECKING:`` is an edge, and so is each ancestor
 package ``__init__`` of an imported module that the importer is not inside.
 
@@ -25,11 +28,14 @@ PACKAGES = {
     "vonk_control": "control/src/vonk_control",
     "vonk_agent_protocol": "agent_protocol/src/vonk_agent_protocol",
     "vonk_nas_setup": "nas_setup/src/vonk_nas_setup",
+    "vonk_qualification": "qualification/src/vonk_qualification",
 }
 ALLOWED = {
     ("vonk_control", "vonk_agent_protocol"),
     # Vendored into the portable wheel by its build hook.
     ("vonk_nas_setup", "vonk_agent_protocol"),
+    # Internal qualification tooling drives the fleet through the vonkctl client.
+    ("vonk_qualification", "cluster_profiles"),
 }
 
 
