@@ -210,11 +210,6 @@ def test_candidate_package_is_exact_self_contained_and_producer_bound() -> None:
         pytest.fail("published fixture has no canonical Model documents")
     for row in model_rows:
         ModelDefinition.from_dict(row["document"])
-    library_root = _path("VONK_ACCEPTANCE_LIBRARY_ROOT", "/opt/vonk-forge-recipes")
-    if library_root is not None:
-        source = library_root / str(entry["source_path"])
-        if source.is_file():
-            assert json.loads(source.read_text(encoding="utf-8")) == recipe
 
 
 def test_publication_fetch_does_not_forward_controller_authorization() -> None:

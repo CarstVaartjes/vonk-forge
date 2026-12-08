@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -199,6 +200,27 @@ def test_other_checks_prepare_missing_inputs(tmp_path, monkeypatch, kind):
         assert calls == [
             [str(tmp_path / "scripts/build-recipe-library"), str(tmp_path)]
         ]
+
+
+def test_a_catalog_older_than_an_authored_recipe_is_rebuilt(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        environment,
+        "run_preparation",
+        lambda command, root, deadline: calls.append(command),
+    )
+    recipe = tmp_path / "recipes/example.json"
+    recipe.parent.mkdir()
+    recipe.write_text("{}")
+    index = tmp_path / "catalog-index.json"
+    index.write_text("{}")
+    environment.ensure_catalog(tmp_path, tmp_path)
+    assert calls == []
+
+    later = index.stat().st_mtime_ns + 1_000_000_000
+    os.utime(recipe, ns=(later, later))
+    environment.ensure_catalog(tmp_path, tmp_path)
+    assert calls == [[str(tmp_path / "scripts/build-recipe-library"), str(tmp_path)]]
 
 
 def test_wire_lane_builds_catalog_before_checking_revision(tmp_path, monkeypatch):

@@ -35,7 +35,10 @@ def run_preparation(command: list[str], root: Path, deadline: float) -> None:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise TimeoutError("Check environment preparation timed out")
-    with subprocess.Popen(command, cwd=root, start_new_session=True) as process:
+    # Progress goes to stderr: a tool's stdout (qualify-recipe's JSON) stays clean.
+    with subprocess.Popen(
+        command, cwd=root, start_new_session=True, stdout=sys.stderr
+    ) as process:
         try:
             status = process.wait(timeout=remaining)
         except BaseException:
@@ -173,12 +176,32 @@ def ensure_web(root: Path) -> None:
     )
 
 
+def catalog_is_current(library: Path) -> bool:
+    """A built index no older than any authored Recipe or Model file.
+
+    Make-style: an index older than its sources is a miss and is rebuilt, so
+    readers never take a stale published Recipe for the authored one.
+    Build-context (adapter) edits are not covered.
+    """
+
+    try:
+        built = (library / "catalog-index.json").stat().st_mtime_ns
+    except FileNotFoundError:
+        return False
+    return all(
+        path.stat().st_mtime_ns <= built
+        for directory in ("recipes", "models")
+        for path in (library / directory).rglob("*")
+        if path.is_file()
+    )
+
+
 def ensure_catalog(root: Path, library: Path) -> None:
     prepare(
         root,
         library / ".state/check-catalog.lock",
         "recipe catalog",
-        (library / "catalog-index.json").is_file,
+        lambda: catalog_is_current(library),
         [[str(root / "scripts/build-recipe-library"), str(library)]],
     )
 

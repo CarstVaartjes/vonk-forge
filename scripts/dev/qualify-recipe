@@ -177,7 +177,8 @@ class QualificationInputs:
 
 def _arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--recipe", required=True, type=Path)
+    parser.add_argument("--recipe", required=True, type=Path,
+                        help="the recipe's file under the library's recipes/; its built catalog row is qualified")
     parser.add_argument("--library-root", type=Path, required=True,
                         help="canonical checkout containing contracts/, models/, recipes/, and packages/")
     parser.add_argument("--platform-root", type=Path, default=ROOT,
@@ -278,22 +279,28 @@ def _read_package(path: Path, document: object, contracts: ModuleType) -> Packag
     return PackageSnapshot(path, dict(manifest), files)
 
 
-def _catalog_package(library_root: Path, recipe: _Recipe, document: object, contracts: ModuleType) -> Path:
+def _catalog_recipe(library_root: Path, source: Path) -> tuple[object, Path]:
+    """The published Recipe document and package path of the catalog row built from ``source``.
+
+    The authored file is only the build's input; its library-relative path
+    names the row, and the row's document is the Recipe qualified here. The
+    independent library validator checks every row's digest against its
+    document.
+    """
     ensure_catalog(ROOT, library_root)
+    try:
+        source_path = source.relative_to(library_root).as_posix()
+    except ValueError as error:
+        raise QualificationError(f"recipe is outside the library: {source}") from error
     index = _load_json(library_root / "catalog-index.json")
     rows = index.get("recipes") if isinstance(index, Mapping) else None
     if not isinstance(rows, list):
         raise QualificationError("canonical catalog recipe rows are invalid")
-    identity = recipe.identity
-    expected_digest = contracts.document_sha256(document)
     for row in rows:
         if not isinstance(row, Mapping) or not isinstance(row.get("document"), Mapping):
             raise QualificationError("canonical catalog recipe row is invalid")
-        row_identity = row["document"].get("identity")
-        if not isinstance(row_identity, Mapping) or (row_identity.get("publisher"), row_identity.get("slug")) != (identity.publisher, identity.slug):
+        if row.get("source_path") != source_path:
             continue
-        if row.get("content_sha256") != expected_digest:
-            raise QualificationError("catalog recipe digest does not match the recipe document")
         package = row.get("package")
         package_path = package.get("path") if isinstance(package, Mapping) else None
         if not isinstance(package_path, str) or not package_path.startswith("packages/"):
@@ -309,7 +316,7 @@ def _catalog_package(library_root: Path, recipe: _Recipe, document: object, cont
         if (not isinstance(package, Mapping) or package.get("expected_bytes") != len(payload)
                 or package.get("sha256") != hashlib.sha256(payload).hexdigest()):
             raise QualificationError("catalog recipe package identity is stale")
-        return path
+        return row["document"], path
     raise QualificationError("recipe is not present in the canonical catalog index")
 
 
@@ -506,12 +513,11 @@ def _independent_validator(library_root: Path, platform_root: Path) -> dict[str,
 
 def _structural(path: Path, *, library_root: Path, platform_root: Path) -> QualificationInputs:
     contracts = _contracts(library_root)
-    document = _load_json(path)
+    document, package_path = _catalog_recipe(library_root, path)
     try:
         recipe = contracts.read_recipe(document)
     except (TypeError, ValueError) as error:
         raise QualificationError(f"recipe does not satisfy contract {contracts.CONTRACT_VERSION}") from error
-    package_path = _catalog_package(library_root, recipe, document, contracts)
     package = _read_package(package_path, document, contracts)
     models = _resolve_models(library_root, recipe, package, contracts)
     source_digest = _source_digest(recipe, package)
