@@ -128,8 +128,8 @@ their source commit and digest, never a hand-written copy.
 | --- | --- | --- |
 | `fleet-run-exits-v1.json` | `fleet` `nodes[].run_exits` | `control/tests/test_vonkctl_json_contract.py` |
 
-`run_exits` lists each Spark's 16 rank exits written most recently (Controller
-time, newest first) from the rank's kept exit account (`run_nodes.last_exit_diagnostics`):
+`run_exits` lists each Spark's 16 rank exits written most recently (ordered by the row's
+`updated_at`, which is agent observation time on observation writes; order only, never age; newest first) from the rank's kept exit account (`run_nodes.last_exit_diagnostics`):
 `run_id`, `rank`, `observed_at`, `cause` (the helper's `ExitCause` token; absent, null on the API,
 when the Controller knows none), the memory guard's `trigger` and `killed_from_outside`
 (that exit decided the run: order a run's ranks by it, as `decisive_first` does). It outlives the rank's

@@ -41,8 +41,8 @@ def recent_run_exits(
 
     Every row with an exit account counts, whatever its run's state: recovery
     clears a rank's observation but keeps its exit, and a settled run keeps it
-    until retention removes the row. ``updated_at`` is the Controller's own
-    time of the row's last write, the exit's among them.
+    until retention removes the row. Order is the row's ``updated_at``: agent
+    observation time on observation writes, used only to order, never to judge age.
     """
     newest = (
         select(

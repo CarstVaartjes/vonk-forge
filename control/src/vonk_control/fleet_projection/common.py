@@ -556,7 +556,7 @@ class FleetNode(StrictModel):
     host_checks: list[HostCheckAdvice] = Field(default=[], max_length=len(HostCheck))
     # Shown once above the checks; absent when there are none.
     host_checks_note: Text1024 | None = None
-    # The rank exits on this Spark written most recently (Controller time), newest first.
+    # The rank exits on this Spark written most recently (by row updated_at; order only), newest first.
     run_exits: list[RunExit] = Field(default=[], max_length=RUN_EXIT_LIMIT)
 
 
