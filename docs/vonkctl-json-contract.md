@@ -4,11 +4,12 @@
 extension, the recipe sweep and any third-party client. The documents listed
 below are a versioned contract. Each is defined by one Pydantic model, has a
 published JSON Schema in [`schemas/vonkctl/`](../schemas/vonkctl), and is proven
-against the real Controller in CI.
+against the real Controller in CI. Those committed kind files `$ref` the shared
+`definitions.schema.json`, which is generated and ships in the vonkctl wheel,
+not in git.
 
-Every definition lives once in
-[`definitions.schema.json`](../schemas/vonkctl/definitions.schema.json). A
-kind's file holds only its root and refers into it with
+Every definition lives once in `definitions.schema.json`. A kind's file holds
+only its root and refers into it with
 `"$ref": "definitions.schema.json#/$defs/X"`, so a client loads the kind file
 together with the shared file (a JSON Schema registry keyed by file name, for
 example `referencing.Registry` with `jsonschema`). The shared file is not
@@ -16,6 +17,12 @@ versioned on its own: it is the union of the definitions the kind files use, and
 a change to one is judged through the kinds that reference it. Moving the
 definitions out of the kind files changed no document, so the kind versions
 stayed (the rules below bump a version only for a changed document).
+
+The kind files and the shared vectors are committed. The shared file is
+generated from the models and is not committed: the complete set, shared file
+included, ships in every vonkctl wheel under `cluster_profiles/schemas/vonkctl/`
+(read it with `importlib.resources`), and
+`scripts/dev/export-vonkctl-schemas DIR` writes it from a checkout.
 
 ## Version field
 
@@ -87,12 +94,20 @@ the page is the last.
   ("unsupported vonkctl document version") and re-checks on its next refresh;
   it does not guess at the fields. `--check-connection --json` `.client.version`
   identifies the CLI build.
-- Regeneration refuses to rewrite a published file with an incompatible schema
-  (checked with the shared definitions the kind reaches inlined, so a change to a definition only another kind uses keeps this kind's version; a removed property, a `required` list that grew or shrank, a changed type). A test
-  fails when a committed file (shared definitions included) is not exactly the model's current export, so a
-  stale or hand-edited file is caught. Telling an incompatible change from a
-  compatible one needs the previously published file, which only that
-  regeneration step reads; the version bump is a review decision.
+- CI refuses a kind that changed incompatibly since the tested commit's first
+  parent (on a pull request, main): the `client-compatibility-report` job
+  generates the parent's schema set with the parent's own tool and runs
+  `scripts/dev/export-vonkctl-schemas DIR --previous PARENT`. Every commit is
+  compatible with the one before it, so every release is compatible with the
+  previous one; an addition in one batch and its removal in the next cannot
+  both pass. When CI refuses, raise that kind's version in `DOCUMENT_VERSIONS`
+  and regenerate. A kind is compared
+  while its file name (its version) is unchanged, with the shared definitions it
+  reaches inlined, so a change to a definition only another kind uses keeps this
+  kind's version (a removed property, a `required` list that grew or shrank, a
+  changed type). A test fails when a committed kind file is not exactly the
+  model's current export, so a stale or hand-edited file is caught. The version
+  bump is a review decision.
 
 ## Absent and `null`
 
@@ -109,10 +124,11 @@ values and are always preserved.
 Edit the model (or the table), then regenerate the schema files:
 
 ```sh
-uv run --project control --frozen python tools/vonkctl_json_contract.py schemas/vonkctl
+scripts/dev/export-vonkctl-schemas schemas/vonkctl
 ```
 
-`control/tests/test_vonkctl_json_contract.py` fails when a file drifts from its
+This also writes the shared `definitions.schema.json`, which git ignores.
+`control/tests/test_vonkctl_json_contract.py` fails when a kind file drifts from its
 model, and runs each command against the real Controller API, checking its
 output against both the published schema and the strict model.
 `tests/cluster_profiles/test_cli_json_client_contract.py` does the same for the

@@ -40,8 +40,21 @@ class CustomBuildHook(BuildHookInterface[BuilderConfig]):
             check=True,
             timeout=1200,
         )
+        # The published vonkctl --json schemas, shared definitions included.
+        subprocess.run(
+            [
+                str(root / "scripts/dev/export-vonkctl-schemas"),
+                "--generated-root",
+                str(directory),
+                str(directory / "vonkctl"),
+            ],
+            cwd=root,
+            check=True,
+            timeout=1200,
+        )
         include = build_data.setdefault("force_include", {})
         assert isinstance(include, dict)
+        include[str(directory / "vonkctl")] = "cluster_profiles/schemas/vonkctl"
         include[
             str(directory / "src/cluster_profiles/schemas/control-openapi.json")
         ] = "cluster_profiles/schemas/control-openapi.json"
