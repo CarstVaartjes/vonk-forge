@@ -1323,6 +1323,8 @@ jobs:
           baseline="$RUNNER_TEMP/parent-vonkctl"
           git worktree add --detach "$parent" HEAD^1
           (
+            # The parent uses its own .python-version, not head's setup-uv pin.
+            unset UV_PYTHON
             cd "$parent"
             scripts/dev/generate-control-clients --python-only
             uv run --project control --frozen python tools/vonkctl_json_contract.py "$baseline"
