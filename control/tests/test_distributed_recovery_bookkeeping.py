@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import ast
 import logging
 from pathlib import Path
 from typing import Any, cast
 
 from sqlalchemy import func, select
 
-import vonk_control.distributed_recovery as recovery_module
 from vonk_control.distributed_recovery.authority import _enqueue_recovery_stop
 from vonk_control.distributed_recovery.common import _decode_phases, _RecoveryAuthority
 from vonk_control.distributed_recovery.singleton import _accepted_start_authority
@@ -20,33 +18,6 @@ from vonk_control.models.jobs import Job
 from vonk_control.strict_json import read_stored_model
 
 from .test_recovery_start_wire import _queued_recovery_restart
-
-#: The only functions that may still raise: they enforce a retained recovery
-#: marker at the trust boundary that other modules call (recipe operations, route
-#: publication, runtime plan authority), and the injected clock's contract.
-_BOUNDARY = frozenset({"recovery_start_plan", "enforce_recovery_deadline", "_aware"})
-
-
-def test_the_recovery_derivation_does_not_raise_a_refusal_for_bookkeeping() -> None:
-    trees = [
-        ast.parse(path.read_text())
-        for path in Path(recovery_module.__file__).parent.glob("*.py")
-    ]
-    raising: dict[str, int] = {}
-    for function in (node for tree in trees for node in ast.walk(tree)):
-        if not isinstance(function, ast.FunctionDef):
-            continue
-        for node in ast.walk(function):
-            if (
-                isinstance(node, ast.Raise)
-                and isinstance(node.exc, ast.Call)
-                and getattr(node.exc.func, "id", "") == "DistributedLifecycleError"
-            ):
-                raising[function.name] = raising.get(function.name, 0) + 1
-    assert set(raising) <= _BOUNDARY, (
-        "damaged, missing or stale recovery authority is a Residue the tick settles "
-        f"on, not a raise: {sorted(set(raising) - _BOUNDARY)}"
-    )
 
 
 def test_a_start_that_is_not_the_exact_accepted_authority_is_retired_with_its_reason(

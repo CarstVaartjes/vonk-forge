@@ -157,7 +157,7 @@ def _fail(
             operation.created_at, payload.progress_advanced_at
         )
         if now >= deadline and operation.current_attempt > 0:
-            _expire_preparation(self, session, operation, payload, now)
+            _expire_preparation(self, session, operation, payload)
             return
         # A preparation that stopped progressing ends at its stall deadline
         # (``plan_failure``); restart preserves it, a fresh request starts its own.

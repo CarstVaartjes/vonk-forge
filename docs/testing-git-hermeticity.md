@@ -4,13 +4,12 @@ Scope: the owner's `git grep -lnE '"git"|origin/main|rev-parse|git show'`
 over `tests/*.py`, `tests/**/*.py` and `control/tests/*.py`, plus test helpers.
 | File | Initial classification and disposition |
 | --- | --- |
-| `control/tests/principle_guards.py` | real-repo-state: `show origin/main` and `rev-parse`; CI now supplies a patch through `scripts/dev/check-added-lines` against the explicit fetched PR base. Scanners inspect added lines and tests use text fixtures; no historical ledger comparison remains. |
 | `control/tests/test_fresh_launch_catalog_postgres_acceptance.py` | real-repo-state: recipe checkout `rev-parse`; removed the unused HEAD lookup. The canonical index supplies and validates its immutable `source_commit`. |
 | `control/tests/test_profile_effect_consumer_contract_postgres.py` | real-repo-state: platform and recipes `rev-parse`; platform build identity is an explicit workflow input, recipe checkout verification stays in the existing workflow step. |
 | `tests/acceptance/test_spark_lifecycle.py` | real-repo-state: `rev-parse` and two `diff` commands; removed checkout-state checks. The helper manifest already binds the requested source identity and hashes every relevant source input and the helper binary; candidate identity is checked separately. |
 | `tests/cluster_profiles/test_cli_update.py` | real-repo-state: `diff HEAD` and `rev-parse`; consume explicit prior/current source identities. The hosted transition workflow verifies both checkouts before running the proof. |
 | `tests/scripts/test_publication_dev_ancestry.py` | real-repo-state: `rev-list HEAD`, followed by publisher ancestry queries on the real checkout; create an owned temporary history and point the publisher's source location there. No history-dependent skip remains. |
-| `tests/test_shell_destructive_guard.py` | real-repo-state: `ls-files`; discover shell files on disk, including files absent from a Git index. A regression fixture exercises discovery without any Git repository. |
+| `tests/guards/test_shell_destructive_guard.py` | real-repo-state: `ls-files`; discover shell files on disk, including files absent from a Git index. |
 | `tests/scripts/test_check_python_types.py` | own-temp-repo: hook probe initializes and stages files in `tmp_path`. |
 | `tests/scripts/test_resolve_publication_producer.py` | own-temp-repo: all helper commands use a history initialized in `tmp_path`; additionally made every Git cwd explicit and bounded command duration. |
 | `tests/scripts/test_select_ci_areas.py` | own-temp-repo: initialization, staging, commit and deleted-file diff all target `tmp_path`. |
@@ -25,11 +24,5 @@ over `tests/*.py`, `tests/**/*.py` and `control/tests/*.py`, plus test helpers.
 | `tests/test_agent_release_workflow.py` | no Git call: workflow source assertions. |
 | `tests/test_recipe_library_ci_receipt.py` | no Git call: receipt source field data. |
 
-`tests/test_git_hermeticity.py` scans both suites recursively, including helper
-modules. Its regression cases reject root-derived paths, path/command aliases,
-`git -C`, inherited cwd and acceptance runner wrappers, and accept temporary
-histories and inert workflow text. This is a syntax guard, not a proof about
-arbitrary dynamically constructed subprocess commands. There are no Python
-suite exceptions. Its reasoned workflow-only inventory identifies the historical
-CI ratchet and the two native systemd shell harnesses, whose package provenance
-checks run only in workflow lanes.
+Tests never read the checkout's Git state; a test that needs history creates
+its own repository in `tmp_path`. This is a review rule; no guard scans for it.

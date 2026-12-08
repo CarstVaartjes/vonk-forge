@@ -193,7 +193,8 @@ def test_installed_retry_preserves_frozen_intent_after_catalog_change_and_lost_r
             assert retry is not None
             assert retry.authority_revision == parent.authority_revision == revision_id
             assert retry.targets == parent.targets == [revision_id]
-            assert parent.state == "failed" and parent.request_id == PARENT_KEY
+            assert parent.state == "failed"
+            assert parent.request_id == PARENT_KEY
         typed = service.get(response["id"])
         assert cast(RecipeRetryIntent, typed.request).operation_id == original.id
         # A narrower new credential must refuse even when this key already has

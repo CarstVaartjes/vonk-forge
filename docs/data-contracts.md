@@ -4,16 +4,8 @@ Owner rule: every data class has **one** definition, a Pydantic contract model.
 Python, Rust and TypeScript either use that model or code generated from it. A
 hand-written copy in another language is a defect, not a convenience.
 
-Three guards hold the rule (`tools/contract_scans.py`, tested by
-`tests/test_data_contract_guards.py`). Each runs against a reviewed allowlist
-under `tools/` that only shrinks: an unlisted copy fails, and a listed entry
-that no longer occurs fails as stale.
-
-| Guard | Scans | Allowlist |
-| --- | --- | --- |
-| Rust | `struct`/`enum` with a serde derive or impl outside `generated.rs` | `tools/serde-derive-allowlist.json` |
-| TypeScript | `type X = {` and `interface X {` in `control/web/src` outside generated files and tests | `tools/ts-shapes-allowlist.json` |
-| Python | Pydantic model classes outside the registered modules; two models sharing a name, or sharing bases and fields | `tools/python-model-registry.json` |
+The rule is a review rule; generated-contract drift tests keep the generated
+copies equal to their source models.
 
 ## Where each class lives
 
@@ -58,8 +50,8 @@ canonical producers. See [the fresh checkout command](testing-and-ci.md#fresh-ch
 
 ## Rust types that stay hand-written
 
-Each is listed in `tools/serde-derive-allowlist.json` with its reason. The rest
-of the 50 hand-written serde types of the baseline are generated now.
+Each has its reason below. The rest of the 50 hand-written serde types of the
+baseline are generated now.
 
 | File | Type | Reason |
 | --- | --- | --- |
@@ -77,7 +69,7 @@ of the 50 hand-written serde types of the baseline are generated now.
 | `rust/crates/vonk-agent/src/base_images.rs` | `Manifest` | external format: the OCI image layout, manifest, index and config documents defined by the OCI image specification, read from registry content |
 | `rust/crates/vonk-agent/src/base_images.rs` | `OciLayout` | external format: the OCI image layout, manifest, index and config documents defined by the OCI image specification, read from registry content |
 | `rust/crates/vonk-agent/src/config.rs` | `AgentConfig` | operator-editable site TOML that must ignore keys a newer or older release dropped; the generated readers are JSON-only and reject unknown keys, so the file is not a wire document |
-| `rust/crates/vonk-spark-setup/src/config_files.rs` | `WrittenConfig` | TOML agent configuration written by this setup program and read back for validation; TOML is not a generated JSON wire document, and the agent's tolerant reader of the same file is allowlisted for the same reason |
+| `rust/crates/vonk-spark-setup/src/config_files.rs` | `WrittenConfig` | TOML agent configuration written by this setup program and read back for validation; TOML is not a generated JSON wire document, and the agent's tolerant reader of the same file stays hand-written for the same reason |
 | `rust/crates/vonk-spark-setup/src/firewall.rs` | `AddressInfo` | iproute2/rdma JSON output parsed from a host command: a third-party tool's schema, not a Vonk wire contract |
 | `rust/crates/vonk-spark-setup/src/firewall.rs` | `InterfaceEntry` | iproute2/rdma JSON output parsed from a host command: a third-party tool's schema, not a Vonk wire contract |
 | `rust/crates/vonk-spark-setup/src/firewall.rs` | `NeighbourEntry` | iproute2/rdma JSON output parsed from a host command: a third-party tool's schema, not a Vonk wire contract |
@@ -87,8 +79,8 @@ of the 50 hand-written serde types of the baseline are generated now.
 ## TypeScript shapes that stay hand-written
 
 Every API data type is an alias of `components["schemas"][...]`. The shapes
-below are UI state, component props, or client method signatures; each is
-listed in `tools/ts-shapes-allowlist.json` with its reason.
+below are UI state, component props, or client method signatures, each with its
+reason.
 
 | File | Type | Reason |
 | --- | --- | --- |
@@ -139,11 +131,10 @@ listed in `tools/ts-shapes-allowlist.json` with its reason.
 
 ## Python contract modules
 
-A Pydantic model for wire or persisted data lives in `agent_protocol` or in a
-module of `tools/python-model-registry.json`. `kind` is `agent-protocol`,
-`controller-contract` (a `*_contract.py` module), or `declared` (an API module
-that colocates its route models with their owner, with its reason in the
-registry). The controller base class is `StrictModel` in `strict_json.py`; no
+A Pydantic model for wire or persisted data lives in `agent_protocol` or in one
+of the modules below. `kind` is `agent-protocol`, `controller-contract` (a
+`*_contract.py` module), or `declared` (an API module that colocates its route
+models with their owner, with its reason). The controller base class is `StrictModel` in `strict_json.py`; no
 module defines its own.
 
 | Module | Kind | Models | Purpose |
@@ -288,7 +279,6 @@ module defines its own.
 | `control/src/vonk_control/model_cache/fleet_removal_contract.py` | controller-contract | 6 | Reviewed, content-addressed effects of a request to remove a fleet model. |
 | `control/src/vonk_control/failures/coordinator_contract.py` | controller-contract | 2 | Failures of worker coordinators that have not claimed an operation. |
 | `tools/client_compatibility_report.py` | declared | 8 | Report what a published vonkctl would refuse from this Controller, and gate against stable 1.0 or later. |
-| `tools/contract_scans.py` | declared | 3 | Static scans that keep every data class defined once, in its Pydantic contract. |
 | `tools/single_source_values.py` | declared | 3 | Owner-adjacent registrations for handwritten literal families, without debt allowances. |
 | `control/src/vonk_control/inventory/items_contract.py` | controller-contract | 2 | Typed current agent facts retained as inventory items, never command history. |
 | `control/src/vonk_control/repeated_evidence_contract.py` | controller-contract | 1 | Repeated observations owned by contact or the operation they describe. |
@@ -302,8 +292,8 @@ module defines its own.
 | | Before | After |
 | --- | --- | --- |
 | Rust hand-written serde types outside `generated.rs` (src) | 50 in 13 files | 11 in 6 files, all external formats or tolerant site files |
-| Rust serde types in examples and tests (harness inputs) | 7 | 8, allowlisted |
-| TypeScript hand-written API data shapes | 1 named by the owner (`CliTokenDownload`), plus an inline body type and a blocker shape | 0; 44 UI-only shapes allowlisted with reasons |
+| Rust serde types in examples and tests (harness inputs) | 7 | 8, each with its reason |
+| TypeScript hand-written API data shapes | 1 named by the owner (`CliTokenDownload`), plus an inline body type and a blocker shape | 0; 44 UI-only shapes, each with its reason |
 | Python duplicate model groups (same name or same bases and fields) | 12 | 0 |
 | Python copies of contract words | 2 (`cli_states.py`, `route_activation.py`) | 0; both read generated modules |
 

@@ -230,7 +230,7 @@ class ControllerExecutionPlanService:
         if (
             revision.kind != "recipe"
             or revision.state != CatalogRevisionState.ACTIVE
-            or revision.content_digest is None  # pyright: ignore[reportUnnecessaryComparison]  # NOT NULL column; removing it would re-add a guarded line
+            or revision.content_digest is None  # pyright: ignore[reportUnnecessaryComparison]  # NOT NULL column; defensive
         ):
             raise ExecutionPlanCompilationError("recipe revision digest is unavailable")
         try:

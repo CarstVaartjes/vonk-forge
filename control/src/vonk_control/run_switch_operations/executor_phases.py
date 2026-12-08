@@ -90,7 +90,7 @@ def _replans_when_superseded() -> Generator[None]:
     Nothing was issued: the Run/Switch reads the intent again under a fresh
     child request (a newer intent ends the load ``superseded``) instead of
     ending the load on the refusal.  Every call that binds the load's workload
-    intent runs inside it (``test_run_switch_superseded_phases`` guards this).
+    intent runs inside it.
     """
 
     try:

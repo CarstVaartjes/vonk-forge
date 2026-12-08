@@ -3,8 +3,7 @@
 Every other test decides on data: the exit status, the requests sent, a typed
 result, or the ``--json`` document. The cases here check what the printed
 output decides (counts, folding, ordering, what only ``--wide`` shows), never
-the wording. The ``printed-output`` added-line guard keeps wording assertions
-on captured output out of every other test in ``tests/cluster_profiles``.
+the wording.
 """
 
 import json

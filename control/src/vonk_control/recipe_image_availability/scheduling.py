@@ -213,7 +213,7 @@ def claim_pending(
             ):
                 continue
             if preparation_progress is Verdict.STALLED:
-                _expire_preparation(self, session, operation, payload, now)
+                _expire_preparation(self, session, operation, payload)
                 continue
             if (
                 operation.state == LifecycleState.RUNNING.value
@@ -311,7 +311,6 @@ def _expire_preparation(
     session: Session,
     operation: Job,
     payload: AvailabilityJobPayload,
-    now: datetime,  # noqa: ARG001 -- its call line would re-add a standing-intent guard finding
 ) -> None:
     """Fence publication, then let bounded cancellation reconcile exact children."""
     operation.payload = serialize_json_value(

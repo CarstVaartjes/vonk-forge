@@ -56,7 +56,6 @@ and lifecycle state are logged once per row per worker process. A changed
 snapshot or a successful redrive allows a fresh report. An examined row is not
 reported as completed work.
 
-Whole-tree guards compare concrete lifecycle adapters, canonical wait kinds and
-ORM wait owners with the dispatch bindings. PostgreSQL tests cover worker death,
+PostgreSQL tests cover worker death,
 quiet reconstruction, corrupt-row and owner rotation, connection release,
 cancellation, terminal cleanup and phase advancement.

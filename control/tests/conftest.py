@@ -57,7 +57,6 @@ from .model_cache_support import (  # noqa: F401 - pytest fixtures
     cache,
     threaded_cache,
 )
-from .parsed_sources import parse_file, python_files
 from .pass_budget_clocks import (
     frozen_pass_budgets,  # noqa: F401 - inherited autouse fixture
 )
@@ -69,7 +68,6 @@ from .unused_storage_collection_support import (  # noqa: F401 - pytest fixtures
     squeezed,
     world,
 )
-from .vocabulary_literals import CODE_POSITION_ROOT, PYTHON_ROOTS, REPO_ROOT
 
 # A test that writes a JSON column its contract refuses fails where it writes;
 # one that damages a row on purpose says so with ``write_guard_mode(strict=False)``.
@@ -489,18 +487,6 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         module_namespace = getattr(getattr(item, "module", None), "__dict__", {})
         if "recipe_library_root" in module_namespace:
             item.add_marker(pytest.mark.needs_recipe_library)
-
-
-@pytest.fixture(scope="session")
-def parsed_repository() -> None:
-    """Parse the scanned source trees once, outside any one test's time budget.
-
-    The repository scanners share the parse (``parsed_sources``); requesting this
-    fixture makes the first scanner test pay nothing for it."""
-
-    for root in {*PYTHON_ROOTS, CODE_POSITION_ROOT}:
-        for module in python_files(REPO_ROOT / root):
-            parse_file(module)
 
 
 # One prebuilt-image fixture owner for security and runtime image consumers.

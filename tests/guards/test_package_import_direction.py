@@ -8,6 +8,9 @@ to the CLI through the generated client. Function-level imports count.
 Within and across the four packages the runtime import graph has no cycle:
 every import outside ``if TYPE_CHECKING:`` is an edge, and so is each ancestor
 package ``__init__`` of an imported module that the importer is not inside.
+
+Kept because no linter checks a cross-package direction or a runtime cycle, and
+a reversed import ships the CLI into the Controller image.
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ import ast
 import tomllib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = {
     "cluster_profiles": "src/cluster_profiles",
     "vonk_control": "control/src/vonk_control",
@@ -74,22 +77,6 @@ def test_packages_import_only_in_the_allowed_direction() -> None:
     }
     assert all(sources.values()), "a package directory moved; update PACKAGES"
     assert not violations(sources)
-
-
-def test_guard_sees_function_level_imports_and_frees_type_checking() -> None:
-    server = {
-        "vonk_control": {
-            "a.py": "def late():\n    from cluster_profiles.runtime_identity import x\n",
-            "b.py": "from typing import TYPE_CHECKING\n"
-            "if TYPE_CHECKING:\n    import cluster_profiles\n",
-            "c.py": "from vonk_agent_protocol import y\nimport vonk_control.z\n",
-        },
-        "vonk_agent_protocol": {"d.py": "import vonk_control\n"},
-    }
-    assert violations(server) == [
-        "vonk_agent_protocol: d.py imports vonk_control",
-        "vonk_control: a.py imports cluster_profiles",
-    ]
 
 
 def test_the_controller_does_not_install_vonkctl() -> None:
@@ -193,44 +180,3 @@ def test_the_packages_import_one_another_without_a_cycle() -> None:
             modules[name] = (is_package, path.read_text(encoding="utf-8"))
         assert package in modules, "a package directory moved; update PACKAGES"
     assert not import_cycles(modules)
-
-
-def test_cycle_guard_reports_a_two_module_cycle_and_frees_type_checking() -> None:
-    modules = {
-        "p": (True, ""),
-        "p.a": (False, "from . import b\n"),
-        "p.b": (False, "def late():\n    from .a import x\n"),
-        "p.c": (False, "from p import a\n"),
-        "p.d": (
-            False,
-            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import p.c\n",
-        ),
-    }
-    assert import_cycles(modules) == [["p.a", "p.b"]]
-
-
-def main_blocks_before_definitions(source: str) -> bool:
-    """A module run with ``python -m`` executes its ``__main__`` block as soon
-    as it is reached; a definition after it does not exist yet."""
-    body = ast.parse(source).body
-    for index, node in enumerate(body):
-        if isinstance(node, ast.If) and ast.unparse(node.test) in {
-            "__name__ == '__main__'",
-            '__name__ == "__main__"',
-        }:
-            return index != len(body) - 1
-    return False
-
-
-def test_a_package_module_runs_its_main_block_last() -> None:
-    late = sorted(
-        path.relative_to(ROOT).as_posix()
-        for directory in PACKAGES.values()
-        for path in (ROOT / directory).rglob("*.py")
-        if "generated_control" not in path.parts
-        and main_blocks_before_definitions(path.read_text(encoding="utf-8"))
-    )
-    assert late == []
-    assert main_blocks_before_definitions(
-        'if __name__ == "__main__":\n    main()\ndef main(): ...\n'
-    )

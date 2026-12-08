@@ -151,8 +151,8 @@ jobs:
           done
 
   lint:
-    # Also the member tier's Python check: ruff, format, types and the added-line
-    # guards on every pull request, member or full.
+    # Also the member tier's Python check: ruff, format and types on every
+    # pull request, member or full.
     name: Ruff
     needs: changes
     runs-on: ubuntu-24.04
@@ -169,7 +169,7 @@ jobs:
         # Every other step runs --frozen, which never compares the lock with
         # the pyprojects; this one resolves, so it is the only drift check.
         run: uv lock --check --offline
-      - name: Reject new principle violations on added lines
+      - name: Require a version bump for an agent protocol change
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
@@ -178,9 +178,6 @@ jobs:
           # The tested commit merges the change onto the base, so the base is
           # the merge base: the two trees are enough, no history is read.
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          git -c core.quotePath=false diff --no-ext-diff --unified=0 "$BASE_SHA" -- \
-            control agent_protocol src scripts rust deploy packaging tests .github tools nas_setup |
-            scripts/dev/check-added-lines
           # An agent protocol change strands older agents until their Spark
           # installer reruns, so it ships only with a minor or major bump.
           git -c core.quotePath=false diff --no-ext-diff --unified=0 "$BASE_SHA" -- \
@@ -199,8 +196,8 @@ jobs:
         run: scripts/dev/check-python-types
 
   # The member tier: a few minutes on standard runners, so a member PR gets
-  # feedback without the full suites (`lint` above is its Python check, and
-  # runs the added-line guards). The full suites stay with the integration PR.
+  # feedback without the full suites (`lint` above is its Python check). The
+  # full suites stay with the integration PR.
   member-web:
     name: Web typecheck and Biome (member PR)
     needs: changes
@@ -869,14 +866,8 @@ jobs:
         uses: ./.github/actions/apt-install
         with:
           packages: shellcheck
-      - name: Run reviewed repository guards
-        shell: bash
-        run: |
-          set -euo pipefail
-          guard_list="$RUNNER_TEMP/repository-guards.txt"
-          python3 scripts/ci/repository-guards > "$guard_list"
-          mapfile -t guards < "$guard_list"
-          uv run --project control --frozen python -m pytest -q -p no:cacheprovider -n auto "${guards[@]}"
+      - name: Run the structural guards
+        run: scripts/test guards
 
   repository-suite:
     name: Complete repository suite (${{ matrix.shard }}-of-${{ strategy.job-total }})

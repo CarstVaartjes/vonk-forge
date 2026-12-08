@@ -1236,7 +1236,8 @@ def test_postgres_terminal_request_stays_ended_and_fresh_request_has_one_claim_w
     assert claim_together() == [None, None]
     with sessions() as session:
         ended = session.get(AgentOperation, operation.id)
-        assert ended is not None and ended.state == LifecycleState.FAILED.value
+        assert ended is not None
+        assert ended.state == LifecycleState.FAILED.value
         assert ended.next_action_at is None
         assert ended.current_attempt == attempts
     fresh = first.enqueue(

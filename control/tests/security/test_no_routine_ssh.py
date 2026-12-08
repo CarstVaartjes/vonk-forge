@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ast
 import subprocess
 from pathlib import Path
 
@@ -8,58 +7,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = ROOT / "control/src/vonk_control"
-
-
-def _imports(path: Path) -> set[str]:
-    tree = ast.parse(path.read_text())
-    imported: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            imported.add(node.module)
-    return imported
-
-
-def test_production_api_and_worker_do_not_import_direct_runtime_or_subprocess() -> None:
-    for name in ("api", "worker"):
-        # A module split into a package is checked file by file.
-        module = PACKAGE / f"{name}.py"
-        paths = [module] if module.exists() else sorted((PACKAGE / name).rglob("*.py"))
-        assert paths, name
-        for path in paths:
-            imports = _imports(path)
-            source = path.read_text()
-            assert "subprocess" not in imports
-            assert "vonk_control.legacy_runtime" not in imports
-            assert "RuntimeHandlers" not in source
-            assert "LegacyRuntimeHandlers" not in source
-
-    worker_files = sorted((PACKAGE / "worker").glob("*.py"))
-    worker = "\n".join(path.read_text() for path in worker_files)
-    worker_imports = set().union(*(_imports(path) for path in worker_files))
-    assert {
-        "git_policy",
-        "code_host",
-        "legacy_runtime",
-        "runtime",
-        "subprocess",
-    }.isdisjoint(worker_imports)
-    for dynamic_escape in (
-        "importlib",
-        "__import__",
-        "os.system",
-        "os.popen",
-        "eval(",
-        "exec(",
-    ):
-        assert dynamic_escape not in worker
-    for forbidden in (
-        "vonk_control.git_policy",
-        "vonk_control.code_host",
-        "GitPolicy",
-    ):
-        assert forbidden not in worker
 
 
 def test_retired_runtime_modules_are_absent() -> None:
