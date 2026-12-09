@@ -1,11 +1,4 @@
 import { NoReading } from "../ui/no-reading";
-import {
-  addWire,
-  compareWire,
-  formatWire,
-  multiplyWire,
-  type WireNumber,
-} from "../../api/contract-numeric";
 import { useEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import type {
@@ -169,8 +162,8 @@ export type LibraryRecipeRecord = {
   modelCapabilities?: LibraryViewModel["usage"];
   modelKey: string;
   modelTitle: string;
-  modelFileCount: WireNumber;
-  modelBytes: WireNumber | null;
+  modelFileCount: number;
+  modelBytes: number | null;
   cacheUsage?: LibraryViewModel["cache_usage"];
   modelCached: boolean;
   capabilities: string[];
@@ -253,8 +246,8 @@ export function recipeCreator(recipe: LibraryViewRecipe): string | undefined {
   return recipe.creator ?? undefined;
 }
 
-export function sparkLabel(count: WireNumber): string {
-  return `${formatWire(count)} Spark${compareWire(count, 1) === 0 ? "" : "s"}`;
+export function sparkLabel(count: number): string {
+  return `${count} Spark${count === 1 ? "" : "s"}`;
 }
 
 /** The Controller's fleet-fit verdict, or "unassessed" when the page carried none. */
@@ -659,8 +652,8 @@ export function LibraryWorkcell({
                 <span>
                   {selectedVariants <= 1 && (
                     <>
-                      {formatWire(selectedModel.modelFileCount)} files ·{" "}
-                      {formatBytes(selectedModel.modelBytes)} ·{" "}
+                      {selectedModel.modelFileCount} files · {formatBytes(selectedModel.modelBytes)}{" "}
+                      ·{" "}
                     </>
                   )}
                   {(selectedModel.modelCapabilities ?? selectedModel.capabilities)
@@ -684,18 +677,11 @@ export function LibraryWorkcell({
             <ul>
               {selectedRecipes.map((record) => {
                 const document = record.recipe!.recipe_document;
-                const roleBytes = document.topology.roles.reduce<WireNumber>(
+                const roleBytes = document.topology.roles.reduce<number>(
                   (sum, role) =>
-                    addWire(
-                      sum,
-                      multiplyWire(
-                        role.count,
-                        addWire(
-                          role.resources.disk.image_bytes,
-                          role.resources.disk.artifact_bytes,
-                        ),
-                      ),
-                    ),
+                    sum +
+                    role.count *
+                      (role.resources.disk.image_bytes + role.resources.disk.artifact_bytes),
                   0,
                 );
                 return (

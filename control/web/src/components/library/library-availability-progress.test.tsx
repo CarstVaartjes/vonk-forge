@@ -1,4 +1,3 @@
-import { parseContractJson, materialize } from "../../api/contract-numeric";
 import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { ControlApi } from "../../api/types";
@@ -80,16 +79,16 @@ test("advisory stall and last observation are visible without presenting stale s
   expect(screen.queryByText(/B\/s/)).not.toBeInTheDocument();
 });
 
-test("displays exact item counts and a bounded accessible wide-byte ratio", () => {
-  const progress = availabilityProgress(
-    materialize(
-      parseContractJson(
-        '{"phase":"copying","completed_bytes":9223372036854775807,"total_bytes":18446744073709551615,"completed_items":9007199254740993,"total_items":9007199254740994}',
-      ),
-    ),
-  );
+test("displays item counts and a bounded accessible byte ratio", () => {
+  const progress = availabilityProgress({
+    phase: "copying",
+    completed_bytes: 2 ** 40,
+    total_bytes: 2 ** 41,
+    completed_items: 1201,
+    total_items: 2402,
+  });
   render(<LibraryAvailabilityProgress progress={progress} />);
-  expect(screen.getByText("9007199254740993 of 9007199254740994 items")).toBeInTheDocument();
+  expect(screen.getByText("1201 of 2402 items")).toBeInTheDocument();
   const bar = screen.getByRole("progressbar");
   expect(bar).toHaveAttribute("aria-valuemax", "100");
   expect(Number(bar.getAttribute("aria-valuenow"))).toBeCloseTo(50);

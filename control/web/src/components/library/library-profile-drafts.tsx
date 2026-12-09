@@ -1,4 +1,3 @@
-import { formatWire } from "../../api/contract-numeric";
 import type {
   FleetProfile,
   FleetProfileNumber,
@@ -83,12 +82,12 @@ export const unsavedDrafts = new Map<string, ProfileDraft>();
 /** Test seam: forget every kept unsaved draft. */
 export const forgetUnsavedProfileDrafts = () => unsavedDrafts.clear();
 export const draftKey = (draft: Pick<ProfileDraft, "number">) =>
-  draft.number === undefined ? "new" : formatWire(draft.number);
+  draft.number === undefined ? "new" : String(draft.number);
 const comparable = (draft: ProfileDraft) =>
   JSON.stringify({
     ...draft,
-    number: draft.number === undefined ? null : formatWire(draft.number),
-    revision: draft.revision === undefined ? null : formatWire(draft.revision),
+    number: draft.number === undefined ? null : String(draft.number),
+    revision: draft.revision === undefined ? null : String(draft.revision),
     assignments: draft.assignments.map(({ key: _key, ...rest }) => rest),
   });
 export function isDirty(draft: ProfileDraft, profile: FleetProfile | undefined): boolean {

@@ -1,4 +1,3 @@
-import { compareWire, type WireNumber } from "../api/contract-numeric";
 import type { TelemetryPoint, VisualFleetSnapshot } from "../api/types";
 import { reconcileTelemetryWarnings, telemetryFreshnessAt } from "../lib/fleet";
 
@@ -10,7 +9,7 @@ export type FleetStreamState = {
   lastResetReason: string | null;
   loading: boolean;
   refreshRevision: number;
-  requiredRefreshCursor: WireNumber | null;
+  requiredRefreshCursor: number | null;
   observationGap: boolean;
   snapshot?: VisualFleetSnapshot;
 };
@@ -45,17 +44,17 @@ export const initialFleetStreamState: FleetStreamState = {
 
 export type FleetStreamAction =
   | { type: "requested-snapshot"; snapshot: VisualFleetSnapshot }
-  | { type: "refresh-notice"; cursor: WireNumber; reason: string }
+  | { type: "refresh-notice"; cursor: number; reason: string }
   | { type: "reset-snapshot"; snapshot: VisualFleetSnapshot; reason: string }
   | {
       type: "node-telemetry";
-      cursor: WireNumber;
+      cursor: number;
       nodeId: string;
       sample: TelemetryPoint;
       receivedAt: Date;
     }
   | { type: "node-profile-updated"; nodeId: string; displayName: string }
-  | { type: "projection-refresh"; cursor: WireNumber }
+  | { type: "projection-refresh"; cursor: number }
   | { type: "stream-gap" }
   | { type: "stream-open" }
   | { type: "stream-error" }
@@ -63,7 +62,7 @@ export type FleetStreamAction =
   | { type: "request-error"; message: string }
   | { type: "retry" };
 
-function currentCursor(state: FleetStreamState): WireNumber {
+function currentCursor(state: FleetStreamState): number {
   return state.snapshot?.event_cursor ?? -1;
 }
 
@@ -73,7 +72,7 @@ export function fleetStreamReducer(
 ): FleetStreamState {
   switch (action.type) {
     case "requested-snapshot":
-      if (compareWire(action.snapshot.event_cursor, currentCursor(state)) < 0) return state;
+      if (action.snapshot.event_cursor < currentCursor(state)) return state;
       return {
         ...state,
         error: "",
@@ -81,7 +80,7 @@ export function fleetStreamReducer(
         observationGap: false,
         requiredRefreshCursor:
           state.requiredRefreshCursor !== null &&
-          compareWire(action.snapshot.event_cursor, state.requiredRefreshCursor) >= 0
+          action.snapshot.event_cursor >= state.requiredRefreshCursor
             ? null
             : state.requiredRefreshCursor,
         snapshot: action.snapshot,
@@ -105,7 +104,7 @@ export function fleetStreamReducer(
         observationGap: false,
         requiredRefreshCursor:
           state.requiredRefreshCursor !== null &&
-          compareWire(action.snapshot.event_cursor, state.requiredRefreshCursor) < 0
+          action.snapshot.event_cursor < state.requiredRefreshCursor
             ? state.requiredRefreshCursor
             : null,
         snapshot: action.snapshot,
@@ -113,7 +112,7 @@ export function fleetStreamReducer(
     case "node-telemetry": {
       if (
         !state.snapshot ||
-        compareWire(action.cursor, state.snapshot.event_cursor) <= 0 ||
+        action.cursor <= state.snapshot.event_cursor ||
         action.sample.node_id !== action.nodeId
       )
         return state;
@@ -121,7 +120,7 @@ export function fleetStreamReducer(
         return {
           ...state,
           requiredRefreshCursor:
-            compareWire(action.cursor, state.requiredRefreshCursor ?? -1) > 0
+            action.cursor > (state.requiredRefreshCursor ?? -1)
               ? action.cursor
               : state.requiredRefreshCursor,
         };
@@ -160,11 +159,11 @@ export function fleetStreamReducer(
         },
       };
     case "projection-refresh":
-      if (compareWire(action.cursor, state.requiredRefreshCursor ?? -1) <= 0) return state;
+      if (action.cursor <= (state.requiredRefreshCursor ?? -1)) return state;
       if (
         state.snapshot &&
-        (compareWire(action.cursor, state.snapshot.event_cursor) <= 0 ||
-          compareWire(action.cursor, state.requiredRefreshCursor ?? -1) <= 0)
+        (action.cursor <= state.snapshot.event_cursor ||
+          action.cursor <= (state.requiredRefreshCursor ?? -1))
       )
         return state;
       return {

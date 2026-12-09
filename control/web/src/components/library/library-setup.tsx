@@ -1,4 +1,3 @@
-import { compareWire, formatWire, type WireNumber } from "../../api/contract-numeric";
 import type { VisualFleetSnapshot } from "../../api/types";
 import { freeMemoryText, summarizeFleet, type FleetSummary } from "../../lib/fleet";
 import { useCapabilityWords } from "./library-vocabulary";
@@ -164,7 +163,7 @@ export function LibrarySetupStrip({
   const summary = summarizeFleet(fleet);
   const sparkCounts = sorted(
     records.flatMap((record) =>
-      record.recipe ? [formatWire(record.recipe.recipe_document.topology.node_count)] : [],
+      record.recipe ? [String(record.recipe.recipe_document.topology.node_count)] : [],
     ),
   ).sort((a, b) => Number(a) - Number(b));
   const openSparks = { ...filters, sparks: "" };
@@ -410,6 +409,6 @@ export function LibrarySetupStrip({
 }
 
 // Exposed for tests: the comparison the tiles use to mark the operator's fleet.
-export function isYourFleet(summary: FleetSummary | undefined, sparks: WireNumber): boolean {
-  return summary !== undefined && summary.online > 0 && compareWire(sparks, summary.online) === 0;
+export function isYourFleet(summary: FleetSummary | undefined, sparks: number): boolean {
+  return summary !== undefined && summary.online > 0 && sparks === summary.online;
 }

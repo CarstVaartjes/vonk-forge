@@ -1,5 +1,4 @@
 import { FleetEventConnection } from "../api/fleet-event-connection";
-import { formatWire, parseContractJson, stringifyContractJson } from "../api/contract-numeric";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
@@ -54,11 +53,11 @@ class FakeFleetConnection {
       data &&
       typeof data === "object"
     )
-      data = { ...data, event_cursor: parseContractJson(lastEventId) };
+      data = { ...data, event_cursor: Number(lastEventId) };
     const event =
       type === "open" || type === "error" || type === "unavailable"
         ? new Event(type)
-        : new MessageEvent(type, { data: stringifyContractJson(data), lastEventId });
+        : new MessageEvent(type, { data: JSON.stringify(data), lastEventId });
     for (const listener of this.listeners.get(type) ?? []) listener(event);
   }
 
@@ -191,7 +190,7 @@ function Probe({ control }: { control: ReturnType<typeof api> }) {
     <>
       <span data-testid="connection">{fleet.connection}</span>
       <span data-testid="cursor">
-        {fleet.snapshot ? formatWire(fleet.snapshot.event_cursor) : "none"}
+        {fleet.snapshot ? String(fleet.snapshot.event_cursor) : "none"}
       </span>
       <span data-testid="gpu">
         {fleet.snapshot?.nodes[0]?.telemetry?.sample.gpu_utilization_percent ?? "none"}
@@ -651,7 +650,7 @@ test("proxy outage preserves roster until the same connection receives a notice 
       if (requests.length === 1)
         return new Response("Bad Gateway", { status: 502, headers: { "Retry-After": "5" } });
       const body = new TextEncoder().encode(
-        `id: 7\nevent: fleet-refresh\ndata: ${stringifyContractJson({ reset_reason: "retention-gap", event_cursor: 7 })}\n\n`,
+        `id: 7\nevent: fleet-refresh\ndata: ${JSON.stringify({ reset_reason: "retention-gap", event_cursor: 7 })}\n\n`,
       );
       return new Response(
         new ReadableStream({

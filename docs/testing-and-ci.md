@@ -507,7 +507,7 @@ serialise explicitly with a narrow lock. Explicit exceptions: the containerd
 fixture's runner-wide `flock` (`vonk-agent/tests/recipe_builder/main.rs`), the
 build-egress tests that reach the retained-resolver list (one
 static mutex), and `listener_recovery.rs`'s fixed port (alone in its binary).
-Held file locks release explicitly on drop (`held_lock.rs`), so a child forked
+Held file locks release explicitly on drop (`vonk-host-util` `HeldLock`), so a child forked
 by another test thread cannot keep one busy.
 
 PostgreSQL tests share one disposable server per pytest session, including
@@ -641,7 +641,7 @@ Rust lint levels live in one place: `[workspace.lints]` in the root `Cargo.toml`
 taste lints, and twelve restriction lints for behaviour), inherited by every
 crate through `[lints] workspace = true`, with `clippy.toml` holding the lint
 configuration (unwrap, expect and panic allowed inside tests; raw `flock`
-disallowed outside `held_lock.rs`). The hook and every CI clippy step run the
+disallowed outside `vonk-host-util`'s `HeldLock`). The hook and every CI clippy step run the
 identical `cargo clippy --workspace --all-targets --frozen -- -D warnings`
 (CI runs it after `cargo fetch --locked`; the hook is offline), so a new
 warning fails both. Silence a lint only

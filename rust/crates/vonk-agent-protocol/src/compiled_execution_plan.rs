@@ -2,6 +2,8 @@
 use std::{collections::BTreeSet, path::Path};
 use thiserror::Error;
 
+use crate::{lower_hex, valid_oci_digest};
+
 pub use crate::generated::{
     CompiledArtifact as CompiledModelArtifact, CompiledArtifactMount, CompiledEndpoint,
     CompiledEnvironmentEntry, CompiledExecutionPlan, CompiledIdentity as CompiledWorkloadIdentity,
@@ -445,8 +447,8 @@ impl CompiledRuntimeImage {
     }
 
     fn validate(&self) -> Result<(), WorkloadError> {
-        if !valid_sha256_prefixed(&self.image_digest)
-            || !valid_sha256_prefixed(&self.local_image_config_id)
+        if !valid_oci_digest(&self.image_digest)
+            || !valid_oci_digest(&self.local_image_config_id)
             || self.runtime_interface_label.is_empty()
             || self.runtime_interface_label.len() > 128
             || !lower_hex(&self.oci_layout_sha256, 64)
@@ -573,18 +575,6 @@ pub fn managed_path(
         return Err(WorkloadError::Invalid("managed path"));
     }
     Ok(root.join(category).join(identifier))
-}
-
-fn lower_hex(value: &str, length: usize) -> bool {
-    value.len() == length
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-}
-
-#[expect(clippy::string_slice, reason = "the index comes from a search or prefix check on this same string, so it sits on a character boundary")]
-fn valid_sha256_prefixed(value: &str) -> bool {
-    value.starts_with("sha256:") && lower_hex(&value[7..], 64)
 }
 
 fn valid_role(value: &str) -> bool {

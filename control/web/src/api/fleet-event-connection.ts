@@ -1,12 +1,10 @@
-import { contractRoutes } from "./runtime.generated.js";
 import type { components } from "./generated";
-import { formatWire, type WireNumber } from "./contract-numeric";
-import { ContractViolation, validateComponent } from "./contract-json";
+import { ContractViolation } from "./errors";
 
-export function matchesFleetCursor(identifier: string, canonicalCursor: WireNumber): boolean {
+export function matchesFleetCursor(identifier: string, canonicalCursor: number): boolean {
   return (
     /^[0-9]+$/.test(identifier) &&
-    identifier.replace(/^0+(?=[0-9])/, "") === formatWire(canonicalCursor)
+    identifier.replace(/^0+(?=[0-9])/, "") === String(canonicalCursor)
   );
 }
 
@@ -19,7 +17,7 @@ function retryAfterMilliseconds(value: string | null): bigint | undefined {
   return Number.isFinite(deadline) ? BigInt(Math.max(0, deadline - Date.now())) : undefined;
 }
 
-/** WHATWG SSE fields and delimiters, with the canonical route's byte owner.
+/** WHATWG SSE fields and delimiters.
  * https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream
  * Invalid UTF-8 is refused by the Control contract rather than repaired.
  */
@@ -28,29 +26,15 @@ export async function readFleetEvents(
   dispatch: (event: MessageEvent<string>) => void,
   retry: (milliseconds: bigint) => void,
 ): Promise<void> {
-  const path = "/api/fleet/stream";
-  const limit = contractRoutes.find(
-    (route) => route.route === path && route.method === "GET",
-  )?.frameMaxBytes;
-  if (!limit || !response.body) throw new ContractViolation("GET", path, response.status);
-  const byteLimit = limit;
+  if (!response.body) throw new ContractViolation("GET", "/api/fleet/stream", response.status);
   const reader = response.body.getReader();
-  const line = new Uint8Array(limit);
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-  let lineBytes = 0,
-    frameBytes = 0;
-  let carriageReturn = false,
-    firstLine = true;
+  // The decoder drops the one leading byte order mark the stream may carry.
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let buffer = "";
   let identifier = "",
     eventType = "";
   let data: string[] = [];
-  function processLine(): void {
-    let text = decoder.decode(line.subarray(0, lineBytes));
-    lineBytes = 0;
-    if (firstLine) {
-      firstLine = false;
-      if (text.startsWith("\uFEFF")) text = text.slice(1);
-    }
+  function processLine(text: string): void {
     if (!text) {
       if (data.length)
         dispatch(
@@ -62,7 +46,6 @@ export async function readFleetEvents(
         );
       data = [];
       eventType = "";
-      frameBytes = 0;
       return;
     }
     if (text.startsWith(":")) return;
@@ -75,34 +58,24 @@ export async function readFleetEvents(
     else if (field === "id" && !value.includes("\0")) identifier = value;
     else if (field === "retry" && /^[0-9]+$/.test(value)) retry(BigInt(value));
   }
-  function count(): void {
-    frameBytes += 1;
-    if (frameBytes > byteLimit) throw new ContractViolation("GET", path, response.status);
-  }
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
-      for (const byte of value) {
-        if (carriageReturn) {
-          carriageReturn = false;
-          if (byte === 10) {
-            count();
-            processLine();
-            continue;
-          }
-          processLine();
-        }
-        // Account actual wire bytes before retaining or decoding a line. The
-        // browser owns the upstream fetch chunk, not this application buffer.
-        count();
-        if (byte === 13) carriageReturn = true;
-        else if (byte === 10) processLine();
-        else line[lineBytes++] = byte;
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      let start = 0;
+      for (let index = 0; index < buffer.length; index += 1) {
+        const character = buffer[index];
+        if (character !== "\r" && character !== "\n") continue;
+        // A final CR may be the first half of a CRLF split across chunks.
+        if (character === "\r" && index + 1 === buffer.length && !done) break;
+        processLine(buffer.slice(start, index));
+        if (character === "\r" && buffer[index + 1] === "\n") index += 1;
+        start = index + 1;
       }
+      buffer = buffer.slice(start);
+      // EOF without a blank line discards pending data, per SSE semantics.
+      if (done) break;
     }
-    if (carriageReturn) processLine();
-    // EOF without a blank line discards pending data, per SSE semantics.
   } catch (cause) {
     try {
       await reader.cancel();
@@ -205,14 +178,12 @@ export class FleetEventConnection extends EventTarget {
       await readFleetEvents(
         response,
         (event) => {
-          const owner = contractRoutes.find(
-            (route) => route.method === "GET" && route.route === this.url,
-          )?.sseEvents?.[event.type];
-          if (!owner) throw new ContractViolation("GET", this.url, response.status);
-          const payload = validateComponent(
-            owner,
-            event.data,
-          ) as components["schemas"]["FleetStreamEvent"];
+          let payload: components["schemas"]["FleetStreamEvent"];
+          try {
+            payload = JSON.parse(event.data);
+          } catch {
+            throw new ContractViolation("GET", this.url, response.status);
+          }
           if (
             !matchesFleetCursor(event.lastEventId, payload.event_cursor) ||
             ("sample" in payload && payload.sample.node_id !== payload.node_id)

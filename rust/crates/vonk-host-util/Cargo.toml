@@ -1,0 +1,18 @@
+[package]
+name = "vonk-host-util"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# Zero-privilege host primitives shared by the unprivileged agent and the
+# privileged helper. It depends on no workspace crate, so neither binary's
+# code reaches the other through it.
+[dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

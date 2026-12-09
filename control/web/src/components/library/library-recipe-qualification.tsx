@@ -1,5 +1,4 @@
 import type { RecipeQualification } from "../../api/types";
-import { compareWire, formatWire, type WireNumber } from "../../api/contract-numeric";
 import { QualificationOutcome, QualificationStatus } from "../../api/vocabulary.generated";
 import { Time } from "../ui/time";
 import { useStatusMeaning, useStatusVerified } from "./library-vocabulary";
@@ -53,8 +52,8 @@ export function RecipeQualificationBadge({
   );
 }
 
-function sparks(count: WireNumber): string {
-  return `${formatWire(count)} Spark${compareWire(count, 1) === 0 ? "" : "s"}`;
+function sparks(count: number): string {
+  return `${count} Spark${count === 1 ? "" : "s"}`;
 }
 
 function newest(qualification: RecipeQualification): QualificationRecord | null {

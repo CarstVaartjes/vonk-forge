@@ -534,7 +534,6 @@ use model_paths::{
     canonical_model_root, collect_model_tree, require_safe_model_path, valid_model_mount,
 };
 mod storage;
-use crate::held_lock::HeldLock;
 use storage::{
     artifact_identity, ensure_private_directory, ensure_runtime_directory, errno_io,
     read_helper_reconciliation_receipt, remove_directory_contents, remove_directory_contents_last,
@@ -542,6 +541,7 @@ use storage::{
     require_safe_directory, safe_custody_file, stable_identity, sync_directory,
     valid_runtime_cache_mount, write_helper_reconciliation_receipt,
 };
+use vonk_host_util::HeldLock;
 
 #[cfg(test)]
 mod test_support;

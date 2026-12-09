@@ -16,12 +16,7 @@ pub(super) fn spec_references_model(
         .any(|artifact| artifact.model.content_sha256 == model_content_sha256)
 }
 
-pub(super) fn lower_hex(value: &str, length: usize) -> bool {
-    value.len() == length
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
+pub(super) use vonk_agent_protocol::lower_hex;
 
 /// What could be measured of an installation directory.
 #[derive(Debug, Default)]
