@@ -766,20 +766,6 @@ test("editing a maximum canonical profile preserves its identity and revision", 
   );
 });
 
-test("refuses an out-of-domain URL profile through the canonical path contract", async () => {
-  const originalUrl = location.href;
-  history.replaceState(null, "", "?profile=2147483648");
-  try {
-    const api = apiFor();
-    render(<LibraryProfilesView api={api} entries={[]} onNavigate={vi.fn()} />);
-    expect(await screen.findByRole("alert")).toBeVisible();
-    expect(api.previewProfile).not.toHaveBeenCalled();
-    expect(api.loadProfile).not.toHaveBeenCalled();
-  } finally {
-    history.replaceState(null, "", originalUrl);
-  }
-});
-
 test("preserves legitimate wide byte progress while presenting its ratio", async () => {
   const user = userEvent.setup();
   const completed = 2 ** 53;

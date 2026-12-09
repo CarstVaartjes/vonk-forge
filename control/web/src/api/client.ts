@@ -105,8 +105,10 @@ function parseBody(
     throw new ContractViolation(method, path, status);
   try {
     return parse(text);
-  } catch {
-    throw new ContractViolation(method, path, status);
+  } catch (error) {
+    // Only malformed JSON is the Controller's fault; a reader's own refusal keeps its cause.
+    if (error instanceof SyntaxError) throw new ContractViolation(method, path, status);
+    throw error;
   }
 }
 

@@ -214,6 +214,22 @@ test.each(["1000.0", "-0.0"])(
   },
 );
 
+test("a job contract the browser cannot read exactly reports the browser, not the Controller", async () => {
+  const parse = JSON.parse;
+  // A browser without source-text access calls the reviver without its context.
+  vi.spyOn(JSON, "parse").mockImplementation((text, reviver) =>
+    parse(text, reviver && ((key, value) => reviver(key, value))),
+  );
+  vi.stubGlobal(
+    "fetch",
+    async () =>
+      new Response('{"contract":{"parameters":[{"name":"seed","default":1}]}}', {
+        headers: { "content-type": "application/json" },
+      }),
+  );
+  await expect(new ApiClient().artifactJobContract(RUN_ID)).rejects.toThrow("Update your browser.");
+});
+
 test("binds artifact result URLs to a canonical output name and digest", () => {
   const client = new ApiClient();
   const digest = "a".repeat(64);

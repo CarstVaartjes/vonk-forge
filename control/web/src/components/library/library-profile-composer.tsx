@@ -9,12 +9,11 @@ import type {
   LibraryViewRecipeDetail,
 } from "../../api/types";
 import { useLibraryNodeName } from "./library-node-names";
-import { profileNumber } from "./library-profile-selection";
 import { RecipeOptionSelects, effectiveChoices } from "../ui/recipe-option-selects";
 import type { OptionChoices } from "../ui/recipe-option-selects";
 
 function nextProfileNumber(profiles: FleetProfileRead[]): FleetProfileNumber {
-  return profileNumber(Math.max(0, ...profiles.map((profile) => profile.number)) + 1, "PUT");
+  return Math.max(0, ...profiles.map((profile) => profile.number)) + 1;
 }
 
 function inputFromProfile(profile: FleetProfile): FleetProfileInput {

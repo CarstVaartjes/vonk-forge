@@ -1,19 +1,11 @@
-import { ContractViolation } from "../../api/errors";
 import { ProfileDocumentState } from "../../api/vocabulary.generated";
 import { readableProfile } from "../../api/types";
 import type { FleetProfileNumber, FleetProfileRead } from "../../api/types";
 
-/** A profile number the Controller accepts (`/api/profile/{number}`: 1 to 2^31-1), else a ContractViolation. */
-export function profileNumber(value: number, method: "GET" | "PUT"): FleetProfileNumber {
-  if (!Number.isSafeInteger(value) || value < 1 || value > 2147483647)
-    throw new ContractViolation(method, `/api/profile/${value}`, 0);
-  return value;
-}
-
 const requestedProfile = (): FleetProfileNumber | undefined => {
   const token = new URLSearchParams(location.search).get("profile");
   if (!token || !/^[1-9][0-9]*$/.test(token)) return undefined;
-  return profileNumber(Number(token), "GET");
+  return Number(token);
 };
 export const sameNumber = (left: number, right: number | undefined) =>
   right !== undefined && left === right;

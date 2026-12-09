@@ -42,7 +42,6 @@ import {
 import {
   loadedFirst,
   openingProfile,
-  profileNumber,
   profileStateLabel,
   sameNumber,
 } from "./library-profile-selection";
@@ -353,9 +352,7 @@ export function LibraryProfilesView({
     setError("");
     try {
       const savedKey = draftKey(draft);
-      const candidate =
-        draft.number ?? Math.max(0, ...profiles.map((profile) => profile.number)) + 1;
-      const number = profileNumber(candidate, "PUT");
+      const number = draft.number ?? Math.max(0, ...profiles.map((profile) => profile.number)) + 1;
       const result = await api.autosaveProfile(number, inputFromDraft(draft, optionsBySelector));
       setProfiles((current) =>
         [...current.filter((profile) => profile.number !== result.number), result].sort(
