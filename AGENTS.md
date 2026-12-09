@@ -265,6 +265,11 @@ text of this section:
   local check; full suites run in batch CI, not on the laptop.
 - Use `scripts/dev/test-local` for the Controller pytest suites. CI runs the
   required Linux lane and fails when its prerequisites are absent.
+- A new short CI check is a step of the `ci.yml` job that already prepares its
+  inputs (`contract-checks`, `rust-integration`, `python-integration`), not a
+  new job: every job is a runner boot that competes for the concurrency limit
+  ([the job table](docs/testing-and-ci.md)). Keep the required check names
+  (`Ruff`, `Generated control clients`, `Compose integration`, `CI gate`).
 - `scripts/` holds one entry point, `scripts/test`, and groups by purpose:
   `dev/` (environment, local checks, contract generation, local test lanes),
   `ci/` (CI selection, reuse, retry and gates), `images/` (image build,
@@ -299,6 +304,11 @@ text of this section:
   planner, and recipes CI neither checks out forge nor builds its control wheel): move them only together with the recipes reader. Release acceptance runs the extracted
   bundle against the pinned library, and promotion writes its pointer last; see
   [Recipe-tools bundle](docs/runbooks/platform-release-publication.md#recipe-tools-bundle).
+- A workflow whose job signs keylessly is a pinned identity: verifiers name
+  its file (`installer-publication.yml`, `dev-images.yml`, `agent-release.yml`,
+  `stable-release.yml`). Never rename it or move a job with `id-token: write`
+  to another file; fold unsigned acceptance work into
+  `release-acceptance-core.yml`, the one workflow both the PR lane and Release call.
 - The public contracts are the attested wheel asset of one recipes release
   (`control/packaging/public-contracts.lock`: `package`, `release`, `wheel`,
   `sha256`; a uv `path` source to the committed wheel). Only
@@ -321,7 +331,8 @@ happen by deploy order. Since 1.0.0 the stable channel answers the previous
 stable vonkctl and agent (N-1 minor) for one minor release: a breaking response
 shape ships only in a minor release, consumer first (the vonkctl that tolerates
 it is in a published stable release before the Controller change lands, and the
-`client-compatibility-report` CI job enforces it), and a deprecated API field or
+client compatibility report in the `contract-checks` CI job enforces
+it), and a deprecated API field or
 CLI flag keeps working for one minor and is announced in the release notes. An
 added optional response field is not a break: the shipped OpenAPI copy opens
 response objects (`open_shown_words`, run by `scripts/dev/generate-control-clients`).

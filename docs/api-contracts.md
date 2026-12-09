@@ -681,9 +681,8 @@ the existing advancement functions continue to own execution and cancellation.
 
 ## Required launch checks
 
-The `Controller and Spark wire contract` CI job checks both sides of the
-launch boundary. It runs when the Controller, agent, public-contract lock,
-recipe revision, runtime compiler, or harness configuration changes.
+The `Contract checks` CI job (`contract-checks`) checks both sides of the
+launch boundary on every full run.
 
 - `control/tests/test_recipe_launch_contracts.py` loads every published Model
   and Recipe through their canonical Pydantic classes, compiles every recipe

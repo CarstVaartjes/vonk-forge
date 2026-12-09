@@ -1,7 +1,7 @@
 # Local Linux lane for the Controller/Spark wire-contract tier.
 #
 # The probe executables are built and *executed* by the pytest suites, so this
-# image carries the same three tools the ``controller-spark-wire`` CI job
+# image carries the same three tools the ``contract-checks`` CI job
 # installs on ubuntu-24.04: uv-managed Python, uv, and the pinned Rust toolchain.
 # ``scripts/dev/dev_agent_wire_linux.py`` builds it with the versions asserted
 # against .github/workflows/ci.yml; the Rust and uv versions have no defaults here.
