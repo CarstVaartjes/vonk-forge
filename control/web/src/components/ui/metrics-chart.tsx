@@ -1,4 +1,3 @@
-import type { LosslessNumber } from "lossless-json";
 import { useEffect, useId, useState } from "react";
 import { safeErrorText } from "../../lib/error-display";
 import { useMetricCatalogue } from "../../hooks/use-metric-catalogue";
@@ -48,7 +47,7 @@ function summaryText(
   spec: MetricSpec,
 ) {
   const { symbol, scale } = UNITS[spec.unit];
-  const part = (label: string, value: number | LosslessNumber | null) =>
+  const part = (label: string, value: number | null) =>
     value === null ? [] : [`${label} ${formatValue(Number(value) / scale, symbol)}`];
   const total =
     summary.total === null ? [] : [`total ${Number(Number(summary.total).toPrecision(3))}`];

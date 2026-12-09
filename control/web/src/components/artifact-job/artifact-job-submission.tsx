@@ -1,5 +1,4 @@
 import type { ArtifactJob, ArtifactJobInputRequest } from "../../api/types";
-import { compareWire } from "../../api/contract-numeric";
 import { isTerminal } from "../../lib/artifact-job";
 
 /** A cancel was accepted and the job has not settled: it completes by itself, so nobody has to act. */
@@ -88,7 +87,7 @@ export function recoveredInputIndexes(job: ArtifactJob, prepared: InputPayload[]
     if (
       !expected ||
       matched.has(index) ||
-      compareWire(expected.size_bytes, uploaded.size_bytes) !== 0 ||
+      expected.size_bytes !== uploaded.size_bytes ||
       expected.sha256 !== uploaded.sha256
     ) {
       throw new Error(

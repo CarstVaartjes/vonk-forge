@@ -1,7 +1,6 @@
 import type { Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import type { components } from "../src/api/generated";
-import { stringifyContractJson } from "../src/api/contract-numeric";
 
 /** A complete typed transfer, consumed by the real browser NDJSON reader. */
 export async function serveEmptyFleet(page: Page) {
@@ -14,7 +13,7 @@ export async function serveEmptyFleet(page: Page) {
 }
 
 async function serveSnapshot(page: Page, snapshot: components["schemas"]["FleetSnapshot"]) {
-  const bytes = Buffer.from(stringifyContractJson(snapshot), "utf8");
+  const bytes = Buffer.from(JSON.stringify(snapshot), "utf8");
   const transfer_id = "00000000-0000-4000-8000-000000000001";
   const records: components["schemas"]["ObservationTransferRecord"][] = [
     { type: "start", transfer_id, resource: "fleet", encoding: "base64-canonical-json-utf8-v1" },
@@ -27,7 +26,7 @@ async function serveSnapshot(page: Page, snapshot: components["schemas"]["FleetS
       sha256: createHash("sha256").update(bytes).digest("hex"),
     },
   ];
-  const body = records.map((record) => `${stringifyContractJson(record)}\n`).join("");
+  const body = records.map((record) => `${JSON.stringify(record)}\n`).join("");
   await page.route("**/api/fleet", (route) =>
     route.fulfill({ contentType: "application/x-vonk-observation+ndjson", body }),
   );

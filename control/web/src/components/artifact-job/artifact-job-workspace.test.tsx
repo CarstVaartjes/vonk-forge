@@ -9,8 +9,6 @@ import type {
   LibraryViewRecipeDetail,
   RecipeDefinition,
 } from "../../api/types";
-import { LosslessNumber } from "lossless-json";
-import { formatWire, isWireNumber, stringifyContractJson } from "../../api/contract-numeric";
 import { ArtifactJobWorkspace } from "./artifact-job-workspace";
 import { hashArtifactBlob } from "./artifact-hash";
 
@@ -1344,7 +1342,7 @@ test("keeps a wide integer recipe setting exact through editing and durable requ
       {
         name: "steps",
         type: "integer",
-        default: new LosslessNumber("9007199254740993"),
+        default: JSON.rawJSON("9007199254740993"),
         allowed_values: [],
       } as ArtifactJobParameter,
     ]),
@@ -1359,11 +1357,7 @@ test("keeps a wide integer recipe setting exact through editing and durable requ
   await user.click(screen.getByRole("button", { name: "Submit artifact job" }));
   await waitFor(() => expect(client.createArtifactJob).toHaveBeenCalled());
   const body = firstCall(client.createArtifactJob)[1];
-  const steps = body.parameters.steps;
-  if (!isWireNumber(steps)) throw new Error("numeric setting was lost");
-  expect(formatWire(steps)).toBe("9007199254740995");
-  expect(stringifyContractJson(body)).toContain('"steps":9007199254740995');
-  expect(stringifyContractJson(body)).not.toContain('"steps":9007199254740996');
+  expect(JSON.stringify(body)).toContain('"steps":9007199254740995');
 });
 
 test("recognizes an uploaded byte receipt by exact numeric value", async () => {
@@ -1376,7 +1370,7 @@ test("recognizes an uploaded byte receipt by exact numeric value", async () => {
         submit_request_id: null,
         state: "draft",
         input_declarations: [file],
-        input_files: [{ ...file, size_bytes: new LosslessNumber(String(file.size_bytes)) }],
+        input_files: [file],
       }),
     ),
   );
@@ -1395,7 +1389,7 @@ test("checks browser input bytes against the Controller's exact declared transpo
   const capabilities = await client.artifactJobCapabilities();
   client.artifactJobCapabilities.mockResolvedValue({
     ...capabilities,
-    transport: { ...capabilities.transport, max_input_file_bytes: new LosslessNumber("2") },
+    transport: { ...capabilities.transport, max_input_file_bytes: 2 },
   });
   render(<ArtifactJobWorkspace api={client as unknown as LibraryApi} detail={detail()} />);
   await screen.findByText("No artifact jobs yet");

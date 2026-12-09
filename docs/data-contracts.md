@@ -85,6 +85,8 @@ reason.
 | File | Type | Reason |
 | --- | --- | --- |
 | `control/web/src/api/fleet-event-connection.ts` | `FleetEventStream` | Browser-local event connection handle with listener/disposal methods and its route URL; never serialized as API data. Event payloads use the generated canonical route schema. |
+| `control/web/src/api/job-numbers.ts` | `JobNumber` | a job parameter number: a plain number, or the exact `JSON.rawJSON` token when the number would not round-trip (integers above 2^53, integral floats); not a separate API shape |
+| `control/web/src/api/types.ts` | `JobNumbers`, `ArtifactJobParameter`, `ArtifactJobParameterValue`, `ArtifactJobContractRead`, `ArtifactJobCreateInput` | the generated job contract and request types with their numbers widened to `JobNumber`; the fields stay those of `components["schemas"]` |
 | `control/web/src/api/types.ts` | `ActivityFilters` | UI-only state or form draft; never serialized to the API |
 | `control/web/src/api/types.ts` | `ArtifactTransferProgress` | browser-local upload hashing progress and worker messages; not API data |
 | `control/web/src/api/types.ts` | `ControlApi` | method-signature interface over the generated schema types (client seam for tests); declares no data fields |

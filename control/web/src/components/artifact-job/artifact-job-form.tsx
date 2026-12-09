@@ -3,44 +3,22 @@ import type {
   ArtifactJobParameterValue,
   ArtifactJobInterface,
 } from "../../api/types";
-import {
-  compareWire,
-  contractType,
-  formatWire,
-  isWireNumber,
-  materialize,
-  parseContractJson,
-  type WireNumber,
-} from "../../api/contract-numeric";
+import { isJobInteger, isJobNumber, jobNumberText } from "../../api/job-numbers";
 import type { JobRecipeInterface } from "../../lib/artifact-job";
 
 export const CONTROLLER_FILE_LIMIT = 512 * 1024 * 1024;
 export const CONTROLLER_TOTAL_LIMIT = 1024 * 1024 * 1024;
-export function wireMinimum<T extends WireNumber>(a: T, b: T): T {
-  return compareWire(a, b) <= 0 ? a : b;
-}
-export function wireMaximum<T extends WireNumber>(a: T, b: T): T {
-  return compareWire(a, b) >= 0 ? a : b;
-}
 // Request transport fields have Controller-owned bounds within safe integers.
-// Conversion is allowed only after exact validation against that owner's bound.
-export function boundedRequestInteger(value: WireNumber, maximum: number): number {
-  const native = Number(formatWire(value));
-  if (
-    !contractType(value, ["integer"]) ||
-    compareWire(value, 1) < 0 ||
-    compareWire(value, maximum) > 0 ||
-    !Number.isSafeInteger(native) ||
-    compareWire(value, native) !== 0
-  ) {
+export function boundedRequestInteger(value: number, maximum: number): number {
+  if (!Number.isSafeInteger(value) || value < 1 || value > maximum) {
     throw new Error("Request integer is outside the Controller transport boundary");
   }
-  return native;
+  return value;
 }
-export function integerInput(value: string): WireNumber | string {
-  if (!/^-?(?:0|[1-9][0-9]*)$/.test(value)) return value;
-  const parsed = materialize(parseContractJson(value));
-  return isWireNumber(parsed) && contractType(parsed, ["integer"]) ? parsed : value;
+/** A typed whole number within the safe range; anything else stays the text being edited. */
+export function wholeNumberInput(text: string): number | string {
+  const value = Number(text);
+  return /^-?(?:0|[1-9][0-9]*)$/.test(text) && Number.isSafeInteger(value) ? value + 0 : text;
 }
 type RecipeInput = NonNullable<JobRecipeInterface["input"]>;
 export type RecipeInputSlot = NonNullable<RecipeInput["slots"]>[number];
@@ -73,7 +51,7 @@ export function filename(value: string): string {
 }
 
 export function scalarText(value: Scalar): string {
-  return isWireNumber(value) ? formatWire(value) : String(value);
+  return isJobNumber(value) ? jobNumberText(value) : String(value);
 }
 
 export function parameterDefaults(parameters: RecipeParameter[]): Record<string, Scalar> {
@@ -97,8 +75,7 @@ export function parameterRange(parameter: RecipeParameter): string | undefined {
 
 // Only whether the text parses; range and step are the Controller's to refuse.
 export function parameterError(parameter: RecipeParameter, value: Scalar): string | undefined {
-  if (parameter.type === "integer" && !contractType(value, ["integer"]))
-    return "Enter a whole number.";
+  if (parameter.type === "integer" && !isJobInteger(value)) return "Enter a whole number.";
   if (
     parameter.type === "float" &&
     typeof value === "string" &&

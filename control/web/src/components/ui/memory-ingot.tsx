@@ -1,6 +1,5 @@
 import { NoReading } from "./no-reading";
 import "./memory-ingot.css";
-import { displayRatio, type WireNumber } from "../../api/contract-numeric";
 import { formatBytes, MEMORY_LOW_WORDS, memoryLevel, type MemorySplit } from "../../lib/fleet";
 import { StatusPill } from "./status-pill";
 
@@ -28,10 +27,10 @@ export function MemoryIngot({
       </span>
     );
   const split = memory.modelsBytes !== null && memory.systemBytes !== null;
-  const parts: { key: string; word: string; bytes: WireNumber }[] = split
+  const parts: { key: string; word: string; bytes: number }[] = split
     ? [
-        { key: "models", word: "Models", bytes: memory.modelsBytes as WireNumber },
-        { key: "system", word: "System", bytes: memory.systemBytes as WireNumber },
+        { key: "models", word: "Models", bytes: memory.modelsBytes as number },
+        { key: "system", word: "System", bytes: memory.systemBytes as number },
         { key: "free", word: "Free", bytes: memory.freeBytes },
       ]
     : [
@@ -49,7 +48,7 @@ export function MemoryIngot({
         aria-label={label}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={Math.round(100 * displayRatio(memory.usedBytes, memory.totalBytes))}
+        aria-valuenow={Math.round(100 * (memory.usedBytes / memory.totalBytes))}
         aria-valuetext={text}
       >
         {parts.map((part) => (
@@ -57,7 +56,7 @@ export function MemoryIngot({
             key={part.key}
             className={`ingot-${part.key}`}
             style={{
-              width: `${Math.min(100, 100 * displayRatio(part.bytes, memory.totalBytes))}%`,
+              width: `${Math.min(100, 100 * (part.bytes / memory.totalBytes))}%`,
             }}
           />
         ))}

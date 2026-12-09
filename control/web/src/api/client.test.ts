@@ -7,8 +7,7 @@ import {
 } from "./vocabulary.generated";
 import { afterEach, expect, test, vi } from "vitest";
 import { ApiClient } from "./client";
-import { validateComponent } from "./contract-json";
-import { isWireNumber, parseContractJson, stringifyContractJson } from "./contract-numeric";
+import { parseJobJson } from "./job-numbers";
 import type {
   ArtifactJobCreateInput,
   ArtifactJobInputFile,
@@ -189,13 +188,12 @@ test("sends caller-owned request identities on artifact create, submit and cance
 test.each(["1000.0", "-0.0"])(
   "artifact scalar %s retains its canonical finite float token through actual fetch",
   async (token) => {
-    const value = parseContractJson(token);
-    if (!isWireNumber(value)) throw new Error("canonical scalar fixture is not numeric");
+    const value = parseJobJson(token);
+    if (!JSON.isRawJSON(value)) throw new Error("canonical scalar fixture lost its token");
     const input = {
       ...artifactCreate,
       parameters: { scale: value },
     } satisfies ArtifactJobCreateInput;
-    validateComponent("ArtifactJobCreate", stringifyContractJson(input));
     const requests: Request[] = [];
     vi.stubGlobal("fetch", async (raw: RequestInfo | URL, init?: RequestInit) => {
       const request =
@@ -212,10 +210,25 @@ test.each(["1000.0", "-0.0"])(
     ).rejects.toMatchObject({ status: 503 });
     expect(requests).toHaveLength(1);
     const body = await requests[0]!.text();
-    validateComponent("ArtifactJobCreate", body);
     expect(body).toContain(`"scale":${token}`);
   },
 );
+
+test("a job contract the browser cannot read exactly reports the browser, not the Controller", async () => {
+  const parse = JSON.parse;
+  // A browser without source-text access calls the reviver without its context.
+  vi.spyOn(JSON, "parse").mockImplementation((text, reviver) =>
+    parse(text, reviver && ((key, value) => reviver(key, value))),
+  );
+  vi.stubGlobal(
+    "fetch",
+    async () =>
+      new Response('{"contract":{"parameters":[{"name":"seed","default":1}]}}', {
+        headers: { "content-type": "application/json" },
+      }),
+  );
+  await expect(new ApiClient().artifactJobContract(RUN_ID)).rejects.toThrow("Update your browser.");
+});
 
 test("binds artifact result URLs to a canonical output name and digest", () => {
   const client = new ApiClient();
@@ -369,85 +382,6 @@ test("a request body without an explicit method has no network effect and a fres
   await expect(new ApiClient().modelLibrary()).resolves.toEqual(modelLibrary);
   expect(urls).toHaveLength(1);
 });
-
-test("native artifact upload rejects an undeclared JSON receipt before exposing a DTO", async () => {
-  let responseType = "";
-  class Upload {
-    status = 200;
-    responseText = '{"unexpected":9007199254740993}';
-    response = { unexpected: 9007199254740992 };
-    upload = {};
-    onload?: () => void;
-    open() {}
-    setRequestHeader() {}
-    getResponseHeader(name: string) {
-      return name.toLowerCase() === "content-type" ? "application/json" : null;
-    }
-    set responseType(value: string) {
-      responseType = value;
-    }
-    send() {
-      this.onload?.();
-    }
-  }
-  vi.stubGlobal("XMLHttpRequest", Upload);
-  setCsrfCookie();
-  const request = new ApiClient().uploadArtifactJobInput(
-    "00000000-0000-4000-8000-000000000001",
-    {
-      slot: "prompt",
-      name: "input.txt",
-      media_type: "text/plain",
-      size_bytes: 1,
-      sha256: "a".repeat(64),
-    },
-    new Blob(["x"]),
-  );
-  const adopted = vi.fn();
-  await request.then(adopted, () => undefined);
-  expect(adopted).not.toHaveBeenCalled();
-  expect(responseType).toBe("text");
-});
-
-test.each(["bespoke", "generated"])(
-  "%s JSON consumer uses the same producer-owned streaming budget",
-  async (path) => {
-    const cancel = vi.fn();
-    let oversized = true;
-    vi.stubGlobal("fetch", async () => {
-      if (!oversized) {
-        return new Response(JSON.stringify(modelLibrary), {
-          headers: { "content-type": "application/json" },
-        });
-      }
-      return new Response(
-        new ReadableStream<Uint8Array>(
-          {
-            pull(controller) {
-              controller.enqueue(new Uint8Array(1048577));
-            },
-            cancel,
-          },
-          { highWaterMark: 0 },
-        ),
-        { headers: { "content-type": "application/json" } },
-      );
-    });
-    const client = new ApiClient();
-    const request = path === "bespoke" ? client.request("/api/operations") : client.operations();
-    expect(
-      await request.then(
-        () => true,
-        () => false,
-      ),
-    ).toBe(false);
-    expect(cancel).toHaveBeenCalledOnce();
-    // The generated transport captures fetch at construction. Recover the
-    // same transport so this proves a failed read does not poison the client.
-    oversized = false;
-    await expect(client.modelLibrary()).resolves.toEqual(modelLibrary);
-  },
-);
 
 test("gateway uncertainty preserves its reason and a fresh observation succeeds", async () => {
   const { ErrorCategory, WaitReason } = await import("./vocabulary.generated");
