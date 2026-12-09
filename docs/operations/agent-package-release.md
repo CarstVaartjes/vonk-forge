@@ -154,12 +154,12 @@ subkey expires within 60 days; extend it with `gpg --quick-set-expire
 the secret.
 
 The `agent-apt-publish` action drives `scripts/agent/agent-apt-state`
-(`prepare`, `compact`, `bundle`, `commit`, `publish`). Its code lives in
-`scripts/agent/apt_state/`: `bundle` builds and checks the aptly state and
-public tree archives, `state_store` commits and restores them in R2,
-`packages_index` compacts aptly to the retained versions and checks the
-public `Packages` index, `common` holds the receipt and version rules, and
-`cli` parses the command line. GPG signing stays in the action.
+(`prepare`, `compact`, `bundle`, `commit`, `publish`), which parses the
+command line; the work lives in `scripts/agent/apt_state/`: `bundle` builds
+and checks the aptly state and public tree archives, `state_store` commits and
+restores them in R2, `packages_index` compacts aptly to the retained versions
+and checks the public `Packages` index, and `common` holds the receipt and
+version rules. GPG signing stays in the action.
 
 Each stable environment carries a deployment policy; the owner is a required
 reviewer (`prevent_self_review` off) on `apt-release` and
