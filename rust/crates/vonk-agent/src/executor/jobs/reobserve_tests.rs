@@ -143,8 +143,8 @@ pub(super) fn peers(job_id: Uuid, script: Vec<Answer>) -> Peers {
                         response.diagnostic = Some(format!("exit_code={code}"));
                         response.process_logs = Some(HostHelperProcessLogs {
                             exit_code: None,
-                            stdout: crate::failure_evidence::log_tail(b"job output\n"),
-                            stderr: crate::failure_evidence::log_tail(b"job error\n"),
+                            stdout: crate::failure_evidence::sanitize_stream(b"job output\n"),
+                            stderr: crate::failure_evidence::sanitize_stream(b"job error\n"),
                         });
                     }
                     "exited"

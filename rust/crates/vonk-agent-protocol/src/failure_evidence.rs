@@ -6,6 +6,8 @@ pub use crate::generated::{
 
 include!(concat!(env!("OUT_DIR"), "/failure_log_policy.rs"));
 
+pub mod sanitize;
+
 /// Bytes retained per failure log stream, from `FailureLogPolicy` in the Python
 /// protocol: the helper, the agent and the Controller bound a log by this one number.
 #[expect(
@@ -117,7 +119,7 @@ impl ExitCause {
 /// above its window and the window itself, naming the source bytes omitted.
 /// A reader that has to shrink such a tail keeps both sides of it: the lines
 /// before it are the cause, the lines after it are how the process ended.
-/// The agent's `clamp_retained` and the Controller's `_keep_retained`
+/// The shared sanitizer's `clamp_retained` and the Controller's `_keep_retained`
 /// (`control/src/vonk_control/failures/evidence.py`) are those readers.
 pub fn omission_marker(dropped: u64) -> String {
     format!("[{dropped} bytes omitted]")

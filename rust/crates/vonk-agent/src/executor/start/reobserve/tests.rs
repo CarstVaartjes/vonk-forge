@@ -171,8 +171,8 @@ async fn settle_failed(seen: Seen, failed: Failed) -> Settled {
                     response.diagnostic = Some("exit_code=3".to_owned());
                     response.process_logs = Some(HostHelperProcessLogs {
                         exit_code: None,
-                        stdout: crate::failure_evidence::log_tail(b"loading\n"),
-                        stderr: crate::failure_evidence::log_tail(b"out of memory\n"),
+                        stdout: crate::failure_evidence::sanitize_stream(b"loading\n"),
+                        stderr: crate::failure_evidence::sanitize_stream(b"out of memory\n"),
                     });
                 }
                 Seen::Absent => response.error_code = Some(HelperErrorCode::RuntimeRunMissing),

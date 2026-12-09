@@ -996,12 +996,14 @@ ended as not ready; it is absent from every other failure and from older agents.
 exit status alongside its stdout/stderr tails, each bounded to `FailureLogPolicy.log_tail_bytes` (16384) bytes after
 redaction; the protocol owns that number and the Controller, agent and helper read it
 (Rust through the generated `FAILURE_LOG_POLICY`). A new bound reaches the Controller
-first (its reader accepts larger tails), then agents and helpers. The helper keeps a native abort report (`terminate called ...` and
-its `what()` message) ahead of the tail, marks the omitted middle, and stays
-within that bound. When a window drops the head of a stream, the helper also
-keeps the first error lines of the capture (the last 400 lines or 32 KiB of
-`docker logs`), within 4 KiB, ahead of it; the exit is still classified from the
-window alone. The status is omitted when no
+first (its reader accepts larger tails), then agents and helpers. Every stream
+passes one sanitizer (`vonk_agent_protocol::failure_evidence::sanitize`, used by
+the helper and the agent): whole lines are redacted first, then a stream over the
+bound keeps its first lines (within 4 KiB), the omission marker and its end. The
+helper classifies the exit from each stream's end only (the bytes after that
+head), and its exit summary carries the closing exception of the last complete
+Python traceback, yielding to the traceback above a "see root cause above"
+pointer. The status is omitted when no
 numeric status was observed (including spawn failure or signal termination).
 The ingress path rule only exempts the diagnostics log-tail and property-value
 leaves from the filesystem-path ban; `FailureDiagnostics` owns their length bounds.

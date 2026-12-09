@@ -329,8 +329,10 @@ fn an_exited_workload_failure_carries_the_captured_container_output() {
         diagnostic: None,
         process_logs: Some(Box::new(crate::failure_evidence::FailureProcessLogs {
             exit_code: None,
-            stdout: crate::failure_evidence::log_tail(b"rank 0 listening on 8888\n"),
-            stderr: crate::failure_evidence::log_tail(b"ModuleNotFoundError: runtime module\n"),
+            stdout: crate::failure_evidence::sanitize_stream(b"rank 0 listening on 8888\n"),
+            stderr: crate::failure_evidence::sanitize_stream(
+                b"ModuleNotFoundError: runtime module\n",
+            ),
         })),
     };
     // An exited process is an observed fact, not a lost observation: it must
@@ -446,8 +448,8 @@ fn an_exited_workload_failure_always_has_logs_or_a_typed_reason_and_the_exit_fac
             Some("exit_code=1 exit_cause=bad_arguments"),
             Some(crate::failure_evidence::FailureProcessLogs {
                 exit_code: None,
-                stdout: crate::failure_evidence::log_tail(b""),
-                stderr: crate::failure_evidence::log_tail(b"error: unknown argument\n"),
+                stdout: crate::failure_evidence::sanitize_stream(b""),
+                stderr: crate::failure_evidence::sanitize_stream(b"error: unknown argument\n"),
             }),
         ),
     ];
@@ -515,8 +517,8 @@ fn rank_launch_failure_keeps_sanitized_logs_in_the_controller_contract() {
         diagnostic: None,
         process_logs: Some(Box::new(crate::failure_evidence::FailureProcessLogs {
             exit_code: None,
-            stdout: crate::failure_evidence::log_tail(b"starting the engine core\n"),
-            stderr: crate::failure_evidence::log_tail(
+            stdout: crate::failure_evidence::sanitize_stream(b"starting the engine core\n"),
+            stderr: crate::failure_evidence::sanitize_stream(
                 b"ModuleNotFoundError: runtime module\nAPI_TOKEN=private-value\n",
             ),
         })),
@@ -1347,10 +1349,10 @@ fn a_start_whose_exception_names_host_paths_is_the_shared_vector_on_the_wire() {
         diagnostic: Some(crate::failure_evidence::sanitize_exit_summary(summary)),
         process_logs: Some(Box::new(crate::failure_evidence::FailureProcessLogs {
             exit_code: None,
-            stdout: crate::failure_evidence::log_tail(
+            stdout: crate::failure_evidence::sanitize_stream(
                 b"loading weights from /outputs/cache/home/.cache/huggingface\n",
             ),
-            stderr: crate::failure_evidence::log_tail(
+            stderr: crate::failure_evidence::sanitize_stream(
                 b"FileNotFoundError: /opt/vonk/prewarm/sglang/flashinfer/autotune/fused_moe.json\n",
             ),
         })),
@@ -1457,8 +1459,10 @@ fn a_start_failure_carries_its_page_cache_drops_as_the_shared_vector_on_the_wire
         diagnostic: Some(crate::failure_evidence::sanitize_exit_summary(summary)),
         process_logs: Some(Box::new(crate::failure_evidence::FailureProcessLogs {
             exit_code: None,
-            stdout: crate::failure_evidence::log_tail(b"loading weights\n"),
-            stderr: crate::failure_evidence::log_tail(b"RuntimeError: CUDA error: out of memory\n"),
+            stdout: crate::failure_evidence::sanitize_stream(b"loading weights\n"),
+            stderr: crate::failure_evidence::sanitize_stream(
+                b"RuntimeError: CUDA error: out of memory\n",
+            ),
         })),
     };
     let ExecutionResult::Failed(mut failure) = runtime_observation_failure(&error) else {
@@ -1734,8 +1738,8 @@ fn a_start_whose_health_path_kept_refusing_names_the_status_as_the_shared_vector
         WorkloadEvidence {
             logs: Some(crate::failure_evidence::FailureProcessLogs {
                 exit_code: None,
-                stdout: crate::failure_evidence::log_tail(b"INFO: Started server process\n"),
-                stderr: crate::failure_evidence::log_tail(
+                stdout: crate::failure_evidence::sanitize_stream(b"INFO: Started server process\n"),
+                stderr: crate::failure_evidence::sanitize_stream(
                     b"ERROR: Exception in ASGI application\nTypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given\n",
                 ),
             }),

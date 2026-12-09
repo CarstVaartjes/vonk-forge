@@ -671,10 +671,10 @@ async fn exited_serving_workload_carries_its_retained_output() {
                 response.diagnostic = Some("exit_code=1 exit_cause=unclassified".into());
                 response.process_logs = Some(HostHelperProcessLogs {
                     exit_code: None,
-                    stdout: crate::failure_evidence::log_tail(
+                    stdout: crate::failure_evidence::sanitize_stream(
                         b"INFO:     Application startup complete.\n",
                     ),
-                    stderr: crate::failure_evidence::log_tail(
+                    stderr: crate::failure_evidence::sanitize_stream(
                         b"ERROR [core.py:612] EngineCore encountered a fatal error.\n\
                           Traceback (most recent call last):\n\
                           RuntimeError: CUDA error: an illegal memory access was encountered\n\

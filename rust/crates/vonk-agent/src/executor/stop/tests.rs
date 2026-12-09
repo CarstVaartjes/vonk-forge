@@ -127,8 +127,8 @@ fn a_cancelled_start_keeps_the_engines_last_lines_as_evidence() {
     let evidence = WorkloadEvidence {
         logs: Some(crate::failure_evidence::FailureProcessLogs {
             exit_code: None,
-            stdout: crate::failure_evidence::log_tail(b"loading\nkv cache allocated\n"),
-            stderr: crate::failure_evidence::log_tail(b""),
+            stdout: crate::failure_evidence::sanitize_stream(b"loading\nkv cache allocated\n"),
+            stderr: crate::failure_evidence::sanitize_stream(b""),
         }),
         account: "start_cancelled=true container_running=true".to_owned(),
         exit_summary: None,
