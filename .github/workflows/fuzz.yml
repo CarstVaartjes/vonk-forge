@@ -34,8 +34,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Prepare the locked protocol environment
-        uses: ./.github/actions/protocol-env
       - name: Install the pinned nightly toolchain
         run: |
           scripts/ci/retry_dependency_fetch.py rustup toolchain install "$FUZZ_NIGHTLY" --profile minimal --component rustfmt

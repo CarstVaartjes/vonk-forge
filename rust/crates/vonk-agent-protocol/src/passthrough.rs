@@ -1,9 +1,8 @@
 //! The one place a generated wire type becomes an untyped JSON document.
 //!
 //! Protocol data is typed everywhere else. The few operations that are
-//! inherently about the JSON document (canonical byte form, validating a value
-//! that was constructed in Rust and never deserialized, round-tripping through
-//! the generated deserializer) are expressed here, on a newtype, so the rest of
+//! inherently about the JSON document (canonical byte form, round-tripping a
+//! value constructed in Rust through the generated deserializer) are expressed here, on a newtype, so the rest of
 //! the workspace never names `serde_json::Value`.
 //! `tests/typed_wire.rs` in `vonk-agent` fails when `Value` appears elsewhere.
 use serde::{Serialize, de::DeserializeOwned};
@@ -12,8 +11,7 @@ use std::collections::BTreeMap;
 
 /// A generated wire value rendered as a JSON document.
 ///
-/// Reason: canonical bytes, schema validation of directly constructed values,
-/// strict round-trips and rewriting string members by name (prose redaction)
+/// Reason: canonical bytes, strict round-trips and rewriting string members by name (prose redaction)
 /// are properties of the document form; the document never leaves this type.
 pub struct WireDocument(Value);
 
@@ -32,11 +30,6 @@ impl WireDocument {
     /// Canonical bytes: object members in sorted key order, no whitespace.
     pub fn canonical_bytes(self) -> Result<Vec<u8>, serde_json::Error> {
         serde_json::to_vec(&sort_members(self.0))
-    }
-
-    /// Validate against the named contract model, as its deserializer would.
-    pub fn validate_as(self, model: &str) -> Result<(), String> {
-        crate::wire_schema::validate_constructed_document(model, &self.0)
     }
 
     /// Parse through the type's generated deserializer.
@@ -95,11 +88,12 @@ pub fn rewrite_named_strings<T: Serialize + DeserializeOwned>(
     document.into_typed()
 }
 
-/// Validate a value constructed in Rust against its named contract model.
-pub fn validate_generated<T: Serialize>(model: &str, value: &T) -> Result<(), String> {
-    WireDocument::of(value)
-        .map_err(|_| "wire document cannot be rendered".to_owned())?
-        .validate_as(model)
+/// Validate a value constructed in Rust: it reads back through its own
+/// generated deserializer, which applies every contract bound.
+pub fn validate_generated<T: Serialize + DeserializeOwned>(value: &T) -> Result<(), String> {
+    revalidate(value)
+        .map(|_| ())
+        .map_err(|_| "wire value does not meet its contract".to_owned())
 }
 
 /// Round-trip a value through its generated deserializer, so a message its own

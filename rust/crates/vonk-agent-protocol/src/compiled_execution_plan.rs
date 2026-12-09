@@ -112,7 +112,7 @@ impl CompiledExecutionPlan {
     /// without admitting its runtime for execution. Teardown needs this storage
     /// authority even when saved launch settings can no longer run.
     pub fn validate_storage(&self) -> Result<(), WorkloadError> {
-        crate::passthrough::validate_generated("CompiledExecutionPlan", self)
+        crate::passthrough::validate_generated(self)
             .map_err(|_| WorkloadError::Invalid("compiled wire document"))?;
         let placement = &self.runtime.placement;
         if !lower_hex(&self.identity.recipe_revision_sha256, 64)
@@ -520,7 +520,7 @@ impl CompiledRuntimePlacement {
     }
 
     pub fn validate_bound(&self) -> Result<(), WorkloadError> {
-        crate::validate_generated("CompiledPlacement", self)
+        crate::validate_generated(self)
             .map_err(|_| WorkloadError::Invalid("placement"))?;
         if self.rank >= self.world_size
             || self.world_size == 0
@@ -669,7 +669,7 @@ fn numeric_non_root_user(value: &str) -> bool {
 fn validate_distribution_object(
     value: &crate::generated::DistributionObject,
 ) -> Result<(), WorkloadError> {
-    crate::passthrough::validate_generated("DistributionObject", value)
+    crate::passthrough::validate_generated(value)
         .map_err(|_| WorkloadError::Invalid("compiled distribution object"))
 }
 

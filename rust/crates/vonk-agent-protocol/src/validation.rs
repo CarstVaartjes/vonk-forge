@@ -39,58 +39,25 @@ impl AgentClaim {
     }
 }
 
-include!(concat!(env!("OUT_DIR"), "/reported_limits.rs"));
+pub use generated::{MAX_REPORTED_INSTALLATIONS, MAX_REPORTED_RUNS};
 
-/// Canonical schema-1 inventory evidence reported by a Spark agent.
+/// Canonical schema-1 inventory evidence reported by a Spark agent: its field
+/// rules are the generated contract's, checked by a decode round trip so a
+/// value the agent builds is held to the same bounds as one it reads; this adds
+/// the rules that relate fields.
 impl InventoryRequest {
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        if self.schema_version != 1
-            || self.disk_total_bytes > MAX_TELEMETRY_CAPACITY_BYTES
-            || self.disk_free_bytes > MAX_TELEMETRY_CAPACITY_BYTES
-            || self.host_memory_total_bytes > MAX_TELEMETRY_CAPACITY_BYTES
-            || self.host_memory_free_bytes > MAX_TELEMETRY_CAPACITY_BYTES
-            || self.gpu_memory_total_bytes > MAX_TELEMETRY_CAPACITY_BYTES
-            || self.gpu_memory_free_bytes > MAX_TELEMETRY_CAPACITY_BYTES
-            || self.gpu_count > 64
-            || self.disk_free_bytes > self.disk_total_bytes
+        validate_generated(self).map_err(|_| ProtocolError::Identity("inventory request"))?;
+        if self.disk_free_bytes > self.disk_total_bytes
             || self.host_memory_free_bytes > self.host_memory_total_bytes
             || self.gpu_memory_free_bytes > self.gpu_memory_total_bytes
             || (self.memory_pool == MemoryPool::Shared && self.gpu_count == 0)
-            || self.capabilities.len() > 64
-            || self
-                .capabilities
-                .iter()
-                .any(|value| !valid_inventory_capability(value))
             || {
                 let mut unique = BTreeSet::new();
                 self.capabilities.iter().any(|value| !unique.insert(value))
             }
-            || self.nvidia_driver_version.is_empty()
-            || self.container_runtime_version.is_empty()
-            || self.nvidia_driver_version.len() > 256
-            || self.container_runtime_version.len() > 256
-            || !self.nvidia_driver_version.is_ascii()
-            || !self.container_runtime_version.is_ascii()
             || !self.network_evidence_is_consistent()
-            || self
-                .installations
-                .as_ref()
-                .is_some_and(|names| names.len() > MAX_REPORTED_INSTALLATIONS)
-            || self.installation_bytes.as_ref().is_some_and(|sizes| {
-                sizes.len() > MAX_REPORTED_INSTALLATIONS
-                    || sizes.iter().any(|size| size.bytes > 16 * 1024_u64.pow(4))
-            })
-            || self
-                .runs
-                .as_ref()
-                .is_some_and(|names| names.len() > MAX_REPORTED_RUNS)
-            || self
-                .unused_model_bytes
-                .is_some_and(|bytes| bytes > 16 * 1024_u64.pow(4))
             || (self.fabric_address.is_none() != self.fabric_bandwidth_mbps.is_none())
-            || self
-                .fabric_bandwidth_mbps
-                .is_some_and(|value| !(1..=1_000_000).contains(&value))
         {
             return Err(ProtocolError::Identity("inventory request"));
         }
@@ -102,15 +69,9 @@ impl InventoryRequest {
     pub(super) fn network_evidence_is_consistent(&self) -> bool {
         let interfaces = self.network_interfaces.as_deref().unwrap_or_default();
         let mut names = BTreeSet::new();
-        interfaces.len() <= 16
-            && interfaces.iter().all(|value| {
-                valid_interface_name(&value.name)
-                    && names.insert(value.name.as_str())
-                    && value
-                        .link_speed_mbps
-                        .is_none_or(|speed| (1..=1_000_000).contains(&speed))
-                    && link_facts_are_valid(value)
-            })
+        interfaces
+            .iter()
+            .all(|value| names.insert(value.name.as_str()) && link_facts_are_valid(value))
             && self
                 .nas_route_interface
                 .as_deref()
@@ -119,16 +80,12 @@ impl InventoryRequest {
 }
 
 /// The fabric link facts of one interface: addresses only on a fabric
-/// interface, each canonical and unique, and a well-formed PCI port.
+/// interface, each unique.
 fn link_facts_are_valid(value: &NetworkInterface) -> bool {
-    let addresses = value.ipv4.as_deref();
-    addresses.is_none_or(|addresses| {
+    value.ipv4.as_deref().is_none_or(|addresses| {
         value.kind == NetworkInterfaceKind::Fabric
-            && addresses
-                .iter()
-                .all(|address| valid_ipv4_interface(address))
             && addresses.iter().collect::<BTreeSet<_>>().len() == addresses.len()
-    }) && value.pci_port.as_deref().is_none_or(valid_pci_port)
+    })
 }
 
 /// `a.b.c.d/p` in canonical form (no leading zeros) with a prefix of 8 to 32.
@@ -167,30 +124,13 @@ pub fn valid_interface_name(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
 }
 
-pub(super) fn valid_inventory_capability(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && value.bytes().enumerate().all(|(index, byte)| {
-            byte.is_ascii_lowercase()
-                || byte.is_ascii_digit()
-                || (index > 0 && matches!(byte, b'.' | b'_' | b'-'))
-        })
-}
-
 impl ArtifactDistributionRequest {
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        if !lower_hex(&self.plan_digest, 64) {
-            return Err(ProtocolError::Identity("artifact distribution request"));
-        }
         self.assignment.validate()
     }
 }
 
 impl AgentUpgradeRequest {
-    #[expect(
-        clippy::string_slice,
-        reason = "the index comes from a search or prefix check on this same string, so it sits on a character boundary"
-    )]
     pub fn parse(claim: &AgentClaim) -> Result<Self, ProtocolError> {
         if claim.operation != generated::AgentOperation::AgentUpgradeV1 {
             return Err(ProtocolError::Identity("agent upgrade operation"));
@@ -203,8 +143,9 @@ impl AgentUpgradeRequest {
             .map_err(|_| ProtocolError::Identity("agent upgrade URL"))?;
         let source_url = url::Url::parse(&value.source_package_url)
             .map_err(|_| ProtocolError::Identity("rollback package URL"))?;
+        // The schema already holds every field to its pattern and bounds; the
+        // URLs are also parsed, so no encoding trick reaches another origin.
         if !value.rollback.valid()
-            || !(1..=1024 * 1024 * 1024).contains(&value.source_package_bytes)
             || source_url.scheme() != "https"
             || source_url.host_str() != Some("install.vonkforge.ai")
             || source_url.port().is_some()
@@ -213,28 +154,6 @@ impl AgentUpgradeRequest {
             || source_url.query().is_some()
             || source_url.fragment().is_some()
             || !source_url.path().ends_with("/vonk-forge-agent.deb")
-            || value.schema_version != 1
-            || value.architecture != "linux-arm64"
-            || !(1..=1024 * 1024 * 1024).contains(&value.package_bytes)
-            || !lower_hex(&value.package_sha256, 64)
-            || !lower_hex(&value.package_signature, 128)
-            || !lower_hex(&value.target_binary_digest, 64)
-            || !value.target_build_digest.starts_with("sha256:")
-            || !lower_hex(&value.target_build_digest[7..], 64)
-            || value.package_version.is_empty()
-            || value.package_version.len() > 128
-            || !value
-                .package_version
-                .as_bytes()
-                .first()
-                .is_some_and(u8::is_ascii_alphanumeric)
-            || value
-                .package_version
-                .bytes()
-                .any(|byte| !byte.is_ascii_alphanumeric() && !b".+~-".contains(&byte))
-            || !value
-                .package_url
-                .starts_with("https://install.vonkforge.ai/")
             || url.scheme() != "https"
             || url.host_str() != Some("install.vonkforge.ai")
             || url.port().is_some()
@@ -265,22 +184,17 @@ impl AgentProgress {
 /// A content-addressed object authorized by one exact Controller assignment.
 impl DistributionObject {
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        let valid_name = !self.name.is_empty()
-            && self.name.chars().count() <= 512
-            && !self.name.starts_with('/')
-            && !self.name.contains(['\\', '\0']);
-        if !valid_name
+        // A relative path of plain segments; the schema bounds the rest.
+        if self.name.starts_with('/')
+            || self.name.contains(['\\', '\0'])
             || self
                 .name
                 .split('/')
                 .any(|part| part.is_empty() || part == "." || part == "..")
-            || !lower_hex(&self.sha256, 64)
-            || self.bytes > 16 * 1024_u64.pow(4)
-            || self.bytes == 0
-                && !(self.kind == "model"
-                    && self.sha256
-                        == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
             || self.kind != "model"
+            || (self.bytes == 0
+                && self.sha256
+                    != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
         {
             return Err(ProtocolError::Identity("distribution object"));
         }
@@ -294,13 +208,6 @@ impl DistributionObject {
 /// general object browser.
 impl DistributionAssignment {
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        if !valid_oci_digest(&self.oci_image_digest)
-            || !valid_oci_digest(&self.oci_image_config_digest)
-            || self.objects.is_empty()
-            || self.objects.len() > 4096
-        {
-            return Err(ProtocolError::Identity("distribution assignment"));
-        }
         let mut digests = BTreeSet::new();
         for object in &self.objects {
             object.validate()?;

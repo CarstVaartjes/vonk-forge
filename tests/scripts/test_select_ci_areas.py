@@ -522,6 +522,12 @@ def test_only_a_member_pull_request_skips_the_full_suites(event, payload, full) 
         (["Cargo.lock"], "pull_request", True),
         (["rust-toolchain.toml"], "merge_group", True),
         (["control/web/src/app.tsx", "docs/a.md"], "pull_request", False),
+        # The protocol models reach Rust only through the committed wire.
+        (
+            ["agent_protocol/src/vonk_agent_protocol/inventory.py"],
+            "pull_request",
+            False,
+        ),
         ([], "pull_request", True),
         (["control/src/x.py"], "push", True),
     ],
@@ -530,14 +536,3 @@ def test_the_member_tier_lints_rust_only_when_rust_changed(
     paths: list[str], event: str, expected: bool
 ) -> None:
     assert _module().rust_changed(paths, event) is expected
-
-
-def test_every_rust_build_input_selects_the_rust_check() -> None:
-    """Catches a hand-kept second list: build.rs owns the inputs."""
-    module = _module()
-    inputs = module.rust_build_inputs()
-    # The wire export reads only the protocol: no Controller path is an input.
-    assert "agent_protocol/src" in inputs
-    assert not [path for path in inputs if path.startswith("control/")]
-    for path in inputs:
-        assert module.rust_changed([path], "pull_request"), path
