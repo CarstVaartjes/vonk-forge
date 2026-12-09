@@ -179,9 +179,12 @@ removed once nothing has used or changed it for 24 hours, whatever the free spac
 claim ended, an isolated entry, a base image no build has opened, a retired
 store nothing reads; a build's export goes as soon as the Controller has its
 image. Every store below the agent's data root declares its owner and collector
-in `store_retention::STORES`; code reaches below a data root only through
-`DataRoot::store`, whose `StoreName` must name a `STORES` entry when the crate
-builds. The Controller's orders remove installations and run scopes. A later claim that needs a removed entry fetches or builds it again.
+in `store_retention::STORES`. `DataRoot` has no `join`: code names a store
+through `DataRoot::store`, whose `StoreName` is declared in a `const` item (an
+undeclared name there fails the build; an inline call panics when it runs).
+Two ways past it remain: `DataRoot::root_itself()` (the runtime preflights
+create their probe files with it) and siblings derived from a `StorePath`
+(the state journal's `state.sqlite.corrupt-*` and `repair-*`). The Controller's orders remove installations and run scopes. A later claim that needs a removed entry fetches or builds it again.
 
 Compile/JIT bytes are disposable helper-owned execution caches under
 `compile-cache/<content-key>/data`, outside run scopes. The fixed

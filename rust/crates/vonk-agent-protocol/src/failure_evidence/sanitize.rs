@@ -2,8 +2,8 @@
 //! the agent: redaction of whole lines first, then a bounded head and tail
 //! with the omitted middle marked by [`omission_marker`].
 //!
-//! The head keeps how the process started failing (the first error, the
-//! settings it ran with); the tail keeps how it ended.  Redaction runs on
+//! The head keeps the start of the log (the settings the process ran with);
+//! the tail keeps how it ended.  Redaction runs on
 //! whole lines before any cut, so a cut can never separate a credential from
 //! the name that marks it.
 
@@ -212,8 +212,20 @@ fn is_field_name(name: &str) -> bool {
 /// mid-line: that partial line may hold a credential whose name was cut off,
 /// so it is discarded, and the counts of what was dropped are unknown.
 pub fn sanitize_stream(bytes: &[u8]) -> FailureLogTail {
+    // A line is judged whole before its bare carriage returns split it:
+    // `API_KEY=\rhunter2` names a credential that neither part names alone.
     let decoded = String::from_utf8_lossy(bytes)
         .replace("\r\n", "\n")
+        .split('\n')
+        .map(|line| {
+            if line.contains('\r') && names_credential_value(&line.replace('\r', "")) {
+                "[redacted diagnostic line]"
+            } else {
+                line
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
         .replace('\r', "\n");
     let (text, announced) = match decoded.strip_prefix(TRUNCATED_LOG_MARKER) {
         Some(rest) => (

@@ -283,6 +283,16 @@ fn announced_truncation_discards_the_partial_first_source_line() {
 }
 
 #[test]
+fn a_credential_split_by_a_bare_carriage_return_is_redacted() {
+    // Wrong implementation this catches: splitting at the carriage return
+    // before judging the line, so neither `API_KEY=` nor `hunter2` names a
+    // credential and the short value survives.
+    let tail = sanitize_stream(b"loading\nAPI_KEY=\rhunter2\nready\n");
+    assert!(!tail.text.contains("hunter2"), "{}", tail.text);
+    assert!(tail.text.ends_with("ready"));
+}
+
+#[test]
 fn a_carriage_return_progress_stream_keeps_its_final_failure() {
     // Podman progress may use bare carriage returns instead of linefeeds.
     let text = format!(

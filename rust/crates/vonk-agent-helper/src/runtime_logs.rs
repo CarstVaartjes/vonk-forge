@@ -5,11 +5,11 @@
 //!   one tail, and whichever stream is written first is the one silently lost.
 //! * What crosses the protocol is the shared failure-log sanitizer's bounded,
 //!   redacted head and tail of each stream
-//!   ([`vonk_agent_protocol::failure_evidence::sanitize`]): the head keeps the
-//!   first error a failed start printed, the tail how it ended.
-//! * A cause is named from each stream's tail alone, the bytes the sanitizer
-//!   keeps after its head: the head is evidence for the reader, and the
-//!   workload may have recovered from an error printed there.
+//!   ([`vonk_agent_protocol::failure_evidence::sanitize`]): the start of the
+//!   log and how it ended.
+//! * A cause is named from each stream's last failure line to its end, with
+//!   the bound's worth of lines above that line ([`classified`]).  Output far
+//!   above it never names the exit: the workload may have recovered from it.
 //! * The exception the exit summary carries is the one targeted extraction
 //!   kept: the closing `<Type>: <message>` line of the last complete Python
 //!   traceback, because the exit summary's `exception=` text is what the
@@ -18,39 +18,67 @@
 //!   at.
 
 pub use vonk_agent_protocol::failure_evidence::ExitCause;
-use vonk_agent_protocol::failure_evidence::sanitize::{HEAD_BYTES, sanitize_stream};
+use vonk_agent_protocol::failure_evidence::sanitize::sanitize_stream;
 use vonk_agent_protocol::failure_evidence::{EXIT_CAUSE_FIELD, LOG_TAIL_BYTES};
 use vonk_agent_protocol::generated::{FailureLogTail, HostHelperProcessLogs};
 
 use crate::package_command::STREAM_RETAINED_BYTES;
 
 mod exception;
-use exception::{points_elsewhere, python_exception};
+use exception::{contains, points_elsewhere, python_exception};
 
 /// Lines read back from the container.  The capture is the smaller of these
 /// lines and the last `package_command::STREAM_RETAINED_BYTES` (32 KiB) of each
 /// stream, which is all the helper's command runner keeps of `docker logs`.
 pub const CAPTURE_LINES: &str = "400";
 
-/// Bytes of a stream's end an exit is classified from: what the sanitizer
-/// keeps after its head.
-const CLASSIFIED_BYTES: usize = LOG_TAIL_BYTES - HEAD_BYTES;
+/// Lines that report why a process stopped, matched anywhere in a line: a
+/// supervised process prefixes its children's output (`(EngineCore pid=177)
+/// ERROR ...`).  The separator is part of `ERROR ` so a line such as
+/// `ERROR_CODE=...` is not one.  A native abort (`terminate called ...`) is
+/// one: a process never recovers from it.
+const FAILURE_HEADERS: [&str; 13] = [
+    "Traceback (most recent call last)",
+    "RuntimeError:",
+    "ValueError:",
+    "ImportError:",
+    "ModuleNotFoundError:",
+    "KeyError:",
+    "AssertionError:",
+    "Exception:",
+    "FATAL",
+    "Fatal error",
+    "ERROR ",
+    "ERROR:",
+    "terminate called",
+];
 
-/// What an exit is classified from: the whole stream when the sanitizer keeps
-/// it whole, otherwise its last whole lines within [`CLASSIFIED_BYTES`], the
-/// part the sanitizer keeps after its head.
-fn classified_tail(stream: &[u8]) -> &[u8] {
-    if stream.len() <= LOG_TAIL_BYTES {
-        return stream;
+/// What an exit is classified from: the stream from [`LOG_TAIL_BYTES`] above
+/// the end of its last failure line (or above its end, without one) to its
+/// end.  Output further above, such as a warning or a traceback the workload
+/// recovered from, never names the exit.
+fn classified(stream: &[u8]) -> &[u8] {
+    let mut anchor = stream.len();
+    let mut offset = 0;
+    for line in stream.split_inclusive(|byte| *byte == b'\n') {
+        offset += line.len();
+        if FAILURE_HEADERS
+            .iter()
+            .any(|header| contains(line, header.as_bytes()))
+        {
+            anchor = offset;
+        }
     }
-    let cut = stream.len() - CLASSIFIED_BYTES;
-    if stream[cut - 1] == b'\n' {
-        return &stream[cut..];
+    let start = anchor.saturating_sub(LOG_TAIL_BYTES);
+    if start == 0 || stream[start - 1] == b'\n' {
+        return &stream[start..];
     }
-    stream[cut..]
+    stream[start..]
         .iter()
         .position(|byte| *byte == b'\n')
-        .map_or(&stream[stream.len()..], |index| &stream[cut + index + 1..])
+        .map_or(&stream[stream.len()..], |index| {
+            &stream[start + index + 1..]
+        })
 }
 
 /// The complete lines of a captured stream.  The command runner keeps the last
@@ -85,13 +113,14 @@ pub fn retain_container(stdout: &[u8], stderr: &[u8]) -> HostHelperProcessLogs {
 /// One failed container's captured output: what `docker logs --tail
 /// CAPTURE_LINES` printed, as the helper's command runner kept it.  An exit is
 /// classified from this alone, and everything it needs is derived once, here:
-/// the streams that cross the protocol, the tails a cause is named from, their
-/// closing exception, and the closing exception of the whole capture, admitted
-/// only when a tail points above itself.
+/// the streams that cross the protocol, the parts a cause is named from
+/// ("tails" below), their closing exception, and the closing exception of the
+/// whole capture, admitted only when a tail points above itself.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CapturedOutput {
     retained: HostHelperProcessLogs,
-    /// The tails of both streams, lowercased: the words that name a cause.
+    /// The tails of both streams (the whole capture when a tail points
+    /// above), lowercased: the words that name a cause.
     classified: String,
     tail_exception: Option<String>,
     /// The cause a tail's pointer ("please check the stack trace above")
@@ -104,17 +133,23 @@ pub struct CapturedOutput {
 impl CapturedOutput {
     pub fn new(stdout: &[u8], stderr: &[u8]) -> Self {
         let (stdout, stderr) = (complete_lines(stdout), complete_lines(stderr));
-        let tails = [classified_tail(stdout), classified_tail(stderr)];
+        let tails = [classified(stdout), classified(stderr)];
         let points_above = tails.into_iter().any(|tail| {
             tail.split_inclusive(|byte| *byte == b'\n')
                 .any(points_elsewhere)
         });
+        // A tail that points above sends the reader to the whole capture.
+        let words = if points_above {
+            [stdout, stderr]
+        } else {
+            tails
+        };
         Self {
             retained: retain_container(stdout, stderr),
             classified: format!(
                 "{}\n{}",
-                String::from_utf8_lossy(tails[0]),
-                String::from_utf8_lossy(tails[1])
+                String::from_utf8_lossy(words[0]),
+                String::from_utf8_lossy(words[1])
             )
             .to_lowercase(),
             tail_exception: python_exception(tails[1], tails[0]),
@@ -205,8 +240,7 @@ fn has(text: &str, needles: &[&str]) -> bool {
 }
 
 /// Classify from the exit state first (it is authoritative), then from the
-/// container's own words in the classified tails (never the head kept for the
-/// reader).  A tail can miss the line that names a cause: a two-Spark vLLM
+/// container's own words in the classified tails ([`classified`]).  A tail can miss the line that names a cause: a two-Spark vLLM
 /// start ends in kilobytes of C++ frames below the engine's `RuntimeError:
 /// Worker failed with error 'CUDA error: no kernel image ...`, and the tail
 /// holds only the frames and the pointer to it.  So an exit the tails leave

@@ -580,3 +580,39 @@ fn a_pointer_summary_yields_to_the_traceback_above_it() {
         "{summary}"
     );
 }
+
+#[test]
+fn a_cause_well_above_the_end_of_a_capture_still_names_the_exit() {
+    // Wrong implementation this catches: classifying a fixed window at the
+    // stream's end, so 13-20 KiB of shutdown lines below the cause (well
+    // within a 32 KiB capture) leave the exit unclassified.
+    let traceback = "Traceback (most recent call last):\n  File \"/app/serve.py\", line 9, in main\n    start()\nRuntimeError: engine failed to start\n";
+    let cuda = "(EngineCore pid=177) ERROR 12-09 10:00:01 [core.py:708] RuntimeError: Worker failed with error 'CUDA error: no kernel image is available for execution on the device'\n";
+    for (cause, code, expected) in [
+        (traceback, 1, ExitCause::PythonException),
+        (cuda, 137, ExitCause::UnsupportedGpuArch),
+        (cuda, 1, ExitCause::UnsupportedGpuArch),
+    ] {
+        for shutdown_kib in [13, 20] {
+            let mut stderr = "INFO 12-09 10:00:00 [loader.py:88] Loading checkpoint shard\n"
+                .repeat(5 * 1024 / 61);
+            stderr.push_str(cause);
+            let line = "INFO 12-09 10:00:02 [launcher.py:40] Shutting down FastAPI HTTP server.\n";
+            stderr.push_str(&line.repeat(shutdown_kib * 1024 / line.len()));
+            let capture = CapturedOutput::new(b"", stderr.as_bytes());
+            let state = exit(code, false, "");
+            assert_eq!(
+                classify(Some(&state), Some(&capture)),
+                expected,
+                "{shutdown_kib} KiB"
+            );
+            if expected == ExitCause::PythonException {
+                let summary = exit_summary(Ok(&state), Some(&capture), None);
+                assert!(
+                    summary.contains("exception=\"RuntimeError: engine failed to start"),
+                    "{summary}"
+                );
+            }
+        }
+    }
+}

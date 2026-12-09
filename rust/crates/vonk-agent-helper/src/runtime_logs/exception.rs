@@ -53,7 +53,7 @@ pub(super) fn points_elsewhere(line: &[u8]) -> bool {
 
 const TRACEBACK: &[u8] = b"Traceback (most recent call last)";
 
-fn contains(line: &[u8], needle: &[u8]) -> bool {
+pub(super) fn contains(line: &[u8], needle: &[u8]) -> bool {
     line.len() >= needle.len() && line.windows(needle.len()).any(|window| window == needle)
 }
 
