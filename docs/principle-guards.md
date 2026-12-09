@@ -158,8 +158,8 @@ Lock and ordering rules:
 
 The shared vector `agent_protocol/fixtures/log-tail-omission-v1.json` pins, for
 the Rust agent and the Controller, the omission marker a retained log tail
-carries between its cause lines and its window, and how a reader bounds such a
-tail (`clamp_retained`, `_keep_retained`).
+carries between its head and its end, and how a reader bounds such a tail (the
+shared sanitizer's `clamp_retained`, the Controller's `_keep_retained`).
 
 Behaviour tests must demonstrate
 bounded observation and retry, reuse after a fault clears, and fresh admission
