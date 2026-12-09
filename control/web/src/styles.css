@@ -254,6 +254,7 @@ a:where(:not([class])):is(:hover, :focus-visible) {
   color: inherit;
   border: 0;
   text-align: left;
+  min-height: 2.75rem;
 }
 .operator-summary > div {
   min-width: 0;
@@ -669,18 +670,18 @@ progress {
 }
 .metric dt {
   color: var(--faint);
-  font-size: 0.69rem;
   font-weight: 700;
   letter-spacing: 0.035em;
   text-transform: uppercase;
+  font-size: 0.62rem;
 }
 .metric dd {
-  margin: 0.28rem 0 0;
   color: var(--ink);
-  font-size: 0.84rem;
   font-weight: 650;
-  line-height: 1.35;
   overflow-wrap: anywhere;
+  margin: 0.12rem 0 0;
+  font-size: 0.68rem;
+  line-height: 1.2;
 }
 .secondary-button {
   background: transparent;
@@ -837,14 +838,6 @@ progress {
 }
 .metric {
   padding: 0.36rem 0.42rem;
-}
-.metric dt {
-  font-size: 0.62rem;
-}
-.metric dd {
-  margin: 0.12rem 0 0;
-  font-size: 0.68rem;
-  line-height: 1.2;
 }
 
 .fleet-compact {
@@ -1147,7 +1140,12 @@ progress {
   font-size: 0.9rem;
 }
 .app-header .brand small {
-  font-size: 0.68rem;
+  color: var(--gold-text);
+  font-family: var(--mono);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 .primary-navigation {
   display: flex;
@@ -1292,6 +1290,8 @@ progress {
   }
   .header-utility .operator-summary {
     padding: 0.25rem;
+    min-width: 2.75rem;
+    justify-content: center;
   }
 }
 
@@ -1306,10 +1306,6 @@ progress {
   padding: 0.25rem 0.45rem;
   border-color: transparent;
   background: transparent;
-}
-
-.operator-summary {
-  min-height: 2.75rem;
 }
 
 .shell > main {
@@ -2030,14 +2026,6 @@ progress {
 }
 
 /* Top bar: brand, navigation, live pill, Controller name, account. */
-.app-header .brand small {
-  color: var(--gold-text);
-  font-family: var(--mono);
-  font-size: 0.625rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
 @media (min-width: 54rem) {
   .header-utility .authority-note {
     display: inline;
@@ -2121,10 +2109,6 @@ progress {
   .header-utility .status-pill {
     padding: 0.2rem 0.45rem;
     font-size: 0.72rem;
-  }
-  .header-utility .operator-summary {
-    min-width: 2.75rem;
-    justify-content: center;
   }
 }
 .brand {
