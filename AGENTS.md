@@ -304,6 +304,11 @@ text of this section:
   planner, and recipes CI neither checks out forge nor builds its control wheel): move them only together with the recipes reader. Release acceptance runs the extracted
   bundle against the pinned library, and promotion writes its pointer last; see
   [Recipe-tools bundle](docs/runbooks/platform-release-publication.md#recipe-tools-bundle).
+- A workflow whose job signs keylessly is a pinned identity: verifiers name
+  its file (`installer-publication.yml`, `dev-images.yml`, `agent-release.yml`,
+  `stable-release.yml`). Never rename it or move a job with `id-token: write`
+  to another file; fold unsigned acceptance work into
+  `release-acceptance-core.yml`, the one workflow both the PR lane and Release call.
 - The public contracts are the attested wheel asset of one recipes release
   (`control/packaging/public-contracts.lock`: `package`, `release`, `wheel`,
   `sha256`; a uv `path` source to the committed wheel). Only

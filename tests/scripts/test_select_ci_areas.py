@@ -188,7 +188,7 @@ def test_agent_and_packaging_select_the_native_package_lifecycle(path: str) -> N
         "tests/acceptance/test_spark_lifecycle.py",
         "tests/acceptance/recipe-library-revision.txt",
         ".github/workflows/spark-upgrade-acceptance.yml",
-        ".github/actions/prepare-control-wheel/action.yml",
+        ".github/actions/python-env/action.yml",
         "scripts/render-accepted-compose-overlay",
     ],
 )
@@ -423,7 +423,7 @@ def test_changed_nas_module_selects_its_real_python_consumers() -> None:
         "agent_protocol/src/vonk_agent_protocol/__init__.py",
         "scripts/release/install-release-publication",
         ".github/actions/python-env/action.yml",
-        ".github/workflows/installer-candidate.yml",
+        ".github/workflows/release-acceptance-core.yml",
         ".github/workflows/spark-upgrade-acceptance.yml",
     ],
 )

@@ -501,14 +501,15 @@ jobs:
             "setup_source_sha=$setup_source_sha" \
             >> "$GITHUB_OUTPUT"
 
-  candidate:
-    name: Immutable installer candidate
-    needs: [authority]
+  release-acceptance:
+    name: Release acceptance
+    needs: [changes, authority]
     if: ${{ !cancelled() && needs.authority.result == 'success' }}
-    uses: ./.github/workflows/installer-candidate.yml
+    uses: ./.github/workflows/release-acceptance-core.yml
     permissions:
       actions: write
       contents: read
+      packages: read
     secrets: inherit
     with:
       channel: ${{ needs.authority.outputs.channel }}
@@ -526,22 +527,6 @@ jobs:
       compose_source_sha: ${{ needs.authority.outputs.compose_source_sha }}
       arm64_package: ${{ needs.authority.outputs.arm64_package }}
       arm64_baseline_package: ${{ needs.authority.outputs.arm64_baseline_package }}
-
-  release-acceptance:
-    name: Release acceptance
-    needs: [changes, authority, candidate]
-    if: ${{ !cancelled() && needs.authority.result == 'success' && needs.candidate.result == 'success' }}
-    uses: ./.github/workflows/release-acceptance-core.yml
-    permissions:
-      actions: write
-      contents: read
-      packages: read
-    secrets: inherit
-    with:
-      channel: ${{ needs.authority.outputs.channel }}
-      source_sha: ${{ needs.authority.outputs.source_sha }}
-      version: ${{ needs.authority.outputs.version }}
-      generation: ${{ needs.candidate.outputs.generation }}
       reuse_run_id: ${{ needs.changes.outputs.tested_ci }}
 
   promote:
@@ -549,12 +534,11 @@ jobs:
     # Nothing is promoted before the producer records settled; a failed or
     # superseded (cancelled) one publishes nothing. apt runs beside it and
     # never blocks: nothing on a Spark or the Controller reads that repository.
-    needs: [authority, candidate, release-acceptance, producers]
+    needs: [authority, release-acceptance, producers]
     if: >-
       !cancelled() && needs.authority.result == 'success' &&
       !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled') &&
-      needs.candidate.result == 'success' &&
       needs['release-acceptance'].result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -583,19 +567,19 @@ jobs:
       - name: Download immutable candidate publication bundle
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: installer-candidate-${{ needs.authority.outputs.channel }}-${{ needs.candidate.outputs.generation }}
+          name: installer-candidate-${{ needs.authority.outputs.channel }}-${{ needs['release-acceptance'].outputs.generation }}
           path: ${{ runner.temp }}/installer-publication
 
       - name: Download signed acceptance receipt
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: installer-acceptance-${{ needs.authority.outputs.channel }}-${{ needs.candidate.outputs.generation }}
+          name: installer-acceptance-${{ needs.authority.outputs.channel }}-${{ needs['release-acceptance'].outputs.generation }}
           path: ${{ runner.temp }}/acceptance
 
       - name: Download the accepted recipe-tools bundle
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: recipe-tools-${{ needs.authority.outputs.channel }}-${{ needs.candidate.outputs.generation }}
+          name: recipe-tools-${{ needs.authority.outputs.channel }}-${{ needs['release-acceptance'].outputs.generation }}
           path: ${{ runner.temp }}/recipe-tools
 
       # The attestation binds the bundle to this run's source and ref, which
@@ -683,7 +667,7 @@ jobs:
       - name: Upload promotion receipt
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installer-promotion-${{ needs.authority.outputs.channel }}-${{ needs.candidate.outputs.generation }}
+          name: installer-promotion-${{ needs.authority.outputs.channel }}-${{ needs['release-acceptance'].outputs.generation }}
           retention-days: 90
           if-no-files-found: error
           path: |
