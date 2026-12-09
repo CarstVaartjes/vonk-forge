@@ -45,7 +45,9 @@ export function useJobHistory(
     void load(controller.signal, true);
     return () => controller.abort();
   }, [activeRun, jobInterface, load]);
-  const poll = useCallback((signal: AbortSignal) => load(signal), [load]);
+  // `jobs` restarts the poll on every write, local ones included (create, upload, submit, cancel): the
+  // read in flight is aborted, so an older reply never puts back a state the page has moved past.
+  const poll = useCallback((signal: AbortSignal) => load(signal), [load, jobs]);
   usePolling(poll, 2000, {
     enabled: Boolean(activeRun) && jobs.some((job) => !isTerminal(job)),
     immediate: false,

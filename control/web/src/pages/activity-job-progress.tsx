@@ -135,7 +135,9 @@ export function JobProgressDetails({
   const [resumeError, setResumeError] = useState("");
   const [resumeNotice, setResumeNotice] = useState("");
   const [resuming, setResuming] = useState(false);
-  const loadingRef = useRef(false);
+  // Each read is numbered: only the newest one started may write, so a background reply that was
+  // already out never puts back a state that a newer read or a resume moved past.
+  const latestRead = useRef(0);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -147,26 +149,25 @@ export function JobProgressDetails({
 
   const loadDetail = useCallback(
     async (background = false): Promise<JobDetail | undefined> => {
-      if (loadingRef.current) return undefined;
-      loadingRef.current = true;
+      const read = ++latestRead.current;
+      const current = () => mountedRef.current && latestRead.current === read;
       setLoading(true);
       if (!background) setError("");
       try {
         const next = await api.job(event.request_id);
-        if (!mountedRef.current) return undefined;
+        if (!current()) return undefined;
         setDetail(next);
         setError("");
         onUpdate(next);
         return next;
       } catch (value) {
-        if (mountedRef.current)
+        if (current())
           setError(
             value instanceof Error ? value.message : "Unable to load current operation details.",
           );
         return undefined;
       } finally {
-        loadingRef.current = false;
-        if (mountedRef.current) setLoading(false);
+        if (current()) setLoading(false);
       }
     },
     [api, event.request_id, onUpdate],
@@ -181,7 +182,7 @@ export function JobProgressDetails({
   function toggle(event: SyntheticEvent<HTMLDetailsElement>): void {
     const nextOpen = event.currentTarget.open;
     setOpen(nextOpen);
-    if (nextOpen && !detail && !loadingRef.current) void loadDetail();
+    if (nextOpen && !detail && !loading) void loadDetail();
   }
 
   async function resume(): Promise<void> {
@@ -193,6 +194,7 @@ export function JobProgressDetails({
       const response = await api.resumeJob(event.request_id);
       if (!mountedRef.current) return;
       const resumed = { ...detail, state: response.state };
+      latestRead.current++;
       setDetail(resumed);
       onUpdate(resumed);
       setResumeNotice(

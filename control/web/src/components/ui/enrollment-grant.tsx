@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { ControlApi, EnrollmentGrantResponse, EnrollmentGrantStatus } from "../../api/types";
 import { usePolling } from "../../hooks/use-polling";
 import { safeErrorText } from "../../lib/formatting";
@@ -29,9 +29,18 @@ export function EnrollmentGrant({
   const command = enrollmentCommand(grant);
   const open = !status || status.state === "pending";
 
+  // A revoke supersedes any status read already out, so an older "pending" never reopens the grant.
+  const revokes = useRef(0);
   const poll = useCallback(
-    (signal: AbortSignal) =>
-      api.enrollmentStatus(grant.id, signal).then(setStatus, () => undefined),
+    (signal: AbortSignal) => {
+      const seen = revokes.current;
+      return api.enrollmentStatus(grant.id, signal).then(
+        (next) => {
+          if (revokes.current === seen) setStatus(next);
+        },
+        () => undefined,
+      );
+    },
     [api, grant.id],
   );
   usePolling(poll, 5000, { enabled: open });
@@ -39,7 +48,9 @@ export function EnrollmentGrant({
   async function revoke() {
     setBusy(true);
     try {
-      setStatus(await api.revokeEnrollment(grant.id));
+      const revoked = await api.revokeEnrollment(grant.id);
+      revokes.current++;
+      setStatus(revoked);
       toast.success("Enrollment grant revoked.");
     } catch (failure) {
       toast.error(
