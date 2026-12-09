@@ -434,8 +434,9 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
   Library and Spark rules not carved out yet; a component's own rules sit in a
   stylesheet it imports. The built CSS order follows import order
   and `main.tsx` imports `styles.css` after the app, so moving a rule between
-  files can change which rule wins a tie. `pages/activity.css` was carved from
-  `styles.css` and is imported right after it in `main.tsx` to keep its place.
+  files can change which rule wins a tie. `pages/activity.css` and
+  `pages/login.css` were carved from `styles.css` and are imported right after
+  it in `main.tsx` to keep their place.
   Prove a CSS move or merge renders the same (computed styles before and after).
 
 ## Recipe-library checks

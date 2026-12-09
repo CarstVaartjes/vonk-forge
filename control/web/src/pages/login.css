@@ -1,0 +1,45 @@
+.login-card {
+  width: min(100%, 28rem);
+  padding: 2rem;
+  border: 1px solid var(--line-strong);
+}
+.login-card .mark {
+  margin-bottom: 1.25rem;
+  font-size: 1.2rem;
+}
+.login-card .controller-name {
+  margin: 0 0 0.5rem;
+  color: var(--gold-text);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.login-card h1 {
+  margin: 0;
+}
+.login-card p {
+  color: var(--muted);
+}
+.login-card form {
+  display: grid;
+  gap: 0.75rem;
+}
+.login-card form [role="alert"] {
+  margin: 0;
+  padding: 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--bad) 32%, var(--panel));
+  border-radius: var(--r-ctl);
+  color: var(--bad);
+}
+.login-card button {
+  justify-self: stretch;
+  width: 100%;
+  min-height: 2.75rem;
+}
+@media (max-width: 54rem) {
+  .login-shell {
+    padding: 1rem;
+  }
+  .login-card {
+    padding: 1.5rem;
+  }
+}
