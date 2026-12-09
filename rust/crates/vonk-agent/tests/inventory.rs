@@ -4,6 +4,7 @@ use std::{
     path::Path,
     time::Duration,
 };
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 use tempfile::tempdir;
 use vonk_agent::{
@@ -96,7 +97,7 @@ fn inventory_reports_physical_and_available_memory_disk_and_gpu() {
     let inventory = InventoryCollector {
         runner: &runner,
         meminfo_path: &meminfo,
-        store_path: directory.path(),
+        store_path: &DataRoot::new(StoreRoot::Agent, directory.path()),
         egress_binary_path: Path::new("/bin/true"),
         fabric_address: Some("192.168.100.2".parse().unwrap()),
         fabric_bandwidth_mbps: Some(200_000),
@@ -178,7 +179,7 @@ fn malformed_gpu_row_does_not_hide_other_inventory_devices() {
     let inventory = InventoryCollector {
         runner: &runner,
         meminfo_path: &meminfo,
-        store_path: directory.path(),
+        store_path: &DataRoot::new(StoreRoot::Agent, directory.path()),
         egress_binary_path: Path::new("/bin/true"),
         fabric_address: None,
         fabric_bandwidth_mbps: None,
@@ -205,7 +206,7 @@ fn malformed_or_inconsistent_memory_evidence_fails_closed() {
         InventoryCollector {
             runner: &runner,
             meminfo_path: &meminfo,
-            store_path: directory.path(),
+            store_path: &DataRoot::new(StoreRoot::Agent, directory.path()),
             egress_binary_path: Path::new("/bin/true"),
             fabric_address: None,
             fabric_bandwidth_mbps: None,
@@ -234,7 +235,7 @@ fn inventory_uses_host_memory_for_the_unified_memory_gb10() {
     let inventory = InventoryCollector {
         runner: &runner,
         meminfo_path: &meminfo,
-        store_path: directory.path(),
+        store_path: &DataRoot::new(StoreRoot::Agent, directory.path()),
         egress_binary_path: Path::new("/bin/true"),
         fabric_address: None,
         fabric_bandwidth_mbps: None,
@@ -268,7 +269,7 @@ fn numeric_gpu_counters_do_not_turn_gb10_into_a_dedicated_pool() {
     let inventory = InventoryCollector {
         runner: &runner,
         meminfo_path: &meminfo,
-        store_path: directory.path(),
+        store_path: &DataRoot::new(StoreRoot::Agent, directory.path()),
         egress_binary_path: Path::new("/bin/true"),
         fabric_address: None,
         fabric_bandwidth_mbps: None,
@@ -300,7 +301,7 @@ fn unavailable_memory_on_an_unknown_gpu_fails_closed() {
     let inventory = InventoryCollector {
         runner: &runner,
         meminfo_path: &meminfo,
-        store_path: directory.path(),
+        store_path: &DataRoot::new(StoreRoot::Agent, directory.path()),
         egress_binary_path: Path::new("/bin/true"),
         fabric_address: None,
         fabric_bandwidth_mbps: None,
@@ -332,7 +333,7 @@ fn inventory_refuses_to_advertise_spark_runtime_without_nvidia_cdi() {
     let collector = InventoryCollector {
         runner: &runner,
         meminfo_path: &meminfo,
-        store_path: directory.path(),
+        store_path: &DataRoot::new(StoreRoot::Agent, directory.path()),
         egress_binary_path: Path::new("/bin/true"),
         fabric_address: None,
         fabric_bandwidth_mbps: None,
@@ -347,7 +348,7 @@ fn inventory_refuses_to_advertise_spark_runtime_without_nvidia_cdi() {
         InventoryCollector {
             runner: &ready,
             meminfo_path: &meminfo,
-            store_path: directory.path(),
+            store_path: &DataRoot::new(StoreRoot::Agent, directory.path()),
             egress_binary_path: Path::new("/bin/true"),
             fabric_address: None,
             fabric_bandwidth_mbps: None
@@ -379,7 +380,7 @@ fn transient_host_runtime_failures_remain_retryable_past_the_systemd_start_limit
     let collector = InventoryCollector {
         runner: &runner,
         meminfo_path: &meminfo,
-        store_path: directory.path(),
+        store_path: &DataRoot::new(StoreRoot::Agent, directory.path()),
         egress_binary_path: Path::new("/bin/true"),
         fabric_address: None,
         fabric_bandwidth_mbps: None,
@@ -440,7 +441,7 @@ fn dead_podman_removes_build_capabilities_but_not_the_capacity_report() {
         let inventory = InventoryCollector {
             runner: &runner,
             meminfo_path: &meminfo,
-            store_path: directory.path(),
+            store_path: &DataRoot::new(StoreRoot::Agent, directory.path()),
             egress_binary_path: Path::new("/bin/true"),
             fabric_address: None,
             fabric_bandwidth_mbps: None,
@@ -457,7 +458,7 @@ fn dead_podman_removes_build_capabilities_but_not_the_capacity_report() {
         let healed = InventoryCollector {
             runner: &healthy,
             meminfo_path: &meminfo,
-            store_path: directory.path(),
+            store_path: &DataRoot::new(StoreRoot::Agent, directory.path()),
             egress_binary_path: Path::new("/bin/true"),
             fabric_address: None,
             fabric_bandwidth_mbps: None,
@@ -553,7 +554,7 @@ fn host_settings_are_observed_and_an_unreadable_systemd_leaves_them_unknown() {
         InventoryCollector {
             runner: &runner,
             meminfo_path: &meminfo,
-            store_path: directory.path(),
+            store_path: &DataRoot::new(StoreRoot::Agent, directory.path()),
             egress_binary_path: Path::new("/bin/true"),
             fabric_address: None,
             fabric_bandwidth_mbps: None,
@@ -637,7 +638,7 @@ fn reset_inventory_reaches_the_wire_and_recovers_without_a_flag() {
     let collector = InventoryCollector {
         runner: &runner,
         meminfo_path: &meminfo,
-        store_path: directory.path(),
+        store_path: &DataRoot::new(StoreRoot::Agent, directory.path()),
         egress_binary_path: Path::new("/bin/true"),
         fabric_address: None,
         fabric_bandwidth_mbps: None,
@@ -727,7 +728,7 @@ async fn acceptance_device_uses_the_real_inventory_health_contract() {
     let inventory = InventoryCollector {
         runner: &runner,
         meminfo_path: &meminfo,
-        store_path: directory.path(),
+        store_path: &DataRoot::new(StoreRoot::Agent, directory.path()),
         egress_binary_path: Path::new("/bin/true"),
         fabric_address: None,
         fabric_bandwidth_mbps: None,
@@ -769,7 +770,7 @@ fn failing_state_database_reserve_is_reported_as_not_held_and_the_inventory_is_s
     let collector = InventoryCollector {
         runner: &runner,
         meminfo_path: &meminfo,
-        store_path: directory.path(),
+        store_path: &DataRoot::new(StoreRoot::Agent, directory.path()),
         egress_binary_path: Path::new("/bin/true"),
         fabric_address: None,
         fabric_bandwidth_mbps: None,

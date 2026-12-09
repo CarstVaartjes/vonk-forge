@@ -41,9 +41,14 @@ fn stocked() -> (
 fn an_install_on_a_short_disk_frees_the_least_recently_used_unused_files_and_succeeds() {
     let (data, plan, own, older, newer) = stocked();
     let runner = NoProcess;
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
     let installation_id = FIRST;
-    let writes = install_write_bytes(data.path(), &plan, installation_id);
+    let writes = install_write_bytes(
+        &DataRoot::new(StoreRoot::Agent, data.path()),
+        &plan,
+        installation_id,
+    );
     // Short by half an unused file: one removal makes the room.
     let capacity = stored_bytes(data.path()) + writes + INSTALL_HEADROOM_BYTES - UNUSED / 2;
     let _disk = FakeDisk::mount(data.path(), capacity);
@@ -74,8 +79,9 @@ fn room_for_an_install_counts_its_runtime_image() {
     let (data, mut plan, own, older, newer) = stocked();
     plan.runtime_image.image_bytes = 1_000_000;
     let runner = NoProcess;
-    let runtime = runtime(data.path(), &runner);
-    let writes = install_write_bytes(data.path(), &plan, FIRST);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
+    let writes = install_write_bytes(&DataRoot::new(StoreRoot::Agent, data.path()), &plan, FIRST);
     // Room for the model writes, but not for the image as well.
     let capacity = stored_bytes(data.path())
         + writes

@@ -211,13 +211,13 @@ impl<R: CommandRunner> OperationExecutor<R> {
     /// The agent's run claims directory. Nothing is followed.
     fn run_claims(&self) -> Result<std::os::fd::OwnedFd, rustix::io::Errno> {
         let root = rustix::fs::open(
-            &self.roots.agent_data,
+            self.roots.agent_data.root_itself(),
             CLAIM_DIRECTORY,
             rustix::fs::Mode::empty(),
         )?;
         rustix::fs::openat(
             &root,
-            "run-metadata",
+            crate::stores::RUN_METADATA.name(),
             CLAIM_DIRECTORY,
             rustix::fs::Mode::empty(),
         )

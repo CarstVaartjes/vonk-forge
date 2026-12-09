@@ -1,6 +1,7 @@
 //! Materialization for the oci boundary.
 
 use super::*;
+use vonk_agent_protocol::store_retention::DataRoot;
 
 pub(super) struct TemporaryArtifact {
     path: PathBuf,
@@ -33,7 +34,7 @@ impl Drop for TemporaryArtifact {
 }
 
 pub(super) fn materialize_compiled_models(
-    data_root: &Path,
+    data_root: &DataRoot,
     plan: &CompiledExecutionPlan,
     installation_id: &str,
 ) -> Result<Vec<PathBuf>, OciError> {
@@ -52,7 +53,7 @@ pub(super) fn materialize_compiled_models(
 /// normal relinker. New private copies are never created: a hardlink failure
 /// reports the managed layout fault and preserves the source for recovery.
 pub(super) fn materialize_compiled_models_observed(
-    data_root: &Path,
+    data_root: &DataRoot,
     plan: &CompiledExecutionPlan,
     installation_id: &str,
     progress: &mut dyn FnMut(u64, u64),
@@ -63,7 +64,7 @@ pub(super) fn materialize_compiled_models_observed(
 
 /// `link` is false only to inject EXDEV at the hardlink boundary in tests.
 pub(super) fn materialize_compiled_models_with(
-    data_root: &Path,
+    data_root: &DataRoot,
     plan: &CompiledExecutionPlan,
     installation_id: &str,
     link: bool,
@@ -81,22 +82,22 @@ pub(super) fn materialize_compiled_models_with(
 }
 
 pub(super) fn materialize_compiled_models_controlled(
-    data_root: &Path,
+    data_root: &DataRoot,
     plan: &CompiledExecutionPlan,
     installation_id: &str,
     link: bool,
     progress: &mut dyn FnMut(u64, u64),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<PathBuf>, OciError> {
-    if !data_root.is_absolute() {
+    if !data_root.root_itself().is_absolute() {
         return Err(OciError::Artifact);
     }
-    let installation = managed_path(data_root, "installations", installation_id)?;
+    let installation = managed_path(data_root, crate::stores::INSTALLATIONS, installation_id)?;
     let destination_root = installation.join("models");
     repair_managed_model_directory(&installation)?;
     repair_managed_model_directory(&destination_root)?;
 
-    let model_root = data_root.join("distribution").join("models");
+    let model_root = data_root.store(crate::stores::DISTRIBUTION).join("models");
     let model_metadata = fs::symlink_metadata(&model_root)?;
     if model_metadata.file_type().is_symlink() || !model_metadata.is_dir() {
         return Err(OciError::Artifact);
@@ -195,11 +196,11 @@ pub(super) fn materialize_compiled_models_controlled(
         };
         linked.map_err(|error| OciError::ModelStoreLayout {
             source_path: source
-                .strip_prefix(data_root)
+                .strip_prefix(data_root.root_itself())
                 .unwrap_or(&source)
                 .to_path_buf(),
             destination: destination
-                .strip_prefix(data_root)
+                .strip_prefix(data_root.root_itself())
                 .unwrap_or(&destination)
                 .to_path_buf(),
             errno: error.raw_os_error(),

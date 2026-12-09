@@ -2,6 +2,7 @@
 
 use super::super::test_support::*;
 use super::*;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[tokio::test]
 async fn distribution_consumer_fetches_manifest_and_all_objects_with_ranges() {
@@ -438,7 +439,7 @@ async fn content_addressed_distribution_handoff_reuses_objects_across_plan_diges
     let runner = NoProcess;
     let runtime = OciRuntime {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     let first_installation = "cb555393-764b-4eb6-8f15-b416d289428f";
     runtime
@@ -963,7 +964,7 @@ async fn an_expired_spark_copy_is_recopied_from_the_controller_on_the_next_load(
         .unwrap();
     assert_eq!(server.finish().unwrap().len(), 2);
     let swept = crate::store_retention::sweep(
-        root.path(),
+        &DataRoot::new(StoreRoot::Agent, root.path()),
         std::time::SystemTime::now() + crate::store_retention::GRACE + Duration::from_secs(60),
         std::time::Instant::now() + PEER_BUDGET,
         None,

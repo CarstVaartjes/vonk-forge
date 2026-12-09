@@ -4,7 +4,10 @@ use super::*;
 
 impl<R: CommandRunner> OperationExecutor<R> {
     pub(super) fn runtime_generation_fence_root(&self) -> Result<PathBuf, OperationError> {
-        let root = self.roots.data.join(RUNTIME_GENERATION_FENCE_DIRECTORY);
+        let root = self
+            .roots
+            .data
+            .store(crate::stores::RUNTIME_GENERATION_FENCES);
         let created = match fs::symlink_metadata(&root) {
             Ok(_) => false,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
@@ -16,7 +19,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
             let parent = root.parent().ok_or(OperationError::UnsafePath)?;
             sync_directory(parent)?;
         }
-        Ok(root)
+        Ok(root.into())
     }
 }
 

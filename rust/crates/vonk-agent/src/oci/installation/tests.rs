@@ -9,7 +9,7 @@ fn preload_estimates_never_refuse_tight_kits_or_unknown_readings() {
     let meminfo = directory.path().join("meminfo");
     let runtime = OciRuntime {
         runner: &Gb10MemoryRunner,
-        data_root: directory.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, directory.path()),
     };
     fs::write(&meminfo, "MemAvailable: 1 kB\n").unwrap();
     let warning = runtime.report_preload_memory(128 * 1024_u64.pow(3), &meminfo);
@@ -47,7 +47,7 @@ fn routine_recipe_uninstall_retains_shared_model_cache() {
     fs::write(&cached, b"primary").unwrap();
 
     let runner = NoProcess;
-    runtime(data.path(), &runner)
+    runtime(&DataRoot::new(StoreRoot::Agent, data.path()), &runner)
         .uninstall(&installation_id, &recipe_digest)
         .unwrap();
 
@@ -60,7 +60,8 @@ fn installed_bytes_sum_file_lengths_and_count_links_without_following_them() {
     let data = tempdir().unwrap();
     let (installation_id, installation, _) = persisted_installation(data.path());
     let runner = NoProcess;
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
     let expected: u64 = [
         "spec.json",
         "models/primary/config.json",
@@ -91,7 +92,8 @@ fn installed_bytes_of_a_started_installation_skips_the_root_only_runtime_cache()
     let data = tempdir().unwrap();
     let (installation_id, installation, _) = persisted_installation(data.path());
     let runner = NoProcess;
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
     let before = runtime.installed_bytes(&installation_id).unwrap();
     // The helper's runtime-cache/home on a reused, started installation.
     let home = installation.join("runtime-cache/home");

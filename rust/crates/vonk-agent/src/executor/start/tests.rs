@@ -3,6 +3,7 @@
 
 use super::super::test_support::*;
 use super::*;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[tokio::test]
 async fn collective_readiness_retries_inspection_without_repreparing_a_launched_rank() {
@@ -35,7 +36,7 @@ async fn collective_readiness_retries_inspection_without_repreparing_a_launched_
     content_observation_tests::prepare_effect(data.path(), &install);
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: data.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
     };
     runtime
         .prepare_start_with_inspection_identity(
@@ -245,7 +246,7 @@ async fn collective_start_with_drops(
     content_observation_tests::prepare_effect(data.path(), &install);
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: data.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
     };
     runtime
         .prepare_start_with_inspection_identity(

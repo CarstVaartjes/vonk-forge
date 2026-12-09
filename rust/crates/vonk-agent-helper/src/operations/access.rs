@@ -26,11 +26,15 @@ impl<R: CommandRunner> OperationExecutor<R> {
         let root: std::os::fd::OwnedFd = OpenOptions::new()
             .read(true)
             .custom_flags(flags.bits().cast_signed())
-            .open(&self.roots.agent_data)?
+            .open(self.roots.agent_data.root_itself())?
             .into();
-        let metadata_root =
-            rustix::fs::openat(&root, "run-metadata", flags, rustix::fs::Mode::empty())
-                .map_err(errno_io)?;
+        let metadata_root = rustix::fs::openat(
+            &root,
+            crate::stores::RUN_METADATA.name(),
+            flags,
+            rustix::fs::Mode::empty(),
+        )
+        .map_err(errno_io)?;
         let metadata = rustix::fs::openat(&metadata_root, run_id, flags, rustix::fs::Mode::empty())
             .map_err(errno_io)?;
         let marker = match rustix::fs::openat(

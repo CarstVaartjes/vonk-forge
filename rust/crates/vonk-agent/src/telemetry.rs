@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
+use vonk_agent_protocol::store_retention::DataRoot;
 
 use chrono::{DateTime, Utc};
 use thiserror::Error;
@@ -164,7 +165,10 @@ impl<R: ProcessRunner, F: FileSystemProvider> TelemetryCollector<R, F> {
         let mut gpu_clock = collect_gpu_clock(
             &self.runner,
             &self.boot_id,
-            Path::new(vonk_agent_protocol::store_retention::HELPER_DATA_ROOT),
+            &DataRoot::new(
+                vonk_agent_protocol::store_retention::StoreRoot::Helper,
+                vonk_agent_protocol::store_retention::HELPER_DATA_ROOT,
+            ),
         );
         // Available sensor values do not prove device health when clock
         // readings fail. N/A alone is not a reset; the shared NVML probe decides.
@@ -276,7 +280,7 @@ fn read_uptime(path: &Path) -> Option<u32> {
 fn collect_gpu_clock<R: ProcessRunner>(
     runner: &R,
     boot_id: &Uuid,
-    data_root: &Path,
+    data_root: &DataRoot,
 ) -> vonk_agent_protocol::generated::GpuClockObservation {
     use vonk_agent_protocol::generated::GpuClockMetric as Metric;
     use vonk_agent_protocol::generated::{GpuClockCheckpoint, GpuClockObservation};
@@ -305,7 +309,7 @@ fn collect_gpu_clock<R: ProcessRunner>(
     observation.unavailable = (!unavailable.is_empty()).then_some(unavailable);
     // A receipt proves the last successful command on this boot only. NVIDIA
     // has no graphics-lock getter; never substitute a maximum for a lock.
-    let checkpoint_path = data_root.join("gpu-clock-observation.json");
+    let checkpoint_path = data_root.store(crate::stores::HELPER_GPU_CLOCK_OBSERVATION);
     let checkpoint = (|| -> std::io::Result<Vec<u8>> {
         let file = File::open(&checkpoint_path)?;
         let mut bytes = Vec::new();

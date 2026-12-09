@@ -1,6 +1,7 @@
 //! Custody for the oci boundary.
 
 use super::*;
+use vonk_agent_protocol::store_retention::DataRoot;
 
 impl<R: ProcessRunner> OciRuntime<'_, R> {
     pub fn uninstall(
@@ -45,10 +46,14 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         if plan.identity.recipe_revision_sha256 != expected_recipe_digest {
             return Err(OciError::Artifact);
         }
-        let installation = managed_path(self.data_root, "installations", installation_id)?;
-        for directory in [
+        let installation = managed_path(
             self.data_root,
-            &self.data_root.join("installations"),
+            crate::stores::INSTALLATIONS,
+            installation_id,
+        )?;
+        for directory in [
+            self.data_root.root_itself(),
+            &self.data_root.store(crate::stores::INSTALLATIONS),
             &installation,
         ] {
             let metadata = fs::symlink_metadata(directory)?;
@@ -76,7 +81,11 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
     }
 
     pub fn runtime_cache_present(&self, installation_id: &str) -> Result<bool, OciError> {
-        let installation = managed_path(self.data_root, "installations", installation_id)?;
+        let installation = managed_path(
+            self.data_root,
+            crate::stores::INSTALLATIONS,
+            installation_id,
+        )?;
         let cache = installation.join("runtime-cache");
         match fs::symlink_metadata(cache) {
             Ok(metadata) if metadata.file_type().is_dir() && !metadata.file_type().is_symlink() => {
@@ -133,7 +142,11 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         if !store_objects.is_empty() {
             // Retain discovery until reclamation succeeds, so an interrupted
             // cleanup can resume without losing its exact object identities.
-            let installation = managed_path(self.data_root, "installations", &installation_id)?;
+            let installation = managed_path(
+                self.data_root,
+                crate::stores::INSTALLATIONS,
+                &installation_id,
+            )?;
             let models = installation.join("models");
             match fs::symlink_metadata(&models) {
                 Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {
@@ -185,9 +198,16 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         // Managed parent names must not redirect reclamation into user data.
         // Missing storage is a completed miss; unreadable or redirected storage
         // keeps the installation discovery record for bounded executor recovery.
-        let model_store = self.data_root.join("distribution/models");
+        let model_store = self
+            .data_root
+            .store(crate::stores::DISTRIBUTION)
+            .join("models");
         let distribution_store = model_store.parent().ok_or(OciError::Artifact)?;
-        for directory in [self.data_root, distribution_store, model_store.as_path()] {
+        for directory in [
+            self.data_root.root_itself(),
+            distribution_store,
+            model_store.as_path(),
+        ] {
             match fs::symlink_metadata(directory) {
                 Ok(metadata)
                     if metadata.is_dir()
@@ -264,7 +284,7 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
     /// Read trusted managed object metadata without repairing its projection.
     pub fn observe_installation(&self, id: &str) -> Result<(), OciError> {
         let plan = self.load_spec(id)?;
-        let installation = managed_path(self.data_root, "installations", id)?;
+        let installation = managed_path(self.data_root, crate::stores::INSTALLATIONS, id)?;
         for artifact in unique_plan_artifacts(&plan) {
             let path = installation
                 .join("models")
@@ -289,7 +309,11 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         installation_id: &str,
         plan: &CompiledExecutionPlan,
     ) -> Result<(), OciError> {
-        let installation = managed_path(self.data_root, "installations", installation_id)?;
+        let installation = managed_path(
+            self.data_root,
+            crate::stores::INSTALLATIONS,
+            installation_id,
+        )?;
         let models = installation.join("models");
         let receipt = read_installation_metadata(&installation)?
             .filter(|receipt| receipt_matches_plan(receipt, plan));
@@ -364,7 +388,11 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         installation_id: &str,
     ) -> Result<InstallationAclTransition, OciError> {
         let (_, plan) = self.load_persisted_spec(installation_id)?;
-        let installation = managed_path(self.data_root, "installations", installation_id)?;
+        let installation = managed_path(
+            self.data_root,
+            crate::stores::INSTALLATIONS,
+            installation_id,
+        )?;
         let receipt = read_installation_metadata(&installation)?
             .filter(|receipt| receipt_matches_plan(receipt, &plan))
             .ok_or(OciError::Artifact)?;
@@ -403,7 +431,11 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         if transition.installation_id != installation_id {
             return Err(OciError::Artifact);
         }
-        let installation = managed_path(self.data_root, "installations", installation_id)?;
+        let installation = managed_path(
+            self.data_root,
+            crate::stores::INSTALLATIONS,
+            installation_id,
+        )?;
         // Receipt damage does not invalidate retained, verified open handles.
         // Reconstruct bookkeeping from those handles after the ACL transition.
         let previous_receipt = transition.receipt.clone();
@@ -445,8 +477,12 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
     }
 
     pub fn recipe_digest(&self, installation_id: &str) -> Result<String, OciError> {
-        let path = managed_path(self.data_root, "installations", installation_id)?
-            .join("recipe-content.sha256");
+        let path = managed_path(
+            self.data_root,
+            crate::stores::INSTALLATIONS,
+            installation_id,
+        )?
+        .join("recipe-content.sha256");
         let value =
             String::from_utf8(read_regular_file(&path, 64)?).map_err(|_| OciError::Artifact)?;
         if value.len() != 64
@@ -463,7 +499,11 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         &self,
         installation_id: &str,
     ) -> Result<Option<String>, OciError> {
-        let installation = managed_path(self.data_root, "installations", installation_id)?;
+        let installation = managed_path(
+            self.data_root,
+            crate::stores::INSTALLATIONS,
+            installation_id,
+        )?;
         let metadata = match fs::symlink_metadata(&installation) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -506,10 +546,10 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
 
 /// An installation's persisted plan, read without validating it.
 pub(crate) fn read_persisted_plan(
-    data_root: &Path,
+    data_root: &DataRoot,
     installation_id: &str,
 ) -> Result<CompiledExecutionPlan, OciError> {
-    let installation = managed_path(data_root, "installations", installation_id)?;
+    let installation = managed_path(data_root, crate::stores::INSTALLATIONS, installation_id)?;
     let directory_metadata = fs::symlink_metadata(&installation)?;
     if !directory_metadata.file_type().is_dir() || directory_metadata.file_type().is_symlink() {
         return Err(OciError::Artifact);

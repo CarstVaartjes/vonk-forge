@@ -6,6 +6,7 @@ pub mod operations;
 pub mod package_hooks;
 pub mod package_rollback;
 pub mod protocol;
+pub mod stores;
 
 pub mod package_command;
 

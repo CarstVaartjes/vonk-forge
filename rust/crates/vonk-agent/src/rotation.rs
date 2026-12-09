@@ -86,7 +86,7 @@ impl RotationError {
 }
 
 pub fn active_identity_is_valid(config: &AgentConfig) -> Result<bool, RotationError> {
-    let root = config.data_dir.join("credentials");
+    let root = config.data_dir.store(crate::stores::CREDENTIALS);
     let paths = active_identity_paths(&root)?;
     Ok(!identity_expired(&paths, Utc::now())?)
 }
@@ -105,7 +105,7 @@ pub async fn rotate_if_due_at(
     client: &AgentHttpClient,
     scheduling_now: DateTime<Utc>,
 ) -> Result<bool, RotationError> {
-    let root = config.data_dir.join("credentials");
+    let root = config.data_dir.store(crate::stores::CREDENTIALS);
     let now = Utc::now();
     if let Some((generation, paths)) = observe_staged_identity(&root)? {
         if identity_expired(&paths, now)? {

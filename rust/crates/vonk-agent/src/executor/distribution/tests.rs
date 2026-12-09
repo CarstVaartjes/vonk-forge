@@ -1,6 +1,7 @@
 //! Wrong implementations caught: snapshotting the first lease and observing
 //! only byte progress for cancellation.
 use super::*;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[tokio::test(start_paused = true)]
 async fn silent_work_outlives_initial_lease_when_authority_renews() {
@@ -67,7 +68,7 @@ async fn a_reissued_distribution_drops_the_old_counter_baseline_before_copying()
         helper_socket: Path::new("unused"),
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: root.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         },
         runtime_root: root.path(),
     };

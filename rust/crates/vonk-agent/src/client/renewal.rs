@@ -18,7 +18,7 @@ impl AgentHttpClient {
         config: &AgentConfig,
         csr: &[u8],
     ) -> Result<IssuedCertificateResponse, ClientError> {
-        let root = config.data_dir.join("credentials");
+        let root = config.data_dir.store(crate::stores::CREDENTIALS);
         let paths = active_identity_paths(&root).map_err(|_| ClientError::Identity)?;
         let key_pem = fs::read(&paths.private_key).map_err(ClientError::CredentialRead)?;
         let key = rustls_pemfile::private_key(&mut key_pem.as_slice())

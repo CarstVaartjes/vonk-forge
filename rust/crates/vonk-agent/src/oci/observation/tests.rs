@@ -90,7 +90,7 @@ fn service_start_persists_its_full_controller_generation_for_restart_observation
         let identity = RecipeRunStartIdentity {
             run_generation: generation,
         };
-        runtime(data.path(), &runner)
+        runtime(&DataRoot::new(StoreRoot::Agent, data.path()), &runner)
             .prepare_start_with_inspection_identity(
                 &plan,
                 &installation_id,
@@ -106,7 +106,8 @@ fn service_start_persists_its_full_controller_generation_for_restart_observation
             .join("lifecycle.json");
         let lifecycle: Value = serde_json::from_slice(&fs::read(&lifecycle_path).unwrap()).unwrap();
         assert_eq!(lifecycle["run_generation"], generation);
-        let restarted = runtime(data.path(), &runner);
+        let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+        let restarted = runtime(&data_root, &runner);
         let (_, _, _, retained) = restarted.load_run_lifecycle(&run_id).unwrap().unwrap();
         assert_eq!(retained, Some(generation));
         let mut invalid = lifecycle;

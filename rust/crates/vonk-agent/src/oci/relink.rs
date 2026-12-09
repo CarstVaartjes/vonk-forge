@@ -9,6 +9,7 @@
 //! object, so the next installation of the same model links it too.
 
 use super::*;
+use vonk_agent_protocol::store_retention::DataRoot;
 
 /// What one relink pass did.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -25,7 +26,7 @@ pub(crate) struct Relinked {
 /// no started run names (`started`), until `deadline`. Runs between claims, so
 /// no install or start is writing an installation meanwhile.
 pub(crate) fn relink_private_model_copies(
-    data_root: &Path,
+    data_root: &DataRoot,
     started: &BTreeSet<String>,
     deadline: Instant,
 ) -> Relinked {
@@ -36,8 +37,8 @@ pub(crate) fn relink_private_model_copies(
             metadata.is_dir() && !metadata.file_type().is_symlink() && metadata.uid() == owner
         })
     };
-    let store = data_root.join("distribution/models");
-    let installations = data_root.join("installations");
+    let store = data_root.store(crate::stores::DISTRIBUTION).join("models");
+    let installations = data_root.store(crate::stores::INSTALLATIONS);
     if !owned(&store) || !owned(&installations) {
         return relinked;
     }
@@ -77,7 +78,7 @@ pub(crate) fn relink_private_model_copies(
 /// still receipted as the old copy (a pass ended between the two) is recorded
 /// as well.
 fn relink_installation(
-    data_root: &Path,
+    data_root: &DataRoot,
     installation: &Path,
     relinked: &mut Relinked,
 ) -> Result<(), OciError> {

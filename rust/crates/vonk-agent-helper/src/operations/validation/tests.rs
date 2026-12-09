@@ -12,7 +12,12 @@ fn attached_jobs_require_readonly_inputs_from_the_same_run() {
     let validated = validate_docker_run(&arguments, &roots, None).unwrap();
     assert!(!validated.detached);
     assert_eq!(validated.job_timeout_seconds, Some(3600));
-    let expected_inputs = roots.agent_data.join("runs").join(RUN_ID).join("inputs");
+    let expected_inputs = roots
+        .agent_data
+        .root_itself()
+        .join("runs")
+        .join(RUN_ID)
+        .join("inputs");
     assert_eq!(validated.inputs.as_deref(), Some(expected_inputs.as_path()));
 
     let mut writable = arguments.clone();
@@ -24,7 +29,12 @@ fn attached_jobs_require_readonly_inputs_from_the_same_run() {
     assert!(validate_docker_run(&writable, &roots, None).is_err());
 
     let other_run = "50000000-0000-4000-8000-000000000005";
-    let other_inputs = roots.agent_data.join("runs").join(other_run).join("inputs");
+    let other_inputs = roots
+        .agent_data
+        .root_itself()
+        .join("runs")
+        .join(other_run)
+        .join("inputs");
     fs::create_dir_all(&other_inputs).unwrap();
     let mut cross_run = arguments.clone();
     *cross_run
@@ -36,8 +46,8 @@ fn attached_jobs_require_readonly_inputs_from_the_same_run() {
     );
     assert!(validate_docker_run(&cross_run, &roots, None).is_err());
 
-    let run_root = roots.agent_data.join("runs").join(RUN_ID);
-    let relocated = roots.agent_data.join("runs").join(other_run);
+    let run_root = roots.agent_data.root_itself().join("runs").join(RUN_ID);
+    let relocated = roots.agent_data.root_itself().join("runs").join(other_run);
     fs::remove_dir_all(&relocated).unwrap();
     fs::rename(&run_root, &relocated).unwrap();
     symlink(&relocated, &run_root).unwrap();
@@ -272,6 +282,7 @@ fn runtime_cache_rejects_other_installations_and_symlinked_ancestors() {
         let installation = runtime_models(&roots).parent().unwrap().to_path_buf();
         let other = roots
             .agent_data
+            .root_itself()
             .join("installations")
             .join("installation-2");
         match case {

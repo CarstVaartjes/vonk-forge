@@ -165,7 +165,7 @@ fn corrupted_unwritable_or_unknown_cache_falls_back_without_poisoning_next_start
     for fault in ["symlink", "unwritable", "host"] {
         let (_root, executor, mut run) = fixture();
         let key = executor.compile_cache_identity(&run).unwrap();
-        let store = executor.roots.data.join(STORE);
+        let store = executor.roots.data.store(STORE);
         ensure_private_directory(&store, None).unwrap();
         let entry = store.join(&key);
         ensure_private_directory(&entry, None).unwrap();
@@ -179,8 +179,8 @@ fn corrupted_unwritable_or_unknown_cache_falls_back_without_poisoning_next_start
         }
         executor.bind_compile_cache(&mut run).unwrap();
         let fallback = source(&run);
-        assert!(fallback.starts_with(executor.roots.data.join(FALLBACK_STORE)));
-        assert!(!fallback.starts_with(executor.roots.agent_data.join("runs")));
+        assert!(fallback.starts_with(executor.roots.data.store(FALLBACK_STORE)));
+        assert!(!fallback.starts_with(executor.roots.agent_data.root_itself().join("runs")));
         assert!(
             fallback
                 .parent()
@@ -290,7 +290,11 @@ fn pressure_reclaims_unused_keys_early_but_never_a_mounted_key() {
         protected_image_addresses: vec![],
     };
     fs::write(
-        executor.roots.agent_data.join("store-retention.json"),
+        executor
+            .roots
+            .agent_data
+            .root_itself()
+            .join("store-retention.json"),
         canonical_json(&request).unwrap(),
     )
     .unwrap();
@@ -349,7 +353,7 @@ fn gpu_free_plans_persist_without_querying_an_unknown_nvidia_host() {
     *executor.runner.host.lock().unwrap() = "N/A".to_owned();
     executor.bind_compile_cache(&mut run).unwrap();
     let cache = source(&run);
-    assert!(cache.starts_with(executor.roots.data.join(STORE)));
+    assert!(cache.starts_with(executor.roots.data.store(STORE)));
     fs::write(cache.join("kernel"), b"cpu compiled").unwrap();
     let (_next_root, _, mut next) = fixture_for_gpu(false);
     executor.bind_compile_cache(&mut next).unwrap();
@@ -364,10 +368,10 @@ fn fallback_scratch_is_collected_by_the_helper_even_if_the_primary_store_is_corr
     // Catches private helper-owned fallback trees being stranded beneath
     // agent-owned runs, and a broken primary root blocking fallback retention.
     let (_root, executor, mut run) = fixture();
-    fs::write(executor.roots.data.join(STORE), b"not a cache directory").unwrap();
+    fs::write(executor.roots.data.store(STORE), b"not a cache directory").unwrap();
     executor.bind_compile_cache(&mut run).unwrap();
     let cache = source(&run);
-    assert!(cache.starts_with(executor.roots.data.join(FALLBACK_STORE)));
+    assert!(cache.starts_with(executor.roots.data.store(FALLBACK_STORE)));
     let now = SystemTime::now();
     let deadline = || Instant::now() + Duration::from_secs(10);
     executor.collect_compile_caches(now + GRACE * 2, deadline(), &HashSet::from([cache.clone()]));
@@ -392,7 +396,7 @@ fn peer_population_during_acl_setup_reuses_the_winner_without_replacing_bytes() 
     let expected = executor
         .roots
         .data
-        .join(STORE)
+        .store(STORE)
         .join(executor.compile_cache_identity(&first).unwrap())
         .join("data");
     let (entered, observing) = mpsc::sync_channel(1);
@@ -437,7 +441,11 @@ fn collect(executor: &OperationExecutor<Runner>, mounts: &HashSet<PathBuf>) {
 
 /// The model store as the agent keeps it: one file per digest.
 fn store_object(executor: &OperationExecutor<Runner>, digest: char) -> PathBuf {
-    let store = executor.roots.agent_data.join(MODEL_STORE);
+    let store = executor
+        .roots
+        .agent_data
+        .root_itself()
+        .join("distribution/models");
     fs::create_dir_all(&store).unwrap();
     let object = store.join(digest.to_string().repeat(64));
     fs::write(&object, b"weights").unwrap();
@@ -496,7 +504,14 @@ fn unknown_model_links_keep_the_key() {
     // The store cannot be read: unknown, not gone.
     collect(&executor, &HashSet::new());
     assert!(key.exists());
-    fs::create_dir_all(executor.roots.agent_data.join(MODEL_STORE)).unwrap();
+    fs::create_dir_all(
+        executor
+            .roots
+            .agent_data
+            .root_itself()
+            .join("distribution/models"),
+    )
+    .unwrap();
     fs::write(key.join(MODELS_FILE), b"{").unwrap();
     collect(&executor, &HashSet::new());
     assert!(key.exists());

@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use vonk_agent_protocol::generated::{
     GpuClockApplyState, GpuClockCheckpoint, GpuClockUnavailableReason,
 };
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 struct Driver {
     readings: Vec<String>,
@@ -73,7 +74,11 @@ fn driver_and_helper_receipt_produce_the_shared_controller_cli_observation() {
     fs_write_receipt(root.path(), &checkpoint(&boot));
     let driver = driver();
     for _ in 0..2 {
-        let actual = collect_gpu_clock(&driver, &boot, root.path());
+        let actual = collect_gpu_clock(
+            &driver,
+            &boot,
+            &DataRoot::new(StoreRoot::Helper, root.path()),
+        );
         assert_eq!(
             serde_json::to_value(actual).unwrap(),
             vector()["observation"]
@@ -95,7 +100,11 @@ fn failed_query_and_missing_receipt_are_reported_then_recover_after_apply() {
     let boot = Uuid::new_v4();
     let mut driver = driver();
     driver.fail = true;
-    let failed = collect_gpu_clock(&driver, &boot, root.path());
+    let failed = collect_gpu_clock(
+        &driver,
+        &boot,
+        &DataRoot::new(StoreRoot::Helper, root.path()),
+    );
     assert!(failed.receipt_detail.unwrap().contains("No such file"));
     assert!(
         failed
@@ -109,12 +118,20 @@ fn failed_query_and_missing_receipt_are_reported_then_recover_after_apply() {
     );
     fs_write_receipt(root.path(), &checkpoint(&boot));
     driver.fail = false;
-    let recovered = collect_gpu_clock(&driver, &boot, root.path());
+    let recovered = collect_gpu_clock(
+        &driver,
+        &boot,
+        &DataRoot::new(StoreRoot::Helper, root.path()),
+    );
     assert_eq!(
         serde_json::to_value(recovered).unwrap(),
         vector()["observation"]
     );
-    let rebooted = collect_gpu_clock(&driver, &Uuid::new_v4(), root.path());
+    let rebooted = collect_gpu_clock(
+        &driver,
+        &Uuid::new_v4(),
+        &DataRoot::new(StoreRoot::Helper, root.path()),
+    );
     assert!(rebooted.locked_range.is_none());
     assert!(rebooted.receipt_detail.unwrap().contains("this boot"));
 }
@@ -127,7 +144,11 @@ fn unsupported_or_invalid_reading_does_not_hide_other_clocks_or_apply_receipt() 
     let mut driver = driver();
     driver.readings[1] = "[N/A]".to_owned();
     driver.readings[4] = "broken".to_owned();
-    let actual = collect_gpu_clock(&driver, &boot, root.path());
+    let actual = collect_gpu_clock(
+        &driver,
+        &boot,
+        &DataRoot::new(StoreRoot::Helper, root.path()),
+    );
     assert_eq!(actual.graphics_mhz, Some(1700));
     assert_eq!(
         actual.locked_range,

@@ -2,6 +2,7 @@
 
 use super::super::test_support::*;
 use super::*;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[test]
 fn expired_renewal_proof_matches_the_controller_signed_wire_fixture() {
@@ -453,12 +454,12 @@ async fn unchanged_identity_does_not_wait_for_upload_and_changed_identity_recove
         controller_url: Url::parse("https://localhost/").unwrap(),
         ca_path,
         ca_sha256: hex_sha256(certificate.cert.der()),
-        data_dir: temporary.path().to_owned(),
+        data_dir: DataRoot::new(StoreRoot::Agent, temporary.path().to_owned()),
         node_id: node_id.to_owned(),
         fabric_address: None,
         fabric_bandwidth_mbps: None,
     };
-    let root = config.data_dir.join("credentials");
+    let root = config.data_dir.root_itself().join("credentials");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("certificate.pem"), &ca_pem).unwrap();
     fs::write(root.join("chain.pem"), &ca_pem).unwrap();

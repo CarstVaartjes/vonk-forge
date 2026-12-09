@@ -16,14 +16,17 @@ pub(super) use std::time::{Duration, Instant};
 
 pub(super) use tempfile::TempDir;
 
+/// The on-disk names, spelled out so tests check the layout independently.
+pub(super) const INSTALLATION_RECONCILIATION_DIRECTORY: &str = "installation-reconciliation";
+pub(super) const RUNTIME_GENERATION_FENCE_DIRECTORY: &str = "runtime-generation-fences";
+
 pub(super) use super::{
     AuthorizedRuntimeEffect, CommandOutput, CommandRunner, HostRuntimeAction, HostRuntimeRequest,
-    INSTALLATION_RECONCILIATION_DIRECTORY, JobCancellationFence, MAX_COMMAND_OUTPUT_BYTES,
-    MAX_COMPILED_MODEL_PATH_CHARS, MAX_ENVIRONMENT_VALUE_BYTES, ManagedRoots, OperationError,
-    OperationExecutor, RUNTIME_GENERATION_FENCE_DIRECTORY, RUNTIME_IMAGE_RECEIPT_SCHEMA_VERSION,
-    RuntimeEffectIdentity, RuntimeGenerationFenceUse, RuntimeImageReceipt,
-    RuntimeRequestGrantBinding, bounded_container_wait_exit_code, hex_sha256, parse_publication,
-    validate_docker_run,
+    JobCancellationFence, MAX_COMMAND_OUTPUT_BYTES, MAX_COMPILED_MODEL_PATH_CHARS,
+    MAX_ENVIRONMENT_VALUE_BYTES, ManagedRoots, OperationError, OperationExecutor,
+    RUNTIME_IMAGE_RECEIPT_SCHEMA_VERSION, RuntimeEffectIdentity, RuntimeGenerationFenceUse,
+    RuntimeImageReceipt, RuntimeRequestGrantBinding, bounded_container_wait_exit_code, hex_sha256,
+    parse_publication, validate_docker_run,
 };
 
 pub(super) use vonk_agent_protocol::generated::{

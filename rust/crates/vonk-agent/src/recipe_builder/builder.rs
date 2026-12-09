@@ -1,6 +1,7 @@
 //! Builder.
 
 use super::*;
+use vonk_agent_protocol::store_retention::DataRoot;
 
 /// A build is reapable work like a workload: under host OOM the kernel takes
 /// it, never the agent (`OOMScoreAdjust=-900`). Raising the score needs no
@@ -9,7 +10,7 @@ const BUILD_OOM_SCORE_ADJUST: &str = "--property=OOMScoreAdjust=1000";
 
 pub struct RecipeBuilder<'a, R: ?Sized> {
     pub runner: &'a R,
-    pub data_root: &'a Path,
+    pub data_root: &'a DataRoot,
     pub runtime_root: &'a Path,
     pub egress_binary: &'a Path,
 }
@@ -71,7 +72,7 @@ impl Drop for PodmanBuildStaging {
 impl<R: ProcessRunner + ?Sized> RecipeBuilder<'_, R> {
     pub fn layout_path(&self, operation_id: Uuid) -> std::path::PathBuf {
         self.data_root
-            .join("builds")
+            .store(crate::stores::BUILDS)
             .join(operation_id.to_string())
             .join("image.docker.tar")
     }
@@ -139,13 +140,13 @@ impl<R: ProcessRunner + ?Sized> RecipeBuilder<'_, R> {
         // host policy into unrestricted egress. Public builds therefore get
         // an operation-private internal network and dual-homed proxy below.
         let network = build_network(&request.network);
-        let staging_root = owned_directory(self.data_root, "build-staging")?;
+        let staging_root = owned_directory(&self.data_root.store(crate::stores::BUILD_STAGING))?;
         let staging =
             PodmanBuildStaging::durable(&staging_root, &request.build_input_sha256, operation_id)?;
         let context = staging.path().join("context");
         let storage_existed = staging.path().join("podman-storage").is_dir();
-        let storage = owned_directory(staging.path(), "podman-storage")?;
-        let _podman_image_tmp = owned_directory(staging.path(), "podman-image-tmp")?;
+        let storage = owned_directory(&staging.path().join("podman-storage"))?;
+        let _podman_image_tmp = owned_directory(&staging.path().join("podman-image-tmp"))?;
         fs::create_dir_all(self.runtime_root)?;
         // Ubuntu 24.04 ships Podman 4.9, which rejects runroot path strings
         // longer than 50 bytes. Keep the durable, storage-accounted graphroot
@@ -362,7 +363,7 @@ impl<R: ProcessRunner + ?Sized> RecipeBuilder<'_, R> {
             }
             inspect_recipe_image(&recipe_inspection.stdout)
                 .map_err(|_| RecipeBuildError::ImageInspect)?;
-            let adapter_context = owned_directory(staging.path(), "adapter-context")?;
+            let adapter_context = owned_directory(&staging.path().join("adapter-context"))?;
             let adapter_containerfile = adapter_context.join("Containerfile");
             write_adapter_containerfile(&adapter_containerfile, &request.adapter)?;
             self.build_adaptation(
@@ -390,7 +391,7 @@ impl<R: ProcessRunner + ?Sized> RecipeBuilder<'_, R> {
             inspect_adapted_image(&adapted_inspection.stdout, &request.adapter)
                 .map_err(|_| RecipeBuildError::AdapterInspect)?;
         }
-        let build_root = owned_directory(self.data_root, "builds")?;
+        let build_root = owned_directory(&self.data_root.store(crate::stores::BUILDS))?;
         let operation_root = build_root.join(operation_id.to_string());
         if let Ok(metadata) = fs::symlink_metadata(&operation_root)
             && (!metadata.is_dir() || metadata.file_type().is_symlink())
@@ -510,7 +511,10 @@ impl<R: ProcessRunner + ?Sized> RecipeBuilder<'_, R> {
 
     /// Remove this build's export once the Controller has accepted its image.
     pub fn discard_export(&self, operation_id: Uuid) {
-        let root = self.data_root.join("builds").join(operation_id.to_string());
+        let root = self
+            .data_root
+            .store(crate::stores::BUILDS)
+            .join(operation_id.to_string());
         if fs::symlink_metadata(&root).is_ok_and(|metadata| metadata.is_dir())
             && let Err(error) = fs::remove_dir_all(&root)
         {
@@ -531,7 +535,7 @@ impl<R: ProcessRunner + ?Sized> RecipeBuilder<'_, R> {
         if cancelled() || Instant::now() >= deadline {
             return None;
         }
-        let builds = self.data_root.join("builds");
+        let builds = self.data_root.store(crate::stores::BUILDS);
         let metadata = fs::symlink_metadata(&builds).ok()?;
         if !metadata.is_dir() || metadata.file_type().is_symlink() {
             return None;
@@ -802,7 +806,7 @@ pub(super) fn build_runroot(
         "b-{}",
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(operation.as_bytes())
     );
-    let path = owned_directory(root, &name)?;
+    let path = owned_directory(&root.join(&name))?;
     if path.as_os_str().as_bytes().len() > 50 {
         return Err(RecipeBuildError::CleanupBlocked(
             "the Podman runroot exceeds 50 bytes".into(),
@@ -813,8 +817,8 @@ pub(super) fn build_runroot(
     // although rootless bootstrap still writes $XDG_RUNTIME_DIR/libpod/tmp/pause.pid
     // before the runtime opens storage. Prepare it on fresh hosts and retries.
     fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
-    let libpod = owned_directory(&path, "libpod")?;
-    owned_directory(&libpod, "tmp")?;
+    let libpod = owned_directory(&path.join("libpod"))?;
+    owned_directory(&libpod.join("tmp"))?;
     Ok(path)
 }
 

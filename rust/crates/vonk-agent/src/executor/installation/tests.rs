@@ -2,6 +2,7 @@
 
 use super::super::test_support::*;
 use super::*;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[tokio::test]
 async fn uninstall_retains_objects_until_runtime_confirmation_then_resumes_local_removal() {
@@ -76,7 +77,7 @@ async fn uninstall_after_observation(damage: bool) {
         helper_socket: Path::new(crate::host_runtime::HELPER_SOCKET),
         runtime: OciRuntime {
             runner: &runner,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: runtime_root.path(),
     };

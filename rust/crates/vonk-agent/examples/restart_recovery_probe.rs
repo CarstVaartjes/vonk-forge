@@ -13,6 +13,7 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
 };
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 use async_trait::async_trait;
 use vonk_agent::{
@@ -120,7 +121,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         controller_url,
         ca_path,
         ca_sha256: required(request.ca_sha256, "ca_sha256")?,
-        data_dir: data_root.clone(),
+        data_dir: DataRoot::new(StoreRoot::Agent, data_root.clone()),
         node_id: request.node_id.clone(),
         fabric_address: None,
         fabric_bandwidth_mbps: None,
@@ -138,7 +139,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             helper_socket: std::path::Path::new(vonk_agent::host_runtime::HELPER_SOCKET),
             runtime: OciRuntime {
                 runner: &runner,
-                data_root: &data_root,
+                data_root: &DataRoot::new(StoreRoot::Agent, &data_root),
             },
             runtime_root: &data_root,
         };
@@ -178,7 +179,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             helper_socket: std::path::Path::new(vonk_agent::host_runtime::HELPER_SOCKET),
             runtime: OciRuntime {
                 runner: &runner,
-                data_root: &data_root,
+                data_root: &DataRoot::new(StoreRoot::Agent, &data_root),
             },
             runtime_root: &data_root,
         };

@@ -160,7 +160,7 @@ fn telemetry_paths(config: &AgentConfig) -> TelemetryPaths {
         meminfo: PathBuf::from("/proc/meminfo"),
         uptime: PathBuf::from("/proc/uptime"),
         cpu_root: PathBuf::from("/sys/devices/system/cpu"),
-        store: config.data_dir.clone(),
+        store: config.data_dir.root_itself().to_path_buf(),
         host: vonk_agent::telemetry::host_readings::HostRoots::default(),
     }
 }

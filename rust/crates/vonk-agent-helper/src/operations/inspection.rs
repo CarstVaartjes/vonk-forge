@@ -68,7 +68,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         request_sha256: &str,
         include_logs: bool,
     ) -> Result<RunInspection, OperationError> {
-        self.require_directory(&self.roots.data)?;
+        self.require_directory(self.roots.data.root_itself())?;
         let request = self.read_runtime_request(request_sha256)?;
         if request.action != HostRuntimeAction::RunInspect
             || request.installation_id.is_some()
@@ -677,7 +677,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
     /// Read-only preparation probes. No grant, nonce, ledger, receipt or runtime
     /// mutation is performed; the request digest binds the exact subject.
     pub fn observe_preparation(&self, digest: &str) -> Result<bool, OperationError> {
-        self.require_directory(&self.roots.data)?;
+        self.require_directory(self.roots.data.root_itself())?;
         let request = self.read_runtime_request(digest)?;
         match request.action {
             HostRuntimeAction::ImagePull => {
@@ -708,7 +708,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 let cache = self
                     .roots
                     .agent_data
-                    .join("installations")
+                    .store(crate::stores::INSTALLATIONS)
                     .join(id)
                     .join("runtime-cache");
                 match fs::symlink_metadata(cache) {

@@ -7,6 +7,7 @@ use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixListener;
 use std::process::{Command, Stdio};
 use vonk_agent_protocol::generated::{HostHelperResponse, HostHelperResponseStatus};
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 pub(super) fn runtime_claims() -> Vec<AgentClaim> {
     let mut job: AgentClaim = serde_json::from_str(include_str!(
@@ -111,7 +112,7 @@ fn runtime_death_child() {
             fs::create_dir_all(scope.join("outputs")).unwrap();
             OciRuntime {
                 runner: &NoProcess,
-                data_root: root,
+                data_root: &DataRoot::new(StoreRoot::Agent, root),
             }
             .persist_job_intent(job)
             .unwrap();
@@ -297,7 +298,7 @@ async fn runtime_process_death_at_every_custody_seam_recovers_without_new_claims
                 helper_socket: &socket,
                 runtime: OciRuntime {
                     runner: &NoProcess,
-                    data_root: root,
+                    data_root: &DataRoot::new(StoreRoot::Agent, root),
                 },
                 runtime_root: root,
             };
@@ -399,7 +400,7 @@ async fn refused_reobservation_stays_unconfirmed_instead_of_failing_the_start() 
         helper_socket: &socket,
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: root,
+            data_root: &DataRoot::new(StoreRoot::Agent, root),
         },
         runtime_root: root,
     };

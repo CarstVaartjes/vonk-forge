@@ -38,7 +38,10 @@ impl<R: CommandRunner> OperationExecutor<R> {
         match request.action {
             HostRuntimeAction::RuntimePreflight => {
                 let code = crate::runtime_preflight::run(
-                    Path::new(vonk_agent_protocol::store_retention::HELPER_DATA_ROOT),
+                    &DataRoot::new(
+                        StoreRoot::Helper,
+                        vonk_agent_protocol::store_retention::HELPER_DATA_ROOT,
+                    ),
                     Path::new(crate::runtime_preflight::PROBE_BINARY),
                     |arguments, timeout| {
                         self.runner
@@ -333,14 +336,18 @@ impl<R: CommandRunner> OperationExecutor<R> {
             .map_err(|_| OperationError::InvalidOperation)?;
         let installation = installation_id.to_string();
         let target = target_runtime_id.to_string();
-        let run_root = self.roots.agent_data.join("runs").join(&target);
+        let run_root = self
+            .roots
+            .agent_data
+            .store(crate::stores::RUNS)
+            .join(&target);
         let main = start_arguments_for_paths(
             plan,
             &CompiledOciPaths {
                 model_root: self
                     .roots
                     .agent_data
-                    .join("installations")
+                    .store(crate::stores::INSTALLATIONS)
                     .join(&installation)
                     .join("models"),
                 input_root: plan.job.as_ref().map(|_| run_root.join("inputs")),
@@ -348,13 +355,13 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 cache_root: self
                     .roots
                     .agent_data
-                    .join("installations")
+                    .store(crate::stores::INSTALLATIONS)
                     .join(&installation)
                     .join("runtime-cache"),
                 runtime_spec: self
                     .roots
                     .agent_data
-                    .join("run-metadata")
+                    .store(crate::stores::RUN_METADATA)
                     .join(&target)
                     .join("runtime.json"),
             },

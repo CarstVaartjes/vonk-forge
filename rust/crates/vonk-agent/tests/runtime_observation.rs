@@ -15,6 +15,7 @@ use vonk_agent::{
     process::{ProcessError, ProcessOutput, ProcessRunner, Program},
     workloads::{CompiledExecutionPlan, CompiledRuntimePlacement},
 };
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 const INSTALLATION: &str = "cb555393-764b-4eb6-8f15-b416d289428f";
 const RUN: &str = "45ea6921-50c9-4971-be2a-4cd04ce05069";
@@ -96,7 +97,7 @@ fn assert_unbound_install_retains_inspection(mut started: CompiledExecutionPlan)
     started.validate().unwrap();
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     let launched = runtime
         .prepare_start_with_inspection_identity(
@@ -177,7 +178,7 @@ fn retained_inspection_and_agent_preparation_leave_private_tmp_cleanup_to_helper
     persist_plan(root.path(), &plan);
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     let placement = placement(&plan);
     let identity = identity(&plan);
@@ -256,7 +257,7 @@ fn real_751_artifact_spec_json_round_trips_through_persisted_loader() {
     fs::write(directory.join("spec.json"), &encoded).unwrap();
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     let loaded = runtime.load_spec(INSTALLATION).unwrap();
     assert_eq!(loaded.artifacts.len(), 751);
@@ -296,7 +297,7 @@ fn uninstall_removes_only_its_materialization_despite_unrelated_metadata() {
     }
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     assert_eq!(
         runtime
@@ -367,7 +368,7 @@ fn uninstall_with_model_cleanup_frees_the_store_objects_nothing_else_links() {
     fs::write(&unrelated, b"another model").unwrap();
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
 
     // Removing an installation alone leaves its model bytes in the store.
@@ -398,7 +399,7 @@ fn uninstall_with_model_cleanup_keeps_a_store_object_another_installation_links(
     fs::hard_link(store.join(&objects[0]), other.join("model")).unwrap();
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     let stored = runtime
         .model_store_objects(
@@ -433,7 +434,7 @@ fn uninstall_validates_storage_without_requiring_launchable_placement() {
     persist_plan(root.path(), &plan);
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     runtime
         .uninstall(INSTALLATION, &plan.identity.recipe_revision_sha256)
@@ -465,7 +466,7 @@ fn uninstall_preserves_data_outside_its_authorized_content() {
         fs::write(&outside, b"user data").unwrap();
         let runtime = OciRuntime {
             runner: &NoProcess,
-            data_root: root.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         };
         runtime.uninstall(INSTALLATION, &recipe).unwrap();
         assert!(!installation.exists());
@@ -493,7 +494,7 @@ fn damaged_uninstall_metadata_is_reconciled_without_touching_shared_data() {
     fs::write(&shared, b"verified model").unwrap();
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     runtime
         .uninstall(INSTALLATION, &plan.identity.recipe_revision_sha256)
@@ -562,7 +563,7 @@ fn retained_job_stop_accepts_only_a_timeout_within_installed_limit() {
     .unwrap();
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     let mut retained = installed;
     retained.job.as_mut().unwrap().timeout_seconds = 30;
@@ -588,7 +589,7 @@ fn retained_lifecycle_requires_all_canonical_placement_fields() {
     persist_plan(root.path(), &plan);
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     runtime
         .prepare_start_with_inspection_identity(
@@ -666,7 +667,7 @@ fn sixty_five_native_starts_survive_durable_pagination_and_restart() {
     let plan = native_observation_plan(root.path());
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     let mut expected = BTreeSet::new();
     for _ in 0..65 {
@@ -695,7 +696,7 @@ fn sixty_five_native_starts_survive_durable_pagination_and_restart() {
         let checkpoint = state.observation_checkpoint().unwrap();
         let runtime = OciRuntime {
             runner: &NoProcess,
-            data_root: root.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         };
         let page = runtime
             .recipe_run_inspection_page(checkpoint.as_ref())
@@ -735,7 +736,7 @@ fn legacy_checkpoint_json_reopens_without_rewrite_and_resumes_native_scan() {
     let plan = native_observation_plan(root.path());
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     let mut expected = BTreeSet::new();
     for _ in 0..9 {
@@ -894,7 +895,7 @@ fn retired_filesystem_witness_marks_restart_and_keeps_exact_start() {
     let plan = native_observation_plan(root.path());
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     runtime
         .prepare_start_with_inspection_identity(
@@ -944,7 +945,7 @@ fn retired_filesystem_witness_marks_restart_and_keeps_exact_start() {
     drop(reopened_state);
     let reopened = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     let healthy = reopened
         .recipe_run_inspection_plans(Instant::now() + Duration::from_secs(30))
@@ -977,7 +978,7 @@ fn whole_collection_mutation_stays_unknown_then_same_owner_reopens() {
         let plan = native_observation_plan(root.path());
         let runtime = OciRuntime {
             runner: &NoProcess,
-            data_root: root.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         };
         let tail_name = fs::read_dir(root.path().join("runs"))
             .unwrap()
@@ -1077,7 +1078,7 @@ fn whole_collection_mutation_stays_unknown_then_same_owner_reopens() {
         );
         let reopened = OciRuntime {
             runner: &NoProcess,
-            data_root: root.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         };
         let recovered = reopened
             .recipe_run_inspection_plans(Instant::now() + Duration::from_secs(30))
@@ -1111,7 +1112,7 @@ fn history_beyond_4096_keeps_cursor_progress_during_new_arrivals_and_restart() {
     let plan = native_observation_plan(root.path());
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     runtime
         .prepare_start_with_inspection_identity(
@@ -1135,7 +1136,7 @@ fn history_beyond_4096_keeps_cursor_progress_during_new_arrivals_and_restart() {
         let checkpoint = state.observation_checkpoint().unwrap();
         let runtime = OciRuntime {
             runner: &NoProcess,
-            data_root: root.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         };
         let page = runtime
             .recipe_run_inspection_page(checkpoint.as_ref())
@@ -1170,7 +1171,7 @@ fn complete_empty_history_uses_initial_cutoff_and_partial_scan_is_never_empty() 
     historical_runs(root.path(), 4097);
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     let first = runtime.recipe_run_inspection_page(None).unwrap();
     assert!(!first.complete);
@@ -1204,7 +1205,7 @@ fn interrupted_empty_scan_cannot_erase_a_native_start_arriving_between_pages() {
     let database = root.path().join("agent-state.sqlite");
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     let first = runtime.recipe_run_inspection_page(None).unwrap();
     let mut state = StateStore::open(&database, "observation-test-node").unwrap();
@@ -1253,7 +1254,7 @@ fn damaged_and_symlinked_runs_do_not_hide_exact_healthy_generation_on_later_page
     let plan = native_observation_plan(root.path());
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     runtime
         .prepare_start_with_inspection_identity(

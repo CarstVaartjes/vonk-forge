@@ -11,6 +11,7 @@ use std::process::{Command, Stdio};
 use vonk_agent_protocol::generated::{
     AgentRuntimeIdentityArchitecture, AgentUpgradePayload, PackageActivationOutcome as Outcome,
 };
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 use vonk_agent_protocol::{
     PackageActivationPhase as Phase, PackageActivationReceipt, PackageRollbackAuthority,
     PackageRollbackSource,
@@ -240,7 +241,7 @@ async fn upgrade_process_death_at_every_custody_seam_reobserves_without_installi
                 helper_socket: root,
                 runtime: OciRuntime {
                     runner: &NoProcess,
-                    data_root: root,
+                    data_root: &DataRoot::new(StoreRoot::Agent, root),
                 },
                 runtime_root: root,
             },
@@ -392,7 +393,7 @@ async fn rollback_and_expired_unknown_preserve_evidence_and_recover_on_idle_tick
             helper_socket: root.path(),
             runtime: OciRuntime {
                 runner: &NoProcess,
-                data_root: root.path(),
+                data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
             },
             runtime_root: root.path(),
         },

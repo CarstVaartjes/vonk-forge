@@ -22,7 +22,11 @@ fn the_first_idle_stop_is_kept_and_the_latest_follows() {
     let root = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
     set(root.path(), BOOT, 100);
-    let ledger = Ledger::open(root.path(), data.path(), PAGE);
+    let ledger = Ledger::open(
+        root.path(),
+        &DataRoot::new(StoreRoot::Agent, data.path()),
+        PAGE,
+    );
     assert!(ledger.snapshot().is_none());
     ledger.stop_ended(true);
     set(root.path(), BOOT, 130);
@@ -41,13 +45,25 @@ fn the_readings_survive_a_restart_but_not_a_reboot() {
     let root = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
     set(root.path(), BOOT, 100);
-    let ledger = Ledger::open(root.path(), data.path(), PAGE);
+    let ledger = Ledger::open(
+        root.path(),
+        &DataRoot::new(StoreRoot::Agent, data.path()),
+        PAGE,
+    );
     ledger.stop_ended(true);
-    let restarted = Ledger::open(root.path(), data.path(), PAGE);
+    let restarted = Ledger::open(
+        root.path(),
+        &DataRoot::new(StoreRoot::Agent, data.path()),
+        PAGE,
+    );
     assert_eq!(restarted.snapshot(), ledger.snapshot());
 
     set(root.path(), OTHER_BOOT, 90);
-    let rebooted = Ledger::open(root.path(), data.path(), PAGE);
+    let rebooted = Ledger::open(
+        root.path(),
+        &DataRoot::new(StoreRoot::Agent, data.path()),
+        PAGE,
+    );
     assert!(rebooted.snapshot().is_none());
     rebooted.stop_ended(true);
     let readings = rebooted.snapshot().unwrap();
@@ -67,7 +83,11 @@ fn a_reading_that_cannot_be_taken_is_absent() {
     // be compared across a reboot.
     let root = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
-    let ledger = Ledger::open(root.path(), data.path(), PAGE);
+    let ledger = Ledger::open(
+        root.path(),
+        &DataRoot::new(StoreRoot::Agent, data.path()),
+        PAGE,
+    );
     ledger.stop_ended(true);
     assert!(ledger.snapshot().is_none());
 }

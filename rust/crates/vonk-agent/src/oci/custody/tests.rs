@@ -8,7 +8,8 @@ fn trusted_installation_verification_reuses_unchanged_metadata_receipt() {
     let data = tempdir().unwrap();
     let (installation_id, _, _) = persisted_installation(data.path());
     let runner = NoProcess;
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
 
     runtime.verify_installation(&installation_id).unwrap();
 }
@@ -33,7 +34,8 @@ fn completed_install_retry_reuses_exact_receipt_without_another_space_reservatio
 
     let runner = NoProcess;
     {
-        let first_runtime = runtime(data.path(), &runner);
+        let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+        let first_runtime = runtime(&data_root, &runner);
         // The first attempt really copies the verified distribution objects
         // and persists the installation receipt. Its acknowledgement is lost.
         // The host's free space is irrelevant to this setup step.
@@ -52,7 +54,8 @@ fn completed_install_retry_reuses_exact_receipt_without_another_space_reservatio
         );
         assert!(installation.join(INSTALLATION_METADATA_FILE).is_file());
     }
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
     let unavailable_full_copy_bytes = crate::inventory::available_disk_bytes(data.path()).unwrap();
     assert!(
         runtime
@@ -180,7 +183,8 @@ fn installation_metadata_deduplicates_physical_projection_entries() {
     );
 
     let runner = NoProcess;
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
     runtime.verify_installation(&installation_id).unwrap();
 
     std::thread::sleep(Duration::from_millis(2));
@@ -199,7 +203,8 @@ fn trusted_installation_verification_reuses_751_entry_receipt_without_hashing() 
         plan,
     );
     let runner = NoProcess;
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
 
     runtime.verify_installation(&installation_id).unwrap();
 }
@@ -211,7 +216,8 @@ fn authorized_runtime_acl_transition_preserves_receipt_without_model_rehash() {
     let (installation_id, installation, _) = persisted_installation(data.path());
     let primary = installation.join("models/primary/config.json");
     let runner = NoProcess;
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
     runtime.verify_installation(&installation_id).unwrap();
 
     let transition = runtime
@@ -241,7 +247,8 @@ fn runtime_acl_transition_refuses_same_size_content_change() {
     let (installation_id, installation, _) = persisted_installation(data.path());
     let primary = installation.join("models/primary/config.json");
     let runner = NoProcess;
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
     let transition = runtime
         .begin_installation_acl_transition(&installation_id)
         .unwrap();
@@ -292,7 +299,8 @@ fn trusted_installation_verification_rejects_unauthorized_runtime_acls() {
         let primary = installation.join("models/primary/config.json");
         apply_acl(&primary, &entries);
         let runner = NoProcess;
-        let runtime = runtime(data.path(), &runner);
+        let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+        let runtime = runtime(&data_root, &runner);
         assert!(
             runtime.verify_installation(&installation_id).is_err(),
             "entries {entries:?}"
@@ -317,7 +325,8 @@ fn installation_verification_does_not_rehash_same_size_content() {
     let primary = installation.join("models/primary/config.json");
     fs::write(&primary, b"mutated").unwrap();
     let runner = NoProcess;
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
 
     // Bytes were placed by the agent from the Controller; size and
     // custody are the check, so a same-size edit is not re-hashed.
@@ -332,7 +341,8 @@ fn trusted_installation_verification_refreshes_after_metadata_only_change() {
     std::thread::sleep(Duration::from_millis(2));
     fs::write(&primary, b"primary").unwrap();
     let runner = NoProcess;
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
 
     runtime.verify_installation(&installation_id).unwrap();
     runtime.verify_installation(&installation_id).unwrap();
@@ -371,7 +381,8 @@ fn trusted_installation_verification_rejects_invalid_file_metadata() {
             _ => unreachable!(),
         }
         let runner = NoProcess;
-        let runtime = runtime(data.path(), &runner);
+        let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+        let runtime = runtime(&data_root, &runner);
         assert!(
             runtime.verify_installation(&installation_id).is_err(),
             "case {case}"
@@ -393,13 +404,14 @@ fn trusted_installation_verification_rejects_invalid_file_metadata() {
 fn normal_uninstall_resumes_after_identifying_files_were_deleted() {
     let data = tempdir().unwrap();
     let (id, installation, plan) = persisted_installation(data.path());
-    let runtime = runtime(data.path(), &NoProcess);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &NoProcess);
     let identity = RecipeReconciliationIdentity {
         installation_id: Uuid::parse_str(&id).unwrap(),
         plan_digest: plan.identity.recipe_revision_sha256.clone(),
     };
     runtime.prepare_reconciliation(&identity).unwrap();
-    let root = data.path().join(INSTALLATION_RECONCILIATION_ROOT);
+    let root = data.path().join("installation-reconciliation");
     let quarantine = reconciliation::reconciliation_quarantine_path(&root, &id).unwrap();
     fs::rename(&installation, &quarantine).unwrap();
     fs::remove_file(quarantine.join("spec.json")).unwrap();
@@ -440,7 +452,7 @@ fn repair_from_current_plan(data: &Path, installation_id: &str, plan: &CompiledE
         fs::write(&path, bytes).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     }
-    runtime(data, &NoProcess)
+    runtime(&DataRoot::new(StoreRoot::Agent, data), &NoProcess)
         .install(plan, installation_id, &plan.identity.recipe_revision_sha256)
         .unwrap();
 }
@@ -451,7 +463,11 @@ fn resumed_install_credits_bytes_already_in_partial_files() {
     let installation_id = "cb555393-764b-4eb6-8f15-b416d289428f";
     let plan: CompiledExecutionPlan = serde_json::from_value(compiled_plan()).unwrap();
     assert_eq!(
-        resumable_partial_bytes(data.path(), installation_id, &plan),
+        resumable_partial_bytes(
+            &DataRoot::new(StoreRoot::Agent, data.path()),
+            installation_id,
+            &plan
+        ),
         0
     );
     let artifact = &plan.artifacts[0];
@@ -469,7 +485,11 @@ fn resumed_install_credits_bytes_already_in_partial_files() {
     .unwrap();
     // Only the remainder is required: expected size minus the partial bytes.
     assert_eq!(
-        resumable_partial_bytes(data.path(), installation_id, &plan),
+        resumable_partial_bytes(
+            &DataRoot::new(StoreRoot::Agent, data.path()),
+            installation_id,
+            &plan
+        ),
         3.min(artifact.size_bytes)
     );
 }

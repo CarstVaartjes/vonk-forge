@@ -294,7 +294,8 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
                     let path = self
                         .runtime
                         .data_root
-                        .join("distribution/models")
+                        .store(crate::stores::DISTRIBUTION)
+                        .join("models")
                         .join(&object.sha256);
                     if !self
                         .client

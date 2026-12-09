@@ -10,6 +10,7 @@ use vonk_agent::{
     process::{ProcessError, ProcessOutput, ProcessRunner, Program},
     store_retention::{LatestVerdict, sweep},
 };
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 /// The probe drives the model store only: the user manager it reports holds
 /// no build unit and no Podman scope, so it never stops the host's.
@@ -45,11 +46,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let verdict = LatestVerdict::default();
     verdict.record(
         Some(serde_json::from_slice(&fs::read(&args[2])?)?),
-        &vonk_agent::store_retention::installation_names(root).unwrap_or_default(),
-        &vonk_agent::store_retention::run_scope_names(root).unwrap_or_default(),
+        &vonk_agent::store_retention::installation_names(&DataRoot::new(StoreRoot::Agent, root))
+            .unwrap_or_default(),
+        &vonk_agent::store_retention::run_scope_names(&DataRoot::new(StoreRoot::Agent, root))
+            .unwrap_or_default(),
     );
     sweep(
-        root,
+        &DataRoot::new(StoreRoot::Agent, root),
         SystemTime::now(),
         Instant::now() + Duration::from_secs(10),
         verdict.fresh().as_ref(),

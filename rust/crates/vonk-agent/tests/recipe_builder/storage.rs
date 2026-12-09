@@ -1,4 +1,5 @@
 use super::*;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[test]
 fn damaged_generated_cache_entries_repair_without_following_external_targets() {
@@ -136,7 +137,7 @@ fn base_image_consumer_holds_verified_descriptor_across_path_replacement() {
 
     RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -247,7 +248,7 @@ fn retry_reuses_database_paths_and_repairs_incompatible_private_storage() {
         };
         let builder = RecipeBuilder {
             runner: &runner,
-            data_root: root.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
             runtime_root: runtime.path(),
             egress_binary: Path::new("/bin/true"),
         };
@@ -357,7 +358,7 @@ fn every_failed_podman_build_command_keeps_opaque_stderr_and_exit_status() {
         };
         let error = RecipeBuilder {
             runner: &runner,
-            data_root: root.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
             runtime_root: runtime.path(),
             egress_binary: Path::new("/bin/true"),
         }
@@ -397,7 +398,7 @@ fn cleanup_repairs_a_private_database_conflict_after_build_services_settle() {
         };
         let builder = RecipeBuilder {
             runner: &runner,
-            data_root: root.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
             runtime_root: runtime.path(),
             egress_binary: Path::new("/bin/true"),
         };
@@ -417,7 +418,7 @@ fn cleanup_repairs_a_private_database_conflict_after_build_services_settle() {
         }
         cleanup_build_storage(
             &runner,
-            root.path(),
+            &DataRoot::new(StoreRoot::Agent, root.path()),
             runtime.path(),
             &RecipeBuildCleanupRequest {
                 build_id: operation,
