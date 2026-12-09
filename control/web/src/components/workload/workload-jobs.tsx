@@ -1,7 +1,7 @@
 import type { ArtifactJob, ArtifactJobInterface } from "../../api/types";
 import { createJobTitle, jobElapsed, phaseOf } from "../../lib/artifact-job";
 import { jobTone } from "../artifact-job/artifact-job-output";
-import { recipeLibraryPath } from "../../lib/library-route";
+import { recipeLibraryPath } from "../../lib/routes";
 import { humanizeIdentifier } from "../library/library-technical-details";
 import { StatusPill } from "../ui/primitives";
 

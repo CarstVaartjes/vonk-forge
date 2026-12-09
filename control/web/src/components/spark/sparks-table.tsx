@@ -12,10 +12,9 @@ import {
   nodeWorkloadLines,
   type NodeStatus,
 } from "../../lib/fleet";
-import { sparkPath } from "../../lib/spark-route";
+import { sparkPath, interceptPlainClick } from "../../lib/routes";
 import { EmptyState, Meter, StatusPill } from "../ui/primitives";
 import { SortHeader, useSort } from "../ui/sort-header";
-import { interceptPlainClick } from "../../lib/plain-click";
 
 // Problems first when sorted ascending.
 const STATUS_RANK: Record<NodeStatus, number> = { offline: 0, "needs attention": 1, online: 2 };

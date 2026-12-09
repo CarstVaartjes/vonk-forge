@@ -9,7 +9,7 @@ import type {
   VisualFleetSnapshot,
 } from "../../api/types";
 import { formatBytes } from "../../lib/fleet";
-import { modelLibraryPath, modelKey, recipeLibraryPath } from "../../lib/library-route";
+import { modelLibraryPath, modelKey, recipeLibraryPath } from "../../lib/routes";
 import { LibraryCacheAction } from "./library-cache-action";
 import { LibrarySetupStrip } from "./library-setup";
 import { useCapabilityWords } from "./library-vocabulary";

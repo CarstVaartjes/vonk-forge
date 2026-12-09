@@ -14,11 +14,10 @@ import {
   nodeVitals,
   uptimeText,
 } from "../../lib/fleet";
-import { sparkPath } from "../../lib/spark-route";
+import { sparkPath, interceptPlainClick } from "../../lib/routes";
 import { sparkColor } from "../chart/series";
 import { MemoryIngot } from "../ui/memory-ingot";
 import { TraceTile } from "../ui/trace-tile";
-import { interceptPlainClick } from "../../lib/plain-click";
 
 /** The four live traces of an online Spark; the readings as the Spark reported them, the last 30 minutes behind each. */
 function Traces({

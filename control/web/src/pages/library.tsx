@@ -25,8 +25,7 @@ import {
   libraryRecencySince,
 } from "../components/library/library-workcell";
 import { nodeDisplayName } from "../lib/fleet";
-import { libraryRoute, modelKey } from "../lib/library-route";
-import { LibraryPath } from "../lib/library-route";
+import { libraryRoute, modelKey, LibraryPath } from "../lib/routes";
 import "./library.css";
 
 function subview(path: string): LibrarySubview {
