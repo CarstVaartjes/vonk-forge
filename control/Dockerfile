@@ -158,7 +158,7 @@ COPY inventory/wheels/vonk_agent_protocol-*.whl /wheels/
 # whichever release is newest.
 COPY inventory/wheels/vonk_forge_public_contracts-5.11.0-py3-none-any.whl /wheels/
 COPY agent_protocol/pyproject.toml ./agent_protocol/
-COPY scripts/release/protocol-wheel-name scripts/release/protocol_wheel.py ./scripts/release/
+COPY scripts/release/protocol_wheel.py ./scripts/release/
 COPY deploy/compose/python-bootstrap.lock /tmp/python-bootstrap.lock
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates \
@@ -189,7 +189,7 @@ COPY --from=server-identity /build-identity.json ./src/vonk_control/build-identi
 # path, so the dependency layer above is reused instead of downloaded again.
 RUN PYTHONPATH="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib", vars={"base": "/install", "platbase": "/install"}))')" \
     python -m pip install --no-cache-dir --prefix=/install \
-    "/wheels/$(scripts/release/protocol-wheel-name)" \
+    "/wheels/$(scripts/release/protocol_wheel.py)" \
     /wheels/vonk_forge_public_contracts-5.11.0-py3-none-any.whl \
     .
 

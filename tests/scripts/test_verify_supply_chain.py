@@ -328,7 +328,7 @@ def test_dockerfile_must_copy_and_install_the_protocol_wheel(tmp_path: Path) -> 
     source = dockerfile.read_text()
     dockerfile.write_text(
         source.replace(
-            "/wheels/$(scripts/release/protocol-wheel-name)",
+            "/wheels/$(scripts/release/protocol_wheel.py)",
             "/wheels/missing.whl",
         )
     )

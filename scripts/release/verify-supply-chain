@@ -446,7 +446,7 @@ def image_errors(root: Path) -> list[str]:
 def docker_installs_protocol_wheel(dockerfile: str) -> bool:
     """Require the copied protocol wheel in the control pip-install RUN command."""
     logical_lines = re.sub(r"\\\r?\n\s*", " ", dockerfile).splitlines()
-    wheel = "/wheels/$(scripts/release/protocol-wheel-name)"
+    wheel = "/wheels/$(scripts/release/protocol_wheel.py)"
     for line in logical_lines:
         stripped = line.strip()
         if not stripped.startswith("RUN "):

@@ -20,7 +20,7 @@ runs:
     - name: Sync the locked protocol member
       # Inexact on purpose: a bare `uv sync --package` removes other members.
       shell: bash
-      run: scripts/ci/retry-dependency-fetch uv sync --inexact --package vonk-agent-protocol --frozen --no-dev
+      run: scripts/ci/retry_dependency_fetch.py uv sync --inexact --package vonk-agent-protocol --frozen --no-dev
     - name: Record the prepared protocol environment
       # The exporter calls scripts/dev/check_environment.py, which resyncs unless
       # its stamp matches the lock.

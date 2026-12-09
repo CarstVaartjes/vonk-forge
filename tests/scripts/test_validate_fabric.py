@@ -1,4 +1,4 @@
-"""Regression tests for the offline parsers used by ``validate-fabric``."""
+"""Regression tests for the offline parsers used by ``validate_fabric.py``."""
 
 import subprocess
 import sys
