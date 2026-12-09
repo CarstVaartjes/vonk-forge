@@ -1,9 +1,13 @@
 import { useEffect } from "react";
 
+/** A read still out after this long no longer holds back the next tick: a hung request never stops the poll. */
+export const STALE_READ_MS = 60_000;
+
 /**
  * Reads now (unless `immediate` is false) and then every `intervalMs` while `enabled`. A tick while the
- * previous read is still out is skipped; leaving, or a new `read`, interval or `enabled`, aborts the read
- * in flight and starts over. The read owns its outcome: it shows a failure, and the next tick reads again.
+ * previous read is still out is skipped, for up to `STALE_READ_MS`; leaving, or a new `read`, interval or
+ * `enabled`, aborts the read in flight and starts over. The read owns its outcome: it shows a failure, and
+ * the next tick reads again.
  */
 export function usePolling(
   read: (signal: AbortSignal) => Promise<unknown>,
@@ -13,12 +17,13 @@ export function usePolling(
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    let reading = false;
+    let readSince: number | undefined;
     const tick = () => {
-      if (reading) return;
-      reading = true;
+      const now = Date.now();
+      if (readSince !== undefined && now - readSince < STALE_READ_MS) return;
+      readSince = now;
       const done = () => {
-        reading = false;
+        if (readSince === now) readSince = undefined;
       };
       read(controller.signal).then(done, done);
     };

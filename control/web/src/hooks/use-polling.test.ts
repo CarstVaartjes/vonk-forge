@@ -1,5 +1,5 @@
 import { renderHook } from "@testing-library/react";
-import { usePolling } from "./use-polling";
+import { STALE_READ_MS, usePolling } from "./use-polling";
 
 afterEach(() => vi.useRealTimers());
 
@@ -42,4 +42,14 @@ test("waits for the first interval when not immediate and stays idle while disab
   expect(read).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1000);
   expect(read).toHaveBeenCalledTimes(1);
+});
+
+test("a read that never settles stops holding back the poll", async () => {
+  vi.useFakeTimers();
+  const read = vi.fn(() => new Promise<void>(() => {}));
+  renderHook(() => usePolling(read, 1000));
+  await vi.advanceTimersByTimeAsync(STALE_READ_MS - 1000);
+  expect(read).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(read).toHaveBeenCalledTimes(2);
 });
