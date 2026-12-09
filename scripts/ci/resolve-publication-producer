@@ -146,7 +146,6 @@ PRODUCERS = {
             *ORCHESTRATION,
             ".dockerignore",
             ".github/actions/free-runner-disk/**",
-            ".github/actions/image-scan/**",
             ".github/actions/image-security/**",
             ".github/actions/install-cosign/**",
             ".github/workflows/dev-images.yml",

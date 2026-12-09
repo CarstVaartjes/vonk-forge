@@ -1,7 +1,10 @@
 name: Shared release acceptance
 
-# One implementation for PR candidates and main's publisher. Candidate inputs
-# are immutable, signed and exact-source; this workflow never promotes them.
+# One implementation for PR candidates and main's publisher: assemble the
+# immutable, signed, exact-source installer candidate, then accept it on clean
+# NAS and Spark hosts, carry a serving workload across the upgrade and refresh
+# recipes on it. This workflow never promotes; the caller's promote job does,
+# with the `generation` output.
 on:
   workflow_call:
     inputs:
@@ -14,7 +17,41 @@ on:
       version:
         type: string
         required: true
-      generation:
+      # The accepted producers the candidate is assembled from.
+      authority_ref:
+        type: string
+        required: true
+      tag_oid:
+        type: string
+        required: true
+      setup_source_sha:
+        type: string
+        required: true
+      setup_run_id:
+        type: string
+        required: true
+      package_artifact:
+        type: string
+        required: true
+      package_run_id:
+        type: string
+        required: true
+      baseline_artifact:
+        type: string
+        required: true
+      compose_artifact:
+        type: string
+        required: true
+      compose_run_id:
+        type: string
+        required: true
+      compose_source_sha:
+        type: string
+        required: true
+      arm64_package:
+        type: string
+        required: true
+      arm64_baseline_package:
         type: string
         required: true
       premerge:
@@ -32,6 +69,10 @@ on:
       reuse_run_id:
         type: string
         default: ""
+    outputs:
+      generation:
+        description: Signed immutable candidate content identity
+        value: ${{ jobs.candidate.outputs.generation }}
 
 permissions:
   actions: write
@@ -39,10 +80,262 @@ permissions:
   packages: read
 
 jobs:
+  candidate:
+    name: Publish immutable ${{ inputs.channel }} installer candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: ${{ inputs.premerge && format('ephemeral-acceptance-{0}-{1}', github.run_id, github.run_attempt) || format('installer-candidate-{0}', inputs.channel) }}
+    outputs:
+      generation: ${{ steps.assemble.outputs.generation }}
+    concurrency:
+      group: vonk-forge-installer-r2-${{ inputs.premerge && format('{0}-{1}', github.run_id, github.run_attempt) || inputs.channel }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Check out exact accepted publication tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ inputs.source_sha }}
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version-file: .tool-versions
+          python-version: "3.15"
+          enable-cache: true
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Download accepted portable NAS and native Spark setup artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installer-setup-${{ inputs.setup_source_sha }}-*
+          path: ${{ runner.temp }}/setups
+          merge-multiple: true
+          run-id: ${{ inputs.setup_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download exact accepted agent packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.package_artifact }}
+          path: ${{ runner.temp }}/packages
+          run-id: ${{ inputs.package_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download exact acceptance baseline agent packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.baseline_artifact }}
+          path: ${{ runner.temp }}/baseline-packages
+          run-id: ${{ inputs.package_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download exact accepted Compose model
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.compose_artifact }}
+          path: ${{ runner.temp }}/compose
+          run-id: ${{ inputs.compose_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download this run's disposable installer signing key
+        if: inputs.premerge
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ephemeral-installer-private
+          path: ${{ runner.temp }}/ephemeral-private
+
+      - name: Assemble accepted installer generation
+        id: assemble
+        shell: bash
+        env:
+          PREMERGE: ${{ inputs.premerge }}
+          CHANNEL: ${{ inputs.channel }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          IMAGES_SOURCE_SHA: ${{ inputs.compose_source_sha }}
+          VERSION: ${{ inputs.version }}
+          ARM64_PACKAGE: ${{ inputs.arm64_package }}
+          ARM64_BASELINE_PACKAGE: ${{ inputs.arm64_baseline_package }}
+          INSTALLER_PUBLIC_ORIGIN: ${{ vars.INSTALLER_PUBLIC_ORIGIN }}
+          VONK_INSTALLER_RELEASE_KEY_FINGERPRINT: ${{ vars.VONK_INSTALLER_RELEASE_KEY_FINGERPRINT }}
+          VONK_INSTALLER_RELEASE_PRIVATE_KEY: ${{ secrets.VONK_INSTALLER_RELEASE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ "$PREMERGE" == true ]]; then
+            INSTALLER_PUBLIC_ORIGIN=https://localhost:9443
+          else
+            test "$INSTALLER_PUBLIC_ORIGIN" = https://install.vonkforge.ai
+            [[ "$VONK_INSTALLER_RELEASE_KEY_FINGERPRINT" =~ ^[0-9a-f]{64}$ ]]
+          fi
+          signing_key=$RUNNER_TEMP/installer-release-private.pem
+          public_key=$RUNNER_TEMP/installer-release-public.pem
+          public_der=$RUNNER_TEMP/installer-release-public.der
+          trap 'rm -f "$signing_key" "$public_key" "$public_der"' EXIT
+          install -m 0600 /dev/null "$signing_key"
+          if [[ "$PREMERGE" == true ]]; then
+            cat "$RUNNER_TEMP/ephemeral-private/key.pem" > "$signing_key"
+            rm -f -- "$RUNNER_TEMP/ephemeral-private/key.pem"
+          else
+            printf '%s' "$VONK_INSTALLER_RELEASE_PRIVATE_KEY" > "$signing_key"
+          fi
+          openssl pkey -in "$signing_key" -pubout -out "$public_key"
+          openssl pkey -in "$signing_key" -pubout -outform DER -out "$public_der"
+          if [[ "$PREMERGE" != true ]]; then
+            test "$(sha256sum "$public_der" | cut -d' ' -f1)" = \
+              "$VONK_INSTALLER_RELEASE_KEY_FINGERPRINT"
+          fi
+          openssl pkey -pubin -in "$public_key" -text -noout \
+            | grep -Eq '^Public-Key: \((3072|4096) bit\)$'
+          expires_at=$(($(date +%s) + 604800))
+          case "$CHANNEL" in
+            dev) compose_name=docker-compose.pinned.yml ;;
+            stable) compose_name=docker-compose.pinned.yml ;;
+            *) exit 64 ;;
+          esac
+          mapfile -t compose_paths < <(find "$RUNNER_TEMP/compose" -type f -name "$compose_name")
+          test "${#compose_paths[@]}" = 1
+          compose=${compose_paths[0]}
+          payload=$RUNNER_TEMP/payload.json
+          scripts/build-control-wheel
+          uv run --project control --frozen python scripts/release/build-nas-compose-bundle \
+            --compose "$compose" \
+            --channel "$CHANNEL" \
+            --output "$payload"
+
+          image_value() {
+            local role=$1
+            mapfile -t values < <(
+              sed -nE "s|^[[:space:]]+image:[[:space:]]+(ghcr.io/carstvaartjes/vonk-forge-${role}:[^[:space:]]+@sha256:[0-9a-f]{64})$|\\1|p" "$compose" \
+                | sort -u
+            )
+            test "${#values[@]}" = 1
+            printf '%s\n' "${values[0]}"
+          }
+          api_image=$(image_value api)
+          worker_image=$(image_value worker)
+          litellm_image=$(image_value litellm)
+          for image in "$api_image" "$worker_image" "$litellm_image"; do
+            [[ "$image" =~ ^[a-z0-9][a-z0-9./_-]*:[A-Za-z0-9][A-Za-z0-9._-]*@sha256:[0-9a-f]{64}$ ]]
+            [[ "$image" != *:latest@* && "$image" != *:dev@* && "$image" != *:main@* && "$image" != *:edge@* ]]
+          done
+
+          mkdir -p "$RUNNER_TEMP/cli-wheel"
+          # Installers resolve dependencies as of the source commit time (uv
+          # --exclude-newer): a pure function of the release identity, so a
+          # rebuilt generation renders the same bootstraps.
+          dependencies_exclude_newer=$(TZ=UTC0 git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ "$SOURCE_SHA")
+          VONK_BUILD_SOURCE_SHA="$SOURCE_SHA" VONK_BUILD_RELEASE_VERSION="$VERSION" \
+            VONK_BUILD_DEPENDENCIES_EXCLUDE_NEWER="$dependencies_exclude_newer" \
+            uv build --wheel --out-dir "$RUNNER_TEMP/cli-wheel"
+          mapfile -t cli_wheels < <(find "$RUNNER_TEMP/cli-wheel" -maxdepth 1 -type f -name 'vonk_cluster_profiles-*-py3-none-any.whl')
+          test "${#cli_wheels[@]}" = 1
+          output=$RUNNER_TEMP/installer-publication
+          shopt -s nullglob
+          nas_wheels=("$RUNNER_TEMP/setups/nas/"vonk_nas_setup-*-py3-none-any.whl)
+          test "${#nas_wheels[@]}" -eq 1
+          assemble=(
+            uv run --project control --frozen python scripts/release/install-release-publication assemble
+            --channel "$CHANNEL"
+            --version "$VERSION"
+            --source-sha "$SOURCE_SHA"
+            --images-source-sha "$IMAGES_SOURCE_SHA"
+            --origin "$INSTALLER_PUBLIC_ORIGIN"
+            --expires-at "$expires_at"
+            --signing-key "$signing_key"
+            --signing-public-key "$public_key"
+            --api-image "$api_image"
+            --worker-image "$worker_image"
+            --litellm-image "$litellm_image"
+            --nas-payload "$payload"
+            --cli-wheel "${cli_wheels[0]}"
+            --nas-setup-wheel "${nas_wheels[0]}"
+            --spark-setup "linux-arm64=$RUNNER_TEMP/setups/linux-arm64/vonk-spark-setup"
+            --agent-package "linux-arm64=$RUNNER_TEMP/packages/$ARM64_PACKAGE"
+            --agent-baseline-package "linux-arm64=$RUNNER_TEMP/baseline-packages/$ARM64_BASELINE_PACKAGE"
+            --output "$output"
+          )
+          "${assemble[@]}" | tee "$RUNNER_TEMP/assembly.out"
+          generation=$(sed -n 's/^generation=//p' "$RUNNER_TEMP/assembly.out")
+          [[ "$generation" =~ ^[0-9a-f]{64}$ ]]
+          printf 'generation=%s\n' "$generation" >> "$GITHUB_OUTPUT"
+          rm -f "$signing_key" "$public_key" "$public_der"
+          trap - EXIT
+
+      - name: Install R2 publication client
+        if: ${{ !inputs.premerge }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          scripts/ci/ci-apt-install rclone
+
+      - name: Revalidate source authority before R2 credentials
+        if: ${{ !inputs.premerge }}
+        shell: bash
+        env:
+          AUTHORITY_REF: ${{ inputs.authority_ref }}
+          CHANNEL: ${{ inputs.channel }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          TAG_OID: ${{ inputs.tag_oid }}
+        run: |
+          set -euo pipefail
+          git fetch --force --no-tags origin \
+            +refs/heads/main:refs/remotes/origin/main
+          case "$CHANNEL" in
+            dev)
+              test "$AUTHORITY_REF" = refs/heads/main
+              git merge-base --is-ancestor "$SOURCE_SHA" refs/remotes/origin/main
+              ;;
+            stable)
+              git fetch --force --tags origin
+              tag=${AUTHORITY_REF#refs/tags/}
+              scripts/release/verify-release-tag-authority \
+                "$tag" "$TAG_OID" "$SOURCE_SHA"
+              ;;
+            *) exit 64 ;;
+          esac
+
+      - name: Publish immutable candidate objects only
+        if: ${{ !inputs.premerge }}
+        shell: bash
+        env:
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_TYPE: s3
+          R2_INSTALLER_PUBLIC_BUCKET: ${{ vars.R2_INSTALLER_PUBLIC_BUCKET }}
+        run: |
+          set -euo pipefail
+          [[ "$R2_INSTALLER_PUBLIC_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]]
+          uv run --project control --frozen python scripts/release/install-release-publication publish-candidate \
+            --bundle "$RUNNER_TEMP/installer-publication" \
+            --rclone-remote "r2:$R2_INSTALLER_PUBLIC_BUCKET" \
+            | tee "$RUNNER_TEMP/candidate-receipt.jsonl"
+          test -s "$RUNNER_TEMP/candidate-receipt.jsonl"
+          test "$(jq -r .phase "$RUNNER_TEMP/candidate-receipt.jsonl" | sort -u)" = immutable
+
+      - name: Upload immutable publication bundle and candidate receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-candidate-${{ inputs.channel }}-${{ steps.assemble.outputs.generation }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/installer-publication
+            ${{ runner.temp }}/candidate-receipt.jsonl
+
   match-pr-acceptance:
     name: Match the pull request acceptance of this payload
+    needs: [candidate]
     if: >-
-      !cancelled() && !inputs.premerge && inputs.reuse_run_id != ''
+      !cancelled() && needs.candidate.result == 'success' &&
+      !inputs.premerge && inputs.reuse_run_id != ''
     # Reuse only saves time: any error here leaves reuse unset, so the Spark
     # lane and any requested recipe refresh run, and never fails the release.
     continue-on-error: true
@@ -124,7 +417,7 @@ jobs:
         if: steps.find.outputs.generation != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: installer-candidate-${{ inputs.channel }}-${{ inputs.generation }}
+          name: installer-candidate-${{ inputs.channel }}-${{ needs.candidate.outputs.generation }}
           path: ${{ runner.temp }}/candidate-publication
       - name: Compare payloads and decide each Spark step
         id: match
@@ -132,7 +425,7 @@ jobs:
         shell: bash
         env:
           CHANNEL: ${{ inputs.channel }}
-          GENERATION: ${{ inputs.generation }}
+          GENERATION: ${{ needs.candidate.outputs.generation }}
           PR_GENERATION: ${{ steps.find.outputs.generation }}
           PR_REFRESH: ${{ steps.find.outputs.refresh }}
           RUN_ID: ${{ inputs.reuse_run_id }}
@@ -189,9 +482,9 @@ jobs:
 
   nas-lane-acceptance:
     name: Exercise clean NAS candidate (${{ matrix.lane }})
+    needs: [candidate]
     if: >-
-      always() &&
-      !cancelled()
+      !cancelled() && needs.candidate.result == 'success'
     strategy:
       # Native is the only Tailscale owner. The Docker lane receives no OAuth
       # credentials and starts an explicit non-Tailscale service allow-list.
@@ -245,7 +538,7 @@ jobs:
         uses: ./.github/actions/ephemeral-publication
         with:
           channel: ${{ inputs.channel }}
-          generation: ${{ inputs.generation }}
+          generation: ${{ needs.candidate.outputs.generation }}
 
       - name: Download verified Compose parser fixtures
         timeout-minutes: 5
@@ -296,7 +589,7 @@ jobs:
           VONK_ACCEPTANCE_COMPOSE_LOWER: ${{ runner.temp }}/compose-fixtures/docker-compose-v2.24.6
           VONK_ACCEPTANCE_COMPOSE_UGREEN: ${{ runner.temp }}/compose-fixtures/docker-compose-v5.1.3
           VONK_ACCEPTANCE_REFERENCE_COMPOSE: ${{ runner.temp }}/compose-fixtures/docker-compose-v5.1.3
-          VONK_ACCEPTANCE_GENERATION: ${{ inputs.generation }}
+          VONK_ACCEPTANCE_GENERATION: ${{ needs.candidate.outputs.generation }}
           VONK_ACCEPTANCE_GATE_NAMES: '["compose_compatibility_lower","compose_compatibility_ugreen","compose_default","nas_site_secret_preservation","nas_workstation"]'
           VONK_ACCEPTANCE_LITELLM_UPSTREAM_KEY: ${{ inputs.premerge && 'ephemeral-synthetic-upstream' || secrets.VONK_ACCEPTANCE_LITELLM_UPSTREAM_KEY }}
           VONK_ACCEPTANCE_NAS_BIND_IP: 127.0.0.1
@@ -409,7 +702,7 @@ jobs:
           VONK_ACCEPTANCE_COMPOSE_LOWER: ${{ runner.temp }}/compose-fixtures/docker-compose-v2.24.6
           VONK_ACCEPTANCE_COMPOSE_UGREEN: ${{ runner.temp }}/compose-fixtures/docker-compose-v5.1.3
           VONK_ACCEPTANCE_REFERENCE_COMPOSE: ${{ runner.temp }}/compose-fixtures/docker-compose-v5.1.3
-          VONK_ACCEPTANCE_GENERATION: ${{ inputs.generation }}
+          VONK_ACCEPTANCE_GENERATION: ${{ needs.candidate.outputs.generation }}
           VONK_ACCEPTANCE_GATE_NAMES: '["compose_compatibility_lower","compose_compatibility_ugreen","compose_default","nas_site_secret_preservation","nas_workstation"]'
           VONK_ACCEPTANCE_LITELLM_UPSTREAM_KEY: ${{ inputs.premerge && 'ephemeral-synthetic-upstream' || secrets.VONK_ACCEPTANCE_LITELLM_UPSTREAM_KEY }}
           VONK_ACCEPTANCE_NAS_BIND_IP: 127.0.0.1
@@ -456,7 +749,7 @@ jobs:
         shell: bash
         env:
           VONK_ACCEPTANCE_CHANNEL: ${{ inputs.channel }}
-          VONK_ACCEPTANCE_GENERATION: ${{ inputs.generation }}
+          VONK_ACCEPTANCE_GENERATION: ${{ needs.candidate.outputs.generation }}
           VONK_ACCEPTANCE_GATE_NAMES: '["compose_compatibility_lower","compose_compatibility_ugreen","compose_default","nas_site_secret_preservation","nas_workstation"]'
           VONK_ACCEPTANCE_LANE: ${{ matrix.lane }}
           VONK_ACCEPTANCE_SOURCE_SHA: ${{ inputs.source_sha }}
@@ -499,14 +792,14 @@ jobs:
       - name: Upload exact NAS lane evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installer-nas-lane-${{ inputs.generation }}-${{ matrix.lane }}
+          name: installer-nas-lane-${{ needs.candidate.outputs.generation }}-${{ matrix.lane }}
           retention-days: 7
           if-no-files-found: error
           path: ${{ runner.temp }}/nas-acceptance/report-${{ matrix.lane }}.json
 
   nas-acceptance:
     name: Bind complete NAS acceptance
-    needs: [nas-lane-acceptance]
+    needs: [candidate, nas-lane-acceptance]
     if: >-
       always() &&
       needs['nas-lane-acceptance'].result == 'success'
@@ -527,20 +820,20 @@ jobs:
       - name: Download exact native NAS lane evidence
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: installer-nas-lane-${{ inputs.generation }}-native
+          name: installer-nas-lane-${{ needs.candidate.outputs.generation }}-native
           path: ${{ runner.temp }}/nas-lanes/native
 
       - name: Download exact Docker NAS lane evidence
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: installer-nas-lane-${{ inputs.generation }}-docker-29.4.3
+          name: installer-nas-lane-${{ needs.candidate.outputs.generation }}-docker-29.4.3
           path: ${{ runner.temp }}/nas-lanes/docker-29.4.3
 
       - name: Bind both exact NAS lanes to one behavioral gate report
         shell: bash
         env:
           VONK_ACCEPTANCE_CHANNEL: ${{ inputs.channel }}
-          VONK_ACCEPTANCE_GENERATION: ${{ inputs.generation }}
+          VONK_ACCEPTANCE_GENERATION: ${{ needs.candidate.outputs.generation }}
           VONK_ACCEPTANCE_SOURCE_SHA: ${{ inputs.source_sha }}
           VONK_ACCEPTANCE_VERSION: ${{ inputs.version }}
         run: |
@@ -562,7 +855,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installer-nas-acceptance-${{ inputs.generation }}
+          name: installer-nas-acceptance-${{ needs.candidate.outputs.generation }}
           retention-days: 7
           if-no-files-found: error
           path: ${{ runner.temp }}/nas-acceptance/report.json
@@ -575,9 +868,9 @@ jobs:
     # CDI, job, and renewal lifecycles may run beside NAS and one another. The
     # final acceptance signer still requires complete NAS and Spark evidence.
     # A pull request run that accepted this exact payload already holds it.
-    needs: [match-pr-acceptance]
+    needs: [candidate, match-pr-acceptance]
     if: >-
-      !cancelled() && needs.match-pr-acceptance.outputs.reuse != 'true'
+      !cancelled() && needs.candidate.result == 'success' && needs.match-pr-acceptance.outputs.reuse != 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     environment: ${{ inputs.premerge && format('ephemeral-acceptance-{0}-{1}', github.run_id, github.run_attempt) || format('installer-canary-{0}', inputs.channel) }}
@@ -613,7 +906,7 @@ jobs:
         uses: ./.github/actions/ephemeral-publication
         with:
           channel: ${{ inputs.channel }}
-          generation: ${{ inputs.generation }}
+          generation: ${{ needs.candidate.outputs.generation }}
 
       - name: Provide the built canonical recipe library
         uses: ./.github/actions/recipe-library
@@ -629,13 +922,13 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build and verify the Controller protocol wheel
-        uses: ./.github/actions/prepare-control-wheel
+        run: scripts/build-control-wheel
       - name: Generate the source Controller observation contract
         run: scripts/dev/generate-control-clients --schema-only
       - name: Download exact Spark publication graph
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: installer-candidate-${{ inputs.channel }}-${{ inputs.generation }}
+          name: installer-candidate-${{ inputs.channel }}-${{ needs.candidate.outputs.generation }}
           path: ${{ runner.temp }}/spark-publication
 
       - name: Enable Docker CDI for synthetic Spark device discovery
@@ -683,7 +976,7 @@ jobs:
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           CHANNEL: ${{ inputs.channel }}
-          GENERATION: ${{ inputs.generation }}
+          GENERATION: ${{ needs.candidate.outputs.generation }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
@@ -755,7 +1048,7 @@ jobs:
         env:
           INSTALLER_PUBLIC_ORIGIN: ${{ inputs.premerge && 'https://localhost:9443' || vars.INSTALLER_PUBLIC_ORIGIN }}
           VONK_ACCEPTANCE_CHANNEL: ${{ inputs.channel }}
-          VONK_ACCEPTANCE_GENERATION: ${{ inputs.generation }}
+          VONK_ACCEPTANCE_GENERATION: ${{ needs.candidate.outputs.generation }}
           VONK_ACCEPTANCE_LITELLM_UPSTREAM_KEY: ${{ inputs.premerge && 'ephemeral-synthetic-upstream' || secrets.VONK_ACCEPTANCE_LITELLM_UPSTREAM_KEY }}
           VONK_ACCEPTANCE_PLATFORM: linux-arm64
           VONK_ACCEPTANCE_RENEWAL_HELPER: ${{ runner.temp }}/spark-renewal-helper/acceptance_certificate_renewal
@@ -805,7 +1098,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installer-spark-start-topology-${{ inputs.generation }}-linux-arm64
+          name: installer-spark-start-topology-${{ needs.candidate.outputs.generation }}-linux-arm64
           retention-days: 7
           if-no-files-found: ignore
           path: |
@@ -816,7 +1109,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installer-spark-renewal-clock-${{ inputs.generation }}-linux-arm64
+          name: installer-spark-renewal-clock-${{ needs.candidate.outputs.generation }}-linux-arm64
           retention-days: 7
           if-no-files-found: warn
           path: |
@@ -827,7 +1120,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installer-spark-acceptance-${{ inputs.generation }}-linux-arm64
+          name: installer-spark-acceptance-${{ needs.candidate.outputs.generation }}-linux-arm64
           retention-days: 7
           if-no-files-found: error
           path: ${{ runner.temp }}/spark-acceptance/report-linux-arm64.json
@@ -836,8 +1129,9 @@ jobs:
     name: Carry a serving workload across the upgrade
     # A workload serving on the promoted release must keep serving while the
     # Controller is redeployed and the agent upgraded to this candidate.
+    needs: [candidate]
     if: >-
-      !cancelled() && inputs.upgrade_carry
+      !cancelled() && needs.candidate.result == 'success' && inputs.upgrade_carry
     permissions:
       actions: read
       contents: read
@@ -846,7 +1140,7 @@ jobs:
     with:
       premerge: ${{ inputs.premerge }}
       channel: ${{ inputs.channel }}
-      candidate_generation: ${{ inputs.generation }}
+      candidate_generation: ${{ needs.candidate.outputs.generation }}
       source_ref: ${{ inputs.source_sha }}
     secrets: inherit
 
@@ -857,9 +1151,9 @@ jobs:
     # install and serve in turn) runs on its own Spark beside it, wherever the
     # PR selector requests it. Reuse passed evidence for an identical payload;
     # otherwise skip only when that selector finds the merged change irrelevant.
-    needs: [match-pr-acceptance]
+    needs: [candidate, match-pr-acceptance]
     if: >-
-      !cancelled() && inputs.upgrade_carry &&
+      !cancelled() && needs.candidate.result == 'success' && inputs.upgrade_carry &&
       needs.match-pr-acceptance.outputs.skip_refresh != 'true'
     permissions:
       actions: read
@@ -869,13 +1163,14 @@ jobs:
     with:
       premerge: ${{ inputs.premerge }}
       channel: ${{ inputs.channel }}
-      candidate_generation: ${{ inputs.generation }}
+      candidate_generation: ${{ needs.candidate.outputs.generation }}
       source_ref: ${{ inputs.source_sha }}
       scenario: recipe-refresh
     secrets: inherit
 
   recipe-tools-acceptance:
     name: Validate the pinned recipe library with the recipe-tools bundle
+    needs: [candidate]
     # The bundle recipes CI validates with (scripts/recipes/build-recipe-tools-bundle)
     # is a pure function of this source. Its own entry point, run from an empty
     # directory with nothing else of this checkout, must accept the recipe
@@ -916,7 +1211,7 @@ jobs:
       - name: Upload the accepted recipe-tools bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: recipe-tools-${{ inputs.channel }}-${{ inputs.generation }}
+          name: recipe-tools-${{ inputs.channel }}-${{ needs.candidate.outputs.generation }}
           retention-days: 7
           if-no-files-found: error
           path: ${{ runner.temp }}/recipe-tools/recipe-tools.tar.gz
@@ -924,6 +1219,7 @@ jobs:
   acceptance:
     name: Sign complete candidate acceptance
     needs:
+      - candidate
       - nas-acceptance
       - spark-acceptance
       - spark-upgrade-acceptance
@@ -981,13 +1277,13 @@ jobs:
       - name: Download exact candidate publication graph
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: installer-candidate-${{ inputs.channel }}-${{ inputs.generation }}
+          name: installer-candidate-${{ inputs.channel }}-${{ needs.candidate.outputs.generation }}
           path: ${{ runner.temp }}/candidate-publication
 
       - name: Download exact behavioral gate reports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: installer-*-acceptance-${{ inputs.generation }}*
+          pattern: installer-*-acceptance-${{ needs.candidate.outputs.generation }}*
           path: ${{ runner.temp }}/gate-reports
           merge-multiple: true
 
@@ -1013,7 +1309,7 @@ jobs:
         shell: bash
         env:
           CHANNEL: ${{ inputs.channel }}
-          GENERATION: ${{ inputs.generation }}
+          GENERATION: ${{ needs.candidate.outputs.generation }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           VERSION: ${{ inputs.version }}
           REUSE: ${{ needs.match-pr-acceptance.outputs.reuse }}
@@ -1092,7 +1388,7 @@ jobs:
       - name: Upload signed acceptance receipt
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installer-acceptance-${{ inputs.channel }}-${{ inputs.generation }}
+          name: installer-acceptance-${{ inputs.channel }}-${{ needs.candidate.outputs.generation }}
           retention-days: 90
           if-no-files-found: error
           path: ${{ runner.temp }}/acceptance

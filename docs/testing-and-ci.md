@@ -684,7 +684,7 @@ by the pre-commit hook, which runs lint, format and types. See the
 ### Image vulnerability scanning
 
 One scanner stays, because a finding blocks something: the Trivy gate in
-`.github/actions/image-scan` (HIGH/CRITICAL, fixable only, OS packages and
+`.github/actions/image-security` (HIGH/CRITICAL, fixable only, OS packages and
 libraries, skipping `/usr/local/lib/skopeo`, the upstream binary). The findings
 table is in the job log; nothing is uploaded to code scanning, and no workflow
 holds `security-events: write`. It gates the `api` and `worker` images in
@@ -882,9 +882,13 @@ workflow's `env`.
 
 Every integration PR, including acceptance-harness changes, builds an immutable
 candidate from its own reviewed merge commit and runs clean NAS, clean Spark and
-Spark upgrade-carry acceptance. `CI gate` requires this run. The workflows reuse
-`installer-candidate.yml` and `release-acceptance-core.yml`; main runs the same
-checks before promotion. The promoted release is the upgrade baseline, never a
+Spark upgrade-carry acceptance. `CI gate` requires this run. Both callers
+(`release-acceptance.yml` on the PR, `installer-publication.yml` on main) hand
+their producers to one reusable workflow, `release-acceptance-core.yml`, which
+assembles the candidate and accepts it; it calls `spark-upgrade-acceptance.yml`
+twice, beside each other, for the upgrade carry and the recipe refresh. Main
+runs the same checks before promotion and promotes the `generation` that
+workflow outputs. The promoted release is the upgrade baseline, never a
 substitute for the PR candidate. A workflow dispatch accepts an explicit `ref`.
 
 The candidate images are built natively, one job per architecture, and bound

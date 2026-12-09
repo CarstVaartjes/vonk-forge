@@ -512,12 +512,14 @@ jobs:
           path: ${{ runner.temp }}/compose
           if-no-files-found: error
 
-  candidate:
+  acceptance:
+    name: Release acceptance
     needs: [source, package, setups, compose]
-    uses: ./.github/workflows/installer-candidate.yml
+    uses: ./.github/workflows/release-acceptance-core.yml
     permissions:
       actions: write
       contents: read
+      packages: read
     with:
       premerge: true
       channel: dev
@@ -535,19 +537,4 @@ jobs:
       compose_source_sha: ${{ needs.source.outputs.sha }}
       arm64_package: vonk-forge-agent_${{ needs.source.outputs.version }}_arm64.deb
       arm64_baseline_package: vonk-forge-agent_${{ needs.source.outputs.baseline_version }}_arm64.deb
-
-  acceptance:
-    name: Release acceptance
-    needs: [source, candidate]
-    uses: ./.github/workflows/release-acceptance-core.yml
-    permissions:
-      actions: write
-      contents: read
-      packages: read
-    with:
-      premerge: true
-      channel: dev
-      source_sha: ${{ needs.source.outputs.sha }}
-      version: ${{ needs.source.outputs.version }}
-      generation: ${{ needs.candidate.outputs.generation }}
       upgrade_carry: ${{ inputs.upgrade_carry }}
