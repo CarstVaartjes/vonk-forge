@@ -67,6 +67,7 @@ fn unclassified_commands_keep_exit_status_and_bounded_stderr_in_wire_evidence() 
         assert_eq!(evidence.process_exit_code, Some(125));
         assert!(evidence.stderr.text.contains("opaque podman failure"));
         assert!(evidence.stderr.text.len() <= 2048);
+        vonk_agent_protocol::revalidate(&evidence).unwrap();
         evidence.validate().unwrap();
     }
 }
@@ -160,6 +161,7 @@ fn a_long_echoed_step_keeps_the_error_lines_printed_above_it() {
             .unwrap()
             .starts_with("RUN apt-get update && curl")
     );
+    vonk_agent_protocol::revalidate(&evidence).unwrap();
     evidence.validate().unwrap();
 }
 
@@ -179,6 +181,7 @@ fn build_evidence(stderr: String) -> vonk_agent_protocol::failure_evidence::Fail
         &vonk_agent_protocol::generated::AgentOperation::RecipeBuildV1,
         &error.failure_evidence(),
     );
+    vonk_agent_protocol::revalidate(&evidence).unwrap();
     evidence.validate().unwrap();
     evidence
 }

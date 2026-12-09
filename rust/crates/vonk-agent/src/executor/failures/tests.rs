@@ -524,6 +524,7 @@ fn rank_launch_failure_keeps_sanitized_logs_in_the_controller_contract() {
     let failed = runtime_failure("rank process did not remain stable after launch", &error);
     let body = failed_outcome(&start_claim, failed);
     let diagnostics = evidence_of(&body).diagnostics.as_ref().unwrap();
+    vonk_agent_protocol::revalidate(diagnostics).unwrap();
     diagnostics.validate().unwrap();
     assert!(diagnostics.stdout.text.contains("starting the engine core"));
     assert!(diagnostics.stderr.text.contains("ModuleNotFoundError"));

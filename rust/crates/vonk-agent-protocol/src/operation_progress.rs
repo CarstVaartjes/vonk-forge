@@ -24,9 +24,9 @@ fn timestamp(value: &Option<String>) -> bool {
 }
 
 impl OperationMemberProgress {
+    /// The member's own rules. Its field bounds are checked with its document:
+    /// by decoding, or by the round trip in [`OperationProgress::validate`].
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        crate::validate_generated(self)
-            .map_err(|_| ProtocolError::Identity("operation progress"))?;
         if !bounded(&self.phase, 80)
             || self.kind.as_ref().is_some_and(|v| !bounded(v, 80))
             || self

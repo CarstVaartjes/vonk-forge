@@ -256,7 +256,10 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
         if Instant::now() >= deadline {
             return unavailable("the preflight deadline elapsed");
         }
-        if let Err(error) = result.validate() {
+        // Built here: one round trip against the contract, then its own rules.
+        if let Err(error) = vonk_agent_protocol::validate_generated(&result)
+            .and_then(|()| result.validate().map_err(|error| error.to_string()))
+        {
             return unavailable(&format!("preflight result is invalid: {error}"));
         }
         if result.findings.iter().any(|value| {

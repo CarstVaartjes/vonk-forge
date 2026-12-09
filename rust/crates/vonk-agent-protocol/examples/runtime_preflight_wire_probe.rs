@@ -11,6 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         observed_at: 100,
         findings: vec![],
     };
+    vonk_agent_protocol::validate_generated(&result)?;
     result.validate()?;
     println!("{}", String::from_utf8(canonical_json(&result)?)?);
     Ok(())

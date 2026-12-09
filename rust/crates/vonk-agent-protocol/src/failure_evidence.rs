@@ -131,14 +131,13 @@ pub fn is_omission_marker(line: &str) -> bool {
 
 impl FailureDiagnostics {
     pub fn validate(&self) -> Result<(), crate::ProtocolError> {
-        // Field bounds are the generated contract's; the document size and the
-        // timestamp form are this record's own rules.
-        let valid = crate::validate_generated(self).is_ok()
-            && serde_json::to_vec(self).is_ok_and(|bytes| {
-                u64::try_from(bytes.len())
-                    .is_ok_and(|length| length <= FAILURE_LOG_POLICY.document_bytes)
-            })
-            && chrono::DateTime::parse_from_rfc3339(&self.collected_at).is_ok();
+        // The document size and the timestamp form are this record's own
+        // rules. Field bounds are the generated contract's: decoding holds read
+        // diagnostics to them, and the agent round-trips the diagnostics it builds.
+        let valid = serde_json::to_vec(self).is_ok_and(|bytes| {
+            u64::try_from(bytes.len())
+                .is_ok_and(|length| length <= FAILURE_LOG_POLICY.document_bytes)
+        }) && chrono::DateTime::parse_from_rfc3339(&self.collected_at).is_ok();
         if valid {
             Ok(())
         } else {
