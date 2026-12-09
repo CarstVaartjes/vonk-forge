@@ -488,6 +488,11 @@ def test_a_command_s_typed_read_on_another_contract_names_the_update(
     document = json.loads(capsys.readouterr().out)
 
     assert status == 2, document
+    if "schema_version" in document:
+        validator(DocumentKind.ERROR).validate(document)
+    else:
+        # The error wraps a result with no published kind, so it is unpublished.
+        assert argv[-2:] == ("delete", "--yes")
     assert document["code"] == "client.contract_mismatch"
     assert document["recovery_actions"] == ["vonkctl update --apply"]
     assert requested == [path, "/api/cli/contract"]

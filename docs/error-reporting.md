@@ -51,7 +51,8 @@ A read names its answer's generated model (`request(..., parse=...)`, also
 passed through `_poll_path` and `_submit_idempotent_request`): the answer is
 parsed inside the exchange, so a refusal is re-read like any protocol fault and
 is never printed. `parse=` is the one way to type a whole answer; a command
-never parses a whole answer after the exchange. `typed` is only for a part of
+never checks a whole answer after the exchange (one that needs the model object
+builds it from the answer `parse=` already read). `typed` is only for a part of
 an answer (an embedded definition or grant). Every published `--json` kind is
 read this way. Before re-reading, the client reads the stable
 `/api/cli/contract`: when its `api.control_contract_sha256` differs from the

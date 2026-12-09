@@ -25,9 +25,6 @@ from cluster_profiles.generated_control.models.model_cache_operator_response imp
 from cluster_profiles.generated_control.models.recipe_image_availability_response import (
     RecipeImageAvailabilityResponse,
 )
-from cluster_profiles.generated_control.models.recipe_retry_intent import (
-    RecipeRetryIntent,
-)
 
 
 def _submit_cache_request(
@@ -235,20 +232,18 @@ def _submit_recipe_retry(
     key = _request_key(args, factory)
 
     def validate(document: Mapping[str, object]) -> str:
-        # The read already parsed ``document`` through this model.
-        result = RecipeImageAvailabilityResponse.from_dict(document)
-        intent = result.request
+        intent = document.get("request")
         if (
-            result.kind != "recipe.image.availability.v2"
-            or result.request_id != key
-            or not isinstance(intent, RecipeRetryIntent)
-            or intent.kind != "retry"
-            or intent.operation_id != original_id
+            document.get("kind") != "recipe.image.availability.v2"
+            or document.get("request_id") != key
+            or not isinstance(intent, Mapping)
+            or intent.get("kind") != "retry"
+            or intent.get("operation_id") != original_id
         ):
             raise ControlMalformedResponse(
                 "recipe retry receipt identifies another request or frozen intent"
             )
-        operation_id = _cache_operation_id("recipe", result.to_dict())
+        operation_id = _cache_operation_id("recipe", document)
         return operation_id  # noqa: RET504 -- inlining re-adds a contract-literal guard finding
 
     return _submit_idempotent_request(

@@ -96,7 +96,12 @@ def _release_words(client: ControllerClient, args: argparse.Namespace) -> None:
     if getattr(args, "global_json", False) or getattr(args, "json", False):
         return
     try:
-        document = client.request("GET", "/api/library/vocabulary", retry=False)
+        document = client.request(
+            "GET",
+            "/api/library/vocabulary",
+            retry=False,
+            parse=CatalogVocabulary.from_dict,
+        )
         use_vocabulary(CatalogVocabulary.from_dict(document))
     except ControlClientError:
         pass
