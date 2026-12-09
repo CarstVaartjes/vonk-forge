@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "scripts/release/install-release-publication"
+SCRIPT = ROOT / "scripts/release/publication/promotion.py"
 
 
 def _module():
@@ -49,7 +49,7 @@ def ancestry(tmp_path: Path):
     module = _module()
     # The publisher resolves its Git cwd from its source location. Point that
     # location at the fixture, while exercising the real ancestry implementation.
-    module.__file__ = str(repo / "scripts/release/install-release-publication")
+    module.__file__ = str(repo / "scripts/release/publication/promotion.py")
     return module, older, newer
 
 

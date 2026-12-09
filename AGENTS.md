@@ -276,7 +276,9 @@ text of this section:
   path from other commits or repos stay at the scripts root
   (`render-accepted-compose-overlay`, `build-recipe-library`,
   `build-control-wheel`); a script's repository
-  root is `parents[2]`.
+  root is `parents[2]`. A long script moves its code into a sibling package
+  (`release/publication/`) and keeps its entry point path; inside the package
+  the root is `parents[3]`.
 - Every test names a wrong implementation it catches; prefer behavioural
   boundaries and real producer/store/consumer seams. A bug fix ships with a
   regression shown to fail before the fix. See

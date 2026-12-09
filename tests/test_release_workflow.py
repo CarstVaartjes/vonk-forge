@@ -367,7 +367,7 @@ def test_pr_image_references_pass_the_publication_ingress_check(
     monkeypatch.syspath_prepend(str(ROOT / "scripts/release"))
     loader = importlib.machinery.SourceFileLoader(
         "install_release_publication",
-        str(ROOT / "scripts/release/install-release-publication"),
+        str(ROOT / "scripts/release/publication/common.py"),
     )
     spec = importlib.util.spec_from_loader(loader.name, loader)
     assert spec is not None
