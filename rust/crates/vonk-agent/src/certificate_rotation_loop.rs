@@ -1,5 +1,5 @@
 //! Level-triggered renewal: the active certificate owns the renewal window.
-use super::jittered_backoff;
+use crate::shutdown::jittered_backoff;
 use std::{future::Future, time::Duration};
 use vonk_agent::{
     client::{AgentHttpClient, ClientError, Disposition},

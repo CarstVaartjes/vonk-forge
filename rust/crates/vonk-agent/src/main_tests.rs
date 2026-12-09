@@ -3,7 +3,7 @@
 async fn refused_control_reports_and_resumes_without_certificate_change() {
     // Wrong implementation: one control 403 permanently suppresses claims
     // and observations, or retries without backoff while the identity is unchanged.
-    let mut authority = super::AuthorityRetry::default();
+    let mut authority = super::claim_lane::AuthorityRetry::default();
     let claims = Cell::new(0);
     let reports = Cell::new(0);
     let statuses = RefCell::new(Vec::new());
@@ -27,7 +27,7 @@ async fn refused_control_reports_and_resumes_without_certificate_change() {
                 ));
             } else {
                 assert!(started.elapsed() >= Duration::from_secs(30));
-                authority = super::AuthorityRetry::default();
+                authority = super::claim_lane::AuthorityRetry::default();
                 break;
             }
         }
@@ -53,12 +53,12 @@ async fn running_workloads_are_reported_while_a_long_claim_executes() {
     // so a 40-minute download leaves every running rank stale.
     let started = tokio::time::Instant::now();
     let reports = RefCell::new(Vec::new());
-    let output = super::observing_during(
+    let output = super::run_observation::observing_during(
         async {
             tokio::time::sleep(Duration::from_mins(40)).await;
             "downloaded"
         },
-        super::RUN_OBSERVATION_INTERVAL,
+        super::run_observation::RUN_OBSERVATION_INTERVAL,
         async || reports.borrow_mut().push(started.elapsed()),
     )
     .await;
@@ -80,12 +80,12 @@ async fn claim_completion_does_not_disconnect_an_inflight_observation() {
     // Wrong implementation: dropping the observer at claim completion
     // resets its HTTP stream before the Controller can parse/acknowledge it.
     let acknowledged = Cell::new(false);
-    let output = super::observing_during(
+    let output = super::run_observation::observing_during(
         async {
             tokio::time::sleep(Duration::from_secs(15)).await;
             42
         },
-        super::RUN_OBSERVATION_INTERVAL,
+        super::run_observation::RUN_OBSERVATION_INTERVAL,
         async || {
             tokio::time::sleep(Duration::from_secs(10)).await;
             acknowledged.set(true);
@@ -97,9 +97,13 @@ async fn claim_completion_does_not_disconnect_an_inflight_observation() {
 }
 
 use super::{
-    LaneExitWithRotation, PostStopInventory, claim_wait_seconds, collect_inventory_until_ready,
-    inventory_refresh_due, inventory_retry_delay, loop_error_is_fatal,
-    observation_snapshot_is_empty, report_ready_after_self_test, supervise_lanes_with_rotation,
+    daemon::report_ready_after_self_test,
+    inventory_lane::{
+        PostStopInventory, collect_inventory_until_ready, inventory_refresh_due,
+        inventory_retry_delay,
+    },
+    run_observation::{claim_wait_seconds, observation_snapshot_is_empty},
+    shutdown::{LaneExitWithRotation, loop_error_is_fatal, supervise_lanes_with_rotation},
 };
 use std::{
     cell::{Cell, RefCell},
@@ -119,7 +123,7 @@ async fn inventory_lane_survives_refusal_and_reports_after_recovery() {
     // Wrong implementation: a refused upload permanently returns from inventory.
     let started = tokio::time::Instant::now();
     let recovered = Cell::new(false);
-    let lane = super::inventory_lane(
+    let lane = super::inventory_lane::inventory_lane(
         || {
             future::ready(Ok(
                 test_inventory().to_request(chrono::Utc::now().fixed_offset())
@@ -152,7 +156,7 @@ async fn inventory_collections(stop_at: Option<u64>) -> Vec<u64> {
     let collected = RefCell::new(Vec::new());
     let stops = PostStopInventory::default();
     {
-        let lane = super::inventory_lane(
+        let lane = super::inventory_lane::inventory_lane(
             || {
                 collected.borrow_mut().push(started.elapsed().as_secs());
                 future::ready(Ok(
@@ -241,7 +245,7 @@ async fn only_a_done_recipe_stop_arms_the_post_stop_schedule() {
     ] {
         let stops = PostStopInventory::default();
         let data = tempfile::tempdir().unwrap();
-        let executor = super::CustodyExecutor {
+        let executor = super::claim_lane::CustodyExecutor {
             executor: &Fake(result),
             available: true,
             stops: stops.clone(),
@@ -287,7 +291,7 @@ async fn only_a_done_recipe_stop_arms_the_post_stop_schedule() {
         (done(), || Some(0), true),
     ];
     for (result, gpu_memory, recorded) in cases {
-        let executor = super::CustodyExecutor {
+        let executor = super::claim_lane::CustodyExecutor {
             executor: &Fake(result),
             available: true,
             stops: PostStopInventory::default(),
@@ -361,7 +365,7 @@ node_id = "spk_0123456789abcdef0123456789abcdef"
 "#;
     let result = tokio::time::timeout(
         Duration::from_secs(5),
-        super::supervise_sessions(
+        super::shutdown::supervise_sessions(
             || {
                 attempts.set(attempts.get() + 1);
                 let outcome: Result<(), Box<dyn std::error::Error>> = match attempts.get() {
@@ -395,8 +399,12 @@ node_id = "spk_0123456789abcdef0123456789abcdef"
 
 #[test]
 fn prerequisite_restart_deadline_has_an_exact_boundary() {
-    assert!(!super::prerequisite_restart_due(Duration::from_secs(299)));
-    assert!(super::prerequisite_restart_due(Duration::from_secs(300)));
+    assert!(!super::inventory_lane::prerequisite_restart_due(
+        Duration::from_secs(299)
+    ));
+    assert!(super::inventory_lane::prerequisite_restart_due(
+        Duration::from_secs(300)
+    ));
 }
 
 fn test_inventory() -> Inventory {
