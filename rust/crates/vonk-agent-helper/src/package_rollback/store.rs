@@ -155,6 +155,7 @@ impl Store {
             updated_at: tx.updated_at,
             outcome: tx.outcome,
         };
+        vonk_agent_protocol::validate_generated(&receipt)?;
         receipt.validate()?;
         let parent = self.root.parent().ok_or("receipt parent")?;
         let temporary = parent.join(format!(".activation-{}.json", uuid::Uuid::new_v4()));

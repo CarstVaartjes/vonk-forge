@@ -296,6 +296,26 @@ async fn upgrade_process_death_at_every_custody_seam_reobserves_without_installi
 }
 
 #[test]
+fn a_read_receipt_out_of_order_or_out_of_bounds_is_refused() {
+    let root = tempdir().unwrap();
+    let exact = receipt(&upgrade_claim(), Phase::Acknowledged);
+    let mut out_of_order = exact.clone();
+    out_of_order.updated_at = out_of_order.created_at - 1;
+    let mut out_of_bounds = exact;
+    out_of_bounds.attempt_nonce = "4".repeat(63);
+    for wrong in [out_of_order, out_of_bounds] {
+        publish(root.path(), &wrong);
+        assert!(matches!(
+            crate::package_activation::read_fixture_receipt(
+                &root.path().join("activation.json"),
+                fs::metadata(root.path()).unwrap().uid(),
+            ),
+            Err(crate::agent_upgrade::AgentUpgradeError::HelperResponseInvalid)
+        ));
+    }
+}
+
+#[test]
 fn package_observation_requires_exact_transaction_and_running_identity() {
     let root = tempdir().unwrap();
     let accepted = upgrade_claim();

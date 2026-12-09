@@ -33,9 +33,11 @@ impl PackageRollbackAuthority {
 }
 
 impl PackageActivationReceipt {
-    /// Field bounds are the generated contract's; the receipt adds its order.
+    /// The receipt's own rule, its order. Field bounds are the generated
+    /// contract's: decoding holds a read receipt to them, and the helper
+    /// round-trips the receipt it builds.
     pub fn validate(&self) -> Result<(), String> {
-        if crate::validate_generated(self).is_err() || self.updated_at < self.created_at {
+        if self.updated_at < self.created_at {
             return Err("invalid package activation receipt".into());
         }
         Ok(())
