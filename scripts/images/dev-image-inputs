@@ -29,7 +29,6 @@ POLICY = (
     "scripts/images/verify-published-image",
     "scripts/images/verify-multiarch-image-manifest",
     "scripts/images/verify-public-image-inputs",
-    "scripts/ci/retry-dependency-fetch",
     "scripts/ci/retry_dependency_fetch.py",
 )
 

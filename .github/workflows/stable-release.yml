@@ -161,7 +161,7 @@ jobs:
           name: supply-chain-evidence-${{ github.run_id }}
           path: release-output/supply-chain
       - name: Restore verified protocol wheel for image build context
-        run: install -D -m 0644 "release-output/supply-chain/$(scripts/release/protocol-wheel-name)" "inventory/wheels/$(scripts/release/protocol-wheel-name)"
+        run: install -D -m 0644 "release-output/supply-chain/$(scripts/release/protocol_wheel.py)" "inventory/wheels/$(scripts/release/protocol_wheel.py)"
       - name: Verify public image inputs
         run: scripts/images/verify-public-image-inputs
       - name: Rebuild and compare release supply-chain evidence
@@ -169,7 +169,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/supply-chain"
-          cp "inventory/wheels/$(scripts/release/protocol-wheel-name)" "$RUNNER_TEMP/supply-chain/"
+          cp "inventory/wheels/$(scripts/release/protocol_wheel.py)" "$RUNNER_TEMP/supply-chain/"
           scripts/release/verify-supply-chain --output-dir "$RUNNER_TEMP/supply-chain" --json
           diff -ru "$RUNNER_TEMP/supply-chain" release-output/supply-chain
       - name: Require the preinstalled Docker Buildx plugin
@@ -582,7 +582,7 @@ jobs:
             "release-output/supply-chain/agent-rust.spdx.json"
             "release-output/supply-chain/control-python.spdx.json"
             "release-output/supply-chain/control-web.spdx.json"
-            "release-output/supply-chain/$(scripts/release/protocol-wheel-name)"
+            "release-output/supply-chain/$(scripts/release/protocol_wheel.py)"
             "release-output/agent-package/$ARM64_PACKAGE"
             "release-output/agent-package/vonk-forge-systemd-security.json"
           )

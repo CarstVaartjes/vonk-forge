@@ -25,4 +25,4 @@ if [[ "$found" -ne 2 ]]; then
   echo "LiteLLM Dockerfile must have exactly two pinned FROM lines, found $found" >&2
   exit 1
 fi
-exec "$root/scripts/ci/retry-dependency-fetch" cosign verify --key "$root/deploy/compose/trust/litellm-cosign.pub" "$reference"
+exec "$root/scripts/ci/retry_dependency_fetch.py" cosign verify --key "$root/deploy/compose/trust/litellm-cosign.pub" "$reference"

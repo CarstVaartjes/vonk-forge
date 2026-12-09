@@ -1,6 +1,6 @@
 """Keep the local Linux wire lane honest about mirroring the CI job.
 
-``scripts/dev/dev-agent-wire-linux`` runs the ``controller-spark-wire`` command, but
+``scripts/dev/dev_agent_wire_linux.py`` runs the ``controller-spark-wire`` command, but
 a developer convenience that silently runs a different toolchain or a
 paraphrased command produces evidence nobody can trust. These tests fail when
 the workflow and the lane drift apart, so a CI change that forgets the lane is

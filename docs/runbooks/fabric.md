@@ -252,7 +252,7 @@ site. A fresh cluster uses NVIDIA Sync's generated network inspection and speed
 report; do not install host CUDA, MPI, NCCL, or benchmark source trees merely
 to reproduce this old evidence.
 
-On the existing site, run `scripts/fleet/validate-fabric` with `--inventory
+On the existing site, run `scripts/fleet/validate_fabric.py` with `--inventory
 <operator inventory>/cluster.toml`, both ordered `--expected-node
 <SPARK_NODE_ID>=<INVENTORY_SSH_ALIAS>` bindings, and `--output
 <operator reports>/rdma-nccl.json` from the controller only after the recorded
@@ -273,13 +273,13 @@ The recorded source installation followed NVIDIA `dgx-spark-playbooks` commit
 commit `a0b82b2260cf5152b9f8c061bbf7eaf0ba096432`. The accepted historical build
 used the host user and `/usr/local/cuda/bin/nvcc`,
 `NVCC_GENCODE='-gencode=arch=compute_121,code=sm_121'`, and `MPI=1`.
-`validate-fabric` does not build, clean, lock, or otherwise stage those source
+`validate_fabric.py` does not build, clean, lock, or otherwise stage those source
 trees; it verifies the completed pinned artifacts before testing the fabric.
 
 Before a source tree is created, run the non-mutating worker-first gate:
 
 ```bash
-scripts/fleet/validate-fabric --inventory <operator inventory>/cluster.toml \
+scripts/fleet/validate_fabric.py --inventory <operator inventory>/cluster.toml \
   --expected-node '<SPARK_1_NODE_ID>=vonk-node-1' \
   --expected-node '<SPARK_2_NODE_ID>=vonk-node-2' \
   --output /tmp/rdma-nccl-preflight.json --nccl-preflight-only

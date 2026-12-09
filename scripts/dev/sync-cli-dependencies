@@ -33,6 +33,6 @@ if [[ -e "$env" || -L "$env" ]]; then
 fi
 
 "$root/scripts/dev/ensure-project-venv" "$env"
-"$root/scripts/ci/retry-dependency-fetch" \
+"$root/scripts/ci/retry_dependency_fetch.py" \
     uv sync --project "$root" --frozen --no-dev --no-install-project --quiet
 "$env/bin/python" "$helper" stamp >"$env/.vonk-platform"

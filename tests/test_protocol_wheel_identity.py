@@ -21,10 +21,12 @@ def test_wheel_name_follows_project_version_from_any_directory(tmp_path: Path) -
         f'[project]\nname = "vonk-agent-protocol"\nversion = "{version}"\n'
     )
     (root / "scripts/release").mkdir(parents=True)
-    for name in ("protocol-wheel-name", "protocol_wheel.py"):
-        shutil.copy2(ROOT / "scripts/release" / name, root / "scripts/release" / name)
+    shutil.copy2(
+        ROOT / "scripts/release/protocol_wheel.py",
+        root / "scripts/release/protocol_wheel.py",
+    )
     result = subprocess.run(
-        [sys.executable, str(root / "scripts/release/protocol-wheel-name")],
+        [sys.executable, str(root / "scripts/release/protocol_wheel.py")],
         cwd=tmp_path,
         capture_output=True,
         text=True,
