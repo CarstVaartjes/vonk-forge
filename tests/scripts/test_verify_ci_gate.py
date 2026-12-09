@@ -40,28 +40,19 @@ def _valid(**overrides: str):
         "lint": "success",
         "repository-guards": "success",
         "rust-quality": "success",
-        "rust-tests": "success",
-        "rust-platform": "success",
-        "controller-spark-wire": "success",
         "repository": "skipped",
         "control": "success",
-        "corpus-acceptance": "success",
-        "control-image-build": "success",
         "web": "success",
         "generated": "skipped",
         "compose": "success",
         "nas-install": "success",
         "agent-package": "success",
         "lane-proof": "skipped",
-        "supply-chain": "success",
-        "consumer-probe": "success",
+        "contract-checks": "success",
+        "rust-integration": "success",
+        "python-integration": "success",
         "member-web": "skipped",
-        "client-compatibility-report": "success",
-        "installed-cli-proof": "success",
-        "model-cache-unknown-expiry": "success",
-        "oci-link-fallback": "success",
         "privileged-helper-oci-process": "success",
-        "profile-effect-consumer": "success",
     }
     selected.update({key: value for key, value in overrides.items() if key in selected})
     results.update({key: value for key, value in overrides.items() if key in results})
@@ -80,25 +71,15 @@ def test_docs_only_change_allows_unselected_jobs_to_skip() -> None:
             selected[area] = "false"
     for job in (
         "rust-quality",
-        "rust-tests",
-        "rust-platform",
-        "controller-spark-wire",
         "repository",
         "control",
-        "corpus-acceptance",
-        "control-image-build",
         "web",
         "generated",
         "compose",
         "nas-install",
         "agent-package",
         "lane-proof",
-        "client-compatibility-report",
-        "installed-cli-proof",
-        "model-cache-unknown-expiry",
-        "oci-link-fallback",
         "privileged-helper-oci-process",
-        "profile-effect-consumer",
     ):
         results[job] = "skipped"
     assert _module().verify("success", selected, results) == []
@@ -112,11 +93,15 @@ def test_rejects_selector_failure_and_unexpected_skip() -> None:
     assert any("rust-quality result" in error for error in errors)
 
 
-def test_supply_chain_verification_is_required() -> None:
+@pytest.mark.parametrize(
+    "job", ["contract-checks", "rust-integration", "python-integration"]
+)
+def test_grouped_full_run_jobs_are_required(job) -> None:
     selected, results = _valid()
-    results["supply-chain"] = "failure"
-    errors = _module().verify("success", selected, results)
-    assert errors == ["supply-chain result is 'failure', expected 'success'"]
+    results[job] = "skipped"
+    assert _module().verify("success", selected, results) == [
+        f"{job} result is 'skipped', expected 'success'"
+    ]
 
 
 def test_rejects_failure_cancelled_and_unexpected_success() -> None:
@@ -128,34 +113,12 @@ def test_rejects_failure_cancelled_and_unexpected_success() -> None:
     assert any("compose result" in error for error in errors)
 
 
-@pytest.mark.parametrize("area", ["rust", "control"])
-@pytest.mark.parametrize("result", ["skipped", "failure", "cancelled", None])
-def test_wire_contract_is_required_for_either_language_change(area, result) -> None:
-    selected, results = _valid()
-    selected.update(rust="false", control="false")
-    selected[area] = "true"
-    results["controller-spark-wire"] = result
-    assert any(
-        "controller-spark-wire" in error
-        for error in _module().verify("success", selected, results)
-    )
-
-
-def test_controller_image_build_tests_are_required_with_the_control_suite() -> None:
-    selected, results = _valid()
-    results["control-image-build"] = "skipped"
-    assert _module().verify("success", selected, results) == [
-        "control-image-build result is 'skipped', expected 'success'"
-    ]
-
-
 def test_test_only_control_change_keeps_tests_without_rebuilding_images() -> None:
     # Catches treating a successful source suite as requiring unchanged images
     # to be rebuilt, while still refusing a failed selected source suite.
     selected, results = _valid()
     selected["nas-install"] = "false"
     results["nas-install"] = "skipped"
-    results["control-image-build"] = "skipped"
     assert _module().verify("success", selected, results) == []
     results["control"] = "failure"
     assert _module().verify("success", selected, results) == [
@@ -213,9 +176,9 @@ def test_member_pull_request_runs_only_the_quick_tier() -> None:
     results.update(lint="success", **{"member-web": "success"})
     assert _module().verify("success", selected, results) == []
     # Any full-suite job that ran anyway is refused.
-    refused = dict(results, **{"rust-tests": "success"})
+    refused = dict(results, **{"rust-integration": "success"})
     assert _module().verify("success", selected, refused) == [
-        "rust-tests result is 'success', expected 'skipped'"
+        "rust-integration result is 'success', expected 'skipped'"
     ]
     # The quick tier is not optional.
     missing = dict(results, **{"member-web": "skipped"})
@@ -246,21 +209,6 @@ def test_missing_scope_selection_is_refused() -> None:
     assert "full selection is None, expected 'true' or 'false'" in _module().verify(
         "success", selected, results
     )
-
-
-def test_consumer_probe_verification_is_required() -> None:
-    selected, results = _valid()
-    results["consumer-probe"] = "failure"
-    errors = _module().verify("success", selected, results)
-    assert errors == ["consumer-probe result is 'failure', expected 'success'"]
-
-
-def test_folded_proofs_follow_their_area() -> None:
-    selected, results = _valid()
-    results["oci-link-fallback"] = "skipped"
-    assert _module().verify("success", selected, results) == [
-        "oci-link-fallback result is 'skipped', expected 'success'"
-    ]
 
 
 def _gate_needs() -> list[str]:
