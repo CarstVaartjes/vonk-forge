@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { SparkPage } from "./spark";
 import { ProjectionCode, ProfileReasonSeverity } from "../api/vocabulary.generated";
 import type { ControlApi } from "../api/types";
-import type { HostCheckAdvice } from "../lib/host-checks";
+import type { HostCheckAdvice } from "../components/spark/spark-host-checks";
 
 let nodes: unknown[] = [];
 vi.mock("../hooks/use-fleet-stream", () => ({

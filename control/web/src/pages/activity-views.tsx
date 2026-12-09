@@ -1,5 +1,5 @@
 import type { JobDetail, OperationDetail } from "../api/types";
-import { StatusPill } from "../components/ui/status-pill";
+import { StatusPill } from "../components/ui/primitives";
 import { type ActivityStatus, activityStatus, statusLabel, statusTone } from "./activity-status";
 import {
   type ActivityApi,

@@ -1,5 +1,5 @@
 import type { ControlApi, FleetProfileNumber } from "../../api/types";
-import { safeErrorText } from "../../lib/error-display";
+import { safeErrorText } from "../../lib/formatting";
 import { useToast } from "./toast";
 
 /** Download the exact saved profile definition, as `vonkctl profile export` writes it. */

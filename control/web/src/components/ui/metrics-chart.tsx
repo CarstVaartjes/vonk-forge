@@ -1,10 +1,9 @@
 import { useEffect, useId, useState } from "react";
-import { safeErrorText } from "../../lib/error-display";
+import { safeErrorText } from "../../lib/formatting";
 import { useMetricCatalogue } from "../../hooks/use-metric-catalogue";
 import { AreaChart, type ChartSeries } from "../chart/area-chart";
 import { sparkColor } from "../chart/series";
-import { EstimateTag } from "./estimate";
-import { RangeSwitch } from "./range-switch";
+import { EstimateTag, RangeSwitch } from "./primitives";
 import { UNITS, formatValue } from "../../lib/metric-units";
 
 import type {

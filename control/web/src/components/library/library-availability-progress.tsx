@@ -2,9 +2,9 @@ import "./library-availability-progress.css";
 import { useMemo } from "react";
 import { BYTE_PHASES } from "../../api/vocabulary.generated";
 import { formatBytes } from "../../lib/fleet";
-import { phaseWords } from "../../lib/phase-words";
+import { phaseWords } from "../../lib/formatting";
 import { useLibraryNodeName } from "./library-node-names";
-import { Time } from "../ui/time";
+import { Time } from "../ui/primitives";
 
 /** One Spark's meter: the same fields as the overall one, keyed by member. */
 export type AvailabilityMember = Pick<

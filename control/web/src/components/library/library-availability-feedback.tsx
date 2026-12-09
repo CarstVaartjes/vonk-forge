@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AvailabilityOperationFailure } from "../../api/types";
-import { safeErrorText } from "../../lib/error-display";
+import { safeErrorText } from "../../lib/formatting";
 
 export type AvailabilityFailure = {
   code: string;

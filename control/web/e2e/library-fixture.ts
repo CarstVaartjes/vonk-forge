@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { modelLibraryPath } from "../src/lib/library-route";
+import { modelLibraryPath } from "../src/lib/routes";
 import { currentRecipeDetail, modelLibrary, recipeLibrary } from "../src/test-fixtures/library";
 
 // The same typed Library the unit tests use, served through the real client.

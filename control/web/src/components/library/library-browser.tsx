@@ -7,8 +7,7 @@ import type {
   LibraryViewSnapshot,
   VisualFleetSnapshot,
 } from "../../api/types";
-import { modelKey } from "../../lib/library-route";
-import { LibraryPath, type LibraryRoute } from "../../lib/library-route";
+import { modelKey, LibraryPath, type LibraryRoute } from "../../lib/routes";
 import { LibraryModelsView } from "./library-models-view";
 import { LibraryProfilesView } from "./library-profiles-view";
 import { LibraryRecipeAuthority } from "./library-recipe-detail";

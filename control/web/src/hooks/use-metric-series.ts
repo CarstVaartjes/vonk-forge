@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ControlApi, Metric, MetricRange, MetricsSeriesResponse } from "../api/types";
+import { usePolling } from "./use-polling";
 
 const REFRESH_MS = 15_000;
 
@@ -15,26 +16,22 @@ export function useMetricRead(
   node?: string,
 ): MetricsSeriesResponse | null | undefined {
   const [data, setData] = useState<MetricsSeriesResponse | null>();
-  useEffect(() => {
-    const controller = new AbortController();
-    setData(undefined);
-    const read = () =>
-      api.metricsSeries(metric, range, node, controller.signal).then(
+  const read = useCallback(
+    (signal: AbortSignal) =>
+      api.metricsSeries(metric, range, node, signal).then(
         (response) => {
-          if (!controller.signal.aborted) setData(response);
+          if (!signal.aborted) setData(response);
         },
         // A failed read is not a live reading: the figure says Not reported until a read succeeds.
         () => {
-          if (!controller.signal.aborted) setData(null);
+          if (!signal.aborted) setData(null);
         },
-      );
-    void read();
-    const timer = setInterval(() => void read(), REFRESH_MS);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-    };
-  }, [api, metric, range, node]);
+      ),
+    [api, metric, range, node],
+  );
+  // A new series starts unread, never showing the previous one as live.
+  useEffect(() => setData(undefined), [read]);
+  usePolling(read, REFRESH_MS);
   return data;
 }
 

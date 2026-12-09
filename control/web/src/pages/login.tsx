@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BrandMark } from "../components/ui/brand-mark";
+import { BrandMark } from "../components/ui/primitives";
 
 type LoginFailure = { status?: unknown };
 

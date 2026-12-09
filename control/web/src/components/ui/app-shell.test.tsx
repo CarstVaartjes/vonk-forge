@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { App } from "../../app";
 import type { ControlApi, Metric, MetricRange } from "../../api/types";
-import { AppShell } from "./app-shell";
-import { StatusPill } from "./status-pill";
+import { AppShell, ThemeToggle } from "./app-shell";
+import { StatusPill } from "./primitives";
 import { FleetIcon } from "./icons";
 
 const apiFixture = {
@@ -276,4 +276,12 @@ test("the top-left brand links to the Overview", () => {
   expect(brand).toHaveAttribute("href", "/overview");
   brand.click();
   expect(onNavigate).toHaveBeenCalledWith(expect.anything(), "overview");
+});
+
+test("the theme toggle switches the theme and names the next one", async () => {
+  delete document.documentElement.dataset.theme;
+  render(<ThemeToggle />);
+  await userEvent.click(screen.getByRole("button", { name: "Theme: dark. Switch to light" }));
+  expect(document.documentElement.dataset.theme).toBe("light");
+  expect(screen.getByRole("button", { name: "Theme: light. Switch to dark" })).toBeVisible();
 });

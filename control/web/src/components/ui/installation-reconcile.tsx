@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ControlApi, ReconcilePlan } from "../../api/types";
-import { safeErrorText } from "../../lib/error-display";
+import { safeErrorText } from "../../lib/formatting";
 import { ConfirmDialog } from "./confirm-dialog";
 import { useToast } from "./toast";
 

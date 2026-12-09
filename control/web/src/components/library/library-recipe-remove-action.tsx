@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CacheRemovalReview, ControlApi } from "../../api/types";
-import { failureNotice } from "../../lib/error-display";
+import { failureNotice } from "../../lib/formatting";
 import { useToast } from "../ui/toast";
 import { CacheRemovalProgress } from "../cache-removal/cache-removal-progress";
 import {

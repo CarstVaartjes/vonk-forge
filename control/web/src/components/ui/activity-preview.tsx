@@ -1,10 +1,11 @@
 import "./activity-preview.css";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useRef, useState, type MouseEvent } from "react";
 import type { ControlApi, VisualFleetNode } from "../../api/types";
 import { activityPreviewRows, unsuccessfulCount } from "../../pages/activity-records";
+import { usePolling } from "../../hooks/use-polling";
 import { nodeDisplayName } from "../../lib/fleet";
-import { exactTime, formatDate } from "../../lib/time";
-import { StatusPill } from "./status-pill";
+import { exactTime, formatDate } from "../../lib/formatting";
+import { StatusPill } from "./primitives";
 
 const ROWS = 7;
 const REFRESH_MS = 30_000;
@@ -43,13 +44,12 @@ export function ActivityPreview({
   const onUnsuccessful = useRef(onUnsuccessfulProp);
   onUnsuccessful.current = onUnsuccessfulProp;
   names.current = new Map(nodes.map((node) => [node.id, nodeDisplayName(node)]));
-  useEffect(() => {
-    const controller = new AbortController();
-    const read = () =>
-      api.operations(undefined, controller.signal).then(
+  const read = useCallback(
+    (signal: AbortSignal) =>
+      api.operations(undefined, signal).then(
         (response) => {
           // Unknown membership is not "nothing happened".
-          if (controller.signal.aborted) return;
+          if (signal.aborted) return;
           setRows(
             response.operations === null
               ? null
@@ -62,16 +62,12 @@ export function ActivityPreview({
           );
         },
         () => {
-          if (!controller.signal.aborted) setRows(null);
+          if (!signal.aborted) setRows(null);
         },
-      );
-    void read();
-    const timer = setInterval(() => void read(), REFRESH_MS);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-    };
-  }, [api]);
+      ),
+    [api],
+  );
+  usePolling(read, REFRESH_MS);
   return (
     <section className="card activity-preview" aria-labelledby="activity-preview-heading">
       <header>

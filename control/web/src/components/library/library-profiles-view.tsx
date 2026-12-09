@@ -17,11 +17,10 @@ import type {
 } from "../../api/types";
 import type { LibraryRecipeRecord } from "./library-workcell";
 import { ConfirmDialog } from "../ui/confirm-dialog";
-import { StatusPill } from "../ui/status-pill";
+import { StatusPill, EmptyState } from "../ui/primitives";
 import { WaitingFor } from "../ui/waiting-for";
 import { ObservationNotice } from "../ui/observation-notice";
 import { useOperationObserver } from "../../hooks/use-operation-observer";
-import { EmptyState } from "../ui/empty-state";
 import { ProfileExport } from "../ui/profile-export";
 import { SkeletonRows } from "../ui/skeleton";
 import { useToast } from "../ui/toast";

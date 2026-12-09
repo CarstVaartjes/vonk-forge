@@ -11,9 +11,7 @@ import {
   nodeStatus,
   nodeStatusTone,
 } from "./fleet";
-import { num } from "./gpu-readings";
-import { GPU_TEMP_SERIOUS_C, GPU_TEMP_WARN_C } from "./gpu-thresholds";
-import { throttleReasons } from "./throttle";
+import { num, GPU_TEMP_SERIOUS_C, GPU_TEMP_WARN_C, throttleReasons } from "./readings";
 
 type Tone = "ok" | "warn" | "bad" | "info" | "neutral";
 const ORDER: Record<Tone, number> = { bad: 0, warn: 1, info: 2, neutral: 3, ok: 4 };

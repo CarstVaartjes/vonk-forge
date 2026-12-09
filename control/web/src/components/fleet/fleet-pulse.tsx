@@ -1,11 +1,10 @@
-import { NoReading } from "../ui/no-reading";
+import { NoReading, Estimate } from "../ui/primitives";
 import "./fleet-pulse.css";
 import type { ReactNode } from "react";
 import type { MetricsSeriesResponse, VisualFleetNode } from "../../api/types";
 import { coverageText, fleetMemory, formatBytes } from "../../lib/fleet";
 import { compactCount, fleetFigure, formatValue, modelTotals } from "../../lib/metric-units";
 import { GPU_ONLY_CAPTION } from "../ui/energy-card";
-import { Estimate } from "../ui/estimate";
 import { MemoryIngot } from "../ui/memory-ingot";
 
 /** A figure with no reading is a muted dash with a plain reason under it, never a display-size word. */

@@ -8,6 +8,7 @@ import {
 } from "../components/library/library-availability-feedback";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OperationDetail } from "../api/types";
+import { usePolling } from "../hooks/use-polling";
 import { operationEnded, stateUpdatesItself } from "./activity-status";
 import { type ActivityApi, failureSummary, titleCase } from "./activity-records";
 import { DiagnosticDownload } from "./activity-event-parts";
@@ -61,18 +62,7 @@ export function CanonicalOperationDetails({
     }
   }, [api, detail.id, onUpdate]);
   const active = stateUpdatesItself(detail.state);
-  useEffect(() => {
-    if (!active) return;
-    let loading = false;
-    const timer = window.setInterval(() => {
-      if (loading) return;
-      loading = true;
-      void refresh().finally(() => {
-        loading = false;
-      });
-    }, 5_000);
-    return () => window.clearInterval(timer);
-  }, [active, refresh]);
+  usePolling(refresh, 5_000, { enabled: active, immediate: false });
   const availability =
     detail.failure && "code" in detail.failure ? availabilityFailure(detail.failure) : undefined;
   return (

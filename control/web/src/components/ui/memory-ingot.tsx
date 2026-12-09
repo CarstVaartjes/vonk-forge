@@ -1,7 +1,6 @@
-import { NoReading } from "./no-reading";
+import { NoReading, StatusPill } from "./primitives";
 import "./memory-ingot.css";
 import { formatBytes, MEMORY_LOW_WORDS, memoryLevel, type MemorySplit } from "../../lib/fleet";
-import { StatusPill } from "./status-pill";
 
 /**
  * A Spark's unified memory as one bar: Models, System and Free, with the amounts in a legend. When the

@@ -15,7 +15,7 @@ import {
 } from "../../lib/fleet";
 import type { HistoryPoint } from "../../hooks/use-telemetry-history";
 import { nodeHealth } from "../../lib/node-health";
-import { HealthList } from "../ui/health-list";
+import { InstallationReconcile } from "../ui/installation-reconcile";
 import { useMetricRead } from "../../hooks/use-metric-series";
 import { SparkCharts } from "./spark-charts";
 import { SparkGpuNow } from "./spark-gpu-now";
@@ -24,7 +24,25 @@ import { SparkMemory } from "./spark-memory";
 import { SensorStrip } from "../ui/sensor-strip";
 import { SparkServing } from "./spark-serving";
 import { SparkStorage } from "./spark-storage";
-import { StatusPill } from "../ui/status-pill";
+import { StatusPill } from "../ui/primitives";
+
+/** A Spark's Health card: each finding as a shape and a word, worst first, with what it is about. */
+function HealthList({ api, rows }: { api: ControlApi; rows: ReturnType<typeof nodeHealth> }) {
+  return (
+    <ul className="health-list" aria-label="Health">
+      {rows.map((row) => (
+        <li key={row.key}>
+          <StatusPill tone={row.tone}>{row.title}</StatusPill>
+          {row.detail && <span>{row.detail}</span>}
+          {row.installationId && (
+            <InstallationReconcile api={api} installationId={row.installationId} />
+          )}
+        </li>
+      ))}
+      {rows.length === 0 && <li>Nothing to report.</li>}
+    </ul>
+  );
+}
 
 /** The Overview tab: the Spark's trends, its readings and what needs attention. */
 export function SparkOverview({

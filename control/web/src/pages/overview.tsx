@@ -1,27 +1,46 @@
 import "./overview.css";
 import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
-import type { ControlApi, EnrollmentGrantResponse } from "../api/types";
+import type {
+  ControlApi,
+  EnrollmentGrantResponse,
+  VisualFleetNode,
+  VisualFleetSnapshot,
+} from "../api/types";
 import { useFleetStream } from "../hooks/use-fleet-stream";
 import { useMetricSeries } from "../hooks/use-metric-series";
 import { useWorkloadReads } from "../hooks/use-workload-reads";
 import { type LiveStatus, liveStatus } from "../hooks/fleet-stream-state";
-import { fleetStatusLine } from "../lib/fleet";
+import { attentionText, attentionTone, fleetStatusLine } from "../lib/fleet";
 import { ActivityPreview } from "../components/ui/activity-preview";
-import { AttentionItem } from "../components/ui/attention-item";
 import { EnergyCard } from "../components/ui/energy-card";
 import { FleetPulse } from "../components/fleet/fleet-pulse";
 import { TokensCard } from "../components/ui/tokens-card";
 import { FleetFeedback } from "../components/fleet/fleet-feedback";
 import { WorkloadUnits } from "../components/workload/workload-units";
 import { ConfirmDialog } from "../components/ui/confirm-dialog";
-import { EmptyState } from "../components/ui/empty-state";
-import { PageHeader } from "../components/ui/page-header";
+import { EmptyState, PageHeader, StatusPill } from "../components/ui/primitives";
 import { useToast } from "../components/ui/toast";
 import { EnrollmentGrant } from "../components/ui/enrollment-grant";
 import { ServingNow, servingKey } from "../components/workload/serving-now";
-import { safeErrorText } from "../lib/error-display";
+import { safeErrorText } from "../lib/formatting";
 
 const FAILED_ACTIVITY = "/activity?status=unsuccessful";
+
+/** One firing alert in plain words, `Severity summary (Spark)`: the severity is the pill, so no colon follows it. */
+function AttentionItem({
+  alert,
+  nodes,
+}: {
+  alert: NonNullable<VisualFleetSnapshot["attention"]>[number];
+  nodes: VisualFleetNode[];
+}) {
+  const { severity, text } = attentionText(alert, nodes);
+  return (
+    <li>
+      <StatusPill tone={attentionTone(alert)}>{severity}</StatusPill> {text}
+    </li>
+  );
+}
 
 export function OverviewPage({
   api,

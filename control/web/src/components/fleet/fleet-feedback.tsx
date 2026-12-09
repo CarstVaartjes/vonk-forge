@@ -2,7 +2,7 @@ import type { useFleetStream } from "../../hooks/use-fleet-stream";
 import { staleWord } from "../../hooks/fleet-stream-state";
 import { ObservationNotice } from "../ui/observation-notice";
 import { SkeletonRows } from "../ui/skeleton";
-import { StatusPill } from "../ui/status-pill";
+import { StatusPill } from "../ui/primitives";
 
 /** What the Overview, Spark and Workloads pages say while the fleet loads, fails, or shows its last known state. */
 export function FleetFeedback({ fleet }: { fleet: ReturnType<typeof useFleetStream> }) {

@@ -127,12 +127,12 @@
 
 .library-workcell {
   align-items: start;
-  display: grid;
   gap: 0.65rem;
   grid-template-columns: minmax(0, 1fr) minmax(16rem, 0.24fr);
   grid-template-areas:
     "catalog sparks"
     "detail detail";
+  display: block;
   min-width: 0;
 }
 
@@ -240,6 +240,7 @@
   display: grid;
   gap: 0.2rem;
   min-width: 0;
+  padding: 1rem;
 }
 
 .library-profile-list button small,
@@ -387,10 +388,6 @@
   padding: 0.7rem 0.9rem;
   text-align: left;
   width: 100%;
-}
-
-.library-profile-list-empty {
-  padding: 1rem;
 }
 
 .library-profile-list-empty p {
@@ -682,10 +679,6 @@
   display: flex;
   justify-content: flex-end;
   margin: 0 0 0.5rem;
-}
-.library-workcell {
-  display: block;
-  min-width: 0;
 }
 .library-paired-list {
   border: 1px solid var(--line-strong);

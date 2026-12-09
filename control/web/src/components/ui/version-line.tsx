@@ -1,9 +1,7 @@
-import { NoReading } from "./no-reading";
+import { NoReading } from "./primitives";
 import { useEffect, useState } from "react";
 import type { CatalogSyncStatus, ControlApi, PlatformObservation } from "../../api/types";
-import { lastSyncAt } from "../../lib/catalog-sync";
-import { exactTime } from "../../lib/time";
-import { utcTime } from "../../lib/utc-time";
+import { lastSyncAt, exactTime, utcTime } from "../../lib/formatting";
 
 /**
  * A quiet line of what is running: the Controller build, the recipe library version and the last
