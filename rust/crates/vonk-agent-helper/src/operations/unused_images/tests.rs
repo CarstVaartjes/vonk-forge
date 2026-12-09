@@ -13,9 +13,9 @@ fn executor() -> (TempDir, PullRunner, OperationExecutor<PullRunner>) {
     };
     let roots = ManagedRoots::under(&temp.path().join("helper"))
         .with_agent_data(&temp.path().join("agent"));
-    fs::create_dir_all(&roots.data.root_itself()).unwrap();
+    fs::create_dir_all(roots.data.root_itself()).unwrap();
     let executor = OperationExecutor::new(roots, &[0; 32], runner.clone(), None).unwrap();
-    fs::create_dir_all(&executor.roots.agent_data.root_itself()).unwrap();
+    fs::create_dir_all(executor.roots.agent_data.root_itself()).unwrap();
     retention(&executor, 0, Vec::new());
     (temp, runner, executor)
 }
@@ -130,7 +130,7 @@ fn nothing_is_removed_while_a_pull_runs_or_installations_are_unreadable() {
     assert!(present(&runner, &manifest));
 
     // What the installations name is unknown, not nothing.
-    fs::create_dir_all(&executor.roots.agent_data.root_itself()).unwrap();
+    fs::create_dir_all(executor.roots.agent_data.root_itself()).unwrap();
     fs::write(
         executor
             .roots
@@ -399,7 +399,7 @@ fn an_orphan_image_is_collected_however_many_managed_images_the_listing_holds() 
     // listing never shrank.
     let host = Host::default();
     let (_temp, executor) = host_executor(&host);
-    fs::create_dir_all(&executor.roots.agent_data.root_itself()).unwrap();
+    fs::create_dir_all(executor.roots.agent_data.root_itself()).unwrap();
     let managed: Vec<String> = (0..5000).map(|number| format!("{number:064x}")).collect();
     let orphan = format!("sha256:{}", "e".repeat(64));
     {

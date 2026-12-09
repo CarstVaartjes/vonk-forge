@@ -88,7 +88,7 @@ fn installation_cleanup_treats_each_missing_private_cache_level_as_complete() {
         OperationExecutor::new(roots.clone(), &[0; 32], MissingContainerRunner, None).unwrap()
     };
 
-    fs::create_dir_all(&roots.agent_data.root_itself()).unwrap();
+    fs::create_dir_all(roots.agent_data.root_itself()).unwrap();
     executor(&roots)
         .runtime_installation_cleanup(installation_id)
         .unwrap();
@@ -384,7 +384,7 @@ fn installation_cleanup_rejects_symlinked_installation_path_components() {
         let outside = temp.path().join("outside");
         fs::create_dir_all(&outside).unwrap();
         fs::write(outside.join("sentinel"), b"outside").unwrap();
-        fs::create_dir_all(&roots.agent_data.root_itself()).unwrap();
+        fs::create_dir_all(roots.agent_data.root_itself()).unwrap();
 
         let installations = roots.agent_data.root_itself().join("installations");
         if linked_component == "installations" {

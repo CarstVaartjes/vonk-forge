@@ -97,7 +97,7 @@ pub(in crate::operations) fn helper_reconciliation_fixture() -> (
     let data = temp.path().join("controller-data");
     let agent_data = temp.path().join("spark-agent-data");
     let roots = ManagedRoots::under(&data).with_agent_data(&agent_data);
-    fs::create_dir_all(&roots.data.root_itself()).unwrap();
+    fs::create_dir_all(roots.data.root_itself()).unwrap();
     let installation_id = uuid::Uuid::new_v4();
     let installation = agent_data
         .join("installations")

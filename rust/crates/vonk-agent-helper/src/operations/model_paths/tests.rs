@@ -347,7 +347,7 @@ fn runtime_rejects_unsafe_model_ownership_and_modes() {
     fs::create_dir_all(&model).unwrap();
     let arguments = runtime_arguments(&roots, &[(model.clone(), "/models/model", true)]);
 
-    let owner = fs::symlink_metadata(&roots.agent_data.root_itself())
+    let owner = fs::symlink_metadata(roots.agent_data.root_itself())
         .unwrap()
         .uid();
     assert!(validate_docker_run(&arguments, &roots, Some(owner ^ 1)).is_err());

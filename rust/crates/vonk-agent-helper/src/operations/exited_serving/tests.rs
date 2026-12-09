@@ -108,7 +108,7 @@ fn unreadable_claims_or_listing_remove_nothing() {
     let host = Host::with(&[job(ENDED, ENDED, "exited")]);
     let (_temp, executor) = host_executor(&host);
     // A malformed/symlinked claims directory is unknown, never absence.
-    fs::create_dir_all(&executor.roots.agent_data.root_itself()).unwrap();
+    fs::create_dir_all(executor.roots.agent_data.root_itself()).unwrap();
     symlink(
         _temp.path(),
         executor.roots.agent_data.root_itself().join("run-metadata"),

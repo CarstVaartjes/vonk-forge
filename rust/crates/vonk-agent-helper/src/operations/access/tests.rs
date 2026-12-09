@@ -205,7 +205,7 @@ fn runtime_tmp_reset_rejects_fifo_without_waiting_for_a_writer() {
             "--exact",
             "operations::access::tests::runtime_tmp_reset_rejects_fifo_without_waiting_for_a_writer",
         ])
-        .env(CHILD_ROOT, &roots.agent_data.root_itself())
+        .env(CHILD_ROOT, roots.agent_data.root_itself())
         .spawn()
         .unwrap();
     let status = child.wait_timeout(Duration::from_secs(5)).unwrap();

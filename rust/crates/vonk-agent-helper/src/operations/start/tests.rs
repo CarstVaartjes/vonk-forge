@@ -165,7 +165,7 @@ fn start_fixture(plan: &mut RecipeStartPayload) -> (TempDir, ManagedRoots) {
     let temp = tempfile::tempdir().unwrap();
     let roots = ManagedRoots::under(&temp.path().join("helper"))
         .with_agent_data(&temp.path().join("agent"));
-    fs::create_dir_all(&roots.data.root_itself()).unwrap();
+    fs::create_dir_all(roots.data.root_itself()).unwrap();
     let installation = roots
         .agent_data
         .root_itself()

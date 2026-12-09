@@ -505,7 +505,7 @@ fn fixture() -> (TempDir, ManagedRoots, RecordingRunner, Ed25519KeyPair) {
     let agent_data = temp.path().join("agent-data");
     let roots = ManagedRoots::under(&data).with_agent_data(&agent_data);
     fs::create_dir_all(&roots.incoming).unwrap();
-    fs::create_dir_all(&roots.agent_data.root_itself()).unwrap();
+    fs::create_dir_all(roots.agent_data.root_itself()).unwrap();
     fs::create_dir_all(
         roots
             .agent_data
@@ -880,7 +880,7 @@ fn signed_package(
 #[test]
 fn startup_sweeps_only_exact_root_custody_shapes() {
     let (temp, roots, runner, release) = fixture();
-    let owner = fs::metadata(&roots.data.root_itself()).unwrap().uid();
+    let owner = fs::metadata(roots.data.root_itself()).unwrap().uid();
     let executor = OperationExecutor::new(
         roots.clone(),
         release.public_key().as_ref(),
@@ -1043,7 +1043,7 @@ fn root_custody_closes_the_agent_path_swap_race_and_compiles_exact_dpkg_argv() {
             (evidence.uid, evidence.gid),
             (
                 package_owner,
-                fs::metadata(&roots.data.root_itself()).unwrap().gid()
+                fs::metadata(roots.data.root_itself()).unwrap().gid()
             )
         );
         assert_eq!((evidence.mode, evidence.links), (0o600, 1));

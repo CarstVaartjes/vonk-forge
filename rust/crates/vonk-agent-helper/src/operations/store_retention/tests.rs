@@ -60,8 +60,8 @@ fn executor() -> (tempfile::TempDir, OperationExecutor<Runner>) {
     let root = tempfile::tempdir().unwrap();
     let roots = ManagedRoots::under(&root.path().join("helper"))
         .with_agent_data(&root.path().join("agent"));
-    fs::create_dir_all(&roots.data.root_itself()).unwrap();
-    fs::create_dir_all(&roots.agent_data.root_itself()).unwrap();
+    fs::create_dir_all(roots.data.root_itself()).unwrap();
+    fs::create_dir_all(roots.agent_data.root_itself()).unwrap();
     let executor = OperationExecutor::new(roots, &[0; 32], Runner::default(), None).unwrap();
     (root, executor)
 }

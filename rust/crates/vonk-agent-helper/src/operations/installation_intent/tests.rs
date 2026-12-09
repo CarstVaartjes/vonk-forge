@@ -106,7 +106,7 @@ fn signed_cleanup_fences_never_executed_start_and_newer_intent_launches_after_re
     let temp = tempfile::tempdir().unwrap();
     let roots = ManagedRoots::under(&temp.path().join("helper"))
         .with_agent_data(&temp.path().join("agent"));
-    fs::create_dir_all(&roots.data.root_itself()).unwrap();
+    fs::create_dir_all(roots.data.root_itself()).unwrap();
     fs::create_dir_all(&roots.runtime_requests).unwrap();
     let mut plan = recipe_start_plan_for_authority(1);
     plan.gpu_clock = Some(vonk_agent_protocol::generated::GpuClockIntent {

@@ -100,7 +100,7 @@ fn a_failed_exit_keeps_its_status_and_the_tail_of_its_stderr() {
 fn a_runner_reason_survives_as_the_command_failure_cause() {
     let temp = tempfile::tempdir().unwrap();
     let roots = ManagedRoots::under(temp.path());
-    fs::create_dir_all(&roots.data.root_itself()).unwrap();
+    fs::create_dir_all(roots.data.root_itself()).unwrap();
     let executor = OperationExecutor::new(roots, &[0; 32], RefusingRunner, None).unwrap();
     let error = executor.run_docker(&[]).unwrap_err();
     assert!(matches!(
