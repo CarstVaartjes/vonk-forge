@@ -1,5 +1,6 @@
 import { renderHook } from "@testing-library/react";
-import { STALE_READ_MS, usePolling } from "./use-polling";
+import { ApiClient, READ_DEADLINE_MS } from "../api/client";
+import { usePolling } from "./use-polling";
 
 afterEach(() => vi.useRealTimers());
 
@@ -44,12 +45,38 @@ test("waits for the first interval when not immediate and stays idle while disab
   expect(read).toHaveBeenCalledTimes(1);
 });
 
-test("a read that never settles stops holding back the poll", async () => {
+test("a hung Controller read fails at its deadline and the next tick reads again", async () => {
   vi.useFakeTimers();
-  const read = vi.fn(() => new Promise<void>(() => {}));
-  renderHook(() => usePolling(read, 1000));
-  await vi.advanceTimersByTimeAsync(STALE_READ_MS - 1000);
-  expect(read).toHaveBeenCalledTimes(1);
-  await vi.advanceTimersByTimeAsync(1000);
-  expect(read).toHaveBeenCalledTimes(2);
+  // The deadline on the fake clock, so the test need not wait it out.
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const deadline = new AbortController();
+    setTimeout(() => deadline.abort(new DOMException("timed out", "TimeoutError")), ms);
+    return deadline.signal;
+  });
+  const fetch = vi
+    .fn()
+    .mockImplementationOnce(
+      (_path: string, init: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+        ),
+    )
+    .mockImplementation(async () => Response.json({ jobs: [] }));
+  vi.stubGlobal("fetch", fetch);
+  const api = new ApiClient();
+  const failures: unknown[] = [];
+  const read = (signal: AbortSignal) =>
+    api.artifactJobsForRun("run-1", signal).then(
+      () => undefined,
+      (failure) => void failures.push(failure),
+    );
+  renderHook(() => usePolling(read, 2000));
+  await vi.advanceTimersByTimeAsync(READ_DEADLINE_MS - 1);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(failures).toEqual([]);
+  await vi.advanceTimersByTimeAsync(2001);
+  expect(failures).toEqual([expect.objectContaining({ name: "TimeoutError" })]);
+  expect(fetch.mock.calls.length).toBeGreaterThan(1);
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });

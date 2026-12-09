@@ -425,8 +425,12 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
   readings in `lib/readings.ts`; routes in `lib/routes.ts`. A component or
   helper with one importer and about 30 lines or fewer lives in that importer,
   not in its own file.
-- A fixed-interval read uses `hooks/use-polling.ts` (one read in flight, aborted
-  on leave); observers with backoff or deadlines (`use-operation-observer`,
+- A fixed-interval read uses `hooks/use-polling.ts`: a tick is skipped while the
+  previous read is out, and leaving aborts it. The read must end, so every
+  Controller read a poll calls takes the client's `READ_DEADLINE_MS` deadline.
+  A reply must not overwrite a newer local write: restart the poll on that state
+  (artifact job history) or let only the newest read write (job progress).
+  Observers with backoff or deadlines (`use-operation-observer`,
   `use-fleet-stream`) keep their own loop.
 - Split large components by role, as `components/artifact-job/` does: a
   `use-*.ts` hook for state and Controller calls, then the views.
