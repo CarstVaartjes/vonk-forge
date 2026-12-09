@@ -61,8 +61,8 @@ def vm_cargo_command(command: list[str], remaining: float) -> list[str]:
         # the Mac home inherits the host ~/.cargo/config.toml rustc-wrapper, which
         # breaks clippy's env!(CARGO_BIN_EXE_*). The VM never uses a wrapper.
         "export CARGO_BUILD_RUSTC_WRAPPER= && "
-        # The checkout is shared with the Mac; build.rs prepares the protocol
-        # environment, so the VM keeps its own Linux venv, never the Mac .venv.
+        # The checkout is shared with the Mac; Python run in the VM uses its own
+        # Linux venv, never the Mac .venv (Cargo itself runs no Python).
         # It lives in the target dir, so vm-cargo-cache reclaims both together.
         f'export UV_PROJECT_ENVIRONMENT="$HOME/target-vonk-ci/{target_key}/venv" && '
         "export CARGO_BUILD_JOBS=2 && "

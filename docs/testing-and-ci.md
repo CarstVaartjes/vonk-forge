@@ -19,7 +19,8 @@ live repository ruleset, not the dated protection report under `inventory/`):
 `ci-gate` passes `toJSON(needs)` to `scripts/ci/verify-ci-gate`, which applies one
 rule per job and refuses a gated job it has no rule for, so a job added to
 `ci-gate.needs` without a rule fails the run. Adding a proof job means the job,
-its `ci-gate.needs` entry and its rule in `scripts/ci/verify-ci-gate`.
+its `ci-gate.needs` entry and its rule in `scripts/ci/verify-ci-gate`; a check
+of a few minutes is a step of the grouped job that shares its inputs instead.
 
 Every change lands through an integration PR: a same-repository
 `integration/*` head, or any PR with the `release-acceptance` label. `full` in
@@ -30,10 +31,37 @@ Every change lands through an integration PR: a same-repository
 | --- | --- |
 | Member PR | The quick tier only, a few minutes on standard runners: `Ruff` (lint, format, Python types), the web typecheck and Biome (`member-web`), and `cargo fmt` plus clippy (`rust-quality`) only when the change touches Rust or an input of the Rust build (`rust_changed` in `scripts/ci/select-ci-areas`; the committed wire lives under `rust/`). A member push costs about 5-6 standard runner-minutes (Ruff, web, and Rust when it changed), which compete with batch CI for the concurrency limit. No full suite, proof or acceptance. The gate reports `CI gate (member PR)`, never the required `CI gate`, so a member PR cannot merge; it leaves no receipt for Release. The quick tier is a fast signal, not proof: check member work locally (`scripts/test changed`); its integration PR proves it. |
 | Dependabot PR | Nothing, not even the selector or the gate: every job that could start on its own skips a PR authored by `dependabot[bot]`, so it uses no runner. Its skipped gate keeps the raw name expression, never the required `CI gate`. Fold it into an integration PR, which runs CI once (`tests/test_dependabot_updates.py`). |
-| Integration PR | The complete sharded Controller and repository suites, web tests, Rust tests/lint/platform, wire contracts, every selected integration, candidate acceptance with the upgrade carry, and every selected proof (agent repair recovery, client compatibility report, installed CLI, model-cache cancellation, OCI link fallback, privileged helper, profile-effect consumer). |
+| Integration PR | The complete sharded Controller and repository suites, web tests, Rust tests/lint/platform, wire contracts, every selected integration, candidate acceptance with the upgrade carry, and every selected proof (agent repair recovery, client compatibility report, installed CLI, model-cache cancellation, OCI link fallback, privileged helper, profile-effect consumer), in the jobs below. |
 | Main / Release | `ci.yml` in full, unless Release reuses the integration PR's run for the identical tree, then release acceptance. On a signed `v*` tag `ci.yml` also calls `stable-release.yml` after `ci-gate`; that file holds the stable-channel publication jobs, and the stable package signature identity names it. `scripts/release/stable-preflight` is the read-only check of that path's settings before tagging. |
 
-`client-compatibility-report` compares this Controller's OpenAPI with the signed
+A full run starts one runner per job below (one per shard for the suites). A
+check that needs only a few minutes is a step of a grouped job that prepares
+the shared inputs (Python environment, recipe library, Rust build) once; a
+failing step still fails its job and so `CI gate`. Group by what a step
+shares, keep each grouped job off the critical path (the candidate acceptance
+lane), and keep jobs that change the host (bind mounts, service users,
+rootless Podman) ordered after the tests that need a clean host.
+
+| Job | What it runs |
+| --- | --- |
+| `lint` (`Ruff`) | `uv lock --check`, the agent protocol bump check, Ruff, Python types. Every run. |
+| `member-web` | Web typecheck and Biome, member PRs only. |
+| `rust-quality` | `cargo fmt` and clippy (member PRs that change Rust, every full run). |
+| `generated-clients` (`Generated control clients`) | Generated client determinism. |
+| `compose-integration` (`Compose integration`) | `scripts/test compose`, when Compose is selected. |
+| `repository-guards` | `scripts/test guards`; gates `lane-proof` with `lint`. |
+| `repository-suite`, `control-suite` | The sharded suites (2 and 6 shards). |
+| `web-suite` | Admin web behaviour, the consumer corpus in the browser, Playwright. |
+| `contract-checks` (`Contract checks`) | Supply-chain evidence, the Controller and Spark wire contract (installed protocol wheel on Python 3.12, API response witness, Rust wire peers), the consumer corpus against the native probe (`scripts/test corpus`), and the client compatibility report with the `vonkctl --json` schema comparison. |
+| `rust-integration` (`Rust integration`) | `cargo test --workspace`, the foreign-owned retention proof, the cross-device (EXDEV) link fault, rootless Podman OCI import, aptly compaction, host-helper authority, the systemd exposure record and the hardened build egress. |
+| `python-integration` (`Python integration`) | Corpus acceptance (`scripts/test acceptance`), the installed CLI signed update and bootstrap, the unknown cancellation expiry with its browser consumer, and the real SQL Stop through the installed CLI and recipes cleanup. |
+| `nas-install` | Builds the Controller, worker and LiteLLM images once; the `built_image` checks (`scripts/test images`), the LiteLLM proofs and a clean NAS install, restart and upgrade. When NAS install is selected. |
+| `agent-package` | The native ARM64 package lifecycle, when the agent package is selected. |
+| `privileged-helper-oci-process` | The signed helper pull and start on ARM64. |
+| `lane-proof` | Candidate acceptance (`release-acceptance.yml`). |
+| `ci-gate` (`CI gate`) | `scripts/ci/verify-ci-gate`, the receipt Release reuses, and on main the run summary. |
+
+The client compatibility report in `contract-checks` compares this Controller's OpenAPI with the signed
 CLI wheel of each published channel. Against the stable channel it is a gate
 from 1.0 on: a response shape the published stable vonkctl would refuse fails
 the job (`--gate-channel stable`), which is how the N-1 support window is
@@ -191,9 +219,9 @@ Python contract tests, and checks the Rust workspace. Generated clients are
 ignored build inputs, never reviewable sources. `npm run build`
 generates web inputs in `prebuild`; the wheel hook generates its Python client
 and bundled schemas. The Rust wire schema and `generated.rs` are committed
-(`scripts/dev/generate-agent-wire`), so Cargo needs no Python and the Rust jobs
-(`rust-quality`, `rust-tests`, coverage, fuzzing) prepare no Python environment;
-the drift tests fail while either file is stale. Pytest prepares missing or outdated inputs before collecting
+(`scripts/dev/generate-agent-wire`), so Cargo needs no Python and the Rust-only
+jobs (`rust-quality`, coverage, fuzzing) prepare no Python environment; the
+drift tests fail while either file is stale. Pytest prepares missing or outdated inputs before collecting
 consumers: `tools/generated_contracts.py` stamps the fingerprint of the
 generator inputs and outputs under `.state/`, so a tree is generated once per
 change and every later pytest start, web hook (`prebuild`, `pretest`) and CI
@@ -287,11 +315,12 @@ No test builds a container image. Checks that need the real Controller or
 worker image carry `@pytest.mark.built_image` and take the image from
 `VONK_TEST_CONTROLLER_IMAGE` or `VONK_TEST_WORKER_IMAGE`: each is a quick
 `docker run` against an image that is already built, well inside the normal
-budget. The "Controller image build tests" CI job builds both targets of
-`control/Dockerfile` once (buildx with the GitHub Actions cache), then runs
-`pytest -q -m built_image control/tests`; the control suite shards deselect
+budget. The `nas-install` CI job builds both targets of
+`control/Dockerfile` once (buildx with the GitHub Actions cache), runs
+`scripts/test images` (`-m built_image`) against them, then installs the NAS
+bundle from the same images; the control suite shards deselect
 them with `-m "not built_image"`, and the CI gate requires that job when
-Controller and NAS integration are selected. Ordinary core test edits do not
+NAS integration is selected. Ordinary core test edits do not
 rebuild images. Without the variable such a test skips locally
 and fails in CI. `scripts/dev/test-local --with-image-build` builds the two images
 first and includes the checks; by default they are skipped. Prefer a static
@@ -301,11 +330,11 @@ The whole-corpus catalog acceptance
 (`test_fresh_postgres_imports_typed_canonical_model_recipe_api`) carries
 `@pytest.mark.corpus_acceptance`. It takes 96-105 s beside the shards' `-n 4`
 workers and about 71 s alone on a CI runner, against its 60 s budget, so the
-control shards deselect it (`-m "not corpus_acceptance"`) and the "Corpus
-acceptance" CI job runs only marked tests, alone, with PostgreSQL and the built
+control shards deselect it (`-m "not corpus_acceptance"`) and the
+`python-integration` CI job runs only marked tests, in a step of their own, with PostgreSQL and the built
 recipe library (`scripts/test acceptance`). The budget is unchanged and the
-lane reports it without enforcing it (no `--test-budget-enforce`). The job is selected with
-the control area and the CI gate requires it.
+step reports it without enforcing it (no `--test-budget-enforce`). The CI gate
+requires the job on every full run.
 
 The protocol is an editable workspace member, so no test or
 `uv sync --project control` / `uv run --project control` command needs a wheel.
@@ -681,7 +710,7 @@ by the pre-commit hook, which runs lint, format and types. See the
 ### Image vulnerability scanning
 
 One scanner stays, because a finding blocks something: the Trivy gate in
-`.github/actions/image-scan` (HIGH/CRITICAL, fixable only, OS packages and
+`.github/actions/image-security` (HIGH/CRITICAL, fixable only, OS packages and
 libraries, skipping `/usr/local/lib/skopeo`, the upstream binary). The findings
 table is in the job log; nothing is uploaded to code scanning, and no workflow
 holds `security-events: write`. It gates the `api` and `worker` images in
@@ -693,7 +722,7 @@ two places, both on the digest that ships:
 - the `v*` tag's `publish-images` job in `stable-release.yml`, before it promotes
   the accepted dev digests.
 
-`Controller image build tests` scans nothing; it only builds and tests. LiteLLM
+The `nas-install` CI job scans nothing; it only builds and tests. LiteLLM
 is an upstream application with a thin layer of ours: it is smoked on both
 architectures but never scanned, because only a LiteLLM release fixes its
 findings (`docs/image-pin-refresh.md`). A finding heals by the next dev build:
@@ -879,9 +908,13 @@ workflow's `env`.
 
 Every integration PR, including acceptance-harness changes, builds an immutable
 candidate from its own reviewed merge commit and runs clean NAS, clean Spark and
-Spark upgrade-carry acceptance. `CI gate` requires this run. The workflows reuse
-`installer-candidate.yml` and `release-acceptance-core.yml`; main runs the same
-checks before promotion. The promoted release is the upgrade baseline, never a
+Spark upgrade-carry acceptance. `CI gate` requires this run. Both callers
+(`release-acceptance.yml` on the PR, `installer-publication.yml` on main) hand
+their producers to one reusable workflow, `release-acceptance-core.yml`, which
+assembles the candidate and accepts it; it calls `spark-upgrade-acceptance.yml`
+twice, beside each other, for the upgrade carry and the recipe refresh. Main
+runs the same checks before promotion and promotes the `generation` that
+workflow outputs. The promoted release is the upgrade baseline, never a
 substitute for the PR candidate. A workflow dispatch accepts an explicit `ref`.
 
 The candidate images are built natively, one job per architecture, and bound

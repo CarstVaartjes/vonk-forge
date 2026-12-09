@@ -216,7 +216,7 @@ def test_corpus_boundaries_run_where_the_probe_is_built_and_never_gate_shards() 
     file the shards still run."""
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     assert workflow["jobs"]["control-suite"]["needs"] == "changes"
-    probe_steps = workflow["jobs"]["consumer-probe"]["steps"]
+    probe_steps = workflow["jobs"]["contract-checks"]["steps"]
     [corpus] = [s for s in probe_steps if s.get("run") == "scripts/test corpus"]
     assert corpus["env"]["VONK_CONSUMER_CORPUS_PROBE"].endswith(
         "target/debug/examples/consumer_corpus_probe"

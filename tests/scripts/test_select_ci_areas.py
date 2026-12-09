@@ -188,7 +188,7 @@ def test_agent_and_packaging_select_the_native_package_lifecycle(path: str) -> N
         "tests/acceptance/test_spark_lifecycle.py",
         "tests/acceptance/recipe-library-revision.txt",
         ".github/workflows/spark-upgrade-acceptance.yml",
-        ".github/actions/prepare-control-wheel/action.yml",
+        ".github/actions/python-env/action.yml",
         "scripts/render-accepted-compose-overlay",
     ],
 )
@@ -242,9 +242,10 @@ def test_a_control_only_pr_without_acceptance_still_passes_the_gate() -> None:
     # Every job the gate knows is green; only the lane is not selected.
     results = {job: "success" for jobs in gate["AREA_JOBS"].values() for job in jobs}
     results.update(
-        dict.fromkeys(("lint", "supply-chain", "repository-guards"), "success")
-        | dict.fromkeys(("consumer-probe", "rust-quality", "rust-tests"), "success")
-        | dict.fromkeys(("control-image-build", "controller-spark-wire"), "success")
+        dict.fromkeys(("lint", "repository-guards", "rust-quality"), "success")
+        | dict.fromkeys(
+            ("contract-checks", "rust-integration", "python-integration"), "success"
+        )
         | {"member-web": "skipped", "lane-proof": "skipped"}
     )
     assert gate["verify"]("success", selected, results) == []
@@ -422,7 +423,7 @@ def test_changed_nas_module_selects_its_real_python_consumers() -> None:
         "agent_protocol/src/vonk_agent_protocol/__init__.py",
         "scripts/release/install-release-publication",
         ".github/actions/python-env/action.yml",
-        ".github/workflows/installer-candidate.yml",
+        ".github/workflows/release-acceptance-core.yml",
         ".github/workflows/spark-upgrade-acceptance.yml",
     ],
 )

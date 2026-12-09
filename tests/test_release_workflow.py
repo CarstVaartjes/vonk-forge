@@ -23,8 +23,8 @@ WORKFLOWS = ROOT / ".github/workflows"
 # Every fast job runs on the full suites only; a member pull request runs none.
 FULL_ONLY = "needs.changes.outputs.full == 'true'"
 RELEASE = WORKFLOWS / "installer-publication.yml"
+# The candidate and its acceptance, for PR and release alike.
 ACCEPTANCE = WORKFLOWS / "release-acceptance-core.yml"
-CANDIDATE = WORKFLOWS / "installer-candidate.yml"
 PRODUCERS = {
     "ci": "ci.yml",
     "agent": "agent-release.yml",
@@ -103,7 +103,7 @@ def test_publication_waits_for_every_producer_and_ci() -> None:
     assert "!contains(needs.*.result, 'failure')" in condition
     assert "!contains(needs.*.result, 'cancelled')" in condition
     assert "sleep" not in str(authority["steps"])
-    assert jobs["candidate"]["needs"] == ["authority"]
+    assert jobs["release-acceptance"]["needs"] == ["changes", "authority"]
 
 
 @pytest.mark.parametrize(
@@ -155,7 +155,6 @@ def test_promote_waits_for_apt_and_producers_and_needs_them_not_failed(
     expression = " ".join(load(RELEASE)["jobs"]["promote"]["if"].split())
     results = {
         "authority": authority,
-        "candidate": "success",
         "release-acceptance": "success",
         "apt": apt,
         "producers": producers,
@@ -164,8 +163,9 @@ def test_promote_waits_for_apt_and_producers_and_needs_them_not_failed(
     expression = expression.replace(
         "needs['release-acceptance'].result", repr(results["release-acceptance"])
     )
-    for name in ("authority", "candidate"):
-        expression = expression.replace(f"needs.{name}.result", repr(results[name]))
+    expression = expression.replace(
+        "needs.authority.result", repr(results["authority"])
+    )
     expression = re.sub(r"!(?!=)", "not ", expression)
     expression = expression.replace("&&", "and")
     promoted = eval(  # noqa: S307 -- evaluates a GitHub expression with no builtins
@@ -198,7 +198,7 @@ def test_a_newer_main_push_queues_behind_a_running_release() -> None:
         is False
     )
     for name in R2_WRITERS:
-        job = load(CANDIDATE)["jobs"][name] if name == "candidate" else jobs[name]
+        job = load(ACCEPTANCE)["jobs"][name] if name == "candidate" else jobs[name]
         assert job["concurrency"]["cancel-in-progress"] is False, name
     refresh = load(WORKFLOWS / "installer-maintenance.yml")["jobs"]["refresh"]
     assert refresh["concurrency"]["cancel-in-progress"] is False
@@ -265,21 +265,34 @@ def test_pr_and_release_share_the_candidate_and_acceptance_jobs() -> None:
     # would break exact-source parity before its broken harness reaches main.
     release = load(RELEASE)["jobs"]
     pr = load(WORKFLOWS / "release-acceptance.yml")["jobs"]
+    core = load(ACCEPTANCE)
+    shared = set(core["on"]["workflow_call"]["inputs"]) - {
+        "premerge",
+        "upgrade_carry",
+        "reuse_run_id",
+    }
     for jobs, acceptance in ((release, "release-acceptance"), (pr, "acceptance")):
-        assert (
-            jobs["candidate"]["uses"] == "./.github/workflows/installer-candidate.yml"
-        )
+        assert "candidate" not in jobs
         assert (
             jobs[acceptance]["uses"]
             == "./.github/workflows/release-acceptance-core.yml"
         )
-        assert (
-            "needs.candidate.outputs.generation"
-            in jobs[acceptance]["with"]["generation"]
-        )
+        # Both callers hand over the producers; the shared workflow assembles
+        # the candidate it accepts.
+        assert shared <= set(jobs[acceptance]["with"])
+    assert "generation" not in core["on"]["workflow_call"]["inputs"]
+    assert (
+        core["on"]["workflow_call"]["outputs"]["generation"]["value"]
+        == "${{ jobs.candidate.outputs.generation }}"
+    )
+    for name, job in core["jobs"].items():
+        if name != "candidate" and "needs.candidate.outputs.generation" in str(job):
+            needs = job["needs"]
+            assert "candidate" in ([needs] if isinstance(needs, str) else needs), name
+    assert "needs['release-acceptance'].outputs.generation" in str(release["promote"])
     assert "promote" not in pr
     assert "release-acceptance" in release["promote"]["needs"]
-    assert pr["candidate"]["with"]["premerge"] is True
+    assert pr["acceptance"]["with"]["premerge"] is True
 
 
 def test_fast_jobs_have_no_path_predicate_and_gate_observes_acceptance() -> None:
@@ -322,10 +335,9 @@ def test_pr_candidates_cannot_acquire_production_publication_authority() -> None
     assert all("environment" not in job for job in pr.values())
     assert all("secrets" not in job for job in pr.values())
     for workflow, jobs in (
-        ("installer-candidate.yml", ("candidate",)),
         (
             "release-acceptance-core.yml",
-            ("nas-lane-acceptance", "spark-acceptance", "acceptance"),
+            ("candidate", "nas-lane-acceptance", "spark-acceptance", "acceptance"),
         ),
         ("spark-upgrade-acceptance.yml", ("carry",)),
     ):
@@ -333,7 +345,7 @@ def test_pr_candidates_cannot_acquire_production_publication_authority() -> None
         for name in jobs:
             environment = document["jobs"][name]["environment"]
             assert "inputs.premerge && format('ephemeral-acceptance-" in environment
-    candidate = load(CANDIDATE)["jobs"]["candidate"]
+    candidate = load(ACCEPTANCE)["jobs"]["candidate"]
     for step in candidate["steps"]:
         if "R2 publication client" in step.get(
             "name", ""
@@ -408,7 +420,6 @@ def test_ephemeral_publication_leaves_controller_listener_available() -> None:
     ]
     assert defaults == [publication_port]
     for path in (
-        CANDIDATE,
         ACCEPTANCE,
         WORKFLOWS / "spark-upgrade-acceptance.yml",
         ROOT / "tests/acceptance/test_spark_lifecycle.py",
@@ -828,8 +839,8 @@ def test_a_newer_main_release_supersedes_only_through_the_bounded_script() -> No
         jobs["apt"]["name"],
         jobs["authority"]["name"],
     }
-    assert jobs["candidate"]["needs"] == ["authority"]
-    assert {"authority", "candidate"} <= set(jobs["promote"]["needs"])
+    assert jobs["release-acceptance"]["needs"] == ["changes", "authority"]
+    assert {"authority", "release-acceptance"} <= set(jobs["promote"]["needs"])
 
 
 def test_main_reuses_the_setup_programs_of_the_pull_request_that_tested_its_tree() -> (
@@ -928,11 +939,12 @@ def test_main_reuses_pull_request_spark_evidence_only_for_its_exact_payload() ->
     # An error while matching runs the lanes; it never blocks promotion.
     assert match["continue-on-error"] is True
     for name in ("spark-acceptance", "spark-recipe-refresh"):
-        assert jobs[name]["needs"] == ["match-pr-acceptance"], name
+        assert jobs[name]["needs"] == ["candidate", "match-pr-acceptance"], name
         output = "reuse" if name == "spark-acceptance" else "skip_refresh"
         assert (
             f"needs.match-pr-acceptance.outputs.{output} != 'true'" in jobs[name]["if"]
         )
+    # The carry never waits on the match: it is the Release's longest leg.
     for name in ("nas-lane-acceptance", "spark-upgrade-acceptance"):
         assert "match-pr-acceptance" not in str(jobs[name].get("needs", [])), name
     signing = next(
@@ -1059,7 +1071,7 @@ def test_main_reuses_each_spark_step_independently(
         "GENERATION": "b" * 64,
         "PR_GENERATION": generation,
     }
-    context = {"inputs.upgrade_carry": "true"}
+    context = {"inputs.upgrade_carry": "true", "needs.candidate.result": "success"}
     for step_id in ("find", "match"):
         if step_id == "match" and no_evidence:
             assert not evaluate(steps["match"]["if"], context)
@@ -1327,7 +1339,7 @@ def test_only_shipped_api_and_worker_images_are_scanned_and_promotion_follows_th
     scan = next(
         step
         for step in action["runs"]["steps"]
-        if step.get("uses") == "./.github/actions/image-scan"
+        if step.get("uses", "").startswith("aquasecurity/trivy-action@")
     )
     scanned = {
         role

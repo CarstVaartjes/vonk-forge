@@ -222,42 +222,11 @@ jobs:
       - name: Install locked admin web dependencies
         run: scripts/ci/retry_dependency_fetch.py npm ci --prefix control/web
       - name: Check TypeScript lint, formatting and types
-        uses: ./.github/actions/web-quality
-
-  supply-chain:
-    name: Supply-chain evidence
-    needs: changes
-    if: needs.changes.outputs.full == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Build generated release inputs from locked dependencies; no generated
-      # inventory files are checked into the source tree.
-      - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version-file: .tool-versions
-          python-version: "3.15"
-          enable-cache: true
-          cache-dependency-glob: agent_protocol/pyproject.toml
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
-      - name: Build the protocol wheel
-        run: scripts/build-control-wheel
-      - name: Include protocol wheel with generated release evidence
+        # Biome (lint and format check, the whole tree) and the web typecheck:
+        # the commands the commit hook runs on the staged files.
         run: |
-          mkdir -p "$RUNNER_TEMP/supply-chain"
-          cp "inventory/wheels/$(scripts/release/protocol_wheel.py)" "$RUNNER_TEMP/supply-chain/"
-      - name: Verify supply-chain evidence
-        run: scripts/release/verify-supply-chain --output-dir "$RUNNER_TEMP/supply-chain" --json
-      - name: Preserve verified SBOMs and manifest
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: supply-chain-evidence-${{ github.run_id }}
-          path: ${{ runner.temp }}/supply-chain
-          if-no-files-found: error
-          retention-days: 30
+          npm run lint --prefix control/web
+          npm run typecheck --prefix control/web
 
   rust-quality:
     # Also the member tier's Rust check (fmt and clippy), when the change
@@ -280,231 +249,6 @@ jobs:
         run: cargo fmt --all --check
       - name: Lint Rust workspace
         run: cargo clippy --workspace --all-targets --frozen -- -D warnings
-
-  rust-tests:
-    name: Rust workspace tests
-    needs: changes
-    if: needs.changes.outputs.full == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Set up Rust
-        uses: ./.github/actions/setup-rust
-        with:
-          shared-key: linux-amd64
-      - name: Fetch locked crates
-        run: scripts/ci/retry_dependency_fetch.py cargo fetch --locked
-      # A full disk kills the runner without a log (runs 41772276715 and
-      # 41784505516); these reports keep the margin visible in every run.
-      - name: Report free disk before the Rust build
-        run: df -h /
-      - name: Test complete Rust shard
-        shell: bash
-        run: cargo test --workspace --locked
-      - name: Report the Rust build's disk margin
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          df -h /
-          du -sh target
-          free_kib=$(df --output=avail -k / | tail -1)
-          if ((free_kib < 4 * 1024 * 1024)); then
-            echo "::warning title=Rust job disk margin::$((free_kib / 1024)) MiB free after the Rust test build; the runner dies when the disk fills"
-          fi
-      - name: Inject foreign-owned retention files across the agent and helper
-        shell: bash
-        run: |
-          set -euo pipefail
-          test_binary=$(cargo test --locked -p vonk-agent --lib --no-run --message-format=json |
-            python3 -c 'import json,sys; print(next(row["executable"] for line in sys.stdin if (row := json.loads(line)).get("reason") == "compiler-artifact" and row["target"]["name"] == "vonk_agent" and row.get("executable")))')
-          image=$(python3 -c 'import json; print(json.load(open("deploy/compose/images.lock.json"))["ci_tools"]["ubuntu"])')
-          scripts/ci/retry_dependency_fetch.py docker pull "$image"
-          docker run --rm --network none --read-only --tmpfs /tmp:rw,exec,nosuid \
-            --mount "type=bind,src=$test_binary,dst=/retention-tests,readonly" \
-            --entrypoint /retention-tests "$image" \
-            store_retention::tests::foreign_owned::foreign_owned_scopes_leave_through_helper_with_progress \
-            --exact --ignored --nocapture
-
-  controller-spark-wire:
-    name: Controller and Spark wire contract
-    needs: changes
-    if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.control == 'true' || needs.changes.outputs.rust == 'true')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      VONK_RECIPE_LIBRARY_ROOT: ${{ github.workspace }}/.recipe-library
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Prepare the locked Python environment
-        uses: ./.github/actions/python-env
-      - name: Provide the built canonical recipe library
-        uses: ./.github/actions/recipe-library
-        with:
-          build: "true"
-      - name: Set up Rust
-        uses: ./.github/actions/setup-rust
-        with:
-          shared-key: linux-amd64
-      - name: Fetch locked crates
-        run: scripts/ci/retry_dependency_fetch.py cargo fetch --locked
-      - name: Committed Rust wire matches the Pydantic models
-        run: |
-          scripts/dev/generate-agent-wire
-          git diff --exit-code -- rust/crates/vonk-agent-protocol/schema/wire.json rust/crates/vonk-agent-protocol/src/generated.rs
-      - name: Build the protocol wheel the adapter consumes
-        run: scripts/build-control-wheel
-      - name: Exercise the installed protocol wheel on adapter Python
-        run: |
-          set -euo pipefail
-          consumer="$RUNNER_TEMP/protocol-consumer"
-          uv venv --python 3.12 "$consumer"
-          uv pip install --python "$consumer/bin/python" \
-            "inventory/wheels/$(scripts/release/protocol_wheel.py)" \
-            'pytest==9.1.1'
-          "$consumer/bin/python" -c 'import pathlib, sys, vonk_agent_protocol; assert pathlib.Path(vonk_agent_protocol.__file__).is_relative_to(sys.prefix)'
-          # Disable the producer's source pythonpath: these checks must consume
-          # the installed wheel. Rust peers run in the connected lane below.
-          "$consumer/bin/python" -m pytest -q -c /dev/null -p no:cacheprovider agent_protocol/tests \
-            --ignore=agent_protocol/tests/test_schema2_recipe_wire.py \
-            --ignore=agent_protocol/tests/test_schema2_recipe_rust_compat.py
-      # Keep runner steps serial: even run-only parallel groups can race on
-      # GITHUB_EVENT_PATH with later @actions/github consumers. The workflow
-      # event-context guard also covers composite actions and artifact uploads.
-      - name: Build Rust wire probes
-        run: >-
-          uv run --project control --frozen
-          python scripts/tests/run_agent_wire_contracts.py --build-only
-      # The response witness validates every 2xx body these API tests
-      # produce against its declared schema; the tests themselves also
-      # run in the control suite.
-      - name: Witness Controller API responses against their contracts
-        run: |
-          set -euo pipefail
-          uv run --project control --frozen pytest -q \
-            control/tests/test_api_response_witness.py \
-            control/tests/test_artifact_job_api.py \
-            control/tests/test_fleet_profile_api.py::test_profile_operator_routes_are_singular_and_unversioned \
-            control/tests/test_fleet_profile_api.py::test_profile_mutation_role_is_declared_for_final_route \
-            control/tests/test_production_app_recipe_image_api.py::test_production_app_recipe_download_auth_and_status \
-            --api-response-witness="$RUNNER_TEMP/api-response-witnesses.json"
-      - name: Attribute catalog wire validation cost with the actual compiled probe
-        env:
-          VONK_WIRE_PROBE_TIMINGS: "1"
-        run: |
-          set -euo pipefail
-          export VONK_INSTALL_START_WIRE_PROBE="${CARGO_TARGET_DIR:-$PWD/target}/debug/examples/install_start_wire_probe"
-          uv run --project control --frozen pytest -s -q -n 0 \
-            agent_protocol/tests/test_schema2_recipe_rust_compat.py::test_catalog_launch_payloads_are_accepted_by_python_and_rust
-      - name: Exercise Controller requests and Spark results together
-        run: >-
-          uv run --project control --frozen
-          python scripts/tests/run_agent_wire_contracts.py -- -q -n 4 --dist loadfile
-
-  rust-platform:
-    name: Rust platform integration
-    needs: changes
-    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Prepare the locked Python environment
-        uses: ./.github/actions/python-env
-      - name: Set up Rust
-        uses: ./.github/actions/setup-rust
-        with:
-          shared-key: linux-amd64
-      - name: Fetch locked crates
-        run: scripts/ci/retry_dependency_fetch.py cargo fetch --locked
-      - name: Install Spark-compatible rootless Podman
-        uses: ./.github/actions/apt-install
-        with:
-          packages: aptly aardvark-dns crun dbus-user-session fuse-overlayfs netavark podman slirp4netns uidmap
-      # Runner-managed parallel steps share GITHUB_EVENT_PATH with later
-      # artifact uploads; keep these serial (test_workflow_event_context.py).
-      - name: Test bounded aptly state compaction
-        env:
-          VONK_CI_PREREQUISITES: needs_aptly
-        run: >-
-          uv run --project control --frozen
-          pytest -q tests/scripts/test_agent_apt_compaction_integration.py
-      - name: Test Spark rootless Podman OCI import
-        run: >-
-          cargo test --locked -p vonk-agent --test recipe_builder
-          faithful_untagged_oci_layout_loads_with_spark_podman -- --exact
-      - name: Verify controller host-helper authority
-        run: >-
-          uv run --project control --frozen pytest -q
-          control/tests/test_host_helper_authority.py
-      - name: Record GPU node service exposure
-        shell: bash
-        run: |
-          set -euo pipefail
-          install -d -m 0755 artifacts
-          scripts/agent/verify-agent-systemd --json \
-            | tee artifacts/vonk-forge-systemd-security.json
-      - name: Exercise build egress from the hardened agent service
-        shell: bash
-        run: |
-          set -euo pipefail
-          # The helper has no dependencies: compile its real source statically
-          # without rebuilding the agent dependency graph for a second target.
-          # Match the release profile: abort on panic, optimised.
-          rustc --edition=2024 -C panic=abort -C opt-level=3 \
-            -C target-feature=+crt-static --crate-type rlib \
-            --crate-name vonk_build_egress \
-            rust/crates/vonk-build-egress/src/lib.rs \
-            --out-dir "$RUNNER_TEMP"
-          rustc --edition=2024 -C panic=abort -C opt-level=3 \
-            -C target-feature=+crt-static \
-            --extern vonk_build_egress="$RUNNER_TEMP/libvonk_build_egress.rlib" \
-            rust/crates/vonk-build-egress/src/main.rs \
-            -o "$RUNNER_TEMP/vonk-build-egress"
-          rustc --edition=2024 -C target-feature=+crt-static \
-            rust/crates/vonk-agent/tests/fixtures/build_network_probe.rs \
-            -o "$RUNNER_TEMP/build-network-probe"
-          cargo test --locked -p vonk-agent --lib --no-run --message-format=json \
-            > "$RUNNER_TEMP/egress-test-build.jsonl"
-          test_binary=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "vonk_agent" and .profile.test) | .executable // empty' \
-            "$RUNNER_TEMP/egress-test-build.jsonl")
-          test -x "$test_binary"
-          sudo useradd --create-home --home-dir /var/lib/vonk-forge-agent vonk-agent
-          sudo install -d -o vonk-agent -g vonk-agent /run/vonk-forge-agent
-          sudo install -D -m 0644 packaging/config/containers-storage.conf \
-            /etc/vonk-forge-agent/containers-storage.conf
-          sudo install -d -o vonk-agent -g vonk-agent /var/lib/vonk-forge-agent/.config/containers
-          printf '[network]\nnetwork_backend = "netavark"\n' \
-            | sudo tee /var/lib/vonk-forge-agent/.config/containers/containers.conf >/dev/null
-          sudo install -D -m 0755 "$RUNNER_TEMP/vonk-build-egress" \
-            /usr/lib/vonk-forge/vonk-build-egress
-          sudo install -D -m 0755 "$RUNNER_TEMP/build-network-probe" \
-            /usr/lib/vonk-forge/build-network-probe
-          sudo install -D -m 0755 "$test_binary" /usr/lib/vonk-forge/egress-tests
-          sudo loginctl enable-linger vonk-agent
-          sudo systemctl start "user@$(id -u vonk-agent).service"
-          sudo systemd-run --wait --pipe --collect --unit=vonk-egress-regression \
-            --property=User=vonk-agent --property=ProtectSystem=strict \
-            --property=ProtectHome=no --property='InaccessiblePaths=/home /root' \
-            --property=PrivateTmp=yes \
-            --property=ProtectKernelTunables=yes --property=ProtectKernelLogs=yes \
-            --property='ReadWritePaths=/var/lib/vonk-forge-agent /run/vonk-forge-agent' \
-            --property=NoNewPrivileges=no --property=RestrictNamespaces=no \
-            /usr/lib/vonk-forge/egress-tests \
-            recipe_builder::tests::real_egress_boundary_survives_hardened_agent_and_cleans_up \
-            --exact --ignored --nocapture
-      - name: Upload GPU node service exposure
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: vonk-agent-systemd-security-${{ github.run_id }}
-          if-no-files-found: error
-          retention-days: 30
-          path: artifacts/vonk-forge-systemd-security.json
 
   generated-clients:
     name: Generated control clients
@@ -561,12 +305,18 @@ jobs:
     # bundle layout, secret modes and owners, first Controller start, upgrade)
     # fail the pull request instead. It builds the images and the installer
     # from this source and runs the same acceptance code as the release lanes,
-    # with no GHCR, R2, signatures or tailnet.
-    name: Clean NAS install from source
+    # with no GHCR, R2, signatures or tailnet. The Controller (api) and worker
+    # images it builds also serve the fast built_image checks; those tests are
+    # deselected from the control shards and never build an image.
+    name: Controller images and clean NAS install from source
     needs: changes
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.nas_install == 'true'
+    permissions:
+      contents: read
+      actions: read
+      packages: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       IMAGE_PREFIX: ghcr.io/carstvaartjes/vonk-forge
       IMAGE_TAG: ci-local
@@ -577,9 +327,12 @@ jobs:
         uses: ./.github/actions/free-runner-disk
       - name: Prepare the locked Python environment
         uses: ./.github/actions/python-env
+      - name: Provide the built canonical recipe library
+        # Collecting control/tests for the built_image checks imports the
+        # recipe-library modules too.
+        uses: ./.github/actions/recipe-library
         with:
-          contracts: python
-          cli-dependencies: "false"
+          build: "true"
       - name: Build the portable NAS setup wheel from this source
         shell: bash
         run: |
@@ -618,6 +371,8 @@ jobs:
             DEPENDENCY_DAY=${{ steps.dependency_day.outputs.day }}
             VONK_BUILD_SOURCE_SHA=${{ github.sha }}
           cache-from: type=gha,scope=ci-test-vonk-forge-api
+          # Only main writes the shared cache; pull requests read it.
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=ci-test-vonk-forge-api' || '' }}
       - name: Build the Controller worker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -630,6 +385,14 @@ jobs:
             DEPENDENCY_DAY=${{ steps.dependency_day.outputs.day }}
             VONK_BUILD_SOURCE_SHA=${{ github.sha }}
           cache-from: type=gha,scope=ci-test-vonk-forge-worker
+          # Only main writes the shared cache; pull requests read it.
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=ci-test-vonk-forge-worker' || '' }}
+      - name: Check the built images
+        env:
+          VONK_RECIPE_LIBRARY_ROOT: ${{ github.workspace }}/.recipe-library
+          VONK_TEST_CONTROLLER_IMAGE: ${{ env.IMAGE_PREFIX }}-api:${{ env.IMAGE_TAG }}
+          VONK_TEST_WORKER_IMAGE: ${{ env.IMAGE_PREFIX }}-worker:${{ env.IMAGE_TAG }}
+        run: scripts/test images
       - name: Install Cosign
         uses: ./.github/actions/install-cosign
       - name: Verify the locked LiteLLM base signature
@@ -939,44 +702,6 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
-  consumer-probe:
-    # Builds the native parser, HTTP client and state probe from this exact
-    # source and runs the consumer corpus boundaries against it here, so the
-    # control shards start without waiting for a Cargo build.
-    name: Build actual native consumer probe
-    needs: changes
-    if: needs.changes.outputs.full == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env:
-      CARGO_BUILD_JOBS: "1"
-      VONK_RECIPE_LIBRARY_ROOT: ${{ github.workspace }}/.recipe-library
-    steps:
-      - name: Check out exact suite source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Prepare locked Python environment
-        uses: ./.github/actions/python-env
-      - name: Provide the built canonical recipe library
-        uses: ./.github/actions/recipe-library
-        with:
-          build: "true"
-      - name: Set up Rust
-        uses: ./.github/actions/setup-rust
-        with:
-          shared-key: linux-amd64
-      - name: Build actual canonical parser, HTTP client and state probe
-        shell: bash
-        run: |
-          set -euo pipefail
-          scripts/ci/retry_dependency_fetch.py cargo fetch --locked
-          cargo build --locked --package vonk-agent --example consumer_corpus_probe
-      - name: Run the consumer corpus boundaries against the actual probe
-        env:
-          VONK_CONSUMER_CORPUS_PROBE: ${{ github.workspace }}/target/debug/examples/consumer_corpus_probe
-        run: scripts/test corpus
-
   control-suite:
     name: Complete control suite (${{ matrix.shard }}-of-${{ strategy.job-total }})
     needs: changes
@@ -1065,121 +790,6 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
-  corpus-acceptance:
-    # The whole-corpus catalog import into fresh PostgreSQL takes 96-105 s beside
-    # the shards' parallel workers and about 71 s alone on a runner (over its
-    # 60 s budget). It runs here by itself; the lane reports the budget and does
-    # not enforce it. The control shards deselect it.
-    name: Corpus acceptance
-    needs: changes
-    if: needs.changes.outputs.full == 'true'
-    permissions:
-      contents: read
-      actions: read
-      packages: read
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      VONK_RECIPE_LIBRARY_ROOT: ${{ github.workspace }}/.recipe-library
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Prepare the locked Python environment
-        uses: ./.github/actions/python-env
-      - name: Provide the built canonical recipe library
-        uses: ./.github/actions/recipe-library
-        with:
-          build: "true"
-      - name: Authenticate CI image mirror reads
-        # The mirror is an optional fast path; pulls fall back to upstream.
-        continue-on-error: true
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-      - name: Pull the pinned test images once
-        run: scripts/ci/pull-test-images postgres python
-      - name: Run the corpus acceptance tests alone
-        run: scripts/test acceptance
-
-  control-image-build:
-    # Builds the Controller (api) and worker images once, with the buildx GHA
-    # cache, then runs the fast built_image checks against them. Those tests
-    # are deselected from the control shards and never build an image.
-    name: Controller image build tests
-    needs: changes
-    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.control == 'true' && needs.changes.outputs.nas_install == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: read
-      packages: read
-    env:
-      VONK_TEST_CONTROLLER_IMAGE: vonk-control:ci-test
-      VONK_TEST_WORKER_IMAGE: vonk-control-worker:ci-test
-      # Collecting control/tests imports the recipe-library modules too.
-      VONK_RECIPE_LIBRARY_ROOT: ${{ github.workspace }}/.recipe-library
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Free runner disk
-        uses: ./.github/actions/free-runner-disk
-      - name: Prepare the locked Python environment
-        uses: ./.github/actions/python-env
-      - name: Provide the built canonical recipe library
-        uses: ./.github/actions/recipe-library
-        with:
-          build: "true"
-      - name: Build the protocol wheel the Controller image carries
-        run: scripts/build-control-wheel
-      - name: Authenticate CI image mirror reads
-        # The mirror is an optional fast path; pulls fall back to upstream.
-        continue-on-error: true
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-      - name: Prepare digest-pinned CI dependency mirrors
-        run: scripts/ci/pull-test-images --dockerfile control/Dockerfile
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Name the dependency layer day
-        id: dependency_day
-        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
-      - name: Build the Controller image once
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: control/Dockerfile
-          target: api
-          load: true
-          tags: ${{ env.VONK_TEST_CONTROLLER_IMAGE }}
-          build-args: |
-            DEPENDENCY_DAY=${{ steps.dependency_day.outputs.day }}
-            VONK_BUILD_SOURCE_SHA=${{ github.sha }}
-          cache-from: type=gha,scope=ci-test-vonk-forge-api
-          # Only main writes the shared cache; pull requests read it.
-          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=ci-test-vonk-forge-api' || '' }}
-      - name: Build the worker image once
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: control/Dockerfile
-          target: worker
-          load: true
-          tags: ${{ env.VONK_TEST_WORKER_IMAGE }}
-          build-args: |
-            DEPENDENCY_DAY=${{ steps.dependency_day.outputs.day }}
-            VONK_BUILD_SOURCE_SHA=${{ github.sha }}
-          cache-from: type=gha,scope=ci-test-vonk-forge-worker
-          # Only main writes the shared cache; pull requests read it.
-          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=ci-test-vonk-forge-worker' || '' }}
-      - name: Check the built images
-        run: scripts/test images
-
   web-suite:
     name: Admin web behavior
     needs: changes
@@ -1224,7 +834,11 @@ jobs:
           PYTHONPATH=control:control/src:agent_protocol/src:src \
             uv run --project control --frozen python control/tests/export_observation_transfer_fixtures.py --output artifacts/observation-transfers
       - name: Check TypeScript lint, formatting and types
-        uses: ./.github/actions/web-quality
+        # Biome (lint and format check, the whole tree) and the web typecheck:
+        # the commands the commit hook runs on the staged files.
+        run: |
+          npm run lint --prefix control/web
+          npm run typecheck --prefix control/web
       - name: Run complete admin web suite against the actual producer fixtures
         env:
           VONK_OBSERVATION_TRANSFERS: ${{ github.workspace }}/artifacts/observation-transfers/observation-transfers.json
@@ -1256,21 +870,20 @@ jobs:
             control/web/playwright-report
             control/web/test-results
 
-  # The standalone proof workflows run here, selected by the same areas and the
-  # same tested commit (the pull request merge commit) as every other job.
-  client-compatibility-report:
-    # Shows, before the deploy, every response shape the published vonkctl would
-    # refuse. Against a stable release of 1.0 or later a break fails the job: the
-    # stable channel supports the previous stable vonkctl for one minor. Dev and
-    # a 0.x stable are only reported; an unpublished or unreachable channel
-    # does not fail it. The `vonkctl --json` schemas are generated, not
-    # committed: each tested commit is compared with its first parent's own
-    # export, so release-to-release compatibility holds by induction.
-    name: Response shapes the published vonkctl would refuse
+  contract-checks:
+    # The cross-language and published-contract checks, on one runner: the
+    # supply-chain evidence, the Controller and Spark wire contract, the
+    # consumer corpus against the native probe built from this source, and the
+    # response shapes the published vonkctl would refuse. The protocol wheel,
+    # the recipe library, the generated contracts and the Rust build are made
+    # once for all of them.
+    name: Contract checks
     needs: changes
-    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.control == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 40
+    env:
+      VONK_RECIPE_LIBRARY_ROOT: ${{ github.workspace }}/.recipe-library
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1278,11 +891,107 @@ jobs:
           # The first parent is the vonkctl --json schema baseline.
           fetch-depth: 2
           persist-credentials: false
-      - name: Prepare this Controller's bundled CLI contract
+      - name: Prepare the locked Python environment
         uses: ./.github/actions/python-env
+      - name: Provide the built canonical recipe library
+        uses: ./.github/actions/recipe-library
         with:
-          contracts: python
-          cli-dependencies: "false"
+          build: "true"
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
+        with:
+          shared-key: linux-amd64
+      - name: Fetch locked crates
+        run: scripts/ci/retry_dependency_fetch.py cargo fetch --locked
+      - name: Build the protocol wheel
+        run: scripts/build-control-wheel
+
+      # Supply-chain evidence: generated release inputs from locked
+      # dependencies; no generated inventory files are checked into the tree.
+      - name: Include protocol wheel with generated release evidence
+        run: |
+          mkdir -p "$RUNNER_TEMP/supply-chain"
+          cp "inventory/wheels/$(scripts/release/protocol_wheel.py)" "$RUNNER_TEMP/supply-chain/"
+      - name: Verify supply-chain evidence
+        run: scripts/release/verify-supply-chain --output-dir "$RUNNER_TEMP/supply-chain" --json
+      - name: Preserve verified SBOMs and manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: supply-chain-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/supply-chain
+          if-no-files-found: error
+          retention-days: 30
+
+      # Controller and Spark wire contract.
+      - name: Committed Rust wire matches the Pydantic models
+        run: |
+          scripts/dev/generate-agent-wire
+          git diff --exit-code -- rust/crates/vonk-agent-protocol/schema/wire.json rust/crates/vonk-agent-protocol/src/generated.rs
+      - name: Exercise the installed protocol wheel on adapter Python
+        run: |
+          set -euo pipefail
+          consumer="$RUNNER_TEMP/protocol-consumer"
+          uv venv --python 3.12 "$consumer"
+          uv pip install --python "$consumer/bin/python" \
+            "inventory/wheels/$(scripts/release/protocol_wheel.py)" \
+            'pytest==9.1.1'
+          "$consumer/bin/python" -c 'import pathlib, sys, vonk_agent_protocol; assert pathlib.Path(vonk_agent_protocol.__file__).is_relative_to(sys.prefix)'
+          # Disable the producer's source pythonpath: these checks must consume
+          # the installed wheel. Rust peers run in the connected lane below.
+          "$consumer/bin/python" -m pytest -q -c /dev/null -p no:cacheprovider agent_protocol/tests \
+            --ignore=agent_protocol/tests/test_schema2_recipe_wire.py \
+            --ignore=agent_protocol/tests/test_schema2_recipe_rust_compat.py
+      # Keep runner steps serial: even run-only parallel groups can race on
+      # GITHUB_EVENT_PATH with later @actions/github consumers. The workflow
+      # event-context guard also covers composite actions and artifact uploads.
+      - name: Build Rust wire probes
+        run: >-
+          uv run --project control --frozen
+          python scripts/tests/run_agent_wire_contracts.py --build-only
+      # The response witness validates every 2xx body these API tests
+      # produce against its declared schema; the tests themselves also
+      # run in the control suite.
+      - name: Witness Controller API responses against their contracts
+        run: |
+          set -euo pipefail
+          uv run --project control --frozen pytest -q \
+            control/tests/test_api_response_witness.py \
+            control/tests/test_artifact_job_api.py \
+            control/tests/test_fleet_profile_api.py::test_profile_operator_routes_are_singular_and_unversioned \
+            control/tests/test_fleet_profile_api.py::test_profile_mutation_role_is_declared_for_final_route \
+            control/tests/test_production_app_recipe_image_api.py::test_production_app_recipe_download_auth_and_status \
+            --api-response-witness="$RUNNER_TEMP/api-response-witnesses.json"
+      - name: Attribute catalog wire validation cost with the actual compiled probe
+        env:
+          VONK_WIRE_PROBE_TIMINGS: "1"
+        run: |
+          set -euo pipefail
+          export VONK_INSTALL_START_WIRE_PROBE="${CARGO_TARGET_DIR:-$PWD/target}/debug/examples/install_start_wire_probe"
+          uv run --project control --frozen pytest -s -q -n 0 \
+            agent_protocol/tests/test_schema2_recipe_rust_compat.py::test_catalog_launch_payloads_are_accepted_by_python_and_rust
+      - name: Exercise Controller requests and Spark results together
+        run: >-
+          uv run --project control --frozen
+          python scripts/tests/run_agent_wire_contracts.py -- -q -n 4 --dist loadfile
+
+      # The consumer corpus boundaries run here, against the native parser,
+      # HTTP client and state probe built from this exact source, so the
+      # control shards start without waiting for a Cargo build.
+      - name: Build actual canonical parser, HTTP client and state probe
+        run: cargo build --locked --package vonk-agent --example consumer_corpus_probe
+      - name: Run the consumer corpus boundaries against the actual probe
+        env:
+          VONK_CONSUMER_CORPUS_PROBE: ${{ github.workspace }}/target/debug/examples/consumer_corpus_probe
+        run: scripts/test corpus
+
+      # Shows, before the deploy, every response shape the published vonkctl
+      # would refuse. Against a stable release of 1.0 or later a break fails
+      # the job: the stable channel supports the previous stable vonkctl for
+      # one minor. Dev and a 0.x stable are only reported; an unpublished or
+      # unreachable channel does not fail it. The `vonkctl --json` schemas are
+      # generated, not committed: each tested commit is compared with its
+      # first parent's own export, so release-to-release compatibility holds
+      # by induction.
       - name: Report against the published dev and stable vonkctl
         shell: bash
         run: |
@@ -1307,193 +1016,67 @@ jobs:
           )
           scripts/dev/export-vonkctl-schemas "$RUNNER_TEMP/vonkctl" --previous "$baseline"
 
-  installed-cli-proof:
-    name: Actual signed wheel update and old CLI to NDJSON Controller bootstrap
+  rust-integration:
+    # The Rust workspace tests and the host-level Rust proofs, on one runner
+    # and one build: the proofs below reuse the vonk-agent test binary the
+    # workspace tests compile. The proofs that change the host (a bind mount,
+    # rootless Podman, a service user) run after the workspace tests.
+    name: Rust integration
     needs: changes
-    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.control == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      VONK_RECIPE_LIBRARY_ROOT: ${{ github.workspace }}/.recipe-library
-      VONK_PRIOR_STABLE_SOURCE_SHA: aeefc93a96fd2bf9c209bbe8d2f3e1bded1b87f8
-      VONK_PRIOR_STABLE_CLI_ROOT: ${{ github.workspace }}/.prior-stable-cli
-      VONK_TRANSITION_SOURCE_SHA: ${{ github.sha }}
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check out the frozen prior stable CLI source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: aeefc93a96fd2bf9c209bbe8d2f3e1bded1b87f8
-          path: .prior-stable-cli
-          persist-credentials: false
-      - name: Verify exact proof checkouts
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$VONK_TRANSITION_SOURCE_SHA"
-          test "$(git -C .prior-stable-cli rev-parse HEAD)" = "$VONK_PRIOR_STABLE_SOURCE_SHA"
-          git diff --exit-code HEAD --
-          git -C .prior-stable-cli diff --exit-code HEAD --
-      - name: Provide canonical recipe dependency
-        uses: ./.github/actions/recipe-library
-      - name: Prepare locked Python tooling
-        uses: ./.github/actions/python-env
-      - name: Prepare isolated locked CLI resolver cache
-        shell: bash
-        run: |
-          set -euo pipefail
-          scripts/dev/ensure-project-venv "$RUNNER_TEMP/signed-update-dependencies"
-          UV_CACHE_DIR="$RUNNER_TEMP/signed-update-cache" \
-          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/signed-update-dependencies" \
-            scripts/ci/retry_dependency_fetch.py uv sync --project . --frozen --no-dev --no-install-project
-          # The frozen prior stable CLI installs offline with the dependencies its
-          # own lock declares (some of which this vonkctl no longer has), so both
-          # locks fill the one cache.
-          for project in . "$VONK_PRIOR_STABLE_CLI_ROOT"; do
-            uv export --project "$project" --frozen --no-dev --no-emit-project \
-              --output-file "$RUNNER_TEMP/signed-update-requirements.txt"
-            UV_CACHE_DIR="$RUNNER_TEMP/signed-update-cache" \
-              scripts/ci/retry_dependency_fetch.py uv pip install \
-                --python "$RUNNER_TEMP/signed-update-dependencies/bin/python" \
-                --reinstall --require-hashes -r "$RUNNER_TEMP/signed-update-requirements.txt"
-          done
-          test -d "$RUNNER_TEMP/signed-update-cache"
-      - name: Prove the signed updater, manifest refusal, signed bootstrap and installed NDJSON command
-        shell: bash
-        env:
-          VONK_SIGNED_UPDATE_LANE_ENABLED: '1'
-          VONK_SIGNED_UPDATE_CACHE: ${{ runner.temp }}/signed-update-cache
-        run: |
-          set -euo pipefail
-          uv run --project control --frozen pytest -q -n 0 \
-            tests/cluster_profiles/test_cli_update.py::test_installed_cli_signed_update_replaces_actual_uv_tool \
-            tests/cluster_profiles/test_cli_update.py::test_installed_stable_cli_updates_after_actual_controller_ndjson_transition \
-            --junitxml="$RUNNER_TEMP/installed-cli-junit.xml"
-          python3 - <<'PY'
-          import os, xml.etree.ElementTree as ET
-          from pathlib import Path
-          root = Path(os.environ['RUNNER_TEMP'])
-          cases = ET.parse(root / 'installed-cli-junit.xml').findall('.//testcase')
-          assert cases, "no proof cases executed"
-          expected = {
-              'test_installed_cli_signed_update_replaces_actual_uv_tool',
-              'test_installed_stable_cli_updates_after_actual_controller_ndjson_transition',
-          }
-          assert expected <= {case.attrib['name'].partition('[')[0] for case in cases}, 'missing required installed CLI case'
-          assert not any(case.find(tag) is not None for case in cases for tag in ('skipped', 'failure', 'error'))
-          PY
-      - name: Retain scoped signed updater evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: installed-cli-proof-${{ github.sha }}
-          path: ${{ runner.temp }}/installed-cli-junit.xml
-          if-no-files-found: ignore
-          retention-days: 7
-
-  model-cache-unknown-expiry:
-    name: Unknown cancellation expiry through fresh exact artifact claim
-    needs: changes
-    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.control == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      VONK_RECIPE_LIBRARY_ROOT: ${{ github.workspace }}/.recipe-library
-      VONK_CACHE_CANCEL_RESPONSE_OUTPUT: ${{ github.workspace }}/model-cache-cancellation-responses.json
-      PYTHONPATH: src:control/src:agent_protocol/src
+    timeout-minutes: 45
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Prepare locked Python dependencies
-        uses: ./.github/actions/python-env
-      - name: Provide the built canonical recipe library
-        uses: ./.github/actions/recipe-library
+      # A full disk kills the runner without a log (runs 41772276715 and
+      # 41784505516); this job stacks several Cargo builds, so it frees the
+      # unused preinstalled toolchains while the environment is prepared.
+      - name: Start freeing runner disk
+        uses: ./.github/actions/free-runner-disk
         with:
-          build: "true"
-      - name: Authenticate CI image mirror reads
-        # The mirror is an optional fast path; pulls fall back to upstream.
-        continue-on-error: true
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-      - name: Pull pinned disposable PostgreSQL
-        run: scripts/ci/pull-test-images postgres
-      - name: Prove shared manifest identity and unknown expiry through fresh admission
-        run: >-
-          uv run --project control --frozen pytest -q -n 0
-          control/tests/test_model_cache_unknown_expiry_recovery.py
-          control/tests/test_model_manifest_composition.py
-          --tb=short --junitxml=${{ runner.temp }}/model-cache-cancellation.xml
-      - name: Require named SQL and manifest outcomes
-        run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-          cases = ET.parse(Path(os.environ['RUNNER_TEMP']) / 'model-cache-cancellation.xml').findall('.//testcase')
-          assert cases, "no cancellation cases executed"
-          expected = {
-              'test_unknown_cancel_expiry_restart_admits_fresh_exact_artifact_and_fences_old_owner',
-              'test_shared_catalog_files_resume_the_same_parent_after_producer_repair',
-          }
-          assert expected <= {case.get('name').partition('[')[0] for case in cases}
-          assert all(case.find(tag) is None for case in cases for tag in ('skipped', 'failure', 'error'))
-          PY
-      - name: Prepare pinned browser consumer toolchain
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          cache: npm
-          cache-dependency-path: |
-            control/web/package-lock.json
-            tools/openapi-client/package-lock.json
-      - name: Generate consumers from the current cancellation owner
-        run: |
-          scripts/ci/retry_dependency_fetch.py npm ci --prefix tools/openapi-client
-          scripts/dev/generate-control-clients
-          scripts/ci/retry_dependency_fetch.py npm ci --prefix control/web
-      - name: Consume actual PostgreSQL/API cancellation observations in browser
-        run: |
-          npm exec -- vitest run src/components/library/model-cache-cancellation-consumer.test.tsx --reporter=junit --outputFile="$RUNNER_TEMP/model-cache-browser.xml"
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-          cases = ET.parse(Path(os.environ['RUNNER_TEMP']) / 'model-cache-browser.xml').findall('.//testcase')
-          assert cases, "no browser cancellation cases executed"
-          assert {'actual model cancellation responses preserve unknown and confirmed evidence in the browser'} <= {case.get('name') for case in cases}
-          assert all(case.find(tag) is None for case in cases for tag in ('skipped', 'failure', 'error'))
-          PY
-        working-directory: control/web
-
-  oci-link-fallback:
-    name: Actual EXDEV, visible layout fault and no private copies
-    needs: changes
-    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env:
-      CARGO_BUILD_JOBS: "1"
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Prepare locked Python environment
+          phase: start
+      - name: Prepare the locked Python environment
         uses: ./.github/actions/python-env
       - name: Set up Rust
         uses: ./.github/actions/setup-rust
         with:
           shared-key: linux-amd64
-      - name: Compile the exact test
+      - name: Fetch locked crates
+        run: scripts/ci/retry_dependency_fetch.py cargo fetch --locked
+      - name: Finish freeing runner disk before the Rust build
+        uses: ./.github/actions/free-runner-disk
+        with:
+          phase: finish
+      - name: Test complete Rust shard
+        shell: bash
+        run: cargo test --workspace --locked
+      - name: Report the Rust build's disk margin
+        if: always()
+        shell: bash
         run: |
-          scripts/ci/retry_dependency_fetch.py cargo fetch --locked
-          cargo test --locked --package vonk-agent --lib --no-run
+          set -euo pipefail
+          df -h /
+          du -sh target
+          free_kib=$(df --output=avail -k / | tail -1)
+          if ((free_kib < 4 * 1024 * 1024)); then
+            echo "::warning title=Rust job disk margin::$((free_kib / 1024)) MiB free after the Rust test build; the runner dies when the disk fills"
+          fi
+      - name: Inject foreign-owned retention files across the agent and helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_binary=$(cargo test --locked -p vonk-agent --lib --no-run --message-format=json |
+            python3 -c 'import json,sys; print(next(row["executable"] for line in sys.stdin if (row := json.loads(line)).get("reason") == "compiler-artifact" and row["target"]["name"] == "vonk_agent" and row.get("executable")))')
+          image=$(python3 -c 'import json; print(json.load(open("deploy/compose/images.lock.json"))["ci_tools"]["ubuntu"])')
+          scripts/ci/retry_dependency_fetch.py docker pull "$image"
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,exec,nosuid \
+            --mount "type=bind,src=$test_binary,dst=/retention-tests,readonly" \
+            --entrypoint /retention-tests "$image" \
+            store_retention::tests::foreign_owned::foreign_owned_scopes_leave_through_helper_with_progress \
+            --exact --ignored --nocapture
       - name: Mount only the owned model-store fixture and exercise the production hardlink fault
         shell: bash
         run: |
@@ -1531,6 +1114,305 @@ jobs:
           cargo test --locked --package vonk-agent --lib \
             oci::materialization::tests::real_cross_device_link_failure_reports_layout_without_copy \
             -- --exact --ignored --nocapture --test-threads=1
+
+      # Rust platform integration.
+      - name: Install Spark-compatible rootless Podman
+        uses: ./.github/actions/apt-install
+        with:
+          packages: aptly aardvark-dns crun dbus-user-session fuse-overlayfs netavark podman slirp4netns uidmap
+      # Runner-managed parallel steps share GITHUB_EVENT_PATH with later
+      # artifact uploads; keep these serial (test_workflow_event_context.py).
+      - name: Test bounded aptly state compaction
+        env:
+          VONK_CI_PREREQUISITES: needs_aptly
+        run: >-
+          uv run --project control --frozen
+          pytest -q tests/scripts/test_agent_apt_compaction_integration.py
+      - name: Test Spark rootless Podman OCI import
+        run: >-
+          cargo test --locked -p vonk-agent --test recipe_builder
+          faithful_untagged_oci_layout_loads_with_spark_podman -- --exact
+      - name: Verify controller host-helper authority
+        run: >-
+          uv run --project control --frozen pytest -q
+          control/tests/test_host_helper_authority.py
+      - name: Record GPU node service exposure
+        id: service-exposure
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -d -m 0755 artifacts
+          scripts/agent/verify-agent-systemd --json \
+            | tee artifacts/vonk-forge-systemd-security.json
+      - name: Exercise build egress from the hardened agent service
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The helper has no dependencies: compile its real source statically
+          # without rebuilding the agent dependency graph for a second target.
+          # Match the release profile: abort on panic, optimised.
+          rustc --edition=2024 -C panic=abort -C opt-level=3 \
+            -C target-feature=+crt-static --crate-type rlib \
+            --crate-name vonk_build_egress \
+            rust/crates/vonk-build-egress/src/lib.rs \
+            --out-dir "$RUNNER_TEMP"
+          rustc --edition=2024 -C panic=abort -C opt-level=3 \
+            -C target-feature=+crt-static \
+            --extern vonk_build_egress="$RUNNER_TEMP/libvonk_build_egress.rlib" \
+            rust/crates/vonk-build-egress/src/main.rs \
+            -o "$RUNNER_TEMP/vonk-build-egress"
+          rustc --edition=2024 -C target-feature=+crt-static \
+            rust/crates/vonk-agent/tests/fixtures/build_network_probe.rs \
+            -o "$RUNNER_TEMP/build-network-probe"
+          cargo test --locked -p vonk-agent --lib --no-run --message-format=json \
+            > "$RUNNER_TEMP/egress-test-build.jsonl"
+          test_binary=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "vonk_agent" and .profile.test) | .executable // empty' \
+            "$RUNNER_TEMP/egress-test-build.jsonl")
+          test -x "$test_binary"
+          sudo useradd --create-home --home-dir /var/lib/vonk-forge-agent vonk-agent
+          sudo install -d -o vonk-agent -g vonk-agent /run/vonk-forge-agent
+          sudo install -D -m 0644 packaging/config/containers-storage.conf \
+            /etc/vonk-forge-agent/containers-storage.conf
+          sudo install -d -o vonk-agent -g vonk-agent /var/lib/vonk-forge-agent/.config/containers
+          printf '[network]\nnetwork_backend = "netavark"\n' \
+            | sudo tee /var/lib/vonk-forge-agent/.config/containers/containers.conf >/dev/null
+          sudo install -D -m 0755 "$RUNNER_TEMP/vonk-build-egress" \
+            /usr/lib/vonk-forge/vonk-build-egress
+          sudo install -D -m 0755 "$RUNNER_TEMP/build-network-probe" \
+            /usr/lib/vonk-forge/build-network-probe
+          sudo install -D -m 0755 "$test_binary" /usr/lib/vonk-forge/egress-tests
+          sudo loginctl enable-linger vonk-agent
+          sudo systemctl start "user@$(id -u vonk-agent).service"
+          sudo systemd-run --wait --pipe --collect --unit=vonk-egress-regression \
+            --property=User=vonk-agent --property=ProtectSystem=strict \
+            --property=ProtectHome=no --property='InaccessiblePaths=/home /root' \
+            --property=PrivateTmp=yes \
+            --property=ProtectKernelTunables=yes --property=ProtectKernelLogs=yes \
+            --property='ReadWritePaths=/var/lib/vonk-forge-agent /run/vonk-forge-agent' \
+            --property=NoNewPrivileges=no --property=RestrictNamespaces=no \
+            /usr/lib/vonk-forge/egress-tests \
+            recipe_builder::tests::real_egress_boundary_survives_hardened_agent_and_cleans_up \
+            --exact --ignored --nocapture
+      - name: Upload GPU node service exposure
+        # Only once the record step ran: an earlier failure in this grouped job
+        # must not add a second, false "no files" failure.
+        if: ${{ !cancelled() && steps.service-exposure.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vonk-agent-systemd-security-${{ github.run_id }}
+          if-no-files-found: error
+          retention-days: 30
+          path: artifacts/vonk-forge-systemd-security.json
+
+
+  python-integration:
+    # The PostgreSQL-backed Python proofs, on one runner: the whole-corpus
+    # catalog import, the installed CLI update and bootstrap, the unknown
+    # cancellation expiry through fresh admission, and the real SQL Stop
+    # through the installed CLI and recipes cleanup. Each step requires its
+    # named cases, so none of them can pass by collecting nothing.
+    name: Python integration
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      VONK_RECIPE_LIBRARY_ROOT: ${{ github.workspace }}/.recipe-library
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out the frozen prior stable CLI source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: aeefc93a96fd2bf9c209bbe8d2f3e1bded1b87f8
+          path: .prior-stable-cli
+          persist-credentials: false
+      - name: Verify exact proof checkouts
+        # Before anything generates into the tree.
+        shell: bash
+        env:
+          VONK_PRIOR_STABLE_SOURCE_SHA: aeefc93a96fd2bf9c209bbe8d2f3e1bded1b87f8
+          VONK_TRANSITION_SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$VONK_TRANSITION_SOURCE_SHA"
+          test "$(git -C .prior-stable-cli rev-parse HEAD)" = "$VONK_PRIOR_STABLE_SOURCE_SHA"
+          git diff --exit-code HEAD --
+          git -C .prior-stable-cli diff --exit-code HEAD --
+      - name: Prepare the locked Python environment
+        uses: ./.github/actions/python-env
+      - name: Provide the built canonical recipe library
+        uses: ./.github/actions/recipe-library
+        with:
+          build: "true"
+      - name: Authenticate CI image mirror reads
+        # The mirror is an optional fast path; pulls fall back to upstream.
+        continue-on-error: true
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Pull the pinned test images once
+        run: scripts/ci/pull-test-images postgres python
+
+      # The whole-corpus catalog import into fresh PostgreSQL takes 96-105 s
+      # beside the shards' parallel workers and about 71 s alone on a runner
+      # (over its 60 s budget). It runs here by itself; the lane reports the
+      # budget and does not enforce it. The control shards deselect it.
+      - name: Run the corpus acceptance tests alone
+        run: scripts/test acceptance
+
+      # Actual signed wheel update and old CLI to NDJSON Controller bootstrap.
+      - name: Prepare isolated locked CLI resolver cache
+        shell: bash
+        env:
+          VONK_PRIOR_STABLE_CLI_ROOT: ${{ github.workspace }}/.prior-stable-cli
+        run: |
+          set -euo pipefail
+          scripts/dev/ensure-project-venv "$RUNNER_TEMP/signed-update-dependencies"
+          UV_CACHE_DIR="$RUNNER_TEMP/signed-update-cache" \
+          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/signed-update-dependencies" \
+            scripts/ci/retry_dependency_fetch.py uv sync --project . --frozen --no-dev --no-install-project
+          # The frozen prior stable CLI installs offline with the dependencies its
+          # own lock declares (some of which this vonkctl no longer has), so both
+          # locks fill the one cache.
+          for project in . "$VONK_PRIOR_STABLE_CLI_ROOT"; do
+            uv export --project "$project" --frozen --no-dev --no-emit-project \
+              --output-file "$RUNNER_TEMP/signed-update-requirements.txt"
+            UV_CACHE_DIR="$RUNNER_TEMP/signed-update-cache" \
+              scripts/ci/retry_dependency_fetch.py uv pip install \
+                --python "$RUNNER_TEMP/signed-update-dependencies/bin/python" \
+                --reinstall --require-hashes -r "$RUNNER_TEMP/signed-update-requirements.txt"
+          done
+          test -d "$RUNNER_TEMP/signed-update-cache"
+      - name: Prove the signed updater, manifest refusal, signed bootstrap and installed NDJSON command
+        shell: bash
+        env:
+          VONK_PRIOR_STABLE_SOURCE_SHA: aeefc93a96fd2bf9c209bbe8d2f3e1bded1b87f8
+          VONK_PRIOR_STABLE_CLI_ROOT: ${{ github.workspace }}/.prior-stable-cli
+          VONK_TRANSITION_SOURCE_SHA: ${{ github.sha }}
+          VONK_SIGNED_UPDATE_LANE_ENABLED: '1'
+          VONK_SIGNED_UPDATE_CACHE: ${{ runner.temp }}/signed-update-cache
+        run: |
+          set -euo pipefail
+          uv run --project control --frozen pytest -q -n 0 \
+            tests/cluster_profiles/test_cli_update.py::test_installed_cli_signed_update_replaces_actual_uv_tool \
+            tests/cluster_profiles/test_cli_update.py::test_installed_stable_cli_updates_after_actual_controller_ndjson_transition \
+            --junitxml="$RUNNER_TEMP/installed-cli-junit.xml"
+          python3 - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          from pathlib import Path
+          root = Path(os.environ['RUNNER_TEMP'])
+          cases = ET.parse(root / 'installed-cli-junit.xml').findall('.//testcase')
+          assert cases, "no proof cases executed"
+          expected = {
+              'test_installed_cli_signed_update_replaces_actual_uv_tool',
+              'test_installed_stable_cli_updates_after_actual_controller_ndjson_transition',
+          }
+          assert expected <= {case.attrib['name'].partition('[')[0] for case in cases}, 'missing required installed CLI case'
+          assert not any(case.find(tag) is not None for case in cases for tag in ('skipped', 'failure', 'error'))
+          PY
+      - name: Retain scoped signed updater evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installed-cli-proof-${{ github.sha }}
+          path: ${{ runner.temp }}/installed-cli-junit.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # Unknown cancellation expiry through fresh exact artifact claim.
+      - name: Prove shared manifest identity and unknown expiry through fresh admission
+        env:
+          PYTHONPATH: src:control/src:agent_protocol/src
+          VONK_CACHE_CANCEL_RESPONSE_OUTPUT: ${{ github.workspace }}/model-cache-cancellation-responses.json
+        run: >-
+          uv run --project control --frozen pytest -q -n 0
+          control/tests/test_model_cache_unknown_expiry_recovery.py
+          control/tests/test_model_manifest_composition.py
+          --tb=short --junitxml=${{ runner.temp }}/model-cache-cancellation.xml
+      - name: Require named SQL and manifest outcomes
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(Path(os.environ['RUNNER_TEMP']) / 'model-cache-cancellation.xml').findall('.//testcase')
+          assert cases, "no cancellation cases executed"
+          expected = {
+              'test_unknown_cancel_expiry_restart_admits_fresh_exact_artifact_and_fences_old_owner',
+              'test_shared_catalog_files_resume_the_same_parent_after_producer_repair',
+          }
+          assert expected <= {case.get('name').partition('[')[0] for case in cases}
+          assert all(case.find(tag) is None for case in cases for tag in ('skipped', 'failure', 'error'))
+          PY
+      - name: Prepare pinned browser consumer toolchain
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            control/web/package-lock.json
+            tools/openapi-client/package-lock.json
+      - name: Generate consumers from the current cancellation owner
+        env:
+          PYTHONPATH: src:control/src:agent_protocol/src
+        run: |
+          scripts/ci/retry_dependency_fetch.py npm ci --prefix tools/openapi-client
+          scripts/dev/generate-control-clients
+          scripts/ci/retry_dependency_fetch.py npm ci --prefix control/web
+      - name: Consume actual PostgreSQL/API cancellation observations in browser
+        env:
+          VONK_CACHE_CANCEL_RESPONSE_OUTPUT: ${{ github.workspace }}/model-cache-cancellation-responses.json
+        run: |
+          npm exec -- vitest run src/components/library/model-cache-cancellation-consumer.test.tsx --reporter=junit --outputFile="$RUNNER_TEMP/model-cache-browser.xml"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(Path(os.environ['RUNNER_TEMP']) / 'model-cache-browser.xml').findall('.//testcase')
+          assert cases, "no browser cancellation cases executed"
+          assert {'actual model cancellation responses preserve unknown and confirmed evidence in the browser'} <= {case.get('name') for case in cases}
+          assert all(case.find(tag) is None for case in cases for tag in ('skipped', 'failure', 'error'))
+          PY
+        working-directory: control/web
+
+      # Real SQL Stop through the installed CLI and recipes cleanup.
+      - name: Exercise connected producer and consumer
+        id: profile-effect-consumer
+        env:
+          VONK_RECIPE_EFFECT_CONSUMER_SOURCE: ${{ github.workspace }}/.recipe-library
+          VONK_EFFECT_PLATFORM_SOURCE_SHA: ${{ github.sha }}
+        run: >-
+          uv run --project control --frozen pytest -q -n 0
+          control/tests/test_profile_effect_consumer_contract_postgres.py
+          --junitxml=${{ runner.temp }}/profile-effect-consumer.xml
+      - name: Require the installed CLI and recipes cleanup case
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(Path(os.environ['RUNNER_TEMP']) / 'profile-effect-consumer.xml').findall('.//testcase')
+          assert cases, "no consumer cases executed"
+          assert {'test_real_pending_stop_crosses_installed_cli_and_recipes_cleanup'} <= {case.get('name') for case in cases}
+          assert all(case.find(tag) is None for case in cases for tag in ('skipped', 'failure', 'error'))
+          PY
+      - name: Upload consumer outcomes
+        if: ${{ !cancelled() && steps.profile-effect-consumer.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: profile-effect-consumer-${{ github.run_id }}
+          path: ${{ runner.temp }}/profile-effect-consumer.xml
+          if-no-files-found: error
+          retention-days: 7
 
   privileged-helper-oci-process:
     name: Exercise signed helper pull and start on ARM64
@@ -1594,59 +1476,6 @@ jobs:
           path: ${{ runner.temp }}/vonk-helper-process-proof
           if-no-files-found: warn
 
-  profile-effect-consumer:
-    name: Real SQL Stop through installed CLI and recipes cleanup
-    needs: changes
-    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.control == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check out the reviewed recipe library
-        uses: ./.github/actions/recipe-library
-      - name: Prepare locked Python and CLI dependencies
-        uses: ./.github/actions/python-env
-      - name: Authenticate CI image mirror reads
-        # The mirror is an optional fast path; pulls fall back to upstream.
-        continue-on-error: true
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-      - name: Pull pinned disposable PostgreSQL
-        run: scripts/ci/pull-test-images postgres
-      - name: Exercise connected producer and consumer
-        env:
-          VONK_RECIPE_EFFECT_CONSUMER_SOURCE: ${{ github.workspace }}/.recipe-library
-          VONK_EFFECT_PLATFORM_SOURCE_SHA: ${{ github.sha }}
-        run: >-
-          uv run --project control --frozen pytest -q -n 0
-          control/tests/test_profile_effect_consumer_contract_postgres.py
-          --junitxml=${{ runner.temp }}/profile-effect-consumer.xml
-      - name: Require the installed CLI and recipes cleanup case
-        run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-          cases = ET.parse(Path(os.environ['RUNNER_TEMP']) / 'profile-effect-consumer.xml').findall('.//testcase')
-          assert cases, "no consumer cases executed"
-          assert {'test_real_pending_stop_crosses_installed_cli_and_recipes_cleanup'} <= {case.get('name') for case in cases}
-          assert all(case.find(tag) is None for case in cases for tag in ('skipped', 'failure', 'error'))
-          PY
-      - name: Upload consumer outcomes
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: profile-effect-consumer-${{ github.run_id }}
-          path: ${{ runner.temp }}/profile-effect-consumer.xml
-          if-no-files-found: error
-          retention-days: 7
-
   lane-proof:
     name: Exact PR candidate acceptance
     # The candidate costs about 70 runner-minutes; a push that fails lint or a
@@ -1669,7 +1498,7 @@ jobs:
 
   ci-gate:
     name: ${{ (github.event.action == 'labeled' && github.event.label.name != 'release-acceptance') && 'CI gate (label ignored)' || needs.changes.outputs.full == 'false' && 'CI gate (member PR)' || 'CI gate' }}
-    needs: [changes, lint, member-web, supply-chain, rust-quality, rust-tests, rust-platform, controller-spark-wire, generated-clients, compose-integration, repository-guards, repository-suite, consumer-probe, control-suite, corpus-acceptance, control-image-build, web-suite, nas-install, agent-package, client-compatibility-report, installed-cli-proof, model-cache-unknown-expiry, oci-link-fallback, privileged-helper-oci-process, profile-effect-consumer, lane-proof]
+    needs: [changes, lint, member-web, rust-quality, generated-clients, compose-integration, repository-guards, repository-suite, control-suite, web-suite, contract-checks, rust-integration, python-integration, nas-install, agent-package, privileged-helper-oci-process, lane-proof]
     if: ${{ always() && !(github.event.action == 'labeled' && github.event.label.name != 'release-acceptance') && github.event.pull_request.user.login != 'dependabot[bot]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -1691,6 +1520,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/ci-timeline "$GITHUB_RUN_ID" --markdown >> "$GITHUB_STEP_SUMMARY"
       - name: Require selector and selected jobs
+        id: verdict
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: scripts/ci/verify-ci-gate --needs-env NEEDS
@@ -1716,20 +1546,11 @@ jobs:
           retention-days: 14
           overwrite: true
           if-no-files-found: error
-
-  main-ci-summary:
-    name: Main branch CI status summary
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [ci-gate, supply-chain]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
       - name: Report main branch CI result
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
-          GATE_RESULT: ${{ needs.ci-gate.result }}
-          SUPPLY_CHAIN_RESULT: ${{ needs.supply-chain.result }}
+          GATE_RESULT: ${{ steps.verdict.outcome }}
+          SUPPLY_CHAIN_RESULT: ${{ needs.contract-checks.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SOURCE_SHA: ${{ github.sha }}
         run: |
@@ -1737,7 +1558,7 @@ jobs:
             echo "## Main branch CI"
             echo
             echo "- Result: **$GATE_RESULT**"
-            echo "- Supply-chain evidence: **$SUPPLY_CHAIN_RESULT**"
+            echo "- Supply-chain evidence (contract checks): **$SUPPLY_CHAIN_RESULT**"
             printf -- '- Commit: %s\n' "$SOURCE_SHA"
             echo "- Run: $RUN_URL"
           } >> "$GITHUB_STEP_SUMMARY"

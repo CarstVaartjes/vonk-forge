@@ -356,7 +356,7 @@ happen by deploy order. Since 1.0.0 the stable channel answers the previous
 stable vonkctl and agent (N-1 minor) for one minor release. A breaking response
 shape ships only in a minor release, consumer first: the vonkctl that tolerates
 it is in a published stable release before the Controller change lands, and the
-`client-compatibility-report` CI job fails against a stable release of 1.0 or
+client compatibility report in the `contract-checks` CI job fails against a stable release of 1.0 or
 later. A deprecated API field or CLI flag keeps working for one minor and is
 announced in the release notes. An agent protocol change ships only with a
 minor or major bump (`scripts/dev/check-agent-protocol-bump` in CI). The stable

@@ -1172,12 +1172,12 @@ def test_supply_chain_evidence_gate_runs_on_every_full_run() -> None:
 
     ``validate-release-images`` needs release metadata and image attestations,
     so it only runs once a tag is already being published.  The offline
-    supply-chain verifier also runs in the ``supply-chain`` job (every full run), which
+    supply-chain verifier also runs in the ``contract-checks`` job (every full run), which
     is what makes an invalidated SBOM, protocol wheel or image pin fail before
     publication; that job must stay independent of the release metadata chain.
     """
 
-    gate = job("supply-chain", CI_WORKFLOW)
+    gate = job("contract-checks", CI_WORKFLOW)
     assert "release-metadata" not in gate
     assert "scripts/build-control-wheel" in gate
     assert (
@@ -1222,9 +1222,8 @@ def test_latest_alias_advances_only_after_release_evidence() -> None:
         ROOT / "scripts/images/verify-production-alias-postconditions"
     ).read_text()
     gate = installer_job("promote")
-    assert "needs: [authority, candidate, release-acceptance, producers]" in gate
-    for result in ("authority", "candidate"):
-        assert f"needs.{result}.result == 'success'" in gate
+    assert "needs: [authority, release-acceptance, producers]" in gate
+    assert "needs.authority.result == 'success'" in gate
     assert "needs['release-acceptance'].result == 'success'" in gate
     assert '"${publication[@]}" --preflight-only' in promotion
     assert promotion.index('"${publication[@]}" --preflight-only') < promotion.index(
@@ -1251,10 +1250,7 @@ def test_accepted_installer_promotion_binds_authority_and_pointer_last() -> None
     evidence = installer_step(
         "promote", "Promote accepted images and advance installer pointer last"
     )
-    assert (
-        "needs: [authority, candidate, release-acceptance, producers]"
-        in installer_workflow()
-    )
+    assert "needs: [authority, release-acceptance, producers]" in installer_workflow()
     assert "environment: installer-promotion-" in promotion
     assert "cancel-in-progress: false" in promotion
     assert "scripts/images/promote-accepted-channel" in evidence
@@ -1773,10 +1769,13 @@ def test_a_background_disk_cleanup_is_awaited_before_the_first_image_build() -> 
             where = f"{path.name}:{name}"
             assert all(any(s < f for s in starts) for f in finishes), where
             if starts:
+                assert finishes, where
                 first_build = next(
-                    index for index, step in enumerate(steps) if _builds_images(step)
+                    (index for index, step in enumerate(steps) if _builds_images(step)),
+                    None,
                 )
-                assert any(f < first_build for f in finishes), where
+                if first_build is not None:
+                    assert any(f < first_build for f in finishes), where
 
 
 LITELLM_DOCKERFILE = "deploy/compose/litellm/Dockerfile"
