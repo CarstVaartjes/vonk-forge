@@ -1,5 +1,4 @@
 //! Store ownership shared by the unprivileged agent and privileged helper.
-use crate::generated::StoragePolicy;
 use Collector::{
     BaseImages, Bookkeeping, BuildStaging, Claim, Ended, ModelObjects, Ownership, Reconciliation,
     Untracked, UntrackedRuns,
@@ -7,7 +6,7 @@ use Collector::{
 use StoreRoot::{Agent, Helper};
 
 // The low-space line shared by the Controller, the agent and the helper.
-include!(concat!(env!("OUT_DIR"), "/storage_policy.rs"));
+pub use crate::generated::STORAGE_POLICY;
 
 /// The bound on a helper host-setting receipt (GPU clock, swap), for its
 /// writer and its reader.

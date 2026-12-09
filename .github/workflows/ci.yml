@@ -239,8 +239,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Prepare the protocol environment for Cargo builds
-        uses: ./.github/actions/protocol-env
       - name: Set up Rust
         uses: ./.github/actions/setup-rust
         with:
@@ -503,7 +501,7 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Prepare the protocol environment for Cargo builds
+      - name: Prepare the locked protocol environment
         uses: ./.github/actions/protocol-env
       - name: Set up Rust
         uses: ./.github/actions/setup-rust
@@ -925,8 +923,10 @@ jobs:
           retention-days: 30
 
       # Controller and Spark wire contract.
-      - name: Generate the Rust wire peers for the installed protocol tests
-        run: scripts/dev/generate-agent-wire
+      - name: Committed Rust wire matches the Pydantic models
+        run: |
+          scripts/dev/generate-agent-wire
+          git diff --exit-code -- rust/crates/vonk-agent-protocol/schema/wire.json rust/crates/vonk-agent-protocol/src/generated.rs
       - name: Exercise the installed protocol wheel on adapter Python
         run: |
           set -euo pipefail
@@ -1046,8 +1046,6 @@ jobs:
           shared-key: linux-amd64
       - name: Fetch locked crates
         run: scripts/ci/retry_dependency_fetch.py cargo fetch --locked
-      - name: Check deterministic wire generation
-        run: scripts/dev/check-generated-determinism --wire
       - name: Finish freeing runner disk before the Rust build
         uses: ./.github/actions/free-runner-disk
         with:

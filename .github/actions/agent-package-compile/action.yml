@@ -30,7 +30,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Prepare the protocol environment for Cargo builds
+    - name: Prepare the locked protocol environment
       uses: ./.github/actions/protocol-env
     - name: Validate architecture compilation authority
       id: target

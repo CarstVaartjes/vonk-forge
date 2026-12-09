@@ -351,7 +351,7 @@ fn the_agent_spells_no_vocabulary_word_by_hand() {
 fn handwritten_protocol_sources() -> Vec<(String, String)> {
     protocol_crate_sources()
         .into_iter()
-        .filter(|(name, _)| !name.ends_with("/generated.rs") && !name.ends_with("/wire_schema.rs"))
+        .filter(|(name, _)| !name.ends_with("/generated.rs"))
         .collect()
 }
 

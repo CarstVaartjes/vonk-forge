@@ -100,12 +100,12 @@ impl HostHelperOperation {
 
 impl HostHelperGrantClaims {
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        if self.schema_version != 1
-            || self.authority != HOST_HELPER_AUTHORITY
-            || self.request_id.get_version() != Some(uuid::Version::Random)
-            || !valid_node_id(&self.node_id)
-            || self.issued_at <= 0
-            || !(1..=300).contains(&(self.expires_at - self.issued_at))
+        // Grants are only ever decoded, which holds every field to the contract;
+        // the claims add the window.
+        if self
+            .expires_at
+            .checked_sub(self.issued_at)
+            .is_none_or(|window| !(1..=300).contains(&window))
         {
             return Err(ProtocolError::Identity("host helper grant claims"));
         }
@@ -115,15 +115,8 @@ impl HostHelperGrantClaims {
 
 impl SignedHostHelperGrant {
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        self.claims.validate()?;
-        if self.schema_version != 1
-            || self.signature.algorithm != "ed25519"
-            || !lower_hex(&self.signature.key_id, 64)
-            || !lower_hex(&self.signature.value, 128)
-        {
-            return Err(ProtocolError::Identity("signed host helper grant"));
-        }
-        Ok(())
+        // Decoding holds the signature fields to the contract.
+        self.claims.validate()
     }
 }
 

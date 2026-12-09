@@ -353,7 +353,11 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
   reader, never by special-casing its words. Controller APIs and Controller/Spark messages
   use their authoritative nested Pydantic models, validated on every persisted
   read and write; generate OpenAPI and the Python/TypeScript clients, and
-  generate Rust wire structures with typify from the Pydantic JSON Schemas.
+  generate Rust wire structures with typify from the Pydantic JSON Schemas
+  (`scripts/dev/generate-agent-wire`; the schema and `generated.rs` are
+  committed, so Cargo needs no Python). The generated deserializers enforce
+  every field constraint through bounded types; Rust `validate()` keeps only
+  cross-field and semantic rules.
 - vonkctl ships the admin OpenAPI with the closed response word sets it only
   shows opened, so an older vonkctl reads a newer Controller's new reason or
   wait-owner word. Sets it decides by stay closed: a new `cli_states_generated`

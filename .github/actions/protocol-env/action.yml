@@ -1,8 +1,9 @@
 name: Locked protocol environment
 description: >-
   Install uv and sync only the protocol workspace member (pydantic and
-  jsonschema) into the workspace environment. The wire exporter that Cargo build scripts run reads nothing
-  else, so Rust jobs need no Controller environment. Jobs that also run Python
+  jsonschema) into the workspace environment, for package jobs that run
+  repository scripts without the Controller environment. Cargo needs neither:
+  the wire schema and generated code are committed. Jobs that also run Python
   suites use the python-env action instead.
 runs:
   using: composite
