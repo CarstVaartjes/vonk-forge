@@ -5,7 +5,7 @@ pub const SUPPORT_QUERY: &str = "--query-supported-clocks=graphics";
 pub const CSV_FORMAT: &str = "--format=csv,noheader,nounits";
 pub const CHECKPOINT_FILE: &str = "gpu-clock.json";
 
-include!(concat!(env!("OUT_DIR"), "/gpu_clock_policy.rs"));
+pub use crate::generated::GPU_CLOCK_POLICY;
 
 pub fn policy() -> GpuClockPolicy {
     GPU_CLOCK_POLICY.clone()

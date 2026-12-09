@@ -1,6 +1,7 @@
 """Prepare contract consumers before pytest imports test modules.
 
-The generated clients and wire schema are ignored build inputs. Generating
+The generated clients are ignored build inputs (the Rust wire schema and
+code are committed: ``scripts/dev/generate-agent-wire``). Generating
 them costs tens of seconds, so a stamp records the fingerprint of the
 generator inputs and of the outputs they produced; preparation is skipped
 while both still match. Any changed input, and any missing or edited output,
@@ -37,7 +38,6 @@ INPUTS: tuple[str, ...] = (
     "uv.lock",
     "pyproject.toml",
     "scripts/dev/check_environment.py",
-    "scripts/dev/export-agent-wire-schema",
     "scripts/dev/generate-control-clients",
 )
 _SKIPPED_DIRECTORIES = frozenset({"__pycache__", "node_modules", ".venv"})
@@ -52,19 +52,16 @@ CLIENT_OUTPUTS: tuple[str, ...] = (
     "control/web/src/api/generated.d.ts",
     "control/web/src/api/vocabulary.generated.ts",
 )
-#: Outputs of scripts/dev/generate-agent-wire: the exported schema and the Rust
-#: it renders. Cargo renders its own copy into OUT_DIR.
+#: Outputs of scripts/dev/generate-agent-wire, both committed: the exported
+#: schema and the Rust it renders.
 WIRE_OUTPUTS: tuple[str, ...] = (
     "rust/crates/vonk-agent-protocol/schema/wire.json",
     "rust/crates/vonk-agent-protocol/src/generated.rs",
 )
 #: What preparation itself produces.
-PREPARED_OUTPUTS: tuple[str, ...] = (*CLIENT_OUTPUTS, WIRE_OUTPUTS[0])
+PREPARED_OUTPUTS: tuple[str, ...] = CLIENT_OUTPUTS
 
-COMMANDS: tuple[tuple[str, ...], ...] = (
-    ("scripts/dev/generate-control-clients",),
-    ("scripts/dev/export-agent-wire-schema", "--output", WIRE_OUTPUTS[0]),
-)
+COMMANDS: tuple[tuple[str, ...], ...] = (("scripts/dev/generate-control-clients",),)
 
 
 def _files(root: Path, names: Iterable[str], excluded: frozenset[Path]) -> list[Path]:

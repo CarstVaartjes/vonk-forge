@@ -8,7 +8,7 @@ pub const OBSERVATION_FILE: &str = "swap-observation.json";
 /// swapon at 30 s each) and release (swapoff at 20 s) in the worst case.
 pub const SWAP_PASS_SECONDS: u64 = 120;
 
-include!(concat!(env!("OUT_DIR"), "/swap_policy.rs"));
+pub use crate::generated::SWAP_POLICY;
 
 pub fn policy() -> SwapPolicy {
     SWAP_POLICY.clone()

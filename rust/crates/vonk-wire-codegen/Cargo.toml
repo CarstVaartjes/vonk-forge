@@ -13,6 +13,11 @@ serde_json.workspace = true
 syn = { version = "=3.0.9", features = ["full", "visit-mut"] }
 prettyplease = "=0.3.0"
 quote = "=1.0.47"
+proc-macro2 = "=1.0.107"
+# The ECMA-262 to Rust translation the schema validator applied to patterns.
+jsonschema-regex = "=0.63.2"
+# The engine the agent matches with; a pattern it cannot compile fails rendering.
+fancy-regex = "=0.20.2"
 
 [lints]
 workspace = true
