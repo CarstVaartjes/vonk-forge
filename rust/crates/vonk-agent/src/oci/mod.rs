@@ -45,9 +45,9 @@ pub(crate) use observation::read_run_lifecycle;
 pub(crate) use relink::relink_private_model_copies;
 pub(crate) use storage::{TreeSize, installation_tree_bytes};
 pub use vonk_agent_protocol::generated::RecipeRunObservationCheckpoint;
+use vonk_host_util::HeldLock;
 
 use crate::{
-    held_lock::HeldLock,
     process::{ProcessError, ProcessRunner},
     workloads::{
         CompiledExecutionPlan, CompiledRuntimePlacement, WorkloadError, managed_path,

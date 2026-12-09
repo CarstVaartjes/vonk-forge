@@ -362,7 +362,7 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
 - Rust lint levels live only in `[workspace.lints]` of the root `Cargo.toml` and
   `clippy.toml`; a crate inherits them. Silence a lint only with a narrow
   `#[expect(lint, reason = "...")]`, never `#[allow]`. Take an exclusive file lock
-  through `HeldLock`, never a raw `flock`.
+  through `vonk_host_util::HeldLock`, never a raw `flock`.
 - Python lint and type configuration lives only in the root `pyproject.toml`
   (`[tool.ruff]`, `[tool.pyright]`). Silence a finding only on the line it is
   reported, with its reason: `# noqa: RULE -- reason` or

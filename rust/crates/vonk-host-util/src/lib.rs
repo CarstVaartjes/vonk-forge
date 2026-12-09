@@ -1,16 +1,14 @@
-//! Exclusive file locks held by the agent.
-//!
-//! A copy of `vonk-agent-helper/src/held_lock.rs`; the agent does not depend
-//! on the helper crate, so change both together.
-//!
-//! A `flock` belongs to the open file, and a child that any thread forks
-//! shares that open file until it execs. Closing our descriptor alone
-//! leaves the lock held for such a child, and the next locker is refused as
-//! busy. A held lock is therefore released explicitly when it is dropped.
+//! Zero-privilege host primitives shared by `vonk-agent` and
+//! `vonk-agent-helper`. This crate depends on no workspace crate.
 
 use std::fs::File;
 
-pub(crate) struct HeldLock(File);
+/// An exclusive file lock. A `flock` belongs to the open file, and a child
+/// that any thread forks shares that open file until it execs. Closing one's
+/// own descriptor alone leaves the lock held for such a child, and the next
+/// locker is refused as busy. A held lock is therefore released explicitly
+/// when it is dropped.
+pub struct HeldLock(File);
 
 impl HeldLock {
     /// Take `file`'s exclusive lock without waiting.
@@ -18,7 +16,7 @@ impl HeldLock {
         clippy::disallowed_methods,
         reason = "HeldLock is the one owner of the exclusive flock: it unlocks explicitly on drop, so a forked child cannot keep it held"
     )]
-    pub(crate) fn try_exclusive(file: File) -> rustix::io::Result<Self> {
+    pub fn try_exclusive(file: File) -> rustix::io::Result<Self> {
         rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive)?;
         Ok(Self(file))
     }

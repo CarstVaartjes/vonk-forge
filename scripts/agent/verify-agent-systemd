@@ -61,7 +61,6 @@ def _install(root: Path, repository: Path) -> None:
         "usr/bin/logger",
         "usr/bin/nvidia-smi",
         "usr/lib/vonk-forge/vonk-agent",
-        "usr/lib/vonk-forge/vonk-monitor",
         "usr/lib/vonk-forge/vonk-agent-helper",
         "usr/lib/vonk-forge/vonk-forge-docker-firewall",
     ):
@@ -190,7 +189,7 @@ def _package_helper_socket(root: Path) -> tuple[dict[str, str], dict[str, str]]:
         raise RuntimeError("agent service has an indirect lifecycle owner")
     if (
         monitor["Service"].get("ExecStart")
-        != "/usr/lib/vonk-forge/vonk-monitor --config /etc/vonk-forge-agent/agent.toml"
+        != "/usr/lib/vonk-forge/vonk-agent --config /etc/vonk-forge-agent/agent.toml monitor"
         or monitor["Service"].get("User") != "vonk-agent"
         or monitor["Service"].get("NoNewPrivileges") != "yes"
     ):
