@@ -39,7 +39,7 @@ impl AgentClaim {
     }
 }
 
-include!(concat!(env!("OUT_DIR"), "/reported_limits.rs"));
+pub use generated::{MAX_REPORTED_INSTALLATIONS, MAX_REPORTED_RUNS};
 
 /// Canonical schema-1 inventory evidence reported by a Spark agent.
 impl InventoryRequest {

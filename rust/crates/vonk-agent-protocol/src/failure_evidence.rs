@@ -1,10 +1,9 @@
-use crate::generated::FailureLogPolicy;
 pub use crate::generated::{
     FailureDiagnostics, FailureDiagnosticsCategory as FailureCategory, FailureLogTail,
     FailureProperty,
 };
 
-include!(concat!(env!("OUT_DIR"), "/failure_log_policy.rs"));
+pub use crate::generated::FAILURE_LOG_POLICY;
 
 /// Bytes retained per failure log stream, from `FailureLogPolicy` in the Python
 /// protocol: the helper, the agent and the Controller bound a log by this one number.

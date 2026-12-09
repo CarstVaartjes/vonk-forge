@@ -37,22 +37,22 @@ fn byte_representation_requires_canonical_byte_bounds() {
     assert_eq!(unbounded, json!({"type":"integer","format":"vonk-integer"}));
 }
 
+/// The committed Rust wire is the rendering of the committed schema, so a
+/// plain `cargo build` needs neither Python nor a generator run. The Python
+/// side checks the schema against the Pydantic models
+/// (`tests/test_generated_contracts.py`).
 #[test]
-fn generation_is_deterministic() {
+fn committed_wire_code_matches_the_committed_schema() {
     let protocol = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../vonk-agent-protocol");
-    let schema = std::env::temp_dir().join(format!("vonk-wire-{}.json", std::process::id()));
+    let schema = protocol.join("schema/wire.json");
+    let rendered = render(schema.to_str().unwrap()).unwrap();
+    let committed = std::fs::read_to_string(protocol.join("src/generated.rs")).unwrap();
     assert!(
-        std::process::Command::new("python3")
-            .arg(protocol.join("../../../scripts/dev/export-agent-wire-schema"))
-            .arg("--output")
-            .arg(&schema)
-            .status()
-            .unwrap()
-            .success()
+        rendered == committed,
+        "src/generated.rs is stale; run scripts/dev/generate-agent-wire"
     );
-    let first = render(schema.to_str().unwrap()).unwrap();
-    assert_eq!(first, render(schema.to_str().unwrap()).unwrap());
 }
+
 #[test]
 fn annotations_do_not_remove_identically_named_properties() {
     let mut schema = json!({"type":"object", "description":"metadata", "properties": {

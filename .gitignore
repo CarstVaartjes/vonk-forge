@@ -29,8 +29,6 @@ __pycache__/
 /control/web/src/api/vocabulary.generated.ts
 /src/cluster_profiles/generated_control/
 /control/src/vonk_control/build-identity.json
-/rust/crates/vonk-agent-protocol/schema/wire.json
-/rust/crates/vonk-agent-protocol/src/generated.rs
 # The vonkctl shared definitions: generated, shipped in the vonkctl wheel.
 /schemas/vonkctl/definitions.schema.json
 

@@ -2,6 +2,7 @@
     clippy::unwrap_used,
     reason = "build-time generator: a panic fails the build"
 )]
+mod constants;
 mod declarations;
 mod deserialize;
 mod keywords;

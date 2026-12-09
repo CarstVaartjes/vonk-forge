@@ -357,8 +357,10 @@ jobs:
           shared-key: linux-amd64
       - name: Fetch locked crates
         run: scripts/ci/retry_dependency_fetch.py cargo fetch --locked
-      - name: Generate the Rust wire peers for the installed protocol tests
-        run: scripts/dev/generate-agent-wire
+      - name: Committed Rust wire matches the Pydantic models
+        run: |
+          scripts/dev/generate-agent-wire
+          git diff --exit-code -- rust/crates/vonk-agent-protocol/schema/wire.json rust/crates/vonk-agent-protocol/src/generated.rs
       - name: Build the protocol wheel the adapter consumes
         run: scripts/build-control-wheel
       - name: Exercise the installed protocol wheel on adapter Python
@@ -975,7 +977,6 @@ jobs:
         run: |
           set -euo pipefail
           scripts/ci/retry_dependency_fetch.py cargo fetch --locked
-          uv run --project control --frozen python scripts/dev/generate-agent-wire
           cargo build --locked --package vonk-agent --example consumer_corpus_probe
       - name: Run the consumer corpus boundaries against the actual probe
         env:
@@ -1495,10 +1496,9 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           shared-key: linux-amd64
-      - name: Generate canonical wire and compile the exact test
+      - name: Compile the exact test
         run: |
           scripts/ci/retry_dependency_fetch.py cargo fetch --locked
-          uv run --project control --frozen python scripts/dev/generate-agent-wire
           cargo test --locked --package vonk-agent --lib --no-run
       - name: Mount only the owned model-store fixture and exercise the production hardlink fault
         shell: bash
