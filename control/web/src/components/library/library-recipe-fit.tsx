@@ -1,4 +1,3 @@
-import { addWire, compareWire, type WireNumber } from "../../api/contract-numeric";
 import type { LibraryViewRecipeDetail } from "../../api/types";
 import { formatBytes } from "../../lib/fleet";
 import { selectedRecipeFiles } from "./library-recipe-files";
@@ -7,7 +6,7 @@ export type RecipeMemoryFit = "comfortable" | "tight" | "impossible" | "unknown"
 export function recipeMemoryFit(detail: LibraryViewRecipeDetail): {
   fit: RecipeMemoryFit;
   groupsEvaluated: number;
-  bestHeadroomBytes?: WireNumber;
+  bestHeadroomBytes?: number;
 } {
   const groups = detail.placement.flatMap((placement) => [
     ...placement.recommendations,
@@ -15,24 +14,18 @@ export function recipeMemoryFit(detail: LibraryViewRecipeDetail): {
   ]);
   const headrooms = groups.flatMap((group) =>
     group.nodes.length
-      ? [
-          group.nodes
-            .map((node) => node.memory_free_after_bytes)
-            .reduce((minimum, value) => (compareWire(value, minimum) < 0 ? value : minimum)),
-        ]
+      ? [Math.min(...group.nodes.map((node) => node.memory_free_after_bytes))]
       : [],
   );
   if (!headrooms.length) return { fit: "unknown", groupsEvaluated: groups.length };
-  const best = headrooms.reduce((maximum, value) =>
-    compareWire(value, maximum) > 0 ? value : maximum,
-  );
+  const best = Math.max(...headrooms);
   return {
     bestHeadroomBytes: best,
     groupsEvaluated: headrooms.length,
     fit:
-      compareWire(best, 8 * 1024 ** 3) >= 0
+      best >= 8 * 1024 ** 3
         ? "comfortable"
-        : compareWire(best, 0) >= 0
+        : best >= 0
           ? "tight"
           : detail.placement.every((item) => item.search_complete)
             ? "impossible"
@@ -46,9 +39,7 @@ export function LibraryRecipeFit({ detail }: { detail: LibraryViewRecipeDetail }
   const selected = selectedRecipeFiles(detail.model_documents);
   const modelBytes = selected.unresolved.length
     ? "Unknown"
-    : formatBytes(
-        selected.files.reduce<WireNumber>((sum, file) => addWire(sum, file.size_bytes), 0),
-      );
+    : formatBytes(selected.files.reduce<number>((sum, file) => sum + file.size_bytes, 0));
   return (
     <section className="recipe-fit-strip" aria-label="Model and memory fit">
       <div>

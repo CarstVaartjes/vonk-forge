@@ -387,6 +387,11 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
   alike; normalise through the authoritative model before hashing or signing;
   never strip every `null` or default away malformed required data. See
   `docs/api-contracts.md` for the serialization policy.
+- The admin web trusts its same-release Controller: it checks the API only at
+  compile time (`generated.d.ts`), with no runtime schema validator, and reads
+  numbers as plain JavaScript numbers. Artifact job parameters alone keep exact
+  numeric tokens, through `parseJobJson` in `control/web/src/api/job-numbers.ts`
+  ([browser numbers](docs/api-contracts.md#browser-numeric-values-and-compile-time-contracts)).
 - Test fixtures and health probes use the same typed contract as the producer.
   Allow engine-owned content through its declared extension fields; no
   exhaustive engine-argument allowlist.

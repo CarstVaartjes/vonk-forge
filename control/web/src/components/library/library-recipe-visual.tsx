@@ -1,4 +1,3 @@
-import { addWire, compareWire, formatWire, type WireNumber } from "../../api/contract-numeric";
 import type { LibraryViewRecipeDetail } from "../../api/types";
 import { formatBytes } from "../../lib/fleet";
 import { selectedRecipeFiles } from "./library-recipe-files";
@@ -13,7 +12,7 @@ export function LibraryRecipeVisual({
   const selected = selectedRecipeFiles(modelDocuments);
   const modelFileSummary = selected.unresolved.length
     ? "Unknown · incomplete file selection"
-    : `${selected.files.length} · ${formatBytes(selected.files.reduce<WireNumber>((sum, file) => addWire(sum, file.size_bytes), 0))}`;
+    : `${selected.files.length} · ${formatBytes(selected.files.reduce<number>((sum, file) => sum + file.size_bytes, 0))}`;
   return (
     <section className="library-section recipe-contract" aria-label="Recipe contract">
       <header>
@@ -32,8 +31,8 @@ export function LibraryRecipeVisual({
         <div>
           <dt>Topology</dt>
           <dd>
-            {document.topology.name} · {formatWire(document.topology.node_count)} Spark
-            {compareWire(document.topology.node_count, 1) === 0 ? "" : "s"}
+            {document.topology.name} · {document.topology.node_count} Spark
+            {document.topology.node_count === 1 ? "" : "s"}
           </dd>
         </div>
         <div>

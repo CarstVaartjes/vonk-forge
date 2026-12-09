@@ -1,10 +1,3 @@
-import {
-  compareWire,
-  displayRatio,
-  formatWire,
-  subtractWire,
-  type WireNumber,
-} from "../../api/contract-numeric";
 import { useEffect, useMemo, useState } from "react";
 import type { AvailabilityOperationFailure } from "../../api/types";
 import { safeErrorText } from "../../lib/error-display";
@@ -15,13 +8,13 @@ export type AvailabilityFailure = {
   recovery: string[];
   recoveryCodes: string[];
   retryAt?: string | undefined;
-  retryAfterSeconds?: WireNumber | undefined;
+  retryAfterSeconds?: number | undefined;
   operationId?: string | undefined;
   preserved?: string | undefined;
   logExcerpt?: string | undefined;
-  requiredBytes?: WireNumber | undefined;
-  freeBytes?: WireNumber | undefined;
-  shortfallBytes?: WireNumber | undefined;
+  requiredBytes?: number | undefined;
+  freeBytes?: number | undefined;
+  shortfallBytes?: number | undefined;
 };
 
 type RecoveryAction = NonNullable<AvailabilityOperationFailure["recovery_actions"]>[number];
@@ -40,7 +33,7 @@ const RECOVERY_ACTION_LABELS: Record<RecoveryAction, string> = {
 /** Adapt canonical failure evidence to display text; operation context stays explicit. */
 export function availabilityFailure(
   value: AvailabilityOperationFailure,
-  context: { operationId?: string; preservedBytes?: WireNumber } = {},
+  context: { operationId?: string; preservedBytes?: number } = {},
 ): AvailabilityFailure {
   const recoveryCodes = value.recovery_actions ?? [];
   return {
@@ -52,8 +45,8 @@ export function availabilityFailure(
     retryAfterSeconds: value.retry_after_seconds ?? undefined,
     operationId: context.operationId ? safeErrorText(context.operationId, 128) : undefined,
     preserved:
-      context.preservedBytes !== undefined && compareWire(context.preservedBytes, 0) > 0
-        ? `${formatWire(context.preservedBytes)} bytes of progress retained.`
+      context.preservedBytes !== undefined && context.preservedBytes > 0
+        ? `${context.preservedBytes} bytes of progress retained.`
         : undefined,
     logExcerpt: value.log_excerpt ? safeErrorText(value.log_excerpt, 2_000) : undefined,
     requiredBytes: value.required_bytes ?? undefined,
@@ -68,13 +61,10 @@ export function availabilityRetryable(
   return value?.retryable === true;
 }
 
-function retryLabel(seconds: WireNumber): string {
-  const approximate = displayRatio(seconds, 1);
-  if (!Number.isSafeInteger(approximate)) return `${formatWire(seconds)}s`;
-  const duration = approximate;
-  if (duration < 60) return `${seconds}s`;
-  const minutes = Math.floor(duration / 60);
-  const remainder = duration % 60;
+function retryLabel(seconds: number): string {
+  if (!Number.isSafeInteger(seconds) || seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
   return remainder ? `${minutes}m ${remainder}s` : `${minutes}m`;
 }
 
@@ -96,18 +86,14 @@ export function LibraryAvailabilityFeedback({
   const [remaining, setRemaining] = useState(failure.retryAfterSeconds);
   useEffect(() => {
     setRemaining(failure.retryAfterSeconds);
-    if (failure.retryAfterSeconds === undefined || compareWire(failure.retryAfterSeconds, 0) <= 0)
-      return;
+    if (failure.retryAfterSeconds === undefined || failure.retryAfterSeconds <= 0) return;
     const timer = window.setInterval(
-      () =>
-        setRemaining((value) =>
-          value === undefined ? undefined : compareWire(value, 1) > 0 ? subtractWire(value, 1) : 0,
-        ),
+      () => setRemaining((value) => (value === undefined ? undefined : value > 1 ? value - 1 : 0)),
       1_000,
     );
     return () => window.clearInterval(timer);
   }, [failure.retryAfterSeconds]);
-  const retryDisabled = remaining !== undefined && compareWire(remaining, 0) > 0;
+  const retryDisabled = remaining !== undefined && remaining > 0;
   const retryText = useMemo(
     () =>
       remaining === undefined
@@ -138,20 +124,18 @@ export function LibraryAvailabilityFeedback({
           <div>
             <dt>Required</dt>
             <dd>
-              {failure.requiredBytes === undefined ? "Unknown" : formatWire(failure.requiredBytes)}{" "}
+              {failure.requiredBytes === undefined ? "Unknown" : String(failure.requiredBytes)}{" "}
               bytes
             </dd>
           </div>
           <div>
             <dt>Free</dt>
-            <dd>
-              {failure.freeBytes === undefined ? "Unknown" : formatWire(failure.freeBytes)} bytes
-            </dd>
+            <dd>{failure.freeBytes === undefined ? "Unknown" : String(failure.freeBytes)} bytes</dd>
           </div>
           {failure.shortfallBytes !== undefined && (
             <div>
               <dt>Shortfall</dt>
-              <dd>{formatWire(failure.shortfallBytes)} bytes</dd>
+              <dd>{failure.shortfallBytes} bytes</dd>
             </div>
           )}
         </dl>

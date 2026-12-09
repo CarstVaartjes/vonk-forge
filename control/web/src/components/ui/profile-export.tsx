@@ -1,4 +1,3 @@
-import { formatWire, stringifyContractJson } from "../../api/contract-numeric";
 import type { ControlApi, FleetProfileNumber } from "../../api/types";
 import { safeErrorText } from "../../lib/error-display";
 import { useToast } from "./toast";
@@ -19,14 +18,14 @@ export function ProfileExport({
         throw new Error(`${value.projection_issue?.detail} ${value.projection_issue?.next_action}`);
       }
       const url = URL.createObjectURL(
-        new Blob([`${stringifyContractJson(value.definition)}\n`], { type: "application/json" }),
+        new Blob([`${JSON.stringify(value.definition)}\n`], { type: "application/json" }),
       );
       const link = document.createElement("a");
       link.href = url;
-      link.download = `profile-${formatWire(number)}.json`;
+      link.download = `profile-${number}.json`;
       link.click();
       URL.revokeObjectURL(url);
-      toast.success(`Exported profile-${formatWire(number)}.json.`);
+      toast.success(`Exported profile-${number}.json.`);
     } catch (value) {
       toast.error(safeErrorText(value instanceof Error ? value.message : "Export failed", 256));
     }

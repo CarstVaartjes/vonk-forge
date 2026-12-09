@@ -1,6 +1,5 @@
 import { NoReading } from "../ui/no-reading";
 import { CacheOperationKind, LibraryCacheState } from "../../api/vocabulary.generated";
-import { compareWire, formatWire } from "../../api/contract-numeric";
 import type { MouseEvent } from "react";
 import { useState } from "react";
 import type {
@@ -289,7 +288,7 @@ function ModelRevisionsRow({
       <dl>
         <div>
           <dt>Files</dt>
-          <dd>{formatWire(model.model_file_count)}</dd>
+          <dd>{model.model_file_count}</dd>
         </div>
         <div>
           <dt>Size</dt>
@@ -336,10 +335,8 @@ function ModelRevisionsRow({
               </a>
               <span>
                 {" "}
-                · {recipe.topology_name} · {formatWire(recipe.recipe_document.topology.node_count)}{" "}
-                {compareWire(recipe.recipe_document.topology.node_count, 1) === 0
-                  ? "Spark"
-                  : "Sparks"}
+                · {recipe.topology_name} · {recipe.recipe_document.topology.node_count}{" "}
+                {recipe.recipe_document.topology.node_count === 1 ? "Spark" : "Sparks"}
               </span>
             </li>
           ))}

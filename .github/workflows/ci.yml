@@ -1211,8 +1211,8 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
-      - name: Prepare the contract consumers for the web build and the corpus
-        # The corpus emission imports the generated Python client, and the
+      - name: Prepare the contract consumers for the web build and the fixtures
+        # The fixture exports import the generated Python client, and the
         # web hooks read the generated TypeScript types; one stamped
         # generation here serves both, so the hooks regenerate nothing.
         uses: ./.github/actions/python-env
@@ -1220,39 +1220,20 @@ jobs:
           cli-dependencies: "false"
       - name: Install locked admin web dependencies
         run: scripts/ci/retry-dependency-fetch npm ci --prefix control/web
-      - name: Emit the actual producer corpus and observation transfers
+      - name: Emit the actual producer artifact workspace and observation transfers
         shell: bash
         run: |
           set -euo pipefail
-          PYTHONPATH=control/src:agent_protocol/src:src \
-            uv run --project control --frozen python control/tests/cross_language_consumer_corpus.py --output artifacts/consumer-corpus
           PYTHONPATH=control:control/src:agent_protocol/src:src \
             uv run --project control --frozen python control/tests/export_artifact_workspace_fixture.py --output artifacts/consumer-corpus/artifact-workspace.json
           PYTHONPATH=control:control/src:agent_protocol/src:src \
             uv run --project control --frozen python control/tests/export_observation_transfer_fixtures.py --output artifacts/observation-transfers
-      - name: Check out pinned official JSON Schema semantics
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: json-schema-org/JSON-Schema-Test-Suite
-          ref: 5b0ee1613e45fcc2bddac00e07c19cd49b00d8a8
-          path: artifacts/json-schema-suite
-          persist-credentials: false
-      - name: Install the locked schema compiler dependencies
-        run: scripts/ci/retry-dependency-fetch npm ci --prefix tools/openapi-client
-      - name: Compile pinned official schemas with the production compiler
-        run: python3 scripts/tests/prepare_official_schema_consumers.py --suite artifacts/json-schema-suite
       - name: Check TypeScript lint, formatting and types
         uses: ./.github/actions/web-quality
-      - name: Run complete admin web suite against the actual corpus
+      - name: Run complete admin web suite against the actual producer fixtures
         env:
-          VONK_CONSUMER_CORPUS: ${{ github.workspace }}/artifacts/consumer-corpus/corpus.json
           VONK_OBSERVATION_TRANSFERS: ${{ github.workspace }}/artifacts/observation-transfers/observation-transfers.json
-          VONK_CONSUMER_OUTPUT: ${{ github.workspace }}/artifacts/consumer-corpus/browser-exports.json
         run: npm test --prefix control/web -- --run
-      - name: Verify browser exports through their actual canonical Python owners
-        env:
-          PYTHONPATH: control/src:agent_protocol/src:src
-        run: uv run --project control --frozen python control/tests/verify_browser_consumer_exports.py --corpus artifacts/consumer-corpus/corpus.json --exports artifacts/consumer-corpus/browser-exports.json
       - name: Build admin web application
         run: npm run build --prefix control/web
       - name: Run fixture-backed Admin browser acceptance
@@ -1260,10 +1241,10 @@ jobs:
           npm run test:e2e --prefix control/web --
           e2e/admin.spec.ts e2e/feedback.spec.ts e2e/operation-progress.spec.ts
           --project=chromium
-      - name: Exercise native browser numeric-source capability and HTTP consumers
+      - name: Exercise exact job settings and observation transfers in Chromium
         env:
           VONK_OBSERVATION_TRANSFERS: ${{ github.workspace }}/artifacts/observation-transfers/observation-transfers.json
-          VONK_CONSUMER_CORPUS: ${{ github.workspace }}/artifacts/consumer-corpus/corpus.json
+          VONK_ARTIFACT_WORKSPACE: ${{ github.workspace }}/artifacts/consumer-corpus/artifact-workspace.json
         run: npm run test:e2e --prefix control/web -- --config playwright.contracts.config.ts
       - name: Validate the native component request with the canonical Python owner
         env:

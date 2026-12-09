@@ -41,10 +41,8 @@ identity/state retained. These large proofs run in hosted CI.
 
 Only proven operation list/detail and existing byte-sized model/recipe Library
 page routes declare `x-vonk-response-max-bytes` in their canonical OpenAPI
-operation. The browser exports that metadata from the canonical schema and both
-HTTP paths check declared length and actual streamed bytes before decoding or
-retaining each chunk, cancelling on excess. Split UTF-8 tokens retain their
-original meaning through streaming decoding. This metadata is not an API-wide limit. A browser transport must not
+operation. The browser trusts its same-release Controller and does not enforce
+this metadata. This metadata is not an API-wide limit. A client transport must not
 infer an outgoing response bound from an incoming request cap or a schema item
 count. The existing CLI's bounded `read(limit + 1)` protects the real installed
 HTTP path; mocked/generated transports with preallocated bodies are not proof
