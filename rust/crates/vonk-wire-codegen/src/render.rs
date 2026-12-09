@@ -3,10 +3,11 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs};
 use syn::{Item, parse_quote};
 
+use crate::bounds::Bounds;
 use crate::declarations::{
     derive_trivial_defaults, enum_string_impl, equality_types, is_copy_type, strip_docs,
 };
-use crate::deserialize::{deserialize_impl, untagged_deserialize_impl};
+use crate::deserialize::{gated_deserialize_impl, untagged_deserialize_impl};
 use crate::schema::{exclusive_empty_unions, prepare, typed_tags};
 
 /// The formatted Rust wire types for one exported Pydantic wire schema.
@@ -19,6 +20,13 @@ pub fn render(schema_path: &str) -> Result<String, Box<dyn std::error::Error>> {
     let mut schema: Value = serde_json::from_slice(&fs::read(schema_path)?)?;
     crate::keywords::check(&schema).map_err(|error| format!("{schema_path}: {error}"))?;
     let constants = crate::constants::render(&schema)?;
+    // Bounds read the exported constraints, before the typify preparation
+    // below strips them from what typify sees.
+    let original = schema
+        .get("$defs")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
     let bases = schema
         .get("x-vonk-model-bases")
         .cloned()
@@ -84,9 +92,15 @@ pub fn render(schema_path: &str) -> Result<String, Box<dyn std::error::Error>> {
     let mut syntax: syn::File = syn::parse2(types.to_stream())?;
     derive_trivial_defaults(&mut syntax.items);
     let eq_types = equality_types(&syntax.items);
-    let mut validation = Vec::new();
+    let mut bounds = Bounds::new(&original, &names, &syntax.items);
     for item in &mut syntax.items {
         strip_docs(item);
+        if let Item::Struct(item) = item {
+            bounds.apply(item)?;
+        }
+    }
+    let mut validation = Vec::new();
+    for item in &mut syntax.items {
         if let Item::Enum(item) = item
             && let Some(implementations) = enum_string_impl(item)
         {
@@ -141,14 +155,26 @@ pub fn render(schema_path: &str) -> Result<String, Box<dyn std::error::Error>> {
                     && attr.meta.to_token_stream().to_string().contains("untagged")
             })
         {
-            validation.push(untagged_deserialize_impl(
-                enumeration,
-                names.get(&name).map(String::as_str),
-                &names,
-            ));
-        } else if let Some(schema_name) = names.get(&name)
-            && let Some(implementation) = deserialize_impl(item, schema_name)
-        {
+            let union = match names.get(&name) {
+                Some(schema_name) => original.get(schema_name).cloned(),
+                None => bounds.unions.get(&name).cloned(),
+            };
+            let mut members = Vec::new();
+            for variant in &enumeration.variants {
+                members.push(match (&variant.fields, &union) {
+                    (syn::Fields::Unnamed(fields), Some(union)) if fields.unnamed.len() == 1 => {
+                        bounds.member(union, &fields.unnamed[0].ty, &name)?
+                    }
+                    (syn::Fields::Unnamed(_), None) => {
+                        return Err(
+                            format!("union {name} is not reached from any model field").into()
+                        );
+                    }
+                    _ => None,
+                });
+            }
+            validation.push(untagged_deserialize_impl(enumeration, &members));
+        } else if let Some(implementation) = gated_deserialize_impl(item)? {
             validation.push(implementation);
         }
     }
@@ -221,6 +247,7 @@ pub fn render(schema_path: &str) -> Result<String, Box<dyn std::error::Error>> {
         }
     }
     syntax.items.extend(validation);
+    syntax.items.extend(bounds.items());
     // The canonical unbounded integer is a JSON scalar, not an independently
     // authored object contract. Generate its serde representation together with
     // the declarations which select it through the conversion above. Semantic
@@ -246,7 +273,7 @@ pub fn render(schema_path: &str) -> Result<String, Box<dyn std::error::Error>> {
             fn deserialize<D: ::serde::Deserializer<'de>>(
                 deserializer: D,
             ) -> Result<Self, D::Error> {
-                crate::wire_schema::deserialize_integer_number(deserializer).map(Self)
+                crate::wire_check::deserialize_integer_number(deserializer).map(Self)
             }
         }
 

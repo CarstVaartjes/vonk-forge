@@ -1,33 +1,17 @@
 //! Typed, bounded runtime preflight evidence. The request contains no commands.
-use crate::ProtocolError;
 pub use crate::generated::{
     RuntimePreflightFinding, RuntimePreflightFindingCode,
     RuntimePreflightFindingStatus as RuntimePreflightStatus, RuntimePreflightRequest,
     RuntimePreflightResult,
 };
-
-fn capability_name(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 96
-        && value.as_bytes()[0].is_ascii_lowercase()
-        && value.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"_.-".contains(&byte)
-        })
-}
+use crate::{ProtocolError, validate_generated};
 
 impl RuntimePreflightResult {
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        let digest = |value: &str| {
-            value.len() == 64
-                && value
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        };
-        if !digest(&self.fingerprint)
-            || self.findings.len() > 96
+        // Field bounds are the generated contract's; the code set is closed here.
+        if validate_generated(self).is_err()
             || self.findings.iter().enumerate().any(|(index, value)| {
-                !capability_name(&value.capability)
-                    || value.code.parse::<RuntimePreflightFindingCode>().is_err()
+                value.code.parse::<RuntimePreflightFindingCode>().is_err()
                     || self.findings[..index]
                         .iter()
                         .any(|old| old.capability == value.capability)

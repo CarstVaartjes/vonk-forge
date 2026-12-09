@@ -23,8 +23,8 @@ pub mod ip_addr;
 pub use generated::MAX_TELEMETRY_CAPACITY_BYTES;
 pub mod runtime_identity;
 pub mod runtime_preflight;
+mod wire_check;
 mod wire_datetime;
-mod wire_schema;
 pub use generated::{
     AgentClaim, AgentDirective, AgentProgress, AgentResult,
     AgentUpgradePayload as AgentUpgradeRequest,

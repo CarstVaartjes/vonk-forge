@@ -4,7 +4,7 @@ description: Run the Rust workspace and package contract gates required before p
 runs:
   using: composite
   steps:
-    - name: Prepare the protocol environment for Cargo builds
+    - name: Prepare the locked protocol environment
       uses: ./.github/actions/protocol-env
     - name: Run Rust and packaging security gates
       shell: bash

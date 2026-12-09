@@ -3,7 +3,9 @@
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct ActivateRequest {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 18446744073709551615>>")]
     pub generation: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::NodeId, 0, {usize::MAX}>>")]
     pub node_id: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -11,26 +13,21 @@ pub struct ActivateRequest {
 #[derive(Eq)]
 pub struct ActivationManifest {
     pub authority_id: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub evidence_set_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>")]
     pub generation: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub litellm_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub plan_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub routes_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
     pub schema_version: u8,
     pub state: ActivationManifestState,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum ActivationManifestState {
     #[serde(rename = "maintenance")]
     Maintenance,
@@ -74,28 +71,27 @@ impl ::std::convert::TryFrom<::std::string::String> for ActivationManifestState 
 #[derive(Eq)]
 pub struct ActivationMarker {
     pub authority_id: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<ActivationMarkerDirectoryRule, 0, {usize::MAX}>>"
+    )]
     pub directory: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub evidence_set_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>")]
     pub generation: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub litellm_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub manifest_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub plan_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub routes_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
     pub schema_version: u8,
     pub state: ActivationMarkerState,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum ActivationMarkerState {
     #[serde(rename = "maintenance")]
     Maintenance,
@@ -178,7 +174,10 @@ pub struct AgentClaim {
         deserialize_with = "crate::wire_datetime::deserialize"
     )]
     pub deadline: ::chrono::DateTime<::chrono::FixedOffset>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub fence: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 86400>>")]
+    #[serde(default = "default_agent_claim_observation_budget_seconds")]
     pub observation_budget_seconds: u32,
     pub operation: AgentOperation,
     pub payload: AgentClaimPayload,
@@ -350,6 +349,7 @@ pub struct AgentDirective {
         deserialize_with = "crate::wire_datetime::deserialize"
     )]
     pub deadline: ::chrono::DateTime<::chrono::FixedOffset>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub fence: ::uuid::Uuid,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -583,20 +583,29 @@ impl ::std::convert::TryFrom<::std::string::String> for AgentExecutorProbeMode {
 #[derive(Eq)]
 pub struct AgentExecutorProbeRequest {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub ca_pem: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub ca_sha256: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub certificate_pem: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub chain_pem: ::std::option::Option<::std::string::String>,
     pub claim: AgentClaim,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub controller_url: ::std::option::Option<::std::string::String>,
     pub data_root: ::std::string::String,
     pub mode: AgentExecutorProbeMode,
     pub node_id: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub private_key_pem: ::std::option::Option<::std::string::String>,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -659,44 +668,93 @@ impl ::std::convert::TryFrom<::std::string::String> for AgentFailureKind {
 #[derive(Eq)]
 pub struct AgentFailureResult {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 512>>>"
+    )]
+    #[serde(default)]
     pub diagnostic: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub diagnostics: ::std::option::Option<FailureDiagnostics>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<EvidenceDrop>, 0, 8>>>"
+    )]
+    #[serde(default)]
     pub dropped_evidence: ::std::option::Option<::std::vec::Vec<EvidenceDrop>>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<AgentFailureResultErrorCodeRule, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub error_code: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub failure_kind: ::std::option::Option<AgentFailureKind>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
+    )]
+    #[serde(default)]
     pub helper_error_code: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>")]
+    #[serde(default)]
     pub helper_exit_code: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub operation: ::std::option::Option<AgentOperation>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub package_activation: ::std::option::Option<PackageActivationReceipt>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 1024>>>"
+    )]
+    #[serde(default)]
     pub reason: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
+    )]
+    #[serde(default)]
     pub recovery: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4294967295>>>"
+    )]
+    #[serde(default)]
     pub retry_after_seconds: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
+    )]
+    #[serde(default)]
     pub stage: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<AgentFailureResultStatusRule, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub status: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 1024>>>"
+    )]
+    #[serde(default)]
     pub summary: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub uncertain: ::std::option::Option<bool>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub wait_reason: ::std::option::Option<WaitReason>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct AgentGenerationPointer {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub generation: u64,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -704,6 +762,7 @@ pub struct AgentGenerationPointer {
 #[derive(Eq)]
 pub struct AgentIdentityMetadata {
     pub fingerprint: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub generation: u64,
     pub node_id: ::std::string::String,
     pub serial: ::std::string::String,
@@ -712,6 +771,7 @@ pub struct AgentIdentityMetadata {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct AgentInstallResult {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub installed_bytes: u64,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -793,18 +853,29 @@ impl ::std::convert::TryFrom<::std::string::String> for AgentOperation {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct AgentPackageSource {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentPackageSourceArchitectureRule, 0, {usize::MAX}>>"
+    )]
     pub architecture: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub build_digest: ::std::string::String,
     pub package: PackageRollbackSource,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
     pub package_bytes: u32,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentPackageSourcePackageUrlRule, 0, {usize::MAX}>>"
+    )]
     pub package_url: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
     pub schema_version: u8,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct AgentProgress {
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub fence: ::uuid::Uuid,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub progress: ::std::option::Option<OperationProgress>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -817,15 +888,19 @@ pub struct AgentReadinessReceipt {
     )]
     pub accepted_at: ::chrono::DateTime<::chrono::FixedOffset>,
     pub boot_id: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 4294967295>>")]
     pub pid: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub process_start_ticks: u64,
     pub runtime_identity: AgentRuntimeIdentity,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
     pub schema_version: u8,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct AgentResult {
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub fence: ::uuid::Uuid,
     pub result: AgentResultResult,
     pub state: AgentResultState,
@@ -1017,24 +1092,19 @@ impl ::std::convert::TryFrom<::std::string::String> for AgentRetainedStore {
 #[derive(Eq)]
 pub struct AgentRuntimeIdentity {
     pub architecture: AgentRuntimeIdentityArchitecture,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub binary_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub build_digest: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub package_activation: ::std::option::Option<PackageActivationReceipt>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentRuntimeIdentitySemanticVersionRule, 0, {usize::MAX}>>"
+    )]
     pub semantic_version: ::std::string::String,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum AgentRuntimeIdentityArchitecture {
     #[serde(rename = "linux-amd64")]
     LinuxAmd64,
@@ -1077,9 +1147,13 @@ impl ::std::convert::TryFrom<::std::string::String> for AgentRuntimeIdentityArch
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct AgentStoreRemovalRequest {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub device: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub inode: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<false, false>>")]
     pub request_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<false, false>>")]
     pub scope_id: ::uuid::Uuid,
     pub store: AgentRetainedStore,
 }
@@ -1138,26 +1212,53 @@ impl ::std::convert::TryFrom<::std::string::String> for AgentTransportKind {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct AgentUpgradeGrantRequest {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 300>>")]
     pub expires_in_seconds: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub fence: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub package_sha256: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradeGrantRequestPackageSignatureRule, 0, {usize::MAX}>>"
+    )]
     pub package_signature: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct AgentUpgradePayload {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentPackageSourceArchitectureRule, 0, {usize::MAX}>>"
+    )]
     pub architecture: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
     pub package_bytes: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub package_sha256: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradeGrantRequestPackageSignatureRule, 0, {usize::MAX}>>"
+    )]
     pub package_signature: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentPackageSourcePackageUrlRule, 0, {usize::MAX}>>"
+    )]
     pub package_url: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradePayloadPackageVersionRule, 0, {usize::MAX}>>"
+    )]
     pub package_version: ::std::string::String,
     pub rollback: PackageRollbackAuthority,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
     pub schema_version: u8,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
     pub source_package_bytes: u32,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentPackageSourcePackageUrlRule, 0, {usize::MAX}>>"
+    )]
     pub source_package_url: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub target_binary_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub target_build_digest: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -1165,10 +1266,19 @@ pub struct AgentUpgradePayload {
 #[derive(Eq)]
 pub struct AgentUpgradeResult {
     pub activation_receipt: PackageActivationReceipt,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentPackageSourceArchitectureRule, 0, {usize::MAX}>>"
+    )]
     pub architecture: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub binary_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub build_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub package_sha256: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradePayloadPackageVersionRule, 0, {usize::MAX}>>"
+    )]
     pub package_version: ::std::string::String,
     pub status: AgentUpgradeStatus,
 }
@@ -1213,6 +1323,10 @@ impl ::std::convert::TryFrom<::std::string::String> for AgentUpgradeStatus {
 pub struct ApplyGpuClockOperation {
     pub desired: GpuClockIntent,
     #[serde(rename = "type")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<ApplyGpuClockOperationTypeRule, 0, {usize::MAX}>>"
+    )]
+    #[serde(default = "default_apply_gpu_clock_operation_type")]
     pub type_: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -1221,6 +1335,10 @@ pub struct ApplyGpuClockOperation {
 pub struct ApplySwapOperation {
     pub desired: SwapIntent,
     #[serde(rename = "type")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<ApplySwapOperationTypeRule, 0, {usize::MAX}>>"
+    )]
+    #[serde(default = "default_apply_swap_operation_type")]
     pub type_: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -1228,12 +1346,14 @@ pub struct ApplySwapOperation {
 #[derive(Eq)]
 pub struct ArtifactDistributionPayload {
     pub assignment: DistributionAssignment,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub plan_digest: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct ArtifactDistributionResult {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub downloaded_bytes: u64,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -1463,7 +1583,9 @@ impl ::std::convert::TryFrom<::std::string::String> for BlockerCategory {
 #[derive(Eq)]
 pub struct BoundedErrorResponse {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub context: ::std::option::Option<ErrorContextResponse>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 256>>")]
     pub detail: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -1572,6 +1694,7 @@ impl ::std::convert::TryFrom<::std::string::String> for CapabilityReason {
 pub struct CapabilityUnavailableReply {
     pub capability: ControllerCapability,
     pub reason: CapabilityReason,
+    #[serde(default = "default_capability_unavailable_reply_retryable")]
     pub retryable: bool,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -2263,11 +2386,21 @@ impl ::std::convert::TryFrom<::std::string::String> for CertificateState {
 #[derive(Eq)]
 pub struct ClaimRequest {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<ClaimRequestHostnameRule, 1, 255>>>"
+    )]
+    #[serde(default)]
     pub hostname: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub preflight_fingerprint: ::std::option::Option<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 2147483647>>")]
     pub protocol_version: u32,
     pub runtime_identity: AgentRuntimeIdentity,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 60>>")]
     pub wait_seconds: u32,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq, Eq)]
@@ -2279,23 +2412,22 @@ pub struct CliReleaseArtifacts {
 pub struct CliReleaseProjection {
     pub artifacts: CliReleaseArtifacts,
     pub channel: CliReleaseProjectionChannel,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub generation: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 2, {i128::MAX}>>"
+    )]
     pub schema_version: Integer,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionSourceShaRule, 0, {usize::MAX}>>"
+    )]
     pub source_sha: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionVersionRule, 0, {usize::MAX}>>"
+    )]
     pub version: ::std::string::String,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum CliReleaseProjectionChannel {
     #[serde(rename = "dev")]
     Dev,
@@ -2336,8 +2468,13 @@ impl ::std::convert::TryFrom<::std::string::String> for CliReleaseProjectionChan
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct CliWheelProjection {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<CliWheelProjectionPathRule, 0, {usize::MAX}>>"
+    )]
     pub path: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
     pub size: u32,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -2435,19 +2572,29 @@ impl ::std::convert::TryFrom<::std::string::String> for ClusterMappingCode {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct CompileCacheModels {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>, 1, 4096>>"
+    )]
     pub sha256: ::std::vec::Vec<::std::string::String>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct CompiledArtifact {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 64>>")]
     pub file_id: ::std::string::String,
     pub model: CompiledModelIdentity,
     pub mount: CompiledArtifactMount,
     pub path: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 1, {usize::MAX}>>"
+    )]
     pub roles: ::std::vec::Vec<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 64>>")]
     pub selection_id: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub size_bytes: u64,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -2460,21 +2607,31 @@ pub struct CompiledArtifactMount {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct CompiledEndpoint {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 0, 256>>")]
     pub health_path: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 1, {usize::MAX}>>"
+    )]
     pub model_aliases: ::std::vec::Vec<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u16, 1024, 65535>>")]
     pub port: u16,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct CompiledEnvironmentEntry {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
     pub name: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 0, 65536>>")]
     pub value: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct CompiledExecutionPlan {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<CompiledArtifact>, 1, 4096>>"
+    )]
     pub artifacts: ::std::vec::Vec<CompiledArtifact>,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub endpoint: ::std::option::Option<CompiledEndpoint>,
@@ -2491,7 +2648,9 @@ pub struct CompiledExecutionPlan {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct CompiledIdentity {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub model_artifact_set_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub recipe_revision_sha256: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -2501,44 +2660,57 @@ pub struct CompiledJob {
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub input: ::std::option::Option<CompiledJobInput>,
     pub interface: CompiledJobInterface,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 3600>>")]
     pub timeout_seconds: u32,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct CompiledJobInput {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
     pub max_bytes: u32,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 1, 16>>"
+    )]
     pub media_types: ::std::vec::Vec<::std::string::String>,
     pub required: bool,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<CompiledJobInputSlot>, 1, 32>>>"
+    )]
+    #[serde(default)]
     pub slots: ::std::option::Option<::std::vec::Vec<CompiledJobInputSlot>>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct CompiledJobInputSlot {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 256>>")]
     pub description: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 0, 16>>"
+    )]
     pub extensions: ::std::vec::Vec<::std::string::String>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<CompiledJobInputSlotIdRule, 0, {usize::MAX}>>"
+    )]
     pub id: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 64>>")]
     pub label: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 536870912>>")]
     pub max_file_bytes: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 32>>")]
     pub max_files: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
     pub max_total_bytes: u32,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 1, 16>>"
+    )]
     pub media_types: ::std::vec::Vec<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 32>>")]
     pub min_files: u32,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum CompiledJobInterface {
     #[serde(rename = "image-job")]
     ImageJob,
@@ -2593,44 +2765,69 @@ impl ::std::convert::TryFrom<::std::string::String> for CompiledJobInterface {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct CompiledLifecycle {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 600>>")]
     pub stop_timeout_seconds: u32,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct CompiledModelIdentity {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub content_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
     pub publisher: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 64>>")]
     pub slug: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct CompiledPlacement {
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::CanonicalIp>>")]
     pub endpoint_address: ::std::option::Option<::std::net::IpAddr>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::CanonicalIp>>")]
     pub local_address: ::std::option::Option<::std::net::IpAddr>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::CanonicalIp>>")]
     pub master_address: ::std::option::Option<::std::net::IpAddr>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u16, 1024, 65535>>>"
+    )]
     pub master_port: ::std::option::Option<u16>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub memory_floor_bytes: u64,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::CanonicalIp, 1, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub peer_addresses: ::std::option::Option<::std::vec::Vec<::std::net::IpAddr>>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u16, 1, 65535>>>"
+    )]
     pub port: ::std::option::Option<u16>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 0, {i128::MAX}>>"
+    )]
     pub rank: Integer,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 17592186044416>>")]
     pub reserved_memory_bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 64>>")]
     pub role: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 1, {i128::MAX}>>"
+    )]
     pub world_size: Integer,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct CompiledRuntime {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 0, 4096>>"
+    )]
     pub argv: ::std::vec::Vec<::std::string::String>,
     pub env: ::std::vec::Vec<CompiledEnvironmentEntry>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 65536>>")]
     pub executable: ::std::string::String,
     pub placement: CompiledPlacement,
 }
@@ -2638,11 +2835,17 @@ pub struct CompiledRuntime {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct CompiledRuntimeImage {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
     pub build_id: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 17592186044416>>")]
     pub image_bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub image_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub local_image_config_id: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub oci_layout_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
     pub runtime_interface_label: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -2661,18 +2864,7 @@ pub struct CompiledSecurityMount {
     pub source: CompiledSecurityMountSource,
     pub target: ::std::string::String,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum CompiledSecurityMountSource {
     #[serde(rename = "model")]
     Model,
@@ -2715,18 +2907,7 @@ impl ::std::convert::TryFrom<::std::string::String> for CompiledSecurityMountSou
         value.parse()
     }
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum CompiledSecurityNetworkMode {
     #[serde(rename = "none")]
     None,
@@ -2774,40 +2955,46 @@ impl ::std::convert::TryFrom<::std::string::String> for CompiledSecurityNetworkM
 #[derive(Eq)]
 pub struct CompiledTopology {
     pub name: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 1, {i128::MAX}>>"
+    )]
     pub node_count: Integer,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct ConfirmPackageActivationOperation {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub attempt_nonce: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub package_sha256: ::std::string::String,
     #[serde(rename = "type")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<ConfirmPackageActivationOperationTypeRule, 0, {usize::MAX}>>"
+    )]
     pub type_: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct ContainerRunTarget {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub archive_sha256: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Text<ContainerRunTargetCommandRule, 0, {usize::MAX}>>>"
+    )]
     pub command: ::std::vec::Vec<::std::string::String>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<ContainerRunTargetCommandRule, 0, {usize::MAX}>>"
+    )]
     pub image_reference: ::std::string::String,
     pub kind: ContainerRunTargetKind,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub platform_manifest_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub registry_index_digest: ::std::string::String,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum ContainerRunTargetKind {
     #[serde(rename = "container-run")]
     ContainerRun,
@@ -3125,17 +3312,39 @@ pub struct DisplayMemoryInspectionRequest {
 #[derive(Eq)]
 pub struct DisplayMemoryObservation {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 256>>>"
+    )]
+    #[serde(default)]
     pub bios_version: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
+    #[serde(default)]
     pub carveout_bytes: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 1, 17592186044416>>>"
+    )]
+    #[serde(default)]
     pub device_tree_memory_bytes: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub display_connected: ::std::option::Option<bool>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 1, 17592186044416>>>"
+    )]
+    #[serde(default)]
     pub memory_total_bytes: ::std::option::Option<u64>,
+    #[serde(default = "default_display_memory_observation_signal")]
     pub signal: DisplayMemorySignal,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4294967295>>>"
+    )]
+    #[serde(default)]
     pub soc_firmware_version: ::std::option::Option<u32>,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -3236,8 +3445,13 @@ impl ::std::convert::TryFrom<::std::string::String> for Disposition {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct DistributionAssignment {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<DistributionObject>, 1, 4096>>"
+    )]
     pub objects: ::std::vec::Vec<DistributionObject>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub oci_image_config_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub oci_image_digest: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -3360,9 +3574,15 @@ impl ::std::convert::TryFrom<::std::string::String> for DistributionCode {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct DistributionObject {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub bytes: u64,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<DistributionObjectKindRule, 0, {usize::MAX}>>"
+    )]
     pub kind: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 512>>")]
     pub name: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub sha256: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -3471,44 +3691,121 @@ impl ::std::convert::TryFrom<::std::string::String> for EngineFormat {
 #[serde(deny_unknown_fields)]
 pub struct EngineReading {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub cached_prompt_tokens: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub decode_seconds_count: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000, false>>>"
+    )]
+    #[serde(default)]
     pub decode_seconds_sum: ::std::option::Option<f64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub e2e_seconds_count: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000, false>>>"
+    )]
+    #[serde(default)]
     pub e2e_seconds_sum: ::std::option::Option<f64>,
     pub format: EngineFormat,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub generation_tokens: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1, false>>>"
+    )]
+    #[serde(default)]
     pub kv_cache_usage_ratio: ::std::option::Option<f64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub preemptions: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub prefill_seconds_count: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000, false>>>"
+    )]
+    #[serde(default)]
     pub prefill_seconds_sum: ::std::option::Option<f64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub prompt_tokens: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub requests_running: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub requests_waiting: ::std::option::Option<u64>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub run_id: ::uuid::Uuid,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub spec_decode_accepted_tokens: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub spec_decode_draft_tokens: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub time_per_output_token_seconds_count: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000, false>>>"
+    )]
+    #[serde(default)]
     pub time_per_output_token_seconds_sum: ::std::option::Option<f64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub ttft_seconds_count: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000, false>>>"
+    )]
+    #[serde(default)]
     pub ttft_seconds_sum: ::std::option::Option<f64>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -3516,31 +3813,47 @@ pub struct EngineReading {
 #[derive(Eq)]
 pub struct EngineTarget {
     pub address: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u16, 1024, 65535>>")]
     pub port: u16,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub run_id: ::uuid::Uuid,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct EnrollmentBootstrapResponse {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub ca_fingerprint: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 65536>>")]
     pub ca_pem: ::std::string::String,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub controller_address: ::std::option::Option<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 2048>>")]
     pub controller_endpoint: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 2048>>")]
     pub enrollment_endpoint: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub host_helper_authority_public_key: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 0, 16>>"
+    )]
     pub service_hostnames: ::std::vec::Vec<::std::string::String>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct EnrollmentEvidence {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub agent_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
     pub boot_id: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub csr_public_key_fingerprint: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 512>>")]
     pub hardware_fingerprint: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 512>>")]
     pub host_key_fingerprint: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::NodeId, 0, {usize::MAX}>>")]
     pub node_id: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -3716,8 +4029,10 @@ impl ::std::convert::TryFrom<::std::string::String> for EnrollmentRecordState {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct EnrollmentSubmitRequest {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 16384>>")]
     pub csr: ::std::string::String,
     pub evidence: EnrollmentEvidence,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 43, 64>>")]
     pub grant_token: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -3796,30 +4111,36 @@ impl ::std::convert::TryFrom<::std::string::String> for ErrorCategory {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct ErrorContextResponse {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<ErrorContextResponseCodeRule, 0, {usize::MAX}>>"
+    )]
     pub code: ::std::string::String,
     pub decision: ErrorContextResponseDecision,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<ErrorContextResponseEndpointRule, 0, 512>>>"
+    )]
+    #[serde(default)]
     pub endpoint: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 100, 599>>>"
+    )]
+    #[serde(default)]
     pub http_status: ::std::option::Option<u32>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 160>>")]
     pub operation: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<ErrorContextResponseRequestIdRule, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub request_id: ::std::option::Option<::std::string::String>,
+    #[serde(default = "default_error_context_response_retryable")]
     pub retryable: bool,
     pub source: ErrorContextResponseSource,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum ErrorContextResponseDecision {
     #[serde(rename = "retry")]
     Retry,
@@ -3862,18 +4183,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ErrorContextResponseDeci
         value.parse()
     }
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum ErrorContextResponseSource {
     #[serde(rename = "remote_rejection")]
     RemoteRejection,
@@ -3929,7 +4239,13 @@ impl ::std::convert::TryFrom<::std::string::String> for ErrorContextResponseSour
 #[derive(Eq)]
 pub struct EvidenceDrop {
     pub code: AgentEvidenceCode,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<EvidenceDropErrorTypeRule, 0, {usize::MAX}>>"
+    )]
     pub error_type: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<EvidenceDropLocationRule, 0, {usize::MAX}>>"
+    )]
     pub location: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -3937,43 +4253,74 @@ pub struct EvidenceDrop {
 #[derive(Eq)]
 pub struct ExecuteContainerRuntimeRequestOperation {
     pub action: ExecuteContainerRuntimeRequestOperationAction,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub fence: ::uuid::Uuid,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+    )]
+    #[serde(default)]
     pub installation_id: ::std::option::Option<::uuid::Uuid>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub installation_intent_nonce: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub installation_intent_ordinal: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub reconciliation_identity: ::std::option::Option<RecipeReconciliationIdentity>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub request_sha256: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 1, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub run_generation: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+    )]
+    #[serde(default)]
     pub runtime_installation_id: ::std::option::Option<::uuid::Uuid>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+    )]
+    #[serde(default)]
     pub runtime_run_id: ::std::option::Option<::uuid::Uuid>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+    )]
+    #[serde(default)]
     pub runtime_target_id: ::std::option::Option<::uuid::Uuid>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub start_plan_sha256: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub stop_plan_sha256: ::std::option::Option<::std::string::String>,
     #[serde(rename = "type")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<ExecuteContainerRuntimeRequestOperationTypeRule, 0, {usize::MAX}>>"
+    )]
     pub type_: ::std::string::String,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum ExecuteContainerRuntimeRequestOperationAction {
     #[serde(rename = "runtime-preflight")]
     RuntimePreflight,
@@ -4038,10 +4385,19 @@ impl ::std::convert::TryFrom<::std::string::String>
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct ExpiredRenewRequest {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 16384>>")]
     pub csr: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::NodeId, 0, {usize::MAX}>>")]
     pub node_id: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
     pub serial: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradeGrantRequestPackageSignatureRule, 0, {usize::MAX}>>"
+    )]
     pub signature: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 0, {i128::MAX}>>"
+    )]
     pub signed_at: Integer,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -4100,12 +4456,25 @@ impl ::std::convert::TryFrom<::std::string::String> for ExternalPublicationState
 #[derive(Eq)]
 pub struct FabricDevice {
     pub active: bool,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub bytes: u64,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub errors: ::std::option::Option<u64>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<FabricDevicePortRule, 0, {usize::MAX}>>"
+    )]
     pub port: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 1000000>>>"
+    )]
+    #[serde(default)]
     pub rate_mbps: ::std::option::Option<u32>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 86400>>")]
     pub window_seconds: u32,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -4232,37 +4601,53 @@ impl ::std::convert::TryFrom<::std::string::String> for FailureCode {
 #[derive(Eq)]
 pub struct FailureDiagnostics {
     pub category: FailureDiagnosticsCategory,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 64>>")]
     pub collected_at: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Text<wire::AnyText, 0, 256>, 0, 8>>"
+    )]
     pub collector_errors: ::std::vec::Vec<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub model_store_layout: ::std::option::Option<ModelStoreLayoutFault>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub page_cache: ::std::option::Option<PageCacheDropEvidence>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 80>>")]
     pub phase: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<FailureProperty>, 0, 8>>"
+    )]
     pub preflight: ::std::vec::Vec<FailureProperty>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>")]
+    #[serde(default)]
     pub process_exit_code: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 100, 599>>>"
+    )]
+    #[serde(default)]
     pub readiness_refused_status: ::std::option::Option<u32>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<FailureProperty>, 0, 12>>"
+    )]
     pub sandbox: ::std::vec::Vec<FailureProperty>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
+    #[serde(default = "default_failure_diagnostics_schema_version")]
     pub schema_version: u8,
     pub stderr: FailureLogTail,
     pub stdout: FailureLogTail,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<FailureProperty>, 0, 8>>"
+    )]
     pub storage: ::std::vec::Vec<FailureProperty>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<FailureProperty>, 0, 8>>"
+    )]
     pub versions: ::std::vec::Vec<FailureProperty>,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum FailureDiagnosticsCategory {
     #[serde(rename = "platform-policy")]
     PlatformPolicy,
@@ -4325,17 +4710,26 @@ impl ::std::convert::TryFrom<::std::string::String> for FailureDiagnosticsCatego
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct FailureLogPolicy {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 65536, 65536>>")]
+    #[serde(default = "default_failure_log_policy_document_bytes")]
     pub document_bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 16384, 16384>>")]
+    #[serde(default = "default_failure_log_policy_log_tail_bytes")]
     pub log_tail_bytes: u64,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct FailureLogTail {
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 18446744073709551615>>>"
+    )]
     pub dropped_bytes: ::std::option::Option<u64>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 18446744073709551615>>>"
+    )]
     pub dropped_lines: ::std::option::Option<u64>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 0, 16384>>")]
     pub text: ::std::string::String,
     pub truncated: bool,
 }
@@ -4343,7 +4737,9 @@ pub struct FailureLogTail {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct FailureProperty {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 64>>")]
     pub name: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 0, 256>>")]
     pub value: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -4567,7 +4963,9 @@ impl ::std::convert::TryFrom<::std::string::String> for FailureStage {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct FreeMemory {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub free_2mib_block_bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub free_bytes: u64,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -4665,14 +5063,22 @@ impl ::std::convert::TryFrom<::std::string::String> for GpuClockApplyState {
 #[derive(Eq)]
 pub struct GpuClockCheckpoint {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub applied_boot_id: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub applied_range: ::std::option::Option<GpuClockRange>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9007199254740991>>")]
     pub deadline: u64,
     pub desired: GpuClockIntent,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub detail: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9007199254740991>>>"
+    )]
+    #[serde(default)]
     pub next_attempt_at: ::std::option::Option<u64>,
     pub state: GpuClockApplyState,
 }
@@ -4680,6 +5086,7 @@ pub struct GpuClockCheckpoint {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct GpuClockIntent {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9223372036854775807>>")]
     pub generation: u64,
     pub range: GpuClockRange,
 }
@@ -4739,53 +5146,100 @@ impl ::std::convert::TryFrom<::std::string::String> for GpuClockMetric {
 #[derive(Eq)]
 pub struct GpuClockObservation {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub apply_state: ::std::option::Option<GpuClockApplyState>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9007199254740991>>>"
+    )]
+    #[serde(default)]
     pub deadline: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub desired: ::std::option::Option<GpuClockIntent>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub detail: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4294967295>>>"
+    )]
+    #[serde(default)]
     pub graphics_mhz: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub locked_range: ::std::option::Option<GpuClockRange>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 4294967295>>>"
+    )]
+    #[serde(default)]
     pub max_graphics_mhz: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 4294967295>>>"
+    )]
+    #[serde(default)]
     pub max_sm_mhz: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9007199254740991>>>"
+    )]
+    #[serde(default)]
     pub next_attempt_at: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub receipt_detail: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4294967295>>>"
+    )]
+    #[serde(default)]
     pub sm_mhz: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 18446744073709551615>>>"
+    )]
+    #[serde(default)]
     pub throttle_reasons: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub unavailable: ::std::option::Option<::std::vec::Vec<GpuClockUnavailable>>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct GpuClockPolicy {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 2200, 2200>>")]
+    #[serde(default = "default_gpu_clock_policy_default_max_mhz")]
     pub default_max_mhz: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 300, 300>>")]
+    #[serde(default = "default_gpu_clock_policy_default_min_mhz")]
     pub default_min_mhz: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 2300, 2300>>")]
+    #[serde(default = "default_gpu_clock_policy_hard_max_mhz")]
     pub hard_max_mhz: u64,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct GpuClockRange {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 2300>>")]
     pub max_mhz: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 2300>>")]
     pub min_mhz: u32,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct GpuClockSupport {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Int<u32, 1, 4294967295>, 1, {usize::MAX}>>"
+    )]
     pub levels_mhz: ::std::vec::Vec<u32>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 4294967295>>")]
     pub max_mhz: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 4294967295>>")]
     pub min_mhz: u32,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -5527,46 +5981,83 @@ impl ::std::convert::TryFrom<::std::string::String> for HelperOperationCode {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct HostArchiveIdentity {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub bytes: u64,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+    )]
     pub changed_nanoseconds: i64,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+    )]
     pub changed_seconds: i64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub device: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub inode: u64,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+    )]
     pub modified_nanoseconds: i64,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+    )]
     pub modified_seconds: i64,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct HostArchiveRuntimeImageReceipt {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub archive_bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub archive_config_id: ::std::string::String,
     pub archive_identity: HostArchiveIdentity,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub archive_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub image_config_id: ::std::string::String,
     pub local_image_reference: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub platform_manifest_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub registry_index_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
     pub schema_version: u8,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct HostHelperContainerLabels {
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub installation_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub plan_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>")]
     pub run_generation: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub run_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub target_id: ::uuid::Uuid,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct HostHelperGrantClaims {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<HostHelperGrantClaimsAuthorityRule, 0, {usize::MAX}>>"
+    )]
     pub authority: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<i64, {i128::MIN}, 9223372036854775807>>"
+    )]
     pub expires_at: i64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<i64, 1, 9223372036854775807>>")]
     pub issued_at: i64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::NodeId, 0, {usize::MAX}>>")]
     pub node_id: ::std::string::String,
     pub operation: HostOperation,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub request_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
     pub schema_version: u8,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -5580,6 +6071,8 @@ pub struct HostHelperGrantResponse {
 #[derive(Eq)]
 pub struct HostHelperProcessLogs {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>")]
+    #[serde(default)]
     pub exit_code: ::std::option::Option<u32>,
     pub stderr: FailureLogTail,
     pub stdout: FailureLogTail,
@@ -5589,27 +6082,45 @@ pub struct HostHelperProcessLogs {
 #[derive(Eq)]
 pub struct HostHelperResponse {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub container_labels: ::std::option::Option<HostHelperContainerLabels>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 8192>>>"
+    )]
+    #[serde(default)]
     pub diagnostic: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub error_code: ::std::option::Option<HelperErrorCode>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>")]
+    #[serde(default)]
     pub exit_code: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub installation_intent_nonce: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(
         serialize_with = "crate::wire_datetime::serialize_optional",
         deserialize_with = "crate::wire_datetime::deserialize_optional"
     )]
+    #[serde(default)]
     pub job_progress_at: ::std::option::Option<::chrono::DateTime<::chrono::FixedOffset>>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub process_logs: ::std::option::Option<HostHelperProcessLogs>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub process_running: ::std::option::Option<bool>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+    )]
     pub request_id: ::std::option::Option<::uuid::Uuid>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
     pub schema_version: u8,
     pub status: HostHelperResponseStatus,
 }
@@ -5678,8 +6189,15 @@ impl ::std::convert::TryFrom<::std::string::String> for HostHelperResponseStatus
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct HostHelperSignature {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<HostHelperSignatureAlgorithmRule, 0, {usize::MAX}>>"
+    )]
     pub algorithm: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub key_id: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradeGrantRequestPackageSignatureRule, 0, {usize::MAX}>>"
+    )]
     pub value: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -5775,11 +6293,21 @@ impl ::std::convert::TryFrom<::std::string::String> for HostOperationKind {
 #[derive(Eq)]
 pub struct HostOperationOutcome {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 8192>>>"
+    )]
+    #[serde(default)]
     pub diagnostic: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub exit_code: ::std::option::Option<i64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub process_logs: ::std::option::Option<HostHelperProcessLogs>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
     pub schema_version: u8,
     pub status: HostHelperResponseStatus,
 }
@@ -5787,13 +6315,21 @@ pub struct HostOperationOutcome {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct HostResourceSample {
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
     pub disk_free_bytes: ::std::option::Option<u64>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
     pub disk_total_bytes: ::std::option::Option<u64>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
     pub memory_available_bytes: ::std::option::Option<u64>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
     pub memory_total_bytes: ::std::option::Option<u64>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -5801,40 +6337,65 @@ pub struct HostResourceSample {
 #[derive(Eq)]
 pub struct HostRuntimeGrantRequest {
     pub action: HostRuntimeGrantRequestAction,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 300>>")]
     pub expires_in_seconds: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub fence: ::uuid::Uuid,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+    )]
+    #[serde(default)]
     pub installation_id: ::std::option::Option<::uuid::Uuid>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub installation_intent_nonce: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub reconciliation_identity: ::std::option::Option<RecipeReconciliationIdentity>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub request_sha256: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 1, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub run_generation: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+    )]
+    #[serde(default)]
     pub runtime_installation_id: ::std::option::Option<::uuid::Uuid>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+    )]
+    #[serde(default)]
     pub runtime_run_id: ::std::option::Option<::uuid::Uuid>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+    )]
+    #[serde(default)]
     pub runtime_target_id: ::std::option::Option<::uuid::Uuid>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub start_plan_sha256: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub stop_plan_sha256: ::std::option::Option<::std::string::String>,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum HostRuntimeGrantRequestAction {
     #[serde(rename = "runtime-preflight")]
     RuntimePreflight,
@@ -5897,9 +6458,12 @@ impl ::std::convert::TryFrom<::std::string::String> for HostRuntimeGrantRequestA
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct HostRuntimeImageReceipt {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub image_config_id: ::std::string::String,
     pub local_image_reference: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub platform_manifest_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 3, 3>>")]
     pub schema_version: u8,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -5907,35 +6471,41 @@ pub struct HostRuntimeImageReceipt {
 #[derive(Eq)]
 pub struct HostRuntimeRequest {
     pub action: HostRuntimeRequestAction,
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Text<ContainerRunTargetCommandRule, 0, {usize::MAX}>>>"
+    )]
     pub arguments: ::std::vec::Vec<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub fence: ::uuid::Uuid,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub inspect_target: ::std::option::Option<RunInspectTarget>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+    )]
+    #[serde(default)]
     pub installation_id: ::std::option::Option<::uuid::Uuid>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub job_plan: ::std::option::Option<RecipeJobRunRequest>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub reconciliation_identity: ::std::option::Option<RecipeReconciliationIdentity>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 1, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub run_generation: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub start_plan: ::std::option::Option<RecipeStartPayload>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub stop_plan: ::std::option::Option<RecipeStopPayload>,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum HostRuntimeRequestAction {
     #[serde(rename = "runtime-preflight")]
     RuntimePreflight,
@@ -6000,22 +6570,32 @@ impl ::std::convert::TryFrom<::std::string::String> for HostRuntimeRequestAction
 pub struct HostSettings {
     pub display_manager_active: bool,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub display_memory: ::std::option::Option<DisplayMemoryObservation>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<FabricDevice>, 0, 16>>")]
+    #[serde(default = "default_host_settings_fabric_devices")]
     pub fabric_devices: ::std::vec::Vec<FabricDevice>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub gpu_clock_support: ::std::option::Option<GpuClockSupport>,
     pub graphical_default_target: bool,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub kernel_writes_rtc: ::std::option::Option<bool>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub memory_fragmentation: ::std::option::Option<MemoryFragmentation>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub nvidia_modules: ::std::option::Option<NvidiaModules>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub store_retention_failure: ::std::option::Option<StoreRetentionFailure>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub swap: ::std::option::Option<SwapObservation>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub tuning: ::std::option::Option<HostTuning>,
 }
 #[derive(::serde::Serialize, Clone, Debug, Default, PartialEq)]
@@ -6023,16 +6603,32 @@ pub struct HostSettings {
 #[derive(Eq)]
 pub struct HostTuning {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 100>>>")]
+    #[serde(default)]
     pub compaction_proactiveness: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub free_memory: ::std::option::Option<FreeMemory>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub kernel_splash: ::std::option::Option<bool>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Text<HostTuningSnapsRule, 0, {usize::MAX}>, 0, 128>>>"
+    )]
+    #[serde(default)]
     pub snaps: ::std::option::Option<::std::vec::Vec<::std::string::String>>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<InstalledUnit>, 0, 12>>>"
+    )]
+    #[serde(default)]
     pub units: ::std::option::Option<::std::vec::Vec<InstalledUnit>>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 2147483647>>>"
+    )]
+    #[serde(default)]
     pub watermark_boost_factor: ::std::option::Option<u32>,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -6119,6 +6715,9 @@ impl ::std::convert::TryFrom<::std::string::String> for HostUnit {
 #[derive(Eq)]
 pub struct HttpTransient {
     pub reason: TransientReason,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 0, {i128::MAX}>>"
+    )]
     pub retry_after: Integer,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -6372,38 +6971,37 @@ impl ::std::convert::TryFrom<::std::string::String> for InstallDegradedReason {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct InstallVonkDebOperation {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub package_sha256: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradeGrantRequestPackageSignatureRule, 0, {usize::MAX}>>"
+    )]
     pub package_signature: ::std::string::String,
     pub rollback: PackageRollbackAuthority,
     #[serde(rename = "type")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<InstallVonkDebOperationTypeRule, 0, {usize::MAX}>>"
+    )]
     pub type_: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct InstallationBytes {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub installation_id: ::uuid::Uuid,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct InstallationInUseTarget {
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub installation_id: ::uuid::Uuid,
     pub kind: InstallationInUseTargetKind,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum InstallationInUseTargetKind {
     #[serde(rename = "installation-in-use")]
     InstallationInUse,
@@ -6443,22 +7041,36 @@ impl ::std::convert::TryFrom<::std::string::String> for InstallationInUseTargetK
 #[derive(Eq)]
 pub struct InstallationIntentFence {
     pub cancelled: bool,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9223372036854775807>>")]
     pub highest_ordinal: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub installation_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub nonce: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
     pub schema_version: u8,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct InstallationMetadataEntry {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+    )]
     pub ctime_ns: i64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub dev: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub ino: u64,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+    )]
     pub mtime_ns: i64,
     pub path: ::std::string::String,
     pub selection_id: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub size_bytes: u64,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -6466,6 +7078,7 @@ pub struct InstallationMetadataEntry {
 #[derive(Eq)]
 pub struct InstallationMetadataReceipt {
     pub entries: ::std::vec::Vec<InstallationMetadataEntry>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
     pub schema_version: u8,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -6520,23 +7133,15 @@ impl ::std::convert::TryFrom<::std::string::String> for InstallationNodeState {
 #[derive(Eq)]
 pub struct InstallationReconciliationCheckpoint {
     pub identity: RecipeReconciliationIdentity,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub installation_device: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub installation_inode: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 3, 3>>")]
     pub schema_version: u8,
     pub state: InstallationReconciliationCheckpointState,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum InstallationReconciliationCheckpointState {
     #[serde(rename = "prepared")]
     Prepared,
@@ -6584,8 +7189,11 @@ impl ::std::convert::TryFrom<::std::string::String> for InstallationReconciliati
 #[derive(Eq)]
 pub struct InstallationReconciliationReceipt {
     pub identity: RecipeReconciliationIdentity,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub installation_device: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub installation_inode: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 3, 3>>")]
     pub schema_version: u8,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -6649,6 +7257,10 @@ impl ::std::convert::TryFrom<::std::string::String> for InstallationState {
 pub struct InstalledUnit {
     pub active: bool,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
+    #[serde(default)]
     pub memory_bytes: ::std::option::Option<u64>,
     pub unit: HostUnit,
 }
@@ -6656,28 +7268,26 @@ pub struct InstalledUnit {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct InstallerAcceptanceBaselineRelease {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Flag<true>>")]
     pub acceptance_only: bool,
     pub artifacts: InstallerBaselineArtifacts,
     pub bootstraps: InstallerBaselineBootstraps,
     pub channel: InstallerAcceptanceBaselineReleaseChannel,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub generation: ::std::string::String,
     pub images: InstallerReleaseImages,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
     pub schema_version: u8,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionSourceShaRule, 0, {usize::MAX}>>"
+    )]
     pub source_sha: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionVersionRule, 0, {usize::MAX}>>"
+    )]
     pub version: ::std::string::String,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum InstallerAcceptanceBaselineReleaseChannel {
     #[serde(rename = "dev")]
     Dev,
@@ -6768,24 +7378,21 @@ pub struct InstallerCandidateRelease {
     pub artifacts: InstallerCandidateArtifacts,
     pub bootstraps: InstallerCandidateBootstraps,
     pub channel: InstallerCandidateReleaseChannel,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub generation: ::std::string::String,
     pub images: InstallerReleaseImages,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
     pub schema_version: u8,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionSourceShaRule, 0, {usize::MAX}>>"
+    )]
     pub source_sha: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionVersionRule, 0, {usize::MAX}>>"
+    )]
     pub version: ::std::string::String,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum InstallerCandidateReleaseChannel {
     #[serde(rename = "dev")]
     Dev,
@@ -6828,13 +7435,29 @@ impl ::std::convert::TryFrom<::std::string::String> for InstallerCandidateReleas
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct InstallerPackageArtifact {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentPackageSourceArchitectureRule, 0, {usize::MAX}>>"
+    )]
     pub architecture: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradeGrantRequestPackageSignatureRule, 0, {usize::MAX}>>"
+    )]
     pub host_signature: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionVersionRule, 0, {usize::MAX}>>"
+    )]
     pub package_version: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<CliWheelProjectionPathRule, 0, {usize::MAX}>>"
+    )]
     pub path: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
     pub size: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub target_binary_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub target_build_digest: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -6842,24 +7465,21 @@ pub struct InstallerPackageArtifact {
 #[derive(Eq)]
 pub struct InstallerReleaseIdentity {
     pub channel: InstallerReleaseIdentityChannel,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub generation: ::std::string::String,
     pub images: InstallerReleaseImages,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
     pub schema_version: u8,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionSourceShaRule, 0, {usize::MAX}>>"
+    )]
     pub source_sha: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionVersionRule, 0, {usize::MAX}>>"
+    )]
     pub version: ::std::string::String,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum InstallerReleaseIdentityChannel {
     #[serde(rename = "dev")]
     Dev,
@@ -6902,8 +7522,17 @@ impl ::std::convert::TryFrom<::std::string::String> for InstallerReleaseIdentity
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct InstallerReleaseImages {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<InstallerReleaseImagesApiRule, 0, {usize::MAX}>>"
+    )]
     pub api: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<InstallerReleaseImagesApiRule, 0, {usize::MAX}>>"
+    )]
     pub litellm: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<InstallerReleaseImagesApiRule, 0, {usize::MAX}>>"
+    )]
     pub worker: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -6927,8 +7556,13 @@ impl ::std::convert::From<InstallerAcceptanceBaselineRelease> for InstallerRelea
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct InstallerReleaseObject {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<CliWheelProjectionPathRule, 0, {usize::MAX}>>"
+    )]
     pub path: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
     pub size: u32,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -6937,21 +7571,14 @@ pub struct InstallerReleaseObject {
 pub struct InvalidRequest {
     pub category: InvalidRequestCategory,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
+    )]
+    #[serde(default)]
     pub field: ::std::option::Option<::std::string::String>,
     pub reason: InvalidRequestReason,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum InvalidRequestCategory {
     #[serde(rename = "invalid-request")]
     InvalidRequest,
@@ -7069,34 +7696,77 @@ impl ::std::convert::TryFrom<::std::string::String> for InvalidRequestReason {
 #[serde(deny_unknown_fields)]
 pub struct InventoryRequest {
     pub artifact_store_read_only: bool,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Text<InventoryRequestCapabilitiesRule, 0, {usize::MAX}>, 0, 64>>"
+    )]
     pub capabilities: ::std::vec::Vec<::std::string::String>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<InventoryRequestContainerRuntimeVersionRule, 1, 256>>"
+    )]
     pub container_runtime_version: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub disk_free_bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub disk_total_bytes: u64,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 45>>>"
+    )]
+    #[serde(default)]
     pub fabric_address: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 1000000>>>"
+    )]
+    #[serde(default)]
     pub fabric_bandwidth_mbps: ::std::option::Option<u32>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 64>>")]
     pub gpu_count: u32,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub gpu_health: ::std::option::Option<GpuHealth>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub gpu_memory_free_bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub gpu_memory_total_bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub host_memory_free_bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub host_memory_total_bytes: u64,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub host_settings: ::std::option::Option<HostSettings>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<InstallationBytes>, 0, 4096>>>"
+    )]
+    #[serde(default)]
     pub installation_bytes: ::std::option::Option<::std::vec::Vec<InstallationBytes>>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::WireUuid<true, false>, 0, 4096>>>"
+    )]
+    #[serde(default)]
     pub installations: ::std::option::Option<::std::vec::Vec<::uuid::Uuid>>,
     pub memory_pool: InventoryRequestMemoryPool,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub model_objects: ::std::option::Option<::std::vec::Vec<ModelStoreObject>>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<InventoryRequestNasRouteInterfaceRule, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub nas_route_interface: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<NetworkInterface>, 0, 16>>>"
+    )]
+    #[serde(default)]
     pub network_interfaces: ::std::option::Option<::std::vec::Vec<NetworkInterface>>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<InventoryRequestContainerRuntimeVersionRule, 1, 256>>"
+    )]
     pub nvidia_driver_version: ::std::string::String,
     #[serde(
         serialize_with = "crate::wire_datetime::serialize",
@@ -7104,23 +7774,21 @@ pub struct InventoryRequest {
     )]
     pub observed_at: ::chrono::DateTime<::chrono::FixedOffset>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::WireUuid<true, false>, 0, 4096>>>"
+    )]
+    #[serde(default)]
     pub runs: ::std::option::Option<::std::vec::Vec<::uuid::Uuid>>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
     pub schema_version: u8,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
+    #[serde(default)]
     pub unused_model_bytes: ::std::option::Option<u64>,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum InventoryRequestMemoryPool {
     #[serde(rename = "shared")]
     Shared,
@@ -7164,51 +7832,63 @@ impl ::std::convert::TryFrom<::std::string::String> for InventoryRequestMemoryPo
 #[derive(Eq)]
 pub struct InventoryVerdict {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub gpu_clock_grant: ::std::option::Option<SignedHostHelperGrant>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub store_retention: ::std::option::Option<StoreRetentionRequest>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub swap_grant: ::std::option::Option<SignedHostHelperGrant>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::WireUuid<true, false>, 0, 4096>>"
+    )]
     pub untracked_installations: ::std::vec::Vec<::uuid::Uuid>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::WireUuid<true, false>, 0, 4096>>>"
+    )]
+    #[serde(default)]
     pub untracked_runs: ::std::option::Option<::std::vec::Vec<::uuid::Uuid>>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct IssuedCertificateResponse {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, {usize::MAX}>>")]
     pub certificate_pem: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, {usize::MAX}>>")]
     pub chain_pem: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub fingerprint: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 18446744073709551615>>")]
     pub generation: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::NodeId, 0, {usize::MAX}>>")]
     pub node_id: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, {usize::MAX}>>")]
     pub not_after: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, {usize::MAX}>>")]
     pub not_before: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, {usize::MAX}>>")]
     pub serial: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct JobIdentityTarget {
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub installation_id: ::uuid::Uuid,
     pub kind: JobIdentityTargetKind,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub plan_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>")]
     pub run_generation: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub run_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub runtime_id: ::uuid::Uuid,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum JobIdentityTargetKind {
     #[serde(rename = "job-identity")]
     JobIdentity,
@@ -7696,10 +8376,13 @@ pub struct LifecycleVocabulary {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct MemoryCompaction {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 4294967295>>")]
     pub duration_ms: u32,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub free_after: ::std::option::Option<FreeMemory>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub free_before: ::std::option::Option<FreeMemory>,
     pub outcome: MemoryCompactionOutcome,
     #[serde(
@@ -7759,9 +8442,15 @@ impl ::std::convert::TryFrom<::std::string::String> for MemoryCompactionOutcome 
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct MemoryFragmentation {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<MemoryFragmentationBootIdRule, 0, {usize::MAX}>>"
+    )]
     pub boot_id: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub idle_stop_first_bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub idle_stop_latest_bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
     pub page_size_bytes: u32,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -8472,14 +9161,23 @@ impl ::std::convert::TryFrom<::std::string::String> for ModelFileState {
 #[derive(Eq)]
 pub struct ModelStoreLayoutFault {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 4095>>>"
+    )]
+    #[serde(default)]
     pub errno: ::std::option::Option<u32>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<ModelStoreLayoutFaultPathRule, 1, 4096>>"
+    )]
     pub path: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct ModelStoreObject {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub sha256: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -8492,14 +9190,18 @@ pub struct NasEd25519KeyRequest {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct NasGeneratedSecrets {
+    #[serde(default = "default_nas_generated_secrets_ed25519_pkcs8_pem")]
     pub ed25519_pkcs8_pem: ::std::vec::Vec<NasEd25519KeyRequest>,
+    #[serde(default = "default_nas_generated_secrets_postgres_urls")]
     pub postgres_urls: ::std::vec::Vec<NasPostgresUrlRequest>,
+    #[serde(default = "default_nas_generated_secrets_random_text")]
     pub random_text: ::std::vec::Vec<NasRandomTextRequest>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct NasInstallModes {
+    #[serde(default = "default_nas_install_modes_default")]
     pub default: ::std::string::String,
     pub lab_value: ::std::string::String,
     pub lab_values: ::std::vec::Vec<NasInternalValue>,
@@ -8512,16 +9214,25 @@ pub struct NasInstallModes {
 pub struct NasInstallTemplate {
     pub docker_compose_yaml: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub generated_secrets: ::std::option::Option<NasGeneratedSecrets>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub install_modes: ::std::option::Option<NasInstallModes>,
+    #[serde(default = "default_nas_install_template_internal_values")]
     pub internal_values: ::std::vec::Vec<NasInternalValue>,
+    #[serde(default = "default_nas_install_template_optional_values")]
     pub optional_values: ::std::vec::Vec<::std::string::String>,
+    #[serde(default = "default_nas_install_template_preflight")]
     pub preflight: ::std::vec::Vec<::std::string::String>,
+    #[serde(default = "default_nas_install_template_required_values")]
     pub required_values: ::std::vec::Vec<NasRequiredValuePrompt>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
     pub schema_version: u8,
+    #[serde(default = "default_nas_install_template_secrets")]
     pub secrets: ::std::vec::Vec<NasSecretPrompt>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub step_ca_controller: ::std::option::Option<NasStepCaControllerRequest>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -8539,6 +9250,7 @@ pub struct NasPostgresUrlRequest {
     pub file: ::std::string::String,
     pub host: ::std::string::String,
     pub password_file: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u16, 0, 65535>>")]
     pub port: u16,
     pub scheme: ::std::string::String,
     pub username: ::std::string::String,
@@ -8547,9 +9259,11 @@ pub struct NasPostgresUrlRequest {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct NasRandomTextRequest {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 4294967295>>")]
     pub bytes: u32,
     pub file: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub prefix: ::std::option::Option<::std::string::String>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -8557,23 +9271,14 @@ pub struct NasRandomTextRequest {
 #[derive(Eq)]
 pub struct NasRequiredValuePrompt {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub default: ::std::option::Option<::std::string::String>,
     pub env: ::std::string::String,
     pub prompt: ::std::string::String,
+    #[serde(default = "default_nas_required_value_prompt_validation")]
     pub validation: NasRequiredValuePromptValidation,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum NasRequiredValuePromptValidation {
     #[serde(rename = "non_empty")]
     NonEmpty,
@@ -8629,8 +9334,10 @@ impl ::std::convert::TryFrom<::std::string::String> for NasRequiredValuePromptVa
 #[derive(Eq)]
 pub struct NasSecretPrompt {
     pub file: ::std::string::String,
+    #[serde(default = "default_nas_secret_prompt_optional")]
     pub optional: bool,
     pub prompt: ::std::string::String,
+    #[serde(default = "default_nas_secret_prompt_secure_remote_only")]
     pub secure_remote_only: bool,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -8644,6 +9351,7 @@ pub struct NasStepCaControllerFiles {
     pub password: ::std::string::String,
     pub provisioner_public_jwk: ::std::string::String,
     pub root_certificate: ::std::string::String,
+    #[serde(default = "default_nas_step_ca_controller_files_root_private_key")]
     pub root_private_key: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -8652,6 +9360,7 @@ pub struct NasStepCaControllerFiles {
 pub struct NasStepCaControllerRequest {
     pub files: NasStepCaControllerFiles,
     pub hostname_env: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 4294967295>>")]
     pub password_bytes: u32,
     pub provisioner_name: ::std::string::String,
 }
@@ -8736,17 +9445,36 @@ impl ::std::convert::TryFrom<::std::string::String> for NativeRenewalClock {
 #[derive(Eq)]
 pub struct NativeRenewalEvidence {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub replacement_certificate_sha256: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub replacement_lifetime_seconds: ::std::option::Option<i64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub replacement_public_key_sha256: ::std::option::Option<::std::string::String>,
     pub scheduling_clock: NativeRenewalClock,
     pub scheduling_clock_utc: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub source_agent_binary_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub source_agent_build_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub source_certificate_sha256: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+    )]
     pub source_lifetime_seconds: i64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub source_public_key_sha256: ::std::string::String,
     pub wall_clock_utc: ::std::string::String,
 }
@@ -8763,14 +9491,20 @@ pub struct NativeRenewalReport {
 pub struct NativeRenewalRequest {
     pub action: NativeRenewalAction,
     pub agent_path: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub binary_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub build_digest: ::std::string::String,
     pub config_path: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct NetworkFetch {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 0, {i128::MAX}>>"
+    )]
     pub bytes: Integer,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Float<0, {i128::MAX}, false>>")]
     pub seconds: f64,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -8778,34 +9512,54 @@ pub struct NetworkFetch {
 pub struct NetworkInterface {
     pub carrier: bool,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 4294967295>>>"
+    )]
+    #[serde(default)]
     pub frequency_mhz: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<::std::vec::Vec<wire::Text<NetworkInterfaceIpv4Rule, 0, {usize::MAX}>>>>"
+    )]
+    #[serde(default)]
     pub ipv4: ::std::option::Option<::std::vec::Vec<::std::string::String>>,
     pub kind: NetworkInterfaceKind,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 1000000>>>"
+    )]
+    #[serde(default)]
     pub link_speed_mbps: ::std::option::Option<u32>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<InventoryRequestNasRouteInterfaceRule, 0, {usize::MAX}>>"
+    )]
     pub name: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<FabricDevicePortRule, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub pci_port: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, {i128::MAX}, true>>>"
+    )]
+    #[serde(default)]
     pub rx_bitrate_mbps: ::std::option::Option<f64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<i64, {-128}, 0>>>"
+    )]
+    #[serde(default)]
     pub signal_dbm: ::std::option::Option<i64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, {i128::MAX}, true>>>"
+    )]
+    #[serde(default)]
     pub tx_bitrate_mbps: ::std::option::Option<f64>,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum NetworkInterfaceKind {
     #[serde(rename = "wired")]
     Wired,
@@ -8971,11 +9725,22 @@ impl ::std::convert::TryFrom<::std::string::String> for NodeOfflineReason {
 #[derive(Eq)]
 pub struct NvidiaModules {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<NvidiaModulesBootKernelRule, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub boot_kernel: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub boot_kernel_has_module: ::std::option::Option<bool>,
     pub driver_loaded: bool,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<NvidiaModulesPackageRule, 0, {usize::MAX}>>"
+    )]
     pub package: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<NvidiaModulesBootKernelRule, 0, {usize::MAX}>>"
+    )]
     pub running_kernel: ::std::string::String,
     pub running_kernel_has_module: bool,
 }
@@ -9153,10 +9918,22 @@ impl ::std::convert::TryFrom<::std::string::String> for OciFailureCategory {
 #[derive(Eq)]
 pub struct OperationCheckpoint {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 512>>>"
+    )]
+    #[serde(default)]
     pub cursor: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub digest: ::std::option::Option<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
     pub key: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 0, {i128::MAX}>>"
+    )]
     pub sequence: Integer,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -9212,46 +9989,88 @@ impl ::std::convert::TryFrom<::std::string::String> for OperationFailureCode {
 #[serde(deny_unknown_fields)]
 pub struct OperationMemberProgress {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub activity: ::std::option::Option<OperationMemberProgressActivity>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000000, false>>>"
+    )]
+    #[serde(default)]
     pub bytes_per_second: ::std::option::Option<f64>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 0, {i128::MAX}>>"
+    )]
+    #[serde(default = "default_operation_member_progress_completed_bytes")]
     pub completed_bytes: Integer,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
+    )]
+    #[serde(default)]
     pub completed_items: ::std::option::Option<Integer>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, {i128::MAX}, false>>>"
+    )]
+    #[serde(default)]
     pub elapsed_seconds: ::std::option::Option<f64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000, false>>>"
+    )]
+    #[serde(default)]
     pub eta_seconds: ::std::option::Option<f64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 80>>>"
+    )]
+    #[serde(default)]
     pub kind: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 64>>>"
+    )]
+    #[serde(default)]
     pub last_progress_at: ::std::option::Option<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
     pub member_id: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub object_sha256: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 64>>>"
+    )]
+    #[serde(default)]
     pub observed_at: ::std::option::Option<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 80>>")]
     pub phase: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000000, false>>>"
+    )]
+    #[serde(default)]
     pub smoothed_bytes_per_second: ::std::option::Option<f64>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 32>>")]
+    #[serde(default = "default_operation_member_progress_state")]
     pub state: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
+    )]
+    #[serde(default)]
     pub total_bytes: ::std::option::Option<Integer>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
+    )]
+    #[serde(default)]
     pub total_items: ::std::option::Option<Integer>,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum OperationMemberProgressActivity {
     #[serde(rename = "active")]
     Active,
@@ -9298,52 +10117,102 @@ impl ::std::convert::TryFrom<::std::string::String> for OperationMemberProgressA
 #[serde(deny_unknown_fields)]
 pub struct OperationProgress {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub activity: ::std::option::Option<OperationProgressActivity>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
+    )]
+    #[serde(default)]
     pub activity_sequence: ::std::option::Option<Integer>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000000, false>>>"
+    )]
+    #[serde(default)]
     pub bytes_per_second: ::std::option::Option<f64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub checkpoint: ::std::option::Option<OperationCheckpoint>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 0, {i128::MAX}>>"
+    )]
+    #[serde(default = "default_operation_progress_completed_bytes")]
     pub completed_bytes: Integer,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
+    )]
+    #[serde(default)]
     pub completed_items: ::std::option::Option<Integer>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, {i128::MAX}, false>>>"
+    )]
+    #[serde(default)]
     pub elapsed_seconds: ::std::option::Option<f64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000, false>>>"
+    )]
+    #[serde(default)]
     pub eta_seconds: ::std::option::Option<f64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub fetched: ::std::option::Option<NetworkFetch>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 80>>>"
+    )]
+    #[serde(default)]
     pub kind: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 64>>>"
+    )]
+    #[serde(default)]
     pub last_progress_at: ::std::option::Option<::std::string::String>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<OperationMemberProgress>, 0, 1024>>"
+    )]
+    #[serde(default = "default_operation_progress_members")]
     pub members: ::std::vec::Vec<OperationMemberProgress>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub object_sha256: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 64>>>"
+    )]
+    #[serde(default)]
     pub observed_at: ::std::option::Option<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 80>>")]
     pub phase: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000000, false>>>"
+    )]
+    #[serde(default)]
     pub smoothed_bytes_per_second: ::std::option::Option<f64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
+    )]
+    #[serde(default)]
     pub total_bytes: ::std::option::Option<Integer>,
+    #[serde(default = "default_operation_progress_total_bytes_known")]
     pub total_bytes_known: bool,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
+    )]
+    #[serde(default)]
     pub total_items: ::std::option::Option<Integer>,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum OperationProgressActivity {
     #[serde(rename = "active")]
     Active,
@@ -9489,40 +10358,65 @@ impl ::std::convert::TryFrom<::std::string::String> for OperatorSurface {
 #[derive(Eq)]
 pub struct OrphanStopGrantRequest {
     pub action: OrphanStopGrantRequestAction,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 300>>")]
     pub expires_in_seconds: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub fence: ::uuid::Uuid,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+    )]
+    #[serde(default)]
     pub installation_id: ::std::option::Option<::uuid::Uuid>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub installation_intent_nonce: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub reconciliation_identity: ::std::option::Option<RecipeReconciliationIdentity>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub request_sha256: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 1, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub run_generation: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+    )]
+    #[serde(default)]
     pub runtime_installation_id: ::std::option::Option<::uuid::Uuid>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+    )]
+    #[serde(default)]
     pub runtime_run_id: ::std::option::Option<::uuid::Uuid>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+    )]
+    #[serde(default)]
     pub runtime_target_id: ::std::option::Option<::uuid::Uuid>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub start_plan_sha256: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub stop_plan_sha256: ::std::option::Option<::std::string::String>,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum OrphanStopGrantRequestAction {
     #[serde(rename = "runtime-preflight")]
     RuntimePreflight,
@@ -9617,18 +10511,7 @@ pub struct OutcomeDone {
     pub kind: OutcomeDoneKind,
     pub result: OutcomeDoneResult,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum OutcomeDoneKind {
     #[serde(rename = "done")]
     Done,
@@ -9739,16 +10622,32 @@ impl ::std::convert::From<AgentUpgradeResult> for OutcomeDoneResult {
 #[derive(Eq)]
 pub struct OutcomeEvidence {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 512>>>"
+    )]
+    #[serde(default)]
     pub diagnostic: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub diagnostics: ::std::option::Option<FailureDiagnostics>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
+    )]
+    #[serde(default)]
     pub helper_error_code: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>")]
+    #[serde(default)]
     pub helper_exit_code: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub package_activation: ::std::option::Option<PackageActivationReceipt>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
+    )]
+    #[serde(default)]
     pub stage: ::std::option::Option<::std::string::String>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -9757,28 +10656,25 @@ pub struct OutcomeEvidence {
 pub struct OutcomeFailed {
     pub code: FailureCode,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub evidence: ::std::option::Option<OutcomeEvidence>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub failure_kind: ::std::option::Option<AgentFailureKind>,
     pub kind: OutcomeFailedKind,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 1024>>")]
     pub reason: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub receipt: ::std::option::Option<RecipeJobRunResult>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4294967295>>>"
+    )]
+    #[serde(default)]
     pub retry_after_seconds: ::std::option::Option<u32>,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum OutcomeFailedKind {
     #[serde(rename = "failed")]
     Failed,
@@ -9865,27 +10761,23 @@ impl ::std::convert::TryFrom<::std::string::String> for OutcomeKind {
 #[derive(Eq)]
 pub struct OutcomeUnknown {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub evidence: ::std::option::Option<OutcomeEvidence>,
     pub kind: OutcomeUnknownKind,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 1024>>")]
     pub reason: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub receipt: ::std::option::Option<RecipeJobRunResult>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4294967295>>>"
+    )]
+    #[serde(default)]
     pub retry_after_seconds: ::std::option::Option<u32>,
     pub wait_reason: WaitReason,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum OutcomeUnknownKind {
     #[serde(rename = "unknown")]
     Unknown,
@@ -10039,25 +10931,42 @@ impl ::std::convert::TryFrom<::std::string::String> for PackageActivationPhase {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct PackageActivationReceipt {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub attempt_nonce: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub candidate_binary_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub candidate_package_sha256: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<PackageActivationReceiptCandidateVersionRule, 0, {usize::MAX}>>"
+    )]
     pub candidate_version: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<i64, 1, 9223372036854775807>>")]
     pub created_at: i64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::NodeId, 0, {usize::MAX}>>")]
     pub node_id: ::std::string::String,
     pub outcome: PackageActivationOutcome,
     pub phase: PackageActivationPhase,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
     pub schema_version: u8,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub source_binary_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub source_package_sha256: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<PackageActivationReceiptCandidateVersionRule, 0, {usize::MAX}>>"
+    )]
     pub source_version: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<i64, 1, 9223372036854775807>>")]
     pub updated_at: i64,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct PackageRollbackAuthority {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<i64, 1, 9223372036854775807>>")]
     pub activation_deadline: i64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub attempt_nonce: ::std::string::String,
     pub source: PackageRollbackSource,
 }
@@ -10065,40 +10974,66 @@ pub struct PackageRollbackAuthority {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct PackageRollbackSource {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub binary_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub helper_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub package_sha256: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradeGrantRequestPackageSignatureRule, 0, {usize::MAX}>>"
+    )]
     pub package_signature: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<PackageActivationReceiptCandidateVersionRule, 0, {usize::MAX}>>"
+    )]
     pub package_version: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct PackageRollbackTransaction {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub candidate_binary_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub candidate_helper_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub candidate_sha256: ::std::string::String,
     pub candidate_version: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+    )]
     pub created_at: i64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::NodeId, 0, {usize::MAX}>>")]
     pub node_id: ::std::string::String,
     pub outcome: PackageActivationOutcome,
     pub phase: PackageActivationPhase,
     pub rollback: PackageRollbackAuthority,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
     pub schema_version: u8,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+    )]
     pub updated_at: i64,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct PageCacheDropEvidence {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 4294967295>>")]
     pub drops: u32,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub first: ::std::option::Option<PageCacheDropReport>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub last: ::std::option::Option<PageCacheDropReport>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub last_problem: ::std::option::Option<PageCacheDropReport>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 4294967295>>")]
     pub problems: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9223372036854775807>>")]
     pub reclaimed_bytes: u64,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -10227,10 +11162,19 @@ impl ::std::convert::TryFrom<::std::string::String> for PageCacheDropPurpose {
 #[derive(Eq)]
 pub struct PageCacheDropReport {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
+    #[serde(default)]
     pub cached_after_bytes: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
+    #[serde(default)]
     pub cached_before_bytes: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub compaction: ::std::option::Option<MemoryCompaction>,
     #[serde(
         serialize_with = "crate::wire_datetime::serialize",
@@ -10238,11 +11182,18 @@ pub struct PageCacheDropReport {
     )]
     pub dropped_at: ::chrono::DateTime<::chrono::FixedOffset>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
+    #[serde(default)]
     pub mem_available_after_bytes: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub problem: ::std::option::Option<PageCacheDropProblem>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<false, false>>")]
     pub request_id: ::uuid::Uuid,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub sync: ::std::option::Option<PageCacheSync>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -10251,6 +11202,7 @@ pub struct PageCacheDropReport {
 pub struct PageCacheDropRequest {
     pub kind: PageCacheDropKind,
     pub purpose: PageCacheDropPurpose,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<false, false>>")]
     pub request_id: ::uuid::Uuid,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -11677,6 +12629,7 @@ pub struct ReasonCodeVocabulary {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeBuildAdapter {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub adapter_sha256: ::std::string::String,
     pub definition: RecipeBuildAdapterDefinition,
 }
@@ -11684,23 +12637,39 @@ pub struct RecipeBuildAdapter {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeBuildAdapterDefinition {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<InventoryRequestCapabilitiesRule, 0, {usize::MAX}>>"
+    )]
     pub adapter_id: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 65536>>")]
     pub containerfile: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<RecipeBuildAdapterDefinitionEngineRule, 0, {usize::MAX}>>"
+    )]
     pub engine: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<RecipeBuildAdapterDefinitionImageUserRule, 0, {usize::MAX}>>"
+    )]
     pub image_user: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeBuildAdditionalContext {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<RecipeBuildAdditionalContextNameRule, 1, 64>>"
+    )]
     pub name: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 512>>")]
     pub path: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeBuildBaseImage {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub manifest_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 512>>")]
     pub reference: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, Default, PartialEq)]
@@ -11711,7 +12680,9 @@ pub struct RecipeBuildCleanupEvidence {}
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeBuildCleanupRequest {
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub build_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub operation_id: ::uuid::Uuid,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -11873,6 +12844,9 @@ impl ::std::convert::TryFrom<::std::string::String> for RecipeBuildCode {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeBuildEnvironmentArgument {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<RecipeBuildEnvironmentArgumentNameRule, 1, 128>>"
+    )]
     pub name: ::std::string::String,
     pub value: RecipeBuildEnvironmentArgumentValue,
 }
@@ -11907,76 +12881,121 @@ impl ::std::convert::From<bool> for RecipeBuildEnvironmentArgumentValue {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeBuildEvidence {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 17592186044416>>")]
     pub image_bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub image_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub oci_layout_sha256: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeBuildLimits {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 256>>")]
     pub cpu_cores: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 17592186044416>>")]
     pub memory_bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 17592186044416>>")]
     pub output_bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u16, 1, 65535>>")]
     pub processes: u16,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 17592186044416>>")]
     pub temporary_bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 86400>>")]
     pub timeout_seconds: u32,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeBuildMetadata {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<RecipeBuildMetadataNameRule, 1, 128>>"
+    )]
     pub name: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<ContainerRunTargetCommandRule, 0, 1024>>"
+    )]
     pub value: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeBuildNetwork {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 0, 64>>"
+    )]
     pub hosts: ::std::vec::Vec<::std::string::String>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeBuildOptions {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeBuildAdditionalContext>, 0, 16>>"
+    )]
     pub additional_contexts: ::std::vec::Vec<RecipeBuildAdditionalContext>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeBuildMetadata>, 0, 64>>"
+    )]
     pub annotations: ::std::vec::Vec<RecipeBuildMetadata>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeBuildEnvironmentArgument>, 0, 64>>"
+    )]
     pub environment: ::std::vec::Vec<RecipeBuildEnvironmentArgument>,
     pub format: RecipeBuildOptionsFormat,
     pub identity_label: bool,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 512>>>"
+    )]
+    #[serde(default)]
     pub ignorefile: ::std::option::Option<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 32>>")]
     pub jobs: u32,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeBuildMetadata>, 0, 64>>"
+    )]
     pub labels: ::std::vec::Vec<RecipeBuildMetadata>,
     pub layer_compression: RecipeBuildOptionsLayerCompression,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeBuildMetadata>, 0, 64>>"
+    )]
     pub layer_labels: ::std::vec::Vec<RecipeBuildMetadata>,
     pub layers: bool,
     pub no_hostname: bool,
     pub no_hosts: bool,
     pub omit_history: bool,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Text<RecipeBuildOptionsOsFeaturesRule, 1, 64>, 0, 32>>"
+    )]
     pub os_features: ::std::vec::Vec<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<RecipeBuildOptionsOsVersionRule, 1, 64>>>"
+    )]
+    #[serde(default)]
     pub os_version: ::std::option::Option<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 65536, 17592186044416>>")]
     pub shm_bytes: u64,
     pub skip_unused_stages: bool,
     pub squash: RecipeBuildOptionsSquash,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4102444800>>>"
+    )]
+    #[serde(default)]
     pub timestamp: ::std::option::Option<u32>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Text<RecipeBuildEnvironmentArgumentNameRule, 1, 128>, 0, 64>>"
+    )]
     pub unset_environment: ::std::vec::Vec<::std::string::String>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Text<RecipeBuildMetadataNameRule, 1, 128>, 0, 64>>"
+    )]
     pub unset_labels: ::std::vec::Vec<::std::string::String>,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum RecipeBuildOptionsFormat {
     #[serde(rename = "oci")]
     Oci,
@@ -12015,18 +13034,7 @@ impl ::std::convert::TryFrom<::std::string::String> for RecipeBuildOptionsFormat
         value.parse()
     }
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum RecipeBuildOptionsLayerCompression {
     #[serde(rename = "disabled")]
     Disabled,
@@ -12065,18 +13073,7 @@ impl ::std::convert::TryFrom<::std::string::String> for RecipeBuildOptionsLayerC
         value.parse()
     }
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum RecipeBuildOptionsSquash {
     #[serde(rename = "none")]
     None,
@@ -12124,18 +13121,32 @@ impl ::std::convert::TryFrom<::std::string::String> for RecipeBuildOptionsSquash
 #[derive(Eq)]
 pub struct RecipeBuildRequest {
     pub adapter: RecipeBuildAdapter,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub base_image_storage_bytes: u64,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeBuildBaseImage>, 0, 8>>"
+    )]
     pub base_images: ::std::vec::Vec<RecipeBuildBaseImage>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub build_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub build_input_sha256: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 0, 11>>"
+    )]
     pub capabilities: ::std::vec::Vec<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 512>>")]
     pub dockerfile: ::std::string::String,
     pub limits: RecipeBuildLimits,
     pub network: RecipeBuildNetwork,
     pub options: RecipeBuildOptions,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub recipe_content_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub recipe_revision_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 67108864>>")]
     pub source_bundle_bytes: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub source_bundle_sha256: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -12404,8 +13415,11 @@ impl ::std::convert::TryFrom<::std::string::String> for RecipeImageCode {
 #[derive(Eq)]
 pub struct RecipeInstallPayload {
     pub compiled_execution_plan: CompiledExecutionPlan,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub expected_bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub installation_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub plan_digest: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -12413,85 +13427,151 @@ pub struct RecipeInstallPayload {
 #[derive(Eq)]
 pub struct RecipeJobEnding {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 512>>>"
+    )]
+    #[serde(default)]
     pub diagnostic: ::std::option::Option<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
     pub stage: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeJobEvidence {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 604800000>>")]
     pub elapsed_milliseconds: u32,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
     pub peak_memory_bytes: ::std::option::Option<u64>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeJobFile {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<RecipeJobFileMediaTypeRule, 0, {usize::MAX}>>"
+    )]
     pub media_type: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<RecipeJobFileNameRule, 0, {usize::MAX}>>"
+    )]
     pub name: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 1073741824>>")]
     pub size_bytes: u32,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeJobInputFile {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<RecipeJobFileMediaTypeRule, 0, {usize::MAX}>>"
+    )]
     pub media_type: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<RecipeJobFileNameRule, 0, {usize::MAX}>>"
+    )]
     pub name: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 536870912>>")]
     pub size_bytes: u32,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<CompiledJobInputSlotIdRule, 0, {usize::MAX}>>"
+    )]
     pub slot: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeJobInputManifest {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeJobInputFile>, 0, 32>>"
+    )]
     pub files: ::std::vec::Vec<RecipeJobInputFile>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
     pub schema_version: u8,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 1073741824>>")]
     pub total_bytes: u32,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeJobInputRequest {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<RecipeJobFileNameRule, 0, {usize::MAX}>>"
+    )]
     pub name: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 536870912>>")]
     pub size_bytes: u32,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<CompiledJobInputSlotIdRule, 0, {usize::MAX}>>"
+    )]
     pub slot: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeJobOutputLimits {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 1, 16>>"
+    )]
     pub allowed_media_types: ::std::vec::Vec<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
     pub max_file_bytes: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 32>>")]
     pub max_files: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 2147483648>>")]
     pub max_total_bytes: u32,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeJobOutputManifest {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeJobFile>, 0, 32>>"
+    )]
     pub files: ::std::vec::Vec<RecipeJobFile>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub manifest_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
     pub schema_version: u8,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 2147483648>>")]
     pub total_bytes: u32,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeJobOutputManifestContent {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeJobFile>, 0, 32>>"
+    )]
     pub files: ::std::vec::Vec<RecipeJobFile>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
     pub schema_version: u8,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 2147483648>>")]
     pub total_bytes: u32,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeJobOutputMapping {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Text<RecipeJobOutputMappingExtensionsRule, 0, {usize::MAX}>, 1, 16>>"
+    )]
     pub extensions: ::std::vec::Vec<::std::string::String>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<RecipeJobFileMediaTypeRule, 0, {usize::MAX}>>"
+    )]
     pub media_type: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<CompiledJobInputSlotIdRule, 0, {usize::MAX}>>"
+    )]
     pub slot: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -12499,19 +13579,36 @@ pub struct RecipeJobOutputMapping {
 #[derive(Eq)]
 pub struct RecipeJobRunRequest {
     pub compiled_execution_plan: CompiledExecutionPlan,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub input_manifest_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 1073741824>>")]
     pub input_total_bytes: u32,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeJobInputFile>, 0, 32>>"
+    )]
     pub inputs: ::std::vec::Vec<RecipeJobInputFile>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub installation_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub job_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub mapping_id: ::uuid::Uuid,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Flag<true>>>")]
+    #[serde(default)]
     pub output_delivery_only: ::std::option::Option<bool>,
     pub output_limits: RecipeJobOutputLimits,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeJobOutputMapping>, 1, 32>>"
+    )]
     pub output_mappings: ::std::vec::Vec<RecipeJobOutputMapping>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub plan_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub recipe_revision_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>")]
     pub run_generation: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub run_id: ::uuid::Uuid,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -12519,15 +13616,24 @@ pub struct RecipeJobRunRequest {
 #[derive(Eq)]
 pub struct RecipeJobRunResult {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub diagnostics: ::std::option::Option<FailureDiagnostics>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub ending: ::std::option::Option<RecipeJobEnding>,
     pub evidence: RecipeJobEvidence,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 255>>")]
     pub exit_code: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub job_id: ::uuid::Uuid,
     pub output_manifest: RecipeJobOutputManifest,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 512>>>"
+    )]
+    #[serde(default)]
     pub reason: ::std::option::Option<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub run_id: ::uuid::Uuid,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -12712,7 +13818,9 @@ impl ::std::convert::TryFrom<::std::string::String> for RecipePackageCode {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeReconcilePayload {
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub installation_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub plan_digest: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, Default, PartialEq)]
@@ -12723,7 +13831,9 @@ pub struct RecipeReconcileResult {}
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeReconciliationIdentity {
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub installation_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub plan_digest: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -12766,10 +13876,14 @@ impl ::std::convert::TryFrom<::std::string::String> for RecipeRunDispositionValu
 #[derive(Eq)]
 pub struct RecipeRunInspectionRequest {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub content_observation: ::std::option::Option<bool>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub include_logs: ::std::option::Option<bool>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub request_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub request_sha256: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -12782,6 +13896,9 @@ pub struct RecipeRunObservationCheckpoint {
     pub metadata_stamp: ::std::option::Option<RecipeRunObservationDirectoryStamp>,
     pub root: ::std::string::String,
     pub runs_stamp: RecipeRunObservationDirectoryStamp,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<RecipeRunObservationCheckpointStartedAtRule, 0, {usize::MAX}>>"
+    )]
     pub started_at: ::std::string::String,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub witness: ::std::option::Option<RecipeRunObservationCursorWitness>,
@@ -12790,20 +13907,39 @@ pub struct RecipeRunObservationCheckpoint {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeRunObservationCursorWitness {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+    )]
     pub after: i64,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+    )]
     pub before: i64,
     pub inode: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Int<u8, 0, 255>>>")]
     pub name: ::std::vec::Vec<u8>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeRunObservationDirectoryStamp {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+    )]
     pub changed_nanoseconds: i64,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+    )]
     pub changed_seconds: i64,
     pub device: ::std::string::String,
     pub inode: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+    )]
     pub modified_nanoseconds: i64,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+    )]
     pub modified_seconds: i64,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -12813,9 +13949,12 @@ pub struct RecipeRunObservationWire {
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub endpoint_ready: ::std::option::Option<bool>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub failure_diagnostics: ::std::option::Option<FailureDiagnostics>,
     pub process_running: bool,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>")]
     pub run_generation: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub run_id: ::uuid::Uuid,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -12827,6 +13966,9 @@ pub struct RecipeRunObservationsWire {
         deserialize_with = "crate::wire_datetime::deserialize"
     )]
     pub observed_at: ::chrono::DateTime<::chrono::FixedOffset>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeRunObservationWire>, 0, 64>>"
+    )]
     pub runs: ::std::vec::Vec<RecipeRunObservationWire>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -12835,30 +13977,28 @@ pub struct RecipeRunObservationsWire {
 pub struct RecipeStartPayload {
     pub compiled_execution_plan: CompiledExecutionPlan,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub gpu_clock: ::std::option::Option<GpuClockIntent>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub installation_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub mapping_id: ::uuid::Uuid,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub phase: ::std::option::Option<RecipeStartPayloadPhase>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub plan_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub recipe_revision_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>")]
     pub run_generation: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub run_id: ::uuid::Uuid,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub start_deadline: ::std::option::Option<::std::string::String>,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum RecipeStartPayloadPhase {
     #[serde(rename = "rank-launch")]
     RankLaunch,
@@ -12902,23 +14042,40 @@ impl ::std::convert::TryFrom<::std::string::String> for RecipeStartPayloadPhase 
 #[derive(Eq)]
 pub struct RecipeStartResult {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub endpoint: ::std::option::Option<::std::string::String>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeStopPayload {
+    #[serde(default = "default_recipe_stop_payload_cancel_pending_start")]
     pub cancel_pending_start: bool,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub installation_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub mapping_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub plan_digest: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 0, {i128::MAX}>>"
+    )]
     pub rank: Integer,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub recipe_content_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub recipe_revision_id: ::uuid::Uuid,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<RecipeStopPayloadRoleRule, 0, {usize::MAX}>>"
+    )]
     pub role: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>")]
     pub run_generation: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub run_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 600>>")]
     pub stop_timeout_seconds: u32,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub target_runtime_id: ::uuid::Uuid,
 }
 #[derive(::serde::Serialize, Clone, Debug, Default, PartialEq)]
@@ -12929,12 +14086,18 @@ pub struct RecipeStopResult {}
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RecipeUninstallPayload {
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
     pub cleanup_model_content_sha256: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub compiled_execution_plan: ::std::option::Option<CompiledExecutionPlan>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub installation_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub plan_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub recipe_content_sha256: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, Default, PartialEq)]
@@ -13107,15 +14270,22 @@ impl ::std::convert::TryFrom<::std::string::String> for ReconcileCode {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RenewRequest {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 16384>>")]
     pub csr: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::NodeId, 0, {usize::MAX}>>")]
     pub node_id: ::std::string::String,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RenewalHelperManifest {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub binary_sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>")]
     pub build_digest: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::collections::BTreeMap<::std::string::String, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
     pub source_inputs: ::std::collections::BTreeMap<::std::string::String, ::std::string::String>,
     pub source_sha: ::std::string::String,
 }
@@ -13153,9 +14323,15 @@ impl ::std::convert::From<Integer> for RequestValidationIssueLocItem {
 #[derive(Eq)]
 pub struct RequestValidationProblem {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<::std::vec::Vec<wire::Text<RequestValidationProblemCandidatesRule, 0, 127>>>>"
+    )]
+    #[serde(default)]
     pub candidates: ::std::option::Option<::std::vec::Vec<::std::string::String>>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub context: ::std::option::Option<ErrorContextResponse>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 256>>")]
     pub detail: ::std::string::String,
     pub issues: ::std::vec::Vec<RequestValidationIssue>,
 }
@@ -13824,6 +15000,10 @@ pub struct RunLifecycleRecord {
     pub installation_id: ::std::string::String,
     pub placement: CompiledPlacement,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub run_generation: ::std::option::Option<u64>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -13831,20 +15011,10 @@ pub struct RunLifecycleRecord {
 #[derive(Eq)]
 pub struct RunNameTarget {
     pub kind: RunNameTargetKind,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub run_id: ::uuid::Uuid,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum RunNameTargetKind {
     #[serde(rename = "run-name")]
     RunName,
@@ -15222,34 +16392,32 @@ impl ::std::convert::TryFrom<::std::string::String> for RunSwitchCode {
 #[derive(Eq)]
 pub struct RuntimeGenerationFence {
     pub cancelled: bool,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9223372036854775807>>")]
     pub highest_generation: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub installation_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub runtime_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
     pub schema_version: u8,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RuntimeIdentityTarget {
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub installation_id: ::uuid::Uuid,
     pub kind: RuntimeIdentityTargetKind,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub plan_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>")]
     pub run_generation: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub run_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub runtime_id: ::uuid::Uuid,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum RuntimeIdentityTargetKind {
     #[serde(rename = "runtime-identity")]
     RuntimeIdentity,
@@ -15610,6 +16778,7 @@ impl ::std::convert::TryFrom<::std::string::String> for RuntimePreflightCode {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RuntimePreflightCompletion {
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub fence: ::uuid::Uuid,
     pub result: RuntimePreflightResult,
 }
@@ -15617,7 +16786,13 @@ pub struct RuntimePreflightCompletion {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RuntimePreflightFinding {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<RuntimePreflightFindingCapabilityRule, 0, {usize::MAX}>>"
+    )]
     pub capability: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<RuntimePreflightFindingCapabilityRule, 0, {usize::MAX}>>"
+    )]
     pub code: ::std::string::String,
     pub status: RuntimePreflightFindingStatus,
 }
@@ -16347,18 +17522,7 @@ impl ::std::convert::TryFrom<::std::string::String> for RuntimePreflightFindingC
         value.parse()
     }
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum RuntimePreflightFindingStatus {
     #[serde(rename = "passed")]
     Passed,
@@ -16406,22 +17570,13 @@ impl ::std::convert::TryFrom<::std::string::String> for RuntimePreflightFindingS
 #[derive(Eq)]
 pub struct RuntimePreflightRequest {
     pub fabric_connectivity: RuntimePreflightRequestFabricConnectivity,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub fabric_minimum_mbps: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub minimum_free_bytes: u64,
     pub source_build: bool,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum RuntimePreflightRequestFabricConnectivity {
     #[serde(rename = "none")]
     None,
@@ -16464,8 +17619,13 @@ impl ::std::convert::TryFrom<::std::string::String> for RuntimePreflightRequestF
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct RuntimePreflightResult {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RuntimePreflightFinding>, 0, 96>>"
+    )]
     pub findings: ::std::vec::Vec<RuntimePreflightFinding>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub fingerprint: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub observed_at: u64,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -16475,18 +17635,7 @@ pub struct SecurityRefusal {
     pub category: SecurityRefusalCategory,
     pub reason: SecurityRefusalReason,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum SecurityRefusalCategory {
     #[serde(rename = "security-refusal")]
     SecurityRefusal,
@@ -16777,6 +17926,7 @@ impl ::std::convert::TryFrom<::std::string::String> for SecurityRefusalReason {
 #[derive(Eq)]
 pub struct SignedHostHelperGrant {
     pub claims: HostHelperGrantClaims,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
     pub schema_version: u8,
     pub signature: HostHelperSignature,
 }
@@ -16784,8 +17934,15 @@ pub struct SignedHostHelperGrant {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct SitePorts {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Int<u16, 1024, 65535>, 1, {usize::MAX}>>"
+    )]
     pub endpoint_host_ports: ::std::vec::Vec<u16>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Int<u16, 1024, 65535>, 1, {usize::MAX}>>"
+    )]
     pub host_endpoint_ports: ::std::vec::Vec<u16>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u16, 1024, 65535>>")]
     pub rendezvous_port: u16,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -16911,8 +18068,13 @@ impl ::std::convert::TryFrom<::std::string::String> for SourceBundleCode {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct SourceBundleDigestManifest {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<SourceBundleFile>, 0, 4096>>"
+    )]
     pub files: ::std::vec::Vec<SourceBundleFile>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
     pub schema_version: u8,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 268435456>>")]
     pub total_bytes: u32,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -16920,8 +18082,11 @@ pub struct SourceBundleDigestManifest {
 #[derive(Eq)]
 pub struct SourceBundleFile {
     pub mode: SourceBundleFileMode,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 512>>")]
     pub path: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 33554432>>")]
     pub size: u32,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -16962,9 +18127,15 @@ impl<'de> ::serde::Deserialize<'de> for SourceBundleFileMode {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct SourceBundleManifest {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<SourceBundleFile>, 0, 4096>>"
+    )]
     pub files: ::std::vec::Vec<SourceBundleFile>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
     pub schema_version: u8,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub sha256: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 268435456>>")]
     pub total_bytes: u32,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -17106,46 +18277,60 @@ impl ::std::convert::TryFrom<::std::string::String> for SourcePolicyCode {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct SparkApplyEnvelope {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 4294967295>>")]
     pub caller_uid: u32,
     pub plan: SparkApplyOperation,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<SparkApplyEnvelopeReleaseManifestRule, 0, {usize::MAX}>>"
+    )]
     pub release_manifest: ::std::string::String,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<SparkApplyEnvelopeReleaseManifestRule, 0, {usize::MAX}>>"
+    )]
     pub release_signature: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<SparkApplyEnvelopeReleaseManifestRule, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub repair_ca_pem: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub repair_firewall: ::std::option::Option<SparkFirewallConfig>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<SparkApplyEnvelopeReleaseManifestRule, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub repair_helper_authority: ::std::option::Option<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
     pub schema_version: u8,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct SparkApplyFresh {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<SparkApplyEnvelopeReleaseManifestRule, 0, {usize::MAX}>>"
+    )]
     pub ca_pem: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub ca_sha256: ::std::string::String,
     pub controller_url: ::std::string::String,
     pub enrollment_url: ::std::string::String,
     pub firewall: SparkFirewallConfig,
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Text<SparkApplyEnvelopeReleaseManifestRule, 0, {usize::MAX}>>"
+    )]
     pub helper_authority: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub host_mapping: ::std::option::Option<SparkHostMapping>,
     pub node_id: ::std::string::String,
     pub operation: SparkApplyFreshOperation,
     pub pairing_token: ::std::string::String,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum SparkApplyFreshOperation {
     #[serde(rename = "fresh")]
     Fresh,
@@ -17219,23 +18404,13 @@ impl ::std::convert::From<SparkApplyUpgrade> for SparkApplyOperation {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct SparkApplyPair {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub ca_sha256: ::std::string::String,
     pub enrollment_url: ::std::string::String,
     pub operation: SparkApplyPairOperation,
     pub pairing_token: ::std::string::String,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum SparkApplyPairOperation {
     #[serde(rename = "pair")]
     Pair,
@@ -17276,18 +18451,7 @@ impl ::std::convert::TryFrom<::std::string::String> for SparkApplyPairOperation 
 pub struct SparkApplyRecover {
     pub operation: SparkApplyRecoverOperation,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum SparkApplyRecoverOperation {
     #[serde(rename = "recover")]
     Recover,
@@ -17326,23 +18490,13 @@ impl ::std::convert::TryFrom<::std::string::String> for SparkApplyRecoverOperati
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct SparkApplyReenroll {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub ca_sha256: ::std::string::String,
     pub enrollment_url: ::std::string::String,
     pub operation: SparkApplyReenrollOperation,
     pub pairing_token: ::std::string::String,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum SparkApplyReenrollOperation {
     #[serde(rename = "reenroll")]
     Reenroll,
@@ -17383,18 +18537,7 @@ impl ::std::convert::TryFrom<::std::string::String> for SparkApplyReenrollOperat
 pub struct SparkApplyUpgrade {
     pub operation: SparkApplyUpgradeOperation,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum SparkApplyUpgradeOperation {
     #[serde(rename = "upgrade")]
     Upgrade,
@@ -17433,15 +18576,30 @@ impl ::std::convert::TryFrom<::std::string::String> for SparkApplyUpgradeOperati
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct SparkFirewallConfig {
+    #[serde(deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Int<u16, 0, 65535>>>")]
     pub endpoint_host_ports: ::std::vec::Vec<u16>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>")]
     pub fabric_bandwidth_mbps: u64,
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Text<SparkFirewallConfigFabricCidrsRule, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default = "default_spark_firewall_config_fabric_cidrs")]
     pub fabric_cidrs: ::std::vec::Vec<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Int<u16, 0, 65535>>>")]
     pub host_endpoint_ports: ::std::vec::Vec<u16>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::CanonicalIp>")]
     pub nas_management_ip: ::std::net::IpAddr,
+    #[serde(deserialize_with = "wire::decode::<_, wire::CanonicalIp>")]
     pub node_fabric_ip: ::std::net::IpAddr,
+    #[serde(deserialize_with = "wire::decode::<_, wire::CanonicalIp>")]
     pub node_management_ip: ::std::net::IpAddr,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<SparkFirewallConfigPeerFabricIpRule, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default)]
     pub peer_fabric_ip: ::std::option::Option<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u16, 0, 65535>>")]
     pub rendezvous_port: u16,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
@@ -17560,25 +18718,19 @@ impl ::std::convert::TryFrom<::std::string::String> for StateWriteKind {
 #[derive(Eq)]
 pub struct StopIdentityTarget {
     pub cancel_pending_start: bool,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub installation_id: ::uuid::Uuid,
     pub kind: StopIdentityTargetKind,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub plan_digest: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>")]
     pub run_generation: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub run_id: ::uuid::Uuid,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub runtime_id: ::uuid::Uuid,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum StopIdentityTargetKind {
     #[serde(rename = "stop-identity")]
     StopIdentity,
@@ -17754,25 +18906,44 @@ impl ::std::convert::TryFrom<::std::string::String> for StorageDemandCode {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct StoragePolicy {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 10, 10>>")]
+    #[serde(default = "default_storage_policy_low_free_percent")]
     pub low_free_percent: u8,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct StoreRetentionFailure {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 1024>>")]
     pub diagnostic: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 4096>>")]
     pub path: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 3600>>")]
+    #[serde(default = "default_store_retention_failure_retry_after_seconds")]
     pub retry_after_seconds: u32,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct StoreRetentionRequest {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9007199254740991>>")]
     pub expires_at: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9007199254740991>>")]
     pub issued_at: u64,
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
     pub protected_image_addresses: ::std::vec::Vec<::std::string::String>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
     pub protected_model_objects: ::std::vec::Vec<::std::string::String>,
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+    )]
+    #[serde(default = "default_store_retention_request_remove_model_objects")]
     pub remove_model_objects: ::std::vec::Vec<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub required_free_bytes: u64,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -17823,27 +18994,25 @@ impl ::std::convert::TryFrom<::std::string::String> for SupersedeCode {
 #[derive(Eq)]
 pub struct SupervisorAcknowledgement {
     pub acknowledged_at: ::std::string::String,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub activation_sha256: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 2147483647>>>"
+    )]
+    #[serde(default)]
     pub child_pid: ::std::option::Option<u32>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>")]
     pub generation: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub litellm_sha256: ::std::string::String,
+    #[serde(default = "default_supervisor_acknowledgement_phase")]
     pub phase: SupervisorPhase,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
     pub schema_version: u8,
     pub state: SupervisorAcknowledgementState,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum SupervisorAcknowledgementState {
     #[serde(rename = "maintenance")]
     Maintenance,
@@ -17969,14 +19138,28 @@ impl ::std::convert::TryFrom<::std::string::String> for SwapApplyState {
 #[derive(Eq)]
 pub struct SwapCheckpoint {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 64>>>"
+    )]
+    #[serde(default)]
     pub applied_boot_id: ::std::option::Option<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9007199254740991>>")]
     pub deadline: u64,
     pub desired: SwapIntent,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 2048>>>"
+    )]
+    #[serde(default)]
     pub detail: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9007199254740991>>>"
+    )]
+    #[serde(default)]
     pub next_attempt_at: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub reason: ::std::option::Option<SwapWaitReason>,
     pub state: SwapApplyState,
 }
@@ -17984,31 +19167,56 @@ pub struct SwapCheckpoint {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct SwapIntent {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9223372036854775807>>")]
     pub generation: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 16, 128>>")]
     pub size_gib: u32,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct SwapObservation {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub free_bytes: u64,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub receipt: ::std::option::Option<SwapCheckpoint>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 512>>>"
+    )]
+    #[serde(default)]
     pub receipt_detail: ::std::option::Option<::std::string::String>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
     pub total_bytes: u64,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct SwapPolicy {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 64, 64>>")]
+    #[serde(default = "default_swap_policy_default_gib")]
     pub default_gib: u8,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
+    #[serde(default = "default_swap_policy_exhausted_free_floor_gib")]
     pub exhausted_free_floor_gib: u8,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 10, 10>>")]
+    #[serde(default = "default_swap_policy_exhausted_free_percent")]
     pub exhausted_free_percent: u8,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 90, 90>>")]
+    #[serde(default = "default_swap_policy_filling_used_percent")]
     pub filling_used_percent: u8,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 128, 128>>")]
+    #[serde(default = "default_swap_policy_maximum_gib")]
     pub maximum_gib: u8,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 16, 16>>")]
+    #[serde(default = "default_swap_policy_minimum_gib")]
     pub minimum_gib: u8,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 16, 16>>")]
+    #[serde(default = "default_swap_policy_release_headroom_gib")]
     pub release_headroom_gib: u8,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 512, 512>>")]
+    #[serde(default = "default_swap_policy_tolerance_mib")]
     pub tolerance_mib: u64,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -18065,71 +19273,162 @@ impl ::std::convert::TryFrom<::std::string::String> for SwapWaitReason {
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct TelemetryRequest {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<TelemetrySample>, 1, 16>>"
+    )]
     pub samples: ::std::vec::Vec<TelemetrySample>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct TelemetrySample {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 150>>>")]
+    #[serde(default)]
     pub board_temperature_max_c: ::std::option::Option<u32>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
     pub boot_id: ::uuid::Uuid,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000, false>>>"
+    )]
+    #[serde(default)]
     pub cpu_busy_seconds: ::std::option::Option<f64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 20000>>>"
+    )]
+    #[serde(default)]
     pub cpu_frequency_avg_mhz: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 20000>>>"
+    )]
+    #[serde(default)]
     pub cpu_frequency_max_mhz: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 20000>>>"
+    )]
+    #[serde(default)]
     pub cpu_frequency_min_mhz: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000, false>>>"
+    )]
+    #[serde(default)]
     pub cpu_total_seconds: ::std::option::Option<f64>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
     pub disk_free_bytes: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub disk_read_bytes: ::std::option::Option<u64>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
     pub disk_total_bytes: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub disk_written_bytes: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub engines: ::std::option::Option<::std::vec::Vec<EngineReading>>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 16>>>")]
+    #[serde(default)]
     pub fabric_ports_active: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub fabric_rx_bytes: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub fabric_tx_bytes: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 100000>>>"
+    )]
+    #[serde(default)]
     pub fan_rpm_max: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub gpu_clock: ::std::option::Option<GpuClockObservation>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
     pub gpu_memory_free_bytes: ::std::option::Option<u64>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
     pub gpu_memory_total_bytes: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, {i128::MAX}, false>>>"
+    )]
+    #[serde(default)]
     pub gpu_power_watts: ::std::option::Option<f64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
+    #[serde(default)]
     pub gpu_process_memory_bytes: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 150>>>")]
+    #[serde(default)]
     pub gpu_temperature_c: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub gpu_unavailable_reason: ::std::option::Option<GpuUnavailableReason>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 100, false>>>"
+    )]
     pub gpu_utilization_percent: ::std::option::Option<f64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 10000, false>>>"
+    )]
+    #[serde(default)]
     pub load_average_1m: ::std::option::Option<f64>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
     pub memory_available_bytes: ::std::option::Option<u64>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
     pub memory_total_bytes: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub network_lan_rx_bytes: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub network_lan_tx_bytes: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 150>>>")]
+    #[serde(default)]
     pub nic_temperature_c: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 150>>>")]
+    #[serde(default)]
     pub nvme_temperature_c: ::std::option::Option<u32>,
     #[serde(
         serialize_with = "crate::wire_datetime::serialize",
@@ -18137,8 +19436,16 @@ pub struct TelemetrySample {
     )]
     pub observed_at: ::chrono::DateTime<::chrono::FixedOffset>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+    )]
+    #[serde(default)]
     pub oom_kills: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4294967295>>>"
+    )]
+    #[serde(default)]
     pub uptime_seconds: ::std::option::Option<u32>,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -18331,18 +19638,7 @@ pub struct UnknownError {
     pub category: UnknownErrorCategory,
     pub reason: WaitReason,
 }
-#[derive(
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-)]
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum UnknownErrorCategory {
     #[serde(rename = "unknown")]
     Unknown,
@@ -18729,16 +20025,19 @@ pub mod error {
 }
 impl<'de> ::serde::Deserialize<'de> for ActivateRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 18446744073709551615>>"
+            )]
             pub generation: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::NodeId, 0, {usize::MAX}>>"
+            )]
             pub node_id: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ActivateRequest"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             generation: raw.generation,
             node_id: raw.node_id,
@@ -18747,22 +20046,35 @@ impl<'de> ::serde::Deserialize<'de> for ActivateRequest {
 }
 impl<'de> ::serde::Deserialize<'de> for ActivationManifest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub authority_id: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub evidence_set_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>"
+            )]
             pub generation: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub litellm_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub plan_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub routes_sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
             pub schema_version: u8,
             pub state: ActivationManifestState,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ActivationManifest"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             authority_id: raw.authority_id,
             evidence_set_digest: raw.evidence_set_digest,
@@ -18799,26 +20111,61 @@ impl ::std::cmp::PartialEq<&str> for ActivationManifestState {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for ActivationManifestState {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "maintenance")]
+            Maintenance,
+            #[serde(rename = "published")]
+            Published,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Maintenance => Self::Maintenance,
+            Raw::Published => Self::Published,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for ActivationMarker {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub authority_id: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<ActivationMarkerDirectoryRule, 0, {usize::MAX}>>"
+            )]
             pub directory: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub evidence_set_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>"
+            )]
             pub generation: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub litellm_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub manifest_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub plan_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub routes_sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
             pub schema_version: u8,
             pub state: ActivationMarkerState,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ActivationMarker"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             authority_id: raw.authority_id,
             directory: raw.directory,
@@ -18857,6 +20204,22 @@ impl ::std::cmp::PartialEq<&str> for ActivationMarkerState {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for ActivationMarkerState {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "maintenance")]
+            Maintenance,
+            #[serde(rename = "published")]
+            Published,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Maintenance => Self::Maintenance,
+            Raw::Published => Self::Published,
+        })
+    }
+}
 impl AdmissionCode {
     pub const fn as_str(&self) -> &'static str {
         match self {
@@ -18882,25 +20245,12 @@ impl ::std::cmp::PartialEq<&str> for AdmissionCode {
 }
 impl<'de> ::serde::Deserialize<'de> for AdmissionCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "admission.capacity_busy")]
             AdmissionCapacityBusy,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AdmissionCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::AdmissionCapacityBusy => Self::AdmissionCapacityBusy,
         })
@@ -18908,22 +20258,23 @@ impl<'de> ::serde::Deserialize<'de> for AdmissionCode {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentClaim {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(
                 serialize_with = "crate::wire_datetime::serialize",
                 deserialize_with = "crate::wire_datetime::deserialize"
             )]
             pub deadline: ::chrono::DateTime<::chrono::FixedOffset>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub fence: ::uuid::Uuid,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 86400>>")]
+            #[serde(default = "default_agent_claim_observation_budget_seconds")]
             pub observation_budget_seconds: u32,
             pub operation: AgentOperation,
             pub payload: AgentClaimPayload,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentClaim"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             deadline: raw.deadline,
             fence: raw.fence,
@@ -18935,87 +20286,39 @@ impl<'de> ::serde::Deserialize<'de> for AgentClaim {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentClaimPayload {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, None)?;
-        let object_keys = value
-            .as_object()
-            .map(|object| object.keys().map(String::as_str).collect::<Vec<_>>());
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RuntimePreflightRequest",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RuntimePreflightRequest>(value.clone())
-        {
+        let value = crate::wire_check::original_value(deserializer)?;
+        if let Ok(payload) = ::serde_json::from_value::<RuntimePreflightRequest>(value.clone()) {
             return Ok(Self::RuntimePreflightRequest(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "AgentUpgradePayload",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<AgentUpgradePayload>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<AgentUpgradePayload>(value.clone()) {
             return Ok(Self::AgentUpgradePayload(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "ArtifactDistributionPayload",
-            object_keys.as_deref(),
-        ) && let Ok(payload) =
-            ::serde_json::from_value::<ArtifactDistributionPayload>(value.clone())
+        if let Ok(payload) = ::serde_json::from_value::<ArtifactDistributionPayload>(value.clone())
         {
             return Ok(Self::ArtifactDistributionPayload(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeBuildRequest",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeBuildRequest>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeBuildRequest>(value.clone()) {
             return Ok(Self::RecipeBuildRequest(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeBuildCleanupRequest",
-            object_keys.as_deref(),
-        ) && let Ok(payload) =
-            ::serde_json::from_value::<RecipeBuildCleanupRequest>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeBuildCleanupRequest>(value.clone()) {
             return Ok(Self::RecipeBuildCleanupRequest(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeJobRunRequest",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeJobRunRequest>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeJobRunRequest>(value.clone()) {
             return Ok(Self::RecipeJobRunRequest(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeInstallPayload",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeInstallPayload>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeInstallPayload>(value.clone()) {
             return Ok(Self::RecipeInstallPayload(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeStartPayload",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeStartPayload>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeStartPayload>(value.clone()) {
             return Ok(Self::RecipeStartPayload(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeStopPayload",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeStopPayload>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeStopPayload>(value.clone()) {
             return Ok(Self::RecipeStopPayload(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeReconcilePayload",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeReconcilePayload>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeReconcilePayload>(value.clone()) {
             return Ok(Self::RecipeReconcilePayload(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeUninstallPayload",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeUninstallPayload>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeUninstallPayload>(value.clone()) {
             return Ok(Self::RecipeUninstallPayload(payload));
         }
         Err(::serde::de::Error::custom(concat!(
@@ -19052,18 +20355,7 @@ impl ::std::cmp::PartialEq<&str> for AgentClientDecision {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentClientDecision {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "retry")]
             Retry,
@@ -19074,9 +20366,7 @@ impl<'de> ::serde::Deserialize<'de> for AgentClientDecision {
             #[serde(rename = "defer")]
             Defer,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentClientDecision"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Retry => Self::Retry,
             Raw::Record => Self::Record,
@@ -19111,29 +20401,14 @@ impl ::std::cmp::PartialEq<&str> for AgentDiagnosticOperation {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentDiagnosticOperation {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "controller.request")]
             ControllerRequest,
             #[serde(rename = "workload.preload_memory")]
             WorkloadPreloadMemory,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("AgentDiagnosticOperation"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ControllerRequest => Self::ControllerRequest,
             Raw::WorkloadPreloadMemory => Self::WorkloadPreloadMemory,
@@ -19142,9 +20417,8 @@ impl<'de> ::serde::Deserialize<'de> for AgentDiagnosticOperation {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentDirective {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub cancel_requested: bool,
             #[serde(
@@ -19152,11 +20426,10 @@ impl<'de> ::serde::Deserialize<'de> for AgentDirective {
                 deserialize_with = "crate::wire_datetime::deserialize"
             )]
             pub deadline: ::chrono::DateTime<::chrono::FixedOffset>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub fence: ::uuid::Uuid,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentDirective"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             cancel_requested: raw.cancel_requested,
             deadline: raw.deadline,
@@ -19236,18 +20509,7 @@ impl ::std::cmp::PartialEq<&str> for AgentEvidenceCode {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentEvidenceCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "agent_evidence.claim_hint_dropped")]
             AgentEvidenceClaimHintDropped,
@@ -19290,9 +20552,7 @@ impl<'de> ::serde::Deserialize<'de> for AgentEvidenceCode {
             #[serde(rename = "agent_evidence.telemetry_reading_dropped")]
             AgentEvidenceTelemetryReadingDropped,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentEvidenceCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::AgentEvidenceClaimHintDropped => Self::AgentEvidenceClaimHintDropped,
             Raw::AgentEvidenceFailureDiagnosticLineDropped => {
@@ -19367,18 +20627,7 @@ impl ::std::cmp::PartialEq<&str> for AgentExecutorProbeMode {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentExecutorProbeMode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "recover")]
             Recover,
@@ -19389,11 +20638,7 @@ impl<'de> ::serde::Deserialize<'de> for AgentExecutorProbeMode {
             #[serde(rename = "execute-uninstall")]
             ExecuteUninstall,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("AgentExecutorProbeMode"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Recover => Self::Recover,
             Raw::ExecuteDistribution => Self::ExecuteDistribution,
@@ -19404,32 +20649,36 @@ impl<'de> ::serde::Deserialize<'de> for AgentExecutorProbeMode {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentExecutorProbeRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub ca_pem: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub ca_sha256: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub certificate_pem: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub chain_pem: ::std::option::Option<::std::string::String>,
             pub claim: AgentClaim,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub controller_url: ::std::option::Option<::std::string::String>,
             pub data_root: ::std::string::String,
             pub mode: AgentExecutorProbeMode,
             pub node_id: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub private_key_pem: ::std::option::Option<::std::string::String>,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("AgentExecutorProbeRequest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             ca_pem: raw.ca_pem,
             ca_sha256: raw.ca_sha256,
@@ -19474,18 +20723,7 @@ impl ::std::cmp::PartialEq<&str> for AgentFailureKind {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentFailureKind {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "temporary-dependency")]
             TemporaryDependency,
@@ -19500,9 +20738,7 @@ impl<'de> ::serde::Deserialize<'de> for AgentFailureKind {
             #[serde(rename = "resource-prerequisite")]
             ResourcePrerequisite,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentFailureKind"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::TemporaryDependency => Self::TemporaryDependency,
             Raw::UncertainEffect => Self::UncertainEffect,
@@ -19515,48 +20751,95 @@ impl<'de> ::serde::Deserialize<'de> for AgentFailureKind {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentFailureResult {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 512>>>"
+            )]
+            #[serde(default)]
             pub diagnostic: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub diagnostics: ::std::option::Option<FailureDiagnostics>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<EvidenceDrop>, 0, 8>>>"
+            )]
+            #[serde(default)]
             pub dropped_evidence: ::std::option::Option<::std::vec::Vec<EvidenceDrop>>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<AgentFailureResultErrorCodeRule, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub error_code: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub failure_kind: ::std::option::Option<AgentFailureKind>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
+            )]
+            #[serde(default)]
             pub helper_error_code: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>"
+            )]
+            #[serde(default)]
             pub helper_exit_code: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub operation: ::std::option::Option<AgentOperation>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub package_activation: ::std::option::Option<PackageActivationReceipt>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 1024>>>"
+            )]
+            #[serde(default)]
             pub reason: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
+            )]
+            #[serde(default)]
             pub recovery: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4294967295>>>"
+            )]
+            #[serde(default)]
             pub retry_after_seconds: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
+            )]
+            #[serde(default)]
             pub stage: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<AgentFailureResultStatusRule, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub status: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 1024>>>"
+            )]
+            #[serde(default)]
             pub summary: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub uncertain: ::std::option::Option<bool>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub wait_reason: ::std::option::Option<WaitReason>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentFailureResult"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             diagnostic: raw.diagnostic,
             diagnostics: raw.diagnostics,
@@ -19580,17 +20863,15 @@ impl<'de> ::serde::Deserialize<'de> for AgentFailureResult {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentGenerationPointer {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub generation: u64,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("AgentGenerationPointer"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             generation: raw.generation,
         })
@@ -19598,20 +20879,18 @@ impl<'de> ::serde::Deserialize<'de> for AgentGenerationPointer {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentIdentityMetadata {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub fingerprint: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub generation: u64,
             pub node_id: ::std::string::String,
             pub serial: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("AgentIdentityMetadata"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             fingerprint: raw.fingerprint,
             generation: raw.generation,
@@ -19622,15 +20901,13 @@ impl<'de> ::serde::Deserialize<'de> for AgentIdentityMetadata {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentInstallResult {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub installed_bytes: u64,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentInstallResult"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             installed_bytes: raw.installed_bytes,
         })
@@ -19671,18 +20948,7 @@ impl ::std::cmp::PartialEq<&str> for AgentOperation {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentOperation {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "runtime.preflight.v1")]
             RuntimePreflightV1,
@@ -19707,9 +20973,7 @@ impl<'de> ::serde::Deserialize<'de> for AgentOperation {
             #[serde(rename = "recipe.reconcile")]
             RecipeReconcile,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentOperation"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::RuntimePreflightV1 => Self::RuntimePreflightV1,
             Raw::AgentUpgradeV1 => Self::AgentUpgradeV1,
@@ -19727,20 +20991,28 @@ impl<'de> ::serde::Deserialize<'de> for AgentOperation {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentPackageSource {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentPackageSourceArchitectureRule, 0, {usize::MAX}>>"
+            )]
             pub architecture: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub build_digest: ::std::string::String,
             pub package: PackageRollbackSource,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
             pub package_bytes: u32,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentPackageSourcePackageUrlRule, 0, {usize::MAX}>>"
+            )]
             pub package_url: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
             pub schema_version: u8,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentPackageSource"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             architecture: raw.architecture,
             build_digest: raw.build_digest,
@@ -19753,16 +21025,16 @@ impl<'de> ::serde::Deserialize<'de> for AgentPackageSource {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentProgress {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub fence: ::uuid::Uuid,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub progress: ::std::option::Option<OperationProgress>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentProgress"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             fence: raw.fence,
             progress: raw.progress,
@@ -19771,9 +21043,8 @@ impl<'de> ::serde::Deserialize<'de> for AgentProgress {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentReadinessReceipt {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(
                 serialize_with = "crate::wire_datetime::serialize",
@@ -19781,16 +21052,17 @@ impl<'de> ::serde::Deserialize<'de> for AgentReadinessReceipt {
             )]
             pub accepted_at: ::chrono::DateTime<::chrono::FixedOffset>,
             pub boot_id: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 4294967295>>")]
             pub pid: u32,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub process_start_ticks: u64,
             pub runtime_identity: AgentRuntimeIdentity,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
             pub schema_version: u8,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("AgentReadinessReceipt"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             accepted_at: raw.accepted_at,
             boot_id: raw.boot_id,
@@ -19803,16 +21075,15 @@ impl<'de> ::serde::Deserialize<'de> for AgentReadinessReceipt {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentResult {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub fence: ::uuid::Uuid,
             pub result: AgentResultResult,
             pub state: AgentResultState,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentResult"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             fence: raw.fence,
             result: raw.result,
@@ -19822,109 +21093,50 @@ impl<'de> ::serde::Deserialize<'de> for AgentResult {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentResultResult {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, None)?;
-        let object_keys = value
-            .as_object()
-            .map(|object| object.keys().map(String::as_str).collect::<Vec<_>>());
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RuntimePreflightResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RuntimePreflightResult>(value.clone())
-        {
+        let value = crate::wire_check::original_value(deserializer)?;
+        if let Ok(payload) = ::serde_json::from_value::<RuntimePreflightResult>(value.clone()) {
             return Ok(Self::RuntimePreflightResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "AgentInstallResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<AgentInstallResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<AgentInstallResult>(value.clone()) {
             return Ok(Self::AgentInstallResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeStartResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeStartResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeStartResult>(value.clone()) {
             return Ok(Self::RecipeStartResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeStopResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeStopResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeStopResult>(value.clone()) {
             return Ok(Self::RecipeStopResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeReconcileResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeReconcileResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeReconcileResult>(value.clone()) {
             return Ok(Self::RecipeReconcileResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeUninstallResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeUninstallResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeUninstallResult>(value.clone()) {
             return Ok(Self::RecipeUninstallResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeBuildEvidence",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeBuildEvidence>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeBuildEvidence>(value.clone()) {
             return Ok(Self::RecipeBuildEvidence(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeBuildCleanupEvidence",
-            object_keys.as_deref(),
-        ) && let Ok(payload) =
-            ::serde_json::from_value::<RecipeBuildCleanupEvidence>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeBuildCleanupEvidence>(value.clone()) {
             return Ok(Self::RecipeBuildCleanupEvidence(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeJobRunResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeJobRunResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeJobRunResult>(value.clone()) {
             return Ok(Self::RecipeJobRunResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "ArtifactDistributionResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) =
-            ::serde_json::from_value::<ArtifactDistributionResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<ArtifactDistributionResult>(value.clone()) {
             return Ok(Self::ArtifactDistributionResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "AgentFailureResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<AgentFailureResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<AgentFailureResult>(value.clone()) {
             return Ok(Self::AgentFailureResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "AgentUpgradeResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<AgentUpgradeResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<AgentUpgradeResult>(value.clone()) {
             return Ok(Self::AgentUpgradeResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape("OutcomeDone", object_keys.as_deref())
-            && let Ok(payload) = ::serde_json::from_value::<OutcomeDone>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<OutcomeDone>(value.clone()) {
             return Ok(Self::OutcomeDone(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape("OutcomeFailed", object_keys.as_deref())
-            && let Ok(payload) = ::serde_json::from_value::<OutcomeFailed>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<OutcomeFailed>(value.clone()) {
             return Ok(Self::OutcomeFailed(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape("OutcomeUnknown", object_keys.as_deref())
-            && let Ok(payload) = ::serde_json::from_value::<OutcomeUnknown>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<OutcomeUnknown>(value.clone()) {
             return Ok(Self::OutcomeUnknown(payload));
         }
         Err(::serde::de::Error::custom(concat!(
@@ -19961,18 +21173,7 @@ impl ::std::cmp::PartialEq<&str> for AgentResultState {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentResultState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "succeeded")]
             Succeeded,
@@ -19984,9 +21185,7 @@ impl<'de> ::serde::Deserialize<'de> for AgentResultState {
             #[serde(alias = "waiting-for-operator")]
             Observing,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentResultState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Succeeded => Self::Succeeded,
             Raw::Failed => Self::Failed,
@@ -20021,27 +21220,14 @@ impl ::std::cmp::PartialEq<&str> for AgentRetainedStore {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentRetainedStore {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "runs")]
             Runs,
             #[serde(rename = "installations")]
             Installations,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentRetainedStore"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Runs => Self::Runs,
             Raw::Installations => Self::Installations,
@@ -20050,20 +21236,27 @@ impl<'de> ::serde::Deserialize<'de> for AgentRetainedStore {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentRuntimeIdentity {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub architecture: AgentRuntimeIdentityArchitecture,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub binary_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub build_digest: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub package_activation: ::std::option::Option<PackageActivationReceipt>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentRuntimeIdentitySemanticVersionRule, 0, {usize::MAX}>>"
+            )]
             pub semantic_version: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentRuntimeIdentity"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             architecture: raw.architecture,
             binary_digest: raw.binary_digest,
@@ -20097,23 +21290,42 @@ impl ::std::cmp::PartialEq<&str> for AgentRuntimeIdentityArchitecture {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for AgentRuntimeIdentityArchitecture {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "linux-amd64")]
+            LinuxAmd64,
+            #[serde(rename = "linux-arm64")]
+            LinuxArm64,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::LinuxAmd64 => Self::LinuxAmd64,
+            Raw::LinuxArm64 => Self::LinuxArm64,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for AgentStoreRemovalRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub device: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub inode: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<false, false>>")]
             pub request_id: ::uuid::Uuid,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<false, false>>")]
             pub scope_id: ::uuid::Uuid,
             pub store: AgentRetainedStore,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("AgentStoreRemovalRequest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             device: raw.device,
             inode: raw.inode,
@@ -20152,18 +21364,7 @@ impl ::std::cmp::PartialEq<&str> for AgentTransportKind {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentTransportKind {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "timeout")]
             Timeout,
@@ -20176,9 +21377,7 @@ impl<'de> ::serde::Deserialize<'de> for AgentTransportKind {
             #[serde(rename = "unknown")]
             Unknown,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentTransportKind"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Timeout => Self::Timeout,
             Raw::Connect => Self::Connect,
@@ -20190,20 +21389,23 @@ impl<'de> ::serde::Deserialize<'de> for AgentTransportKind {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentUpgradeGrantRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 300>>")]
             pub expires_in_seconds: u32,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub fence: ::uuid::Uuid,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub package_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradeGrantRequestPackageSignatureRule, 0, {usize::MAX}>>"
+            )]
             pub package_signature: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("AgentUpgradeGrantRequest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             expires_in_seconds: raw.expires_in_seconds,
             fence: raw.fence,
@@ -20214,26 +21416,50 @@ impl<'de> ::serde::Deserialize<'de> for AgentUpgradeGrantRequest {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentUpgradePayload {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentPackageSourceArchitectureRule, 0, {usize::MAX}>>"
+            )]
             pub architecture: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
             pub package_bytes: u32,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub package_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradeGrantRequestPackageSignatureRule, 0, {usize::MAX}>>"
+            )]
             pub package_signature: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentPackageSourcePackageUrlRule, 0, {usize::MAX}>>"
+            )]
             pub package_url: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradePayloadPackageVersionRule, 0, {usize::MAX}>>"
+            )]
             pub package_version: ::std::string::String,
             pub rollback: PackageRollbackAuthority,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
             pub schema_version: u8,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
             pub source_package_bytes: u32,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentPackageSourcePackageUrlRule, 0, {usize::MAX}>>"
+            )]
             pub source_package_url: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub target_binary_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub target_build_digest: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentUpgradePayload"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             architecture: raw.architecture,
             package_bytes: raw.package_bytes,
@@ -20252,21 +21478,33 @@ impl<'de> ::serde::Deserialize<'de> for AgentUpgradePayload {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentUpgradeResult {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub activation_receipt: PackageActivationReceipt,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentPackageSourceArchitectureRule, 0, {usize::MAX}>>"
+            )]
             pub architecture: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub binary_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub build_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub package_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradePayloadPackageVersionRule, 0, {usize::MAX}>>"
+            )]
             pub package_version: ::std::string::String,
             pub status: AgentUpgradeStatus,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentUpgradeResult"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             activation_receipt: raw.activation_receipt,
             architecture: raw.architecture,
@@ -20303,25 +21541,12 @@ impl ::std::cmp::PartialEq<&str> for AgentUpgradeStatus {
 }
 impl<'de> ::serde::Deserialize<'de> for AgentUpgradeStatus {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "upgraded")]
             Upgraded,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AgentUpgradeStatus"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Upgraded => Self::Upgraded,
         })
@@ -20329,19 +21554,18 @@ impl<'de> ::serde::Deserialize<'de> for AgentUpgradeStatus {
 }
 impl<'de> ::serde::Deserialize<'de> for ApplyGpuClockOperation {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub desired: GpuClockIntent,
             #[serde(rename = "type")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<ApplyGpuClockOperationTypeRule, 0, {usize::MAX}>>"
+            )]
+            #[serde(default = "default_apply_gpu_clock_operation_type")]
             pub type_: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ApplyGpuClockOperation"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             desired: raw.desired,
             type_: raw.type_,
@@ -20350,17 +21574,18 @@ impl<'de> ::serde::Deserialize<'de> for ApplyGpuClockOperation {
 }
 impl<'de> ::serde::Deserialize<'de> for ApplySwapOperation {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub desired: SwapIntent,
             #[serde(rename = "type")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<ApplySwapOperationTypeRule, 0, {usize::MAX}>>"
+            )]
+            #[serde(default = "default_apply_swap_operation_type")]
             pub type_: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ApplySwapOperation"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             desired: raw.desired,
             type_: raw.type_,
@@ -20369,18 +21594,16 @@ impl<'de> ::serde::Deserialize<'de> for ApplySwapOperation {
 }
 impl<'de> ::serde::Deserialize<'de> for ArtifactDistributionPayload {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub assignment: DistributionAssignment,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub plan_digest: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ArtifactDistributionPayload"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             assignment: raw.assignment,
             plan_digest: raw.plan_digest,
@@ -20389,17 +21612,13 @@ impl<'de> ::serde::Deserialize<'de> for ArtifactDistributionPayload {
 }
 impl<'de> ::serde::Deserialize<'de> for ArtifactDistributionResult {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub downloaded_bytes: u64,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ArtifactDistributionResult"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             downloaded_bytes: raw.downloaded_bytes,
         })
@@ -20442,18 +21661,7 @@ impl ::std::cmp::PartialEq<&str> for ArtifactLifecycleCode {
 }
 impl<'de> ::serde::Deserialize<'de> for ArtifactLifecycleCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "artifact.asset_availability_unknown")]
             ArtifactAssetAvailabilityUnknown,
@@ -20482,11 +21690,7 @@ impl<'de> ::serde::Deserialize<'de> for ArtifactLifecycleCode {
             #[serde(rename = "artifact.removal_owner_unresolved")]
             ArtifactRemovalOwnerUnresolved,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ArtifactLifecycleCode"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ArtifactAssetAvailabilityUnknown => Self::ArtifactAssetAvailabilityUnknown,
             Raw::ArtifactDeletionBusy => Self::ArtifactDeletionBusy,
@@ -20530,27 +21734,14 @@ impl ::std::cmp::PartialEq<&str> for ArtifactPreparation {
 }
 impl<'de> ::serde::Deserialize<'de> for ArtifactPreparation {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "draft")]
             Draft,
             #[serde(rename = "ready")]
             Ready,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ArtifactPreparation"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Draft => Self::Draft,
             Raw::Ready => Self::Ready,
@@ -20585,18 +21776,7 @@ impl ::std::cmp::PartialEq<&str> for AssetAvailability {
 }
 impl<'de> ::serde::Deserialize<'de> for AssetAvailability {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "verified")]
             Verified,
@@ -20607,9 +21787,7 @@ impl<'de> ::serde::Deserialize<'de> for AssetAvailability {
             #[serde(rename = "unknown")]
             Unknown,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("AssetAvailability"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Verified => Self::Verified,
             Raw::Partial => Self::Partial,
@@ -20646,18 +21824,7 @@ impl ::std::cmp::PartialEq<&str> for BlockerCategory {
 }
 impl<'de> ::serde::Deserialize<'de> for BlockerCategory {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "security-edge")]
             SecurityEdge,
@@ -20668,9 +21835,7 @@ impl<'de> ::serde::Deserialize<'de> for BlockerCategory {
             #[serde(rename = "bookkeeping-debt")]
             BookkeepingDebt,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("BlockerCategory"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::SecurityEdge => Self::SecurityEdge,
             Raw::InputValidation => Self::InputValidation,
@@ -20681,17 +21846,16 @@ impl<'de> ::serde::Deserialize<'de> for BlockerCategory {
 }
 impl<'de> ::serde::Deserialize<'de> for BoundedErrorResponse {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub context: ::std::option::Option<ErrorContextResponse>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 256>>")]
             pub detail: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("BoundedErrorResponse"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             context: raw.context,
             detail: raw.detail,
@@ -20725,18 +21889,7 @@ impl ::std::cmp::PartialEq<&str> for CacheReferenceReason {
 }
 impl<'de> ::serde::Deserialize<'de> for CacheReferenceReason {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "recipe-installation")]
             RecipeInstallation,
@@ -20745,9 +21898,7 @@ impl<'de> ::serde::Deserialize<'de> for CacheReferenceReason {
             #[serde(rename = "saved-profile")]
             SavedProfile,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CacheReferenceReason"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::RecipeInstallation => Self::RecipeInstallation,
             Raw::RunningModel => Self::RunningModel,
@@ -20786,18 +21937,7 @@ impl ::std::cmp::PartialEq<&str> for CapabilityReason {
 }
 impl<'de> ::serde::Deserialize<'de> for CapabilityReason {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "capability.ca_key_encoding_unsupported_rerun_nas_installer")]
             CapabilityCaKeyEncodingUnsupportedRerunNasInstaller,
@@ -20810,9 +21950,7 @@ impl<'de> ::serde::Deserialize<'de> for CapabilityReason {
             #[serde(rename = "capability.dependency_unavailable")]
             CapabilityDependencyUnavailable,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CapabilityReason"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::CapabilityCaKeyEncodingUnsupportedRerunNasInstaller => {
                 Self::CapabilityCaKeyEncodingUnsupportedRerunNasInstaller
@@ -20826,19 +21964,15 @@ impl<'de> ::serde::Deserialize<'de> for CapabilityReason {
 }
 impl<'de> ::serde::Deserialize<'de> for CapabilityUnavailableReply {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub capability: ControllerCapability,
             pub reason: CapabilityReason,
+            #[serde(default = "default_capability_unavailable_reply_retryable")]
             pub retryable: bool,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("CapabilityUnavailableReply"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             capability: raw.capability,
             reason: raw.reason,
@@ -20900,18 +22034,7 @@ impl ::std::cmp::PartialEq<&str> for CatalogCode {
 }
 impl<'de> ::serde::Deserialize<'de> for CatalogCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "catalog.actor")]
             CatalogActor,
@@ -20974,8 +22097,7 @@ impl<'de> ::serde::Deserialize<'de> for CatalogCode {
             #[serde(rename = "recipe_release.signature_invalid")]
             RecipeReleaseSignatureInvalid,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("CatalogCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::CatalogActor => Self::CatalogActor,
             Raw::CatalogCandidateExists => Self::CatalogCandidateExists,
@@ -21055,18 +22177,7 @@ impl ::std::cmp::PartialEq<&str> for CatalogSyncCode {
 }
 impl<'de> ::serde::Deserialize<'de> for CatalogSyncCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "catalog.sync_actor_invalid")]
             CatalogSyncActorInvalid,
@@ -21111,9 +22222,7 @@ impl<'de> ::serde::Deserialize<'de> for CatalogSyncCode {
             #[serde(rename = "recipe.topology_changed")]
             RecipeTopologyChanged,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CatalogSyncCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::CatalogSyncActorInvalid => Self::CatalogSyncActorInvalid,
             Raw::CatalogSyncCommitInvalid => Self::CatalogSyncCommitInvalid,
@@ -21167,18 +22276,7 @@ impl ::std::cmp::PartialEq<&str> for CatalogSyncState {
 }
 impl<'de> ::serde::Deserialize<'de> for CatalogSyncState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "syncing")]
             Syncing,
@@ -21189,9 +22287,7 @@ impl<'de> ::serde::Deserialize<'de> for CatalogSyncState {
             #[serde(rename = "failed")]
             Failed,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CatalogSyncState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Syncing => Self::Syncing,
             Raw::Current => Self::Current,
@@ -21237,18 +22333,7 @@ impl ::std::cmp::PartialEq<&str> for CertificateCode {
 }
 impl<'de> ::serde::Deserialize<'de> for CertificateCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "certificate.response_unrepresentable")]
             CertificateResponseUnrepresentable,
@@ -21277,9 +22362,7 @@ impl<'de> ::serde::Deserialize<'de> for CertificateCode {
             #[serde(rename = "certificate.rotation_source_revoked")]
             CertificateRotationSourceRevoked,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CertificateCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::CertificateResponseUnrepresentable => Self::CertificateResponseUnrepresentable,
             Raw::CertificateRequestInvalid => Self::CertificateRequestInvalid,
@@ -21323,29 +22406,14 @@ impl ::std::cmp::PartialEq<&str> for CertificateIssuancePurpose {
 }
 impl<'de> ::serde::Deserialize<'de> for CertificateIssuancePurpose {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "enrollment")]
             Enrollment,
             #[serde(rename = "rotation")]
             Rotation,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("CertificateIssuancePurpose"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Enrollment => Self::Enrollment,
             Raw::Rotation => Self::Rotation,
@@ -21379,18 +22447,7 @@ impl ::std::cmp::PartialEq<&str> for CertificateJournalState {
 }
 impl<'de> ::serde::Deserialize<'de> for CertificateJournalState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "issued")]
             Issued,
@@ -21399,11 +22456,7 @@ impl<'de> ::serde::Deserialize<'de> for CertificateJournalState {
             #[serde(rename = "absent")]
             Absent,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("CertificateJournalState"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Issued => Self::Issued,
             Raw::Pending => Self::Pending,
@@ -21438,18 +22491,7 @@ impl ::std::cmp::PartialEq<&str> for CertificateRecordState {
 }
 impl<'de> ::serde::Deserialize<'de> for CertificateRecordState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "active")]
             Active,
@@ -21458,11 +22500,7 @@ impl<'de> ::serde::Deserialize<'de> for CertificateRecordState {
             #[serde(rename = "revoked")]
             Revoked,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("CertificateRecordState"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Active => Self::Active,
             Raw::Staged => Self::Staged,
@@ -21496,29 +22534,14 @@ impl ::std::cmp::PartialEq<&str> for CertificateRequestMode {
 }
 impl<'de> ::serde::Deserialize<'de> for CertificateRequestMode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "issue")]
             Issue,
             #[serde(rename = "observe")]
             Observe,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("CertificateRequestMode"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Issue => Self::Issue,
             Raw::Observe => Self::Observe,
@@ -21553,18 +22576,7 @@ impl ::std::cmp::PartialEq<&str> for CertificateRotationState {
 }
 impl<'de> ::serde::Deserialize<'de> for CertificateRotationState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "issuing")]
             Issuing,
@@ -21575,11 +22587,7 @@ impl<'de> ::serde::Deserialize<'de> for CertificateRotationState {
             #[serde(rename = "revoked")]
             Revoked,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("CertificateRotationState"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Issuing => Self::Issuing,
             Raw::ManualRecovery => Self::ManualRecovery,
@@ -21618,18 +22626,7 @@ impl ::std::cmp::PartialEq<&str> for CertificateState {
 }
 impl<'de> ::serde::Deserialize<'de> for CertificateState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "valid")]
             Valid,
@@ -21644,9 +22641,7 @@ impl<'de> ::serde::Deserialize<'de> for CertificateState {
             #[serde(rename = "inactive")]
             Inactive,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CertificateState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Valid => Self::Valid,
             Raw::Missing => Self::Missing,
@@ -21659,20 +22654,28 @@ impl<'de> ::serde::Deserialize<'de> for CertificateState {
 }
 impl<'de> ::serde::Deserialize<'de> for ClaimRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<ClaimRequestHostnameRule, 1, 255>>>"
+            )]
+            #[serde(default)]
             pub hostname: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub preflight_fingerprint: ::std::option::Option<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 2147483647>>")]
             pub protocol_version: u32,
             pub runtime_identity: AgentRuntimeIdentity,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 60>>")]
             pub wait_seconds: u32,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("ClaimRequest"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             hostname: raw.hostname,
             preflight_fingerprint: raw.preflight_fingerprint,
@@ -21684,14 +22687,12 @@ impl<'de> ::serde::Deserialize<'de> for ClaimRequest {
 }
 impl<'de> ::serde::Deserialize<'de> for CliReleaseArtifacts {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq, Eq)]
+        #[derive(::serde::Deserialize)]
         struct Raw {
             #[serde(rename = "cli-wheel")]
             pub cli_wheel: CliWheelProjection,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CliReleaseArtifacts"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             cli_wheel: raw.cli_wheel,
         })
@@ -21699,18 +22700,28 @@ impl<'de> ::serde::Deserialize<'de> for CliReleaseArtifacts {
 }
 impl<'de> ::serde::Deserialize<'de> for CliReleaseProjection {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq, Eq)]
+        #[derive(::serde::Deserialize)]
         struct Raw {
             pub artifacts: CliReleaseArtifacts,
             pub channel: CliReleaseProjectionChannel,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub generation: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 2, {i128::MAX}>>"
+            )]
             pub schema_version: Integer,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionSourceShaRule, 0, {usize::MAX}>>"
+            )]
             pub source_sha: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionVersionRule, 0, {usize::MAX}>>"
+            )]
             pub version: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CliReleaseProjection"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             artifacts: raw.artifacts,
             channel: raw.channel,
@@ -21745,17 +22756,38 @@ impl ::std::cmp::PartialEq<&str> for CliReleaseProjectionChannel {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for CliReleaseProjectionChannel {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "dev")]
+            Dev,
+            #[serde(rename = "stable")]
+            Stable,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Dev => Self::Dev,
+            Raw::Stable => Self::Stable,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for CliWheelProjection {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq, Eq)]
+        #[derive(::serde::Deserialize)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<CliWheelProjectionPathRule, 0, {usize::MAX}>>"
+            )]
             pub path: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
             pub size: u32,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CliWheelProjection"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             path: raw.path,
             sha256: raw.sha256,
@@ -21802,18 +22834,7 @@ impl ::std::cmp::PartialEq<&str> for ClusterMappingCode {
 }
 impl<'de> ::serde::Deserialize<'de> for ClusterMappingCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "mapping.actor")]
             MappingActor,
@@ -21846,9 +22867,7 @@ impl<'de> ::serde::Deserialize<'de> for ClusterMappingCode {
             #[serde(rename = "mapping.topology_invalid")]
             MappingTopologyInvalid,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ClusterMappingCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::MappingActor => Self::MappingActor,
             Raw::MappingEndpointOwner => Self::MappingEndpointOwner,
@@ -21870,36 +22889,42 @@ impl<'de> ::serde::Deserialize<'de> for ClusterMappingCode {
 }
 impl<'de> ::serde::Deserialize<'de> for CompileCacheModels {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>, 1, 4096>>"
+            )]
             pub sha256: ::std::vec::Vec<::std::string::String>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CompileCacheModels"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self { sha256: raw.sha256 })
     }
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledArtifact {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 64>>")]
             pub file_id: ::std::string::String,
             pub model: CompiledModelIdentity,
             pub mount: CompiledArtifactMount,
             pub path: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 1, {usize::MAX}>>"
+            )]
             pub roles: ::std::vec::Vec<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 64>>")]
             pub selection_id: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub size_bytes: u64,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CompiledArtifact"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             file_id: raw.file_id,
             model: raw.model,
@@ -21914,33 +22939,30 @@ impl<'de> ::serde::Deserialize<'de> for CompiledArtifact {
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledArtifactMount {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub target: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("CompiledArtifactMount"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self { target: raw.target })
     }
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledEndpoint {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 0, 256>>")]
             pub health_path: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 1, {usize::MAX}>>"
+            )]
             pub model_aliases: ::std::vec::Vec<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u16, 1024, 65535>>")]
             pub port: u16,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CompiledEndpoint"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             health_path: raw.health_path,
             model_aliases: raw.model_aliases,
@@ -21950,18 +22972,15 @@ impl<'de> ::serde::Deserialize<'de> for CompiledEndpoint {
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledEnvironmentEntry {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
             pub name: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 0, 65536>>")]
             pub value: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("CompiledEnvironmentEntry"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             name: raw.name,
             value: raw.value,
@@ -21970,10 +22989,12 @@ impl<'de> ::serde::Deserialize<'de> for CompiledEnvironmentEntry {
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledExecutionPlan {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<CompiledArtifact>, 1, 4096>>"
+            )]
             pub artifacts: ::std::vec::Vec<CompiledArtifact>,
             #[serde(deserialize_with = "::std::option::Option::deserialize")]
             pub endpoint: ::std::option::Option<CompiledEndpoint>,
@@ -21986,11 +23007,7 @@ impl<'de> ::serde::Deserialize<'de> for CompiledExecutionPlan {
             pub security: CompiledSecurity,
             pub topology: CompiledTopology,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("CompiledExecutionPlan"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             artifacts: raw.artifacts,
             endpoint: raw.endpoint,
@@ -22006,16 +23023,19 @@ impl<'de> ::serde::Deserialize<'de> for CompiledExecutionPlan {
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledIdentity {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub model_artifact_set_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub recipe_revision_sha256: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CompiledIdentity"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             model_artifact_set_sha256: raw.model_artifact_set_sha256,
             recipe_revision_sha256: raw.recipe_revision_sha256,
@@ -22024,17 +23044,16 @@ impl<'de> ::serde::Deserialize<'de> for CompiledIdentity {
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledJob {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(deserialize_with = "::std::option::Option::deserialize")]
             pub input: ::std::option::Option<CompiledJobInput>,
             pub interface: CompiledJobInterface,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 3600>>")]
             pub timeout_seconds: u32,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("CompiledJob"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             input: raw.input,
             interface: raw.interface,
@@ -22044,19 +23063,24 @@ impl<'de> ::serde::Deserialize<'de> for CompiledJob {
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledJobInput {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
             pub max_bytes: u32,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 1, 16>>"
+            )]
             pub media_types: ::std::vec::Vec<::std::string::String>,
             pub required: bool,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<CompiledJobInputSlot>, 1, 32>>>"
+            )]
+            #[serde(default)]
             pub slots: ::std::option::Option<::std::vec::Vec<CompiledJobInputSlot>>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CompiledJobInput"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             max_bytes: raw.max_bytes,
             media_types: raw.media_types,
@@ -22067,23 +23091,35 @@ impl<'de> ::serde::Deserialize<'de> for CompiledJobInput {
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledJobInputSlot {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 256>>")]
             pub description: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 0, 16>>"
+            )]
             pub extensions: ::std::vec::Vec<::std::string::String>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<CompiledJobInputSlotIdRule, 0, {usize::MAX}>>"
+            )]
             pub id: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 64>>")]
             pub label: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 536870912>>")]
             pub max_file_bytes: u32,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 32>>")]
             pub max_files: u32,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
             pub max_total_bytes: u32,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 1, 16>>"
+            )]
             pub media_types: ::std::vec::Vec<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 32>>")]
             pub min_files: u32,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CompiledJobInputSlot"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             description: raw.description,
             extensions: raw.extensions,
@@ -22124,17 +23160,40 @@ impl ::std::cmp::PartialEq<&str> for CompiledJobInterface {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for CompiledJobInterface {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "image-job")]
+            ImageJob,
+            #[serde(rename = "audio-job")]
+            AudioJob,
+            #[serde(rename = "video-job")]
+            VideoJob,
+            #[serde(rename = "mesh-job")]
+            MeshJob,
+            #[serde(rename = "artifact-job")]
+            ArtifactJob,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::ImageJob => Self::ImageJob,
+            Raw::AudioJob => Self::AudioJob,
+            Raw::VideoJob => Self::VideoJob,
+            Raw::MeshJob => Self::MeshJob,
+            Raw::ArtifactJob => Self::ArtifactJob,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for CompiledLifecycle {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 600>>")]
             pub stop_timeout_seconds: u32,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CompiledLifecycle"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             stop_timeout_seconds: raw.stop_timeout_seconds,
         })
@@ -22142,19 +23201,19 @@ impl<'de> ::serde::Deserialize<'de> for CompiledLifecycle {
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledModelIdentity {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub content_sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
             pub publisher: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 64>>")]
             pub slug: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("CompiledModelIdentity"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             content_sha256: raw.content_sha256,
             publisher: raw.publisher,
@@ -22164,31 +23223,51 @@ impl<'de> ::serde::Deserialize<'de> for CompiledModelIdentity {
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledPlacement {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::CanonicalIp>>"
+            )]
             pub endpoint_address: ::std::option::Option<::std::net::IpAddr>,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::CanonicalIp>>"
+            )]
             pub local_address: ::std::option::Option<::std::net::IpAddr>,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::CanonicalIp>>"
+            )]
             pub master_address: ::std::option::Option<::std::net::IpAddr>,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u16, 1024, 65535>>>"
+            )]
             pub master_port: ::std::option::Option<u16>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub memory_floor_bytes: u64,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::CanonicalIp, 1, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub peer_addresses: ::std::option::Option<::std::vec::Vec<::std::net::IpAddr>>,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u16, 1, 65535>>>"
+            )]
             pub port: ::std::option::Option<u16>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 0, {i128::MAX}>>"
+            )]
             pub rank: Integer,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 17592186044416>>")]
             pub reserved_memory_bytes: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 64>>")]
             pub role: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 1, {i128::MAX}>>"
+            )]
             pub world_size: Integer,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CompiledPlacement"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             endpoint_address: raw.endpoint_address,
             local_address: raw.local_address,
@@ -22206,18 +23285,19 @@ impl<'de> ::serde::Deserialize<'de> for CompiledPlacement {
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledRuntime {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 0, 4096>>"
+            )]
             pub argv: ::std::vec::Vec<::std::string::String>,
             pub env: ::std::vec::Vec<CompiledEnvironmentEntry>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 65536>>")]
             pub executable: ::std::string::String,
             pub placement: CompiledPlacement,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CompiledRuntime"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             argv: raw.argv,
             env: raw.env,
@@ -22228,20 +23308,29 @@ impl<'de> ::serde::Deserialize<'de> for CompiledRuntime {
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledRuntimeImage {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
             pub build_id: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 17592186044416>>")]
             pub image_bytes: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub image_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub local_image_config_id: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub oci_layout_sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
             pub runtime_interface_label: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CompiledRuntimeImage"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             build_id: raw.build_id,
             image_bytes: raw.image_bytes,
@@ -22254,18 +23343,15 @@ impl<'de> ::serde::Deserialize<'de> for CompiledRuntimeImage {
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledSecurity {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub gpu: bool,
             pub mounts: ::std::vec::Vec<CompiledSecurityMount>,
             pub network_mode: CompiledSecurityNetworkMode,
             pub user: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CompiledSecurity"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             gpu: raw.gpu,
             mounts: raw.mounts,
@@ -22276,18 +23362,13 @@ impl<'de> ::serde::Deserialize<'de> for CompiledSecurity {
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledSecurityMount {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub source: CompiledSecurityMountSource,
             pub target: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("CompiledSecurityMount"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             source: raw.source,
             target: raw.target,
@@ -22319,6 +23400,25 @@ impl ::std::cmp::PartialEq<&str> for CompiledSecurityMountSource {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for CompiledSecurityMountSource {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "model")]
+            Model,
+            #[serde(rename = "inputs")]
+            Inputs,
+            #[serde(rename = "outputs")]
+            Outputs,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Model => Self::Model,
+            Raw::Inputs => Self::Inputs,
+            Raw::Outputs => Self::Outputs,
+        })
+    }
+}
 impl CompiledSecurityNetworkMode {
     pub const fn as_str(&self) -> &'static str {
         match self {
@@ -22344,18 +23444,37 @@ impl ::std::cmp::PartialEq<&str> for CompiledSecurityNetworkMode {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for CompiledSecurityNetworkMode {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "none")]
+            None,
+            #[serde(rename = "bridge")]
+            Bridge,
+            #[serde(rename = "host")]
+            Host,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::None => Self::None,
+            Raw::Bridge => Self::Bridge,
+            Raw::Host => Self::Host,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for CompiledTopology {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub name: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 1, {i128::MAX}>>"
+            )]
             pub node_count: Integer,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("CompiledTopology"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             name: raw.name,
             node_count: raw.node_count,
@@ -22364,20 +23483,24 @@ impl<'de> ::serde::Deserialize<'de> for CompiledTopology {
 }
 impl<'de> ::serde::Deserialize<'de> for ConfirmPackageActivationOperation {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub attempt_nonce: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub package_sha256: ::std::string::String,
             #[serde(rename = "type")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<ConfirmPackageActivationOperationTypeRule, 0, {usize::MAX}>>"
+            )]
             pub type_: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ConfirmPackageActivationOperation"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             attempt_nonce: raw.attempt_nonce,
             package_sha256: raw.package_sha256,
@@ -22387,20 +23510,32 @@ impl<'de> ::serde::Deserialize<'de> for ConfirmPackageActivationOperation {
 }
 impl<'de> ::serde::Deserialize<'de> for ContainerRunTarget {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub archive_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Text<ContainerRunTargetCommandRule, 0, {usize::MAX}>>>"
+            )]
             pub command: ::std::vec::Vec<::std::string::String>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<ContainerRunTargetCommandRule, 0, {usize::MAX}>>"
+            )]
             pub image_reference: ::std::string::String,
             pub kind: ContainerRunTargetKind,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub platform_manifest_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub registry_index_digest: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ContainerRunTarget"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             archive_sha256: raw.archive_sha256,
             command: raw.command,
@@ -22432,6 +23567,19 @@ impl ::std::cmp::PartialEq<str> for ContainerRunTargetKind {
 impl ::std::cmp::PartialEq<&str> for ContainerRunTargetKind {
     fn eq(&self, other: &&str) -> bool {
         self.as_str() == *other
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ContainerRunTargetKind {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "container-run")]
+            ContainerRun,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::ContainerRun => Self::ContainerRun,
+        })
     }
 }
 impl ControllerCapability {
@@ -22478,18 +23626,7 @@ impl ::std::cmp::PartialEq<&str> for ControllerCapability {
 }
 impl<'de> ::serde::Deserialize<'de> for ControllerCapability {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "certificate-authority")]
             CertificateAuthority,
@@ -22532,9 +23669,7 @@ impl<'de> ::serde::Deserialize<'de> for ControllerCapability {
             #[serde(rename = "gateway-keys")]
             GatewayKeys,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ControllerCapability"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::CertificateAuthority => Self::CertificateAuthority,
             Raw::EnrollmentBootstrap => Self::EnrollmentBootstrap,
@@ -22596,18 +23731,7 @@ impl ::std::cmp::PartialEq<&str> for ControllerErrorCode {
 }
 impl<'de> ::serde::Deserialize<'de> for ControllerErrorCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "controller.conflict")]
             ControllerConflict,
@@ -22636,9 +23760,7 @@ impl<'de> ::serde::Deserialize<'de> for ControllerErrorCode {
             #[serde(rename = "controller.unavailable")]
             ControllerUnavailable,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ControllerErrorCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ControllerConflict => Self::ControllerConflict,
             Raw::ControllerFleetRevocationUncertain => Self::ControllerFleetRevocationUncertain,
@@ -22682,29 +23804,14 @@ impl ::std::cmp::PartialEq<&str> for DesiredAssignmentState {
 }
 impl<'de> ::serde::Deserialize<'de> for DesiredAssignmentState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "installed")]
             Installed,
             #[serde(rename = "running")]
             Running,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("DesiredAssignmentState"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Installed => Self::Installed,
             Raw::Running => Self::Running,
@@ -22736,27 +23843,12 @@ impl ::std::cmp::PartialEq<&str> for DisplayMemoryInspectionKind {
 }
 impl<'de> ::serde::Deserialize<'de> for DisplayMemoryInspectionKind {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "display-memory")]
             DisplayMemory,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("DisplayMemoryInspectionKind"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::DisplayMemory => Self::DisplayMemory,
         })
@@ -22764,45 +23856,57 @@ impl<'de> ::serde::Deserialize<'de> for DisplayMemoryInspectionKind {
 }
 impl<'de> ::serde::Deserialize<'de> for DisplayMemoryInspectionRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub kind: DisplayMemoryInspectionKind,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("DisplayMemoryInspectionRequest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self { kind: raw.kind })
     }
 }
 impl<'de> ::serde::Deserialize<'de> for DisplayMemoryObservation {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 256>>>"
+            )]
+            #[serde(default)]
             pub bios_version: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
+            #[serde(default)]
             pub carveout_bytes: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 1, 17592186044416>>>"
+            )]
+            #[serde(default)]
             pub device_tree_memory_bytes: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub display_connected: ::std::option::Option<bool>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 1, 17592186044416>>>"
+            )]
+            #[serde(default)]
             pub memory_total_bytes: ::std::option::Option<u64>,
+            #[serde(default = "default_display_memory_observation_signal")]
             pub signal: DisplayMemorySignal,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4294967295>>>"
+            )]
+            #[serde(default)]
             pub soc_firmware_version: ::std::option::Option<u32>,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("DisplayMemoryObservation"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             bios_version: raw.bios_version,
             carveout_bytes: raw.carveout_bytes,
@@ -22842,18 +23946,7 @@ impl ::std::cmp::PartialEq<&str> for DisplayMemorySignal {
 }
 impl<'de> ::serde::Deserialize<'de> for DisplayMemorySignal {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "unknown")]
             Unknown,
@@ -22864,9 +23957,7 @@ impl<'de> ::serde::Deserialize<'de> for DisplayMemorySignal {
             #[serde(rename = "efi-variable")]
             EfiVariable,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("DisplayMemorySignal"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Unknown => Self::Unknown,
             Raw::MemoryTotal => Self::MemoryTotal,
@@ -22903,18 +23994,7 @@ impl ::std::cmp::PartialEq<&str> for Disposition {
 }
 impl<'de> ::serde::Deserialize<'de> for Disposition {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "fail")]
             Fail,
@@ -22925,8 +24005,7 @@ impl<'de> ::serde::Deserialize<'de> for Disposition {
             #[serde(rename = "security")]
             Security,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("Disposition"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Fail => Self::Fail,
             Raw::Wait => Self::Wait,
@@ -22937,19 +24016,23 @@ impl<'de> ::serde::Deserialize<'de> for Disposition {
 }
 impl<'de> ::serde::Deserialize<'de> for DistributionAssignment {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<DistributionObject>, 1, 4096>>"
+            )]
             pub objects: ::std::vec::Vec<DistributionObject>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub oci_image_config_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub oci_image_digest: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("DistributionAssignment"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             objects: raw.objects,
             oci_image_config_digest: raw.oci_image_config_digest,
@@ -22984,18 +24067,7 @@ impl ::std::cmp::PartialEq<&str> for DistributionAssignmentState {
 }
 impl<'de> ::serde::Deserialize<'de> for DistributionAssignmentState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "active")]
             Active,
@@ -23004,11 +24076,7 @@ impl<'de> ::serde::Deserialize<'de> for DistributionAssignmentState {
             #[serde(rename = "expired")]
             Expired,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("DistributionAssignmentState"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Active => Self::Active,
             Raw::Revoked => Self::Revoked,
@@ -23051,18 +24119,7 @@ impl ::std::cmp::PartialEq<&str> for DistributionCode {
 }
 impl<'de> ::serde::Deserialize<'de> for DistributionCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "distribution.assignment_conflict")]
             DistributionAssignmentConflict,
@@ -23083,9 +24140,7 @@ impl<'de> ::serde::Deserialize<'de> for DistributionCode {
             #[serde(rename = "distribution.wrong_node")]
             DistributionWrongNode,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("DistributionCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::DistributionAssignmentConflict => Self::DistributionAssignmentConflict,
             Raw::DistributionExpired => Self::DistributionExpired,
@@ -23103,18 +24158,23 @@ impl<'de> ::serde::Deserialize<'de> for DistributionCode {
 }
 impl<'de> ::serde::Deserialize<'de> for DistributionObject {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub bytes: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<DistributionObjectKindRule, 0, {usize::MAX}>>"
+            )]
             pub kind: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 512>>")]
             pub name: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub sha256: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("DistributionObject"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             bytes: raw.bytes,
             kind: raw.kind,
@@ -23153,18 +24213,7 @@ impl ::std::cmp::PartialEq<&str> for EndpointState {
 }
 impl<'de> ::serde::Deserialize<'de> for EndpointState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "installed-only")]
             InstalledOnly,
@@ -23179,9 +24228,7 @@ impl<'de> ::serde::Deserialize<'de> for EndpointState {
             #[serde(rename = "unavailable")]
             Unavailable,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("EndpointState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::InstalledOnly => Self::InstalledOnly,
             Raw::NotPublishedYet => Self::NotPublishedYet,
@@ -23220,18 +24267,7 @@ impl ::std::cmp::PartialEq<&str> for EngineFormat {
 }
 impl<'de> ::serde::Deserialize<'de> for EngineFormat {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "vllm")]
             Vllm,
@@ -23242,8 +24278,7 @@ impl<'de> ::serde::Deserialize<'de> for EngineFormat {
             #[serde(rename = "llama-cpp")]
             LlamaCpp,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("EngineFormat"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Vllm => Self::Vllm,
             Raw::Sglang => Self::Sglang,
@@ -23254,53 +24289,128 @@ impl<'de> ::serde::Deserialize<'de> for EngineFormat {
 }
 impl<'de> ::serde::Deserialize<'de> for EngineReading {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub cached_prompt_tokens: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub decode_seconds_count: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000, false>>>"
+            )]
+            #[serde(default)]
             pub decode_seconds_sum: ::std::option::Option<f64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub e2e_seconds_count: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000, false>>>"
+            )]
+            #[serde(default)]
             pub e2e_seconds_sum: ::std::option::Option<f64>,
             pub format: EngineFormat,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub generation_tokens: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1, false>>>"
+            )]
+            #[serde(default)]
             pub kv_cache_usage_ratio: ::std::option::Option<f64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub preemptions: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub prefill_seconds_count: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000, false>>>"
+            )]
+            #[serde(default)]
             pub prefill_seconds_sum: ::std::option::Option<f64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub prompt_tokens: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub requests_running: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub requests_waiting: ::std::option::Option<u64>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub run_id: ::uuid::Uuid,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub spec_decode_accepted_tokens: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub spec_decode_draft_tokens: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub time_per_output_token_seconds_count: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000, false>>>"
+            )]
+            #[serde(default)]
             pub time_per_output_token_seconds_sum: ::std::option::Option<f64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub ttft_seconds_count: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000, false>>>"
+            )]
+            #[serde(default)]
             pub ttft_seconds_sum: ::std::option::Option<f64>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("EngineReading"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             cached_prompt_tokens: raw.cached_prompt_tokens,
             decode_seconds_count: raw.decode_seconds_count,
@@ -23328,16 +24438,16 @@ impl<'de> ::serde::Deserialize<'de> for EngineReading {
 }
 impl<'de> ::serde::Deserialize<'de> for EngineTarget {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub address: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u16, 1024, 65535>>")]
             pub port: u16,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub run_id: ::uuid::Uuid,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("EngineTarget"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             address: raw.address,
             port: raw.port,
@@ -23347,24 +24457,31 @@ impl<'de> ::serde::Deserialize<'de> for EngineTarget {
 }
 impl<'de> ::serde::Deserialize<'de> for EnrollmentBootstrapResponse {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub ca_fingerprint: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 65536>>")]
             pub ca_pem: ::std::string::String,
             #[serde(deserialize_with = "::std::option::Option::deserialize")]
             pub controller_address: ::std::option::Option<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 2048>>")]
             pub controller_endpoint: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 2048>>")]
             pub enrollment_endpoint: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub host_helper_authority_public_key: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 0, 16>>"
+            )]
             pub service_hostnames: ::std::vec::Vec<::std::string::String>,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("EnrollmentBootstrapResponse"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             ca_fingerprint: raw.ca_fingerprint,
             ca_pem: raw.ca_pem,
@@ -23378,20 +24495,29 @@ impl<'de> ::serde::Deserialize<'de> for EnrollmentBootstrapResponse {
 }
 impl<'de> ::serde::Deserialize<'de> for EnrollmentEvidence {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub agent_digest: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
             pub boot_id: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub csr_public_key_fingerprint: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 512>>")]
             pub hardware_fingerprint: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 512>>")]
             pub host_key_fingerprint: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::NodeId, 0, {usize::MAX}>>"
+            )]
             pub node_id: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("EnrollmentEvidence"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             agent_digest: raw.agent_digest,
             boot_id: raw.boot_id,
@@ -23430,18 +24556,7 @@ impl ::std::cmp::PartialEq<&str> for EnrollmentGrantState {
 }
 impl<'de> ::serde::Deserialize<'de> for EnrollmentGrantState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "pending")]
             Pending,
@@ -23452,9 +24567,7 @@ impl<'de> ::serde::Deserialize<'de> for EnrollmentGrantState {
             #[serde(rename = "revoked")]
             Revoked,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("EnrollmentGrantState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Pending => Self::Pending,
             Raw::Expired => Self::Expired,
@@ -23465,16 +24578,12 @@ impl<'de> ::serde::Deserialize<'de> for EnrollmentGrantState {
 }
 impl<'de> ::serde::Deserialize<'de> for EnrollmentObservationReply {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq, Eq)]
+        #[derive(::serde::Deserialize)]
         struct Raw {
             pub detail: UnknownError,
             pub state: LifecycleState,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("EnrollmentObservationReply"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             detail: raw.detail,
             state: raw.state,
@@ -23506,27 +24615,12 @@ impl ::std::cmp::PartialEq<&str> for EnrollmentProfileState {
 }
 impl<'de> ::serde::Deserialize<'de> for EnrollmentProfileState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "ready")]
             Ready,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("EnrollmentProfileState"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Ready => Self::Ready,
         })
@@ -23558,27 +24652,14 @@ impl ::std::cmp::PartialEq<&str> for EnrollmentPurpose {
 }
 impl<'de> ::serde::Deserialize<'de> for EnrollmentPurpose {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "new-node")]
             NewNode,
             #[serde(rename = "re-enroll")]
             ReEnroll,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("EnrollmentPurpose"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::NewNode => Self::NewNode,
             Raw::ReEnroll => Self::ReEnroll,
@@ -23612,18 +24693,7 @@ impl ::std::cmp::PartialEq<&str> for EnrollmentRecordState {
 }
 impl<'de> ::serde::Deserialize<'de> for EnrollmentRecordState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "ended")]
             Ended,
@@ -23632,11 +24702,7 @@ impl<'de> ::serde::Deserialize<'de> for EnrollmentRecordState {
             #[serde(rename = "certificate_issued")]
             CertificateIssued,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("EnrollmentRecordState"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Ended => Self::Ended,
             Raw::Issuing => Self::Issuing,
@@ -23646,19 +24712,16 @@ impl<'de> ::serde::Deserialize<'de> for EnrollmentRecordState {
 }
 impl<'de> ::serde::Deserialize<'de> for EnrollmentSubmitRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 16384>>")]
             pub csr: ::std::string::String,
             pub evidence: EnrollmentEvidence,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 43, 64>>")]
             pub grant_token: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("EnrollmentSubmitRequest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             csr: raw.csr,
             evidence: raw.evidence,
@@ -23668,36 +24731,25 @@ impl<'de> ::serde::Deserialize<'de> for EnrollmentSubmitRequest {
 }
 impl<'de> ::serde::Deserialize<'de> for ErrorCatalog {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub error: ErrorCatalogError,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("ErrorCatalog"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self { error: raw.error })
     }
 }
 impl<'de> ::serde::Deserialize<'de> for ErrorCatalogError {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, None)?;
-        let object_keys = value
-            .as_object()
-            .map(|object| object.keys().map(String::as_str).collect::<Vec<_>>());
-        if crate::wire_schema::may_match_wire_model_shape("SecurityRefusal", object_keys.as_deref())
-            && let Ok(payload) = ::serde_json::from_value::<SecurityRefusal>(value.clone())
-        {
+        let value = crate::wire_check::original_value(deserializer)?;
+        if let Ok(payload) = ::serde_json::from_value::<SecurityRefusal>(value.clone()) {
             return Ok(Self::SecurityRefusal(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape("InvalidRequest", object_keys.as_deref())
-            && let Ok(payload) = ::serde_json::from_value::<InvalidRequest>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<InvalidRequest>(value.clone()) {
             return Ok(Self::InvalidRequest(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape("UnknownError", object_keys.as_deref())
-            && let Ok(payload) = ::serde_json::from_value::<UnknownError>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<UnknownError>(value.clone()) {
             return Ok(Self::UnknownError(payload));
         }
         Err(::serde::de::Error::custom(concat!(
@@ -23733,18 +24785,7 @@ impl ::std::cmp::PartialEq<&str> for ErrorCategory {
 }
 impl<'de> ::serde::Deserialize<'de> for ErrorCategory {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "security-refusal")]
             SecurityRefusal,
@@ -23753,9 +24794,7 @@ impl<'de> ::serde::Deserialize<'de> for ErrorCategory {
             #[serde(rename = "unknown")]
             Unknown,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ErrorCategory"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::SecurityRefusal => Self::SecurityRefusal,
             Raw::InvalidRequest => Self::InvalidRequest,
@@ -23765,25 +24804,39 @@ impl<'de> ::serde::Deserialize<'de> for ErrorCategory {
 }
 impl<'de> ::serde::Deserialize<'de> for ErrorContextResponse {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<ErrorContextResponseCodeRule, 0, {usize::MAX}>>"
+            )]
             pub code: ::std::string::String,
             pub decision: ErrorContextResponseDecision,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<ErrorContextResponseEndpointRule, 0, 512>>>"
+            )]
+            #[serde(default)]
             pub endpoint: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 100, 599>>>"
+            )]
+            #[serde(default)]
             pub http_status: ::std::option::Option<u32>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 160>>")]
             pub operation: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<ErrorContextResponseRequestIdRule, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub request_id: ::std::option::Option<::std::string::String>,
+            #[serde(default = "default_error_context_response_retryable")]
             pub retryable: bool,
             pub source: ErrorContextResponseSource,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ErrorContextResponse"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             code: raw.code,
             decision: raw.decision,
@@ -23821,6 +24874,25 @@ impl ::std::cmp::PartialEq<&str> for ErrorContextResponseDecision {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for ErrorContextResponseDecision {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "retry")]
+            Retry,
+            #[serde(rename = "defer")]
+            Defer,
+            #[serde(rename = "exit")]
+            Exit,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Retry => Self::Retry,
+            Raw::Defer => Self::Defer,
+            Raw::Exit => Self::Exit,
+        })
+    }
+}
 impl ErrorContextResponseSource {
     pub const fn as_str(&self) -> &'static str {
         match self {
@@ -23848,18 +24920,47 @@ impl ::std::cmp::PartialEq<&str> for ErrorContextResponseSource {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for ErrorContextResponseSource {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "remote_rejection")]
+            RemoteRejection,
+            #[serde(rename = "transport")]
+            Transport,
+            #[serde(rename = "local_io")]
+            LocalIo,
+            #[serde(rename = "protocol")]
+            Protocol,
+            #[serde(rename = "unknown")]
+            Unknown,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::RemoteRejection => Self::RemoteRejection,
+            Raw::Transport => Self::Transport,
+            Raw::LocalIo => Self::LocalIo,
+            Raw::Protocol => Self::Protocol,
+            Raw::Unknown => Self::Unknown,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for EvidenceDrop {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub code: AgentEvidenceCode,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<EvidenceDropErrorTypeRule, 0, {usize::MAX}>>"
+            )]
             pub error_type: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<EvidenceDropLocationRule, 0, {usize::MAX}>>"
+            )]
             pub location: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("EvidenceDrop"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             code: raw.code,
             error_type: raw.error_type,
@@ -23869,41 +24970,80 @@ impl<'de> ::serde::Deserialize<'de> for EvidenceDrop {
 }
 impl<'de> ::serde::Deserialize<'de> for ExecuteContainerRuntimeRequestOperation {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub action: ExecuteContainerRuntimeRequestOperationAction,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub fence: ::uuid::Uuid,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+            )]
+            #[serde(default)]
             pub installation_id: ::std::option::Option<::uuid::Uuid>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub installation_intent_nonce: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub installation_intent_ordinal: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub reconciliation_identity: ::std::option::Option<RecipeReconciliationIdentity>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub request_sha256: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 1, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub run_generation: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+            )]
+            #[serde(default)]
             pub runtime_installation_id: ::std::option::Option<::uuid::Uuid>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+            )]
+            #[serde(default)]
             pub runtime_run_id: ::std::option::Option<::uuid::Uuid>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+            )]
+            #[serde(default)]
             pub runtime_target_id: ::std::option::Option<::uuid::Uuid>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub start_plan_sha256: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub stop_plan_sha256: ::std::option::Option<::std::string::String>,
             #[serde(rename = "type")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<ExecuteContainerRuntimeRequestOperationTypeRule, 0, {usize::MAX}>>"
+            )]
             pub type_: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ExecuteContainerRuntimeRequestOperation"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             action: raw.action,
             fence: raw.fence,
@@ -23951,21 +25091,60 @@ impl ::std::cmp::PartialEq<&str> for ExecuteContainerRuntimeRequestOperationActi
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for ExecuteContainerRuntimeRequestOperationAction {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "runtime-preflight")]
+            RuntimePreflight,
+            #[serde(rename = "image-pull")]
+            ImagePull,
+            #[serde(rename = "image-inspect")]
+            ImageInspect,
+            #[serde(rename = "run-inspect")]
+            RunInspect,
+            #[serde(rename = "start")]
+            Start,
+            #[serde(rename = "stop")]
+            Stop,
+            #[serde(rename = "installation-cleanup")]
+            InstallationCleanup,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::RuntimePreflight => Self::RuntimePreflight,
+            Raw::ImagePull => Self::ImagePull,
+            Raw::ImageInspect => Self::ImageInspect,
+            Raw::RunInspect => Self::RunInspect,
+            Raw::Start => Self::Start,
+            Raw::Stop => Self::Stop,
+            Raw::InstallationCleanup => Self::InstallationCleanup,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for ExpiredRenewRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 16384>>")]
             pub csr: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::NodeId, 0, {usize::MAX}>>"
+            )]
             pub node_id: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
             pub serial: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradeGrantRequestPackageSignatureRule, 0, {usize::MAX}>>"
+            )]
             pub signature: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 0, {i128::MAX}>>"
+            )]
             pub signed_at: Integer,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ExpiredRenewRequest"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             csr: raw.csr,
             node_id: raw.node_id,
@@ -24004,18 +25183,7 @@ impl ::std::cmp::PartialEq<&str> for ExternalPublicationState {
 }
 impl<'de> ::serde::Deserialize<'de> for ExternalPublicationState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "pending")]
             Pending,
@@ -24028,11 +25196,7 @@ impl<'de> ::serde::Deserialize<'de> for ExternalPublicationState {
             #[serde(rename = "withdrawn")]
             Withdrawn,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ExternalPublicationState"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Pending => Self::Pending,
             Raw::Published => Self::Published,
@@ -24044,21 +25208,32 @@ impl<'de> ::serde::Deserialize<'de> for ExternalPublicationState {
 }
 impl<'de> ::serde::Deserialize<'de> for FabricDevice {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub active: bool,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub bytes: u64,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub errors: ::std::option::Option<u64>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<FabricDevicePortRule, 0, {usize::MAX}>>"
+            )]
             pub port: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 1000000>>>"
+            )]
+            #[serde(default)]
             pub rate_mbps: ::std::option::Option<u32>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 86400>>")]
             pub window_seconds: u32,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("FabricDevice"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             active: raw.active,
             bytes: raw.bytes,
@@ -24116,18 +25291,7 @@ impl ::std::cmp::PartialEq<&str> for FailureCode {
 }
 impl<'de> ::serde::Deserialize<'de> for FailureCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "hook.vm_busy")]
             HookVmBusy,
@@ -24172,8 +25336,7 @@ impl<'de> ::serde::Deserialize<'de> for FailureCode {
             #[serde(rename = "artifact_source_unavailable")]
             ArtifactSourceUnavailable,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("FailureCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::HookVmBusy => Self::HookVmBusy,
             Raw::HookVmProcessKilled => Self::HookVmProcessKilled,
@@ -24203,33 +25366,59 @@ impl<'de> ::serde::Deserialize<'de> for FailureCode {
 }
 impl<'de> ::serde::Deserialize<'de> for FailureDiagnostics {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub category: FailureDiagnosticsCategory,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 64>>")]
             pub collected_at: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Text<wire::AnyText, 0, 256>, 0, 8>>"
+            )]
             pub collector_errors: ::std::vec::Vec<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub model_store_layout: ::std::option::Option<ModelStoreLayoutFault>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub page_cache: ::std::option::Option<PageCacheDropEvidence>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 80>>")]
             pub phase: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<FailureProperty>, 0, 8>>"
+            )]
             pub preflight: ::std::vec::Vec<FailureProperty>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>"
+            )]
+            #[serde(default)]
             pub process_exit_code: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 100, 599>>>"
+            )]
+            #[serde(default)]
             pub readiness_refused_status: ::std::option::Option<u32>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<FailureProperty>, 0, 12>>"
+            )]
             pub sandbox: ::std::vec::Vec<FailureProperty>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
+            #[serde(default = "default_failure_diagnostics_schema_version")]
             pub schema_version: u8,
             pub stderr: FailureLogTail,
             pub stdout: FailureLogTail,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<FailureProperty>, 0, 8>>"
+            )]
             pub storage: ::std::vec::Vec<FailureProperty>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<FailureProperty>, 0, 8>>"
+            )]
             pub versions: ::std::vec::Vec<FailureProperty>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("FailureDiagnostics"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             category: raw.category,
             collected_at: raw.collected_at,
@@ -24278,18 +25467,50 @@ impl ::std::cmp::PartialEq<&str> for FailureDiagnosticsCategory {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for FailureDiagnosticsCategory {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "platform-policy")]
+            PlatformPolicy,
+            #[serde(rename = "capacity")]
+            Capacity,
+            #[serde(rename = "network")]
+            Network,
+            #[serde(rename = "digest")]
+            Digest,
+            #[serde(rename = "timeout")]
+            Timeout,
+            #[serde(rename = "runtime")]
+            Runtime,
+            #[serde(rename = "unknown")]
+            Unknown,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::PlatformPolicy => Self::PlatformPolicy,
+            Raw::Capacity => Self::Capacity,
+            Raw::Network => Self::Network,
+            Raw::Digest => Self::Digest,
+            Raw::Timeout => Self::Timeout,
+            Raw::Runtime => Self::Runtime,
+            Raw::Unknown => Self::Unknown,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for FailureLogPolicy {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 65536, 65536>>")]
+            #[serde(default = "default_failure_log_policy_document_bytes")]
             pub document_bytes: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 16384, 16384>>")]
+            #[serde(default = "default_failure_log_policy_log_tail_bytes")]
             pub log_tail_bytes: u64,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("FailureLogPolicy"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             document_bytes: raw.document_bytes,
             log_tail_bytes: raw.log_tail_bytes,
@@ -24298,20 +25519,22 @@ impl<'de> ::serde::Deserialize<'de> for FailureLogPolicy {
 }
 impl<'de> ::serde::Deserialize<'de> for FailureLogTail {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 18446744073709551615>>>"
+            )]
             pub dropped_bytes: ::std::option::Option<u64>,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 18446744073709551615>>>"
+            )]
             pub dropped_lines: ::std::option::Option<u64>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 0, 16384>>")]
             pub text: ::std::string::String,
             pub truncated: bool,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("FailureLogTail"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             dropped_bytes: raw.dropped_bytes,
             dropped_lines: raw.dropped_lines,
@@ -24322,16 +25545,15 @@ impl<'de> ::serde::Deserialize<'de> for FailureLogTail {
 }
 impl<'de> ::serde::Deserialize<'de> for FailureProperty {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 64>>")]
             pub name: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 0, 256>>")]
             pub value: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("FailureProperty"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             name: raw.name,
             value: raw.value,
@@ -24408,18 +25630,7 @@ impl ::std::cmp::PartialEq<&str> for FailureStage {
 }
 impl<'de> ::serde::Deserialize<'de> for FailureStage {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "agent-restart")]
             AgentRestart,
@@ -24514,8 +25725,7 @@ impl<'de> ::serde::Deserialize<'de> for FailureStage {
             #[serde(rename = "unknown")]
             Unknown,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("FailureStage"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::AgentRestart => Self::AgentRestart,
             Raw::AgentUpgradeInstalled => Self::AgentUpgradeInstalled,
@@ -24568,15 +25778,15 @@ impl<'de> ::serde::Deserialize<'de> for FailureStage {
 }
 impl<'de> ::serde::Deserialize<'de> for FreeMemory {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub free_2mib_block_bytes: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub free_bytes: u64,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("FreeMemory"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             free_2mib_block_bytes: raw.free_2mib_block_bytes,
             free_bytes: raw.free_bytes,
@@ -24610,18 +25820,7 @@ impl ::std::cmp::PartialEq<&str> for GatewayRouteState {
 }
 impl<'de> ::serde::Deserialize<'de> for GatewayRouteState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "published")]
             Published,
@@ -24630,9 +25829,7 @@ impl<'de> ::serde::Deserialize<'de> for GatewayRouteState {
             #[serde(rename = "unavailable")]
             Unavailable,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("GatewayRouteState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Published => Self::Published,
             Raw::Maintenance => Self::Maintenance,
@@ -24668,18 +25865,7 @@ impl ::std::cmp::PartialEq<&str> for GpuClockApplyState {
 }
 impl<'de> ::serde::Deserialize<'de> for GpuClockApplyState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "applied")]
             Applied,
@@ -24690,9 +25876,7 @@ impl<'de> ::serde::Deserialize<'de> for GpuClockApplyState {
             #[serde(rename = "refused")]
             Refused,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("GpuClockApplyState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Applied => Self::Applied,
             Raw::Waiting => Self::Waiting,
@@ -24703,25 +25887,30 @@ impl<'de> ::serde::Deserialize<'de> for GpuClockApplyState {
 }
 impl<'de> ::serde::Deserialize<'de> for GpuClockCheckpoint {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub applied_boot_id: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub applied_range: ::std::option::Option<GpuClockRange>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9007199254740991>>")]
             pub deadline: u64,
             pub desired: GpuClockIntent,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub detail: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9007199254740991>>>"
+            )]
+            #[serde(default)]
             pub next_attempt_at: ::std::option::Option<u64>,
             pub state: GpuClockApplyState,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("GpuClockCheckpoint"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             applied_boot_id: raw.applied_boot_id,
             applied_range: raw.applied_range,
@@ -24735,16 +25924,16 @@ impl<'de> ::serde::Deserialize<'de> for GpuClockCheckpoint {
 }
 impl<'de> ::serde::Deserialize<'de> for GpuClockIntent {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9223372036854775807>>"
+            )]
             pub generation: u64,
             pub range: GpuClockRange,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("GpuClockIntent"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             generation: raw.generation,
             range: raw.range,
@@ -24780,18 +25969,7 @@ impl ::std::cmp::PartialEq<&str> for GpuClockMetric {
 }
 impl<'de> ::serde::Deserialize<'de> for GpuClockMetric {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "graphics_mhz")]
             GraphicsMhz,
@@ -24804,9 +25982,7 @@ impl<'de> ::serde::Deserialize<'de> for GpuClockMetric {
             #[serde(rename = "throttle_reasons")]
             ThrottleReasons,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("GpuClockMetric"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::GraphicsMhz => Self::GraphicsMhz,
             Raw::SmMhz => Self::SmMhz,
@@ -24818,40 +25994,71 @@ impl<'de> ::serde::Deserialize<'de> for GpuClockMetric {
 }
 impl<'de> ::serde::Deserialize<'de> for GpuClockObservation {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub apply_state: ::std::option::Option<GpuClockApplyState>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9007199254740991>>>"
+            )]
+            #[serde(default)]
             pub deadline: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub desired: ::std::option::Option<GpuClockIntent>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub detail: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4294967295>>>"
+            )]
+            #[serde(default)]
             pub graphics_mhz: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub locked_range: ::std::option::Option<GpuClockRange>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 4294967295>>>"
+            )]
+            #[serde(default)]
             pub max_graphics_mhz: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 4294967295>>>"
+            )]
+            #[serde(default)]
             pub max_sm_mhz: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9007199254740991>>>"
+            )]
+            #[serde(default)]
             pub next_attempt_at: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub receipt_detail: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4294967295>>>"
+            )]
+            #[serde(default)]
             pub sm_mhz: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 18446744073709551615>>>"
+            )]
+            #[serde(default)]
             pub throttle_reasons: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub unavailable: ::std::option::Option<::std::vec::Vec<GpuClockUnavailable>>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("GpuClockObservation"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             apply_state: raw.apply_state,
             deadline: raw.deadline,
@@ -24871,17 +26078,20 @@ impl<'de> ::serde::Deserialize<'de> for GpuClockObservation {
 }
 impl<'de> ::serde::Deserialize<'de> for GpuClockPolicy {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 2200, 2200>>")]
+            #[serde(default = "default_gpu_clock_policy_default_max_mhz")]
             pub default_max_mhz: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 300, 300>>")]
+            #[serde(default = "default_gpu_clock_policy_default_min_mhz")]
             pub default_min_mhz: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 2300, 2300>>")]
+            #[serde(default = "default_gpu_clock_policy_hard_max_mhz")]
             pub hard_max_mhz: u64,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("GpuClockPolicy"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             default_max_mhz: raw.default_max_mhz,
             default_min_mhz: raw.default_min_mhz,
@@ -24891,16 +26101,15 @@ impl<'de> ::serde::Deserialize<'de> for GpuClockPolicy {
 }
 impl<'de> ::serde::Deserialize<'de> for GpuClockRange {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 2300>>")]
             pub max_mhz: u32,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 2300>>")]
             pub min_mhz: u32,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("GpuClockRange"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             max_mhz: raw.max_mhz,
             min_mhz: raw.min_mhz,
@@ -24909,17 +26118,19 @@ impl<'de> ::serde::Deserialize<'de> for GpuClockRange {
 }
 impl<'de> ::serde::Deserialize<'de> for GpuClockSupport {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Int<u32, 1, 4294967295>, 1, {usize::MAX}>>"
+            )]
             pub levels_mhz: ::std::vec::Vec<u32>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 4294967295>>")]
             pub max_mhz: u32,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 4294967295>>")]
             pub min_mhz: u32,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("GpuClockSupport"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             levels_mhz: raw.levels_mhz,
             max_mhz: raw.max_mhz,
@@ -24929,17 +26140,14 @@ impl<'de> ::serde::Deserialize<'de> for GpuClockSupport {
 }
 impl<'de> ::serde::Deserialize<'de> for GpuClockUnavailable {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub detail: ::std::string::String,
             pub metric: GpuClockMetric,
             pub reason: GpuClockUnavailableReason,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("GpuClockUnavailable"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             detail: raw.detail,
             metric: raw.metric,
@@ -24975,18 +26183,7 @@ impl ::std::cmp::PartialEq<&str> for GpuClockUnavailableReason {
 }
 impl<'de> ::serde::Deserialize<'de> for GpuClockUnavailableReason {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "requires-reset")]
             RequiresReset,
@@ -24997,11 +26194,7 @@ impl<'de> ::serde::Deserialize<'de> for GpuClockUnavailableReason {
             #[serde(rename = "invalid-output")]
             InvalidOutput,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("GpuClockUnavailableReason"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::RequiresReset => Self::RequiresReset,
             Raw::NotSupported => Self::NotSupported,
@@ -25037,18 +26230,7 @@ impl ::std::cmp::PartialEq<&str> for GpuHealth {
 }
 impl<'de> ::serde::Deserialize<'de> for GpuHealth {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "healthy")]
             Healthy,
@@ -25057,8 +26239,7 @@ impl<'de> ::serde::Deserialize<'de> for GpuHealth {
             #[serde(rename = "unavailable")]
             Unavailable,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("GpuHealth"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Healthy => Self::Healthy,
             Raw::NeedsReset => Self::NeedsReset,
@@ -25095,18 +26276,7 @@ impl ::std::cmp::PartialEq<&str> for GpuUnavailableReason {
 }
 impl<'de> ::serde::Deserialize<'de> for GpuUnavailableReason {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "gpu.command-failed")]
             GpuCommandFailed,
@@ -25119,9 +26289,7 @@ impl<'de> ::serde::Deserialize<'de> for GpuUnavailableReason {
             #[serde(rename = "gpu.unsupported-metrics")]
             GpuUnsupportedMetrics,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("GpuUnavailableReason"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::GpuCommandFailed => Self::GpuCommandFailed,
             Raw::GpuCommandTimeout => Self::GpuCommandTimeout,
@@ -25247,18 +26415,7 @@ impl ::std::cmp::PartialEq<&str> for HelperErrorCode {
 }
 impl<'de> ::serde::Deserialize<'de> for HelperErrorCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "call_join_failed")]
             CallJoinFailed,
@@ -25413,9 +26570,7 @@ impl<'de> ::serde::Deserialize<'de> for HelperErrorCode {
             #[serde(rename = "system_clock_invalid")]
             SystemClockInvalid,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("HelperErrorCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::CallJoinFailed => Self::CallJoinFailed,
             Raw::ConcurrencyLimit => Self::ConcurrencyLimit,
@@ -25573,18 +26728,7 @@ impl ::std::cmp::PartialEq<&str> for HelperOperationCode {
 }
 impl<'de> ::serde::Deserialize<'de> for HelperOperationCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "helper.artifact_invalid")]
             HelperArtifactInvalid,
@@ -25641,9 +26785,7 @@ impl<'de> ::serde::Deserialize<'de> for HelperOperationCode {
             #[serde(rename = "helper.unsafe_path")]
             HelperUnsafePath,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("HelperOperationCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::HelperArtifactInvalid => Self::HelperArtifactInvalid,
             Raw::HelperCommandFailed => Self::HelperCommandFailed,
@@ -25687,21 +26829,39 @@ impl<'de> ::serde::Deserialize<'de> for HelperOperationCode {
 }
 impl<'de> ::serde::Deserialize<'de> for HostArchiveIdentity {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub bytes: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+            )]
             pub changed_nanoseconds: i64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+            )]
             pub changed_seconds: i64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub device: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub inode: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+            )]
             pub modified_nanoseconds: i64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+            )]
             pub modified_seconds: i64,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("HostArchiveIdentity"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             bytes: raw.bytes,
             changed_nanoseconds: raw.changed_nanoseconds,
@@ -25715,23 +26875,38 @@ impl<'de> ::serde::Deserialize<'de> for HostArchiveIdentity {
 }
 impl<'de> ::serde::Deserialize<'de> for HostArchiveRuntimeImageReceipt {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq, Eq)]
+        #[derive(::serde::Deserialize)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub archive_bytes: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub archive_config_id: ::std::string::String,
             pub archive_identity: HostArchiveIdentity,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub archive_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub image_config_id: ::std::string::String,
             pub local_image_reference: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub platform_manifest_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub registry_index_digest: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
             pub schema_version: u8,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("HostArchiveRuntimeImageReceipt"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             archive_bytes: raw.archive_bytes,
             archive_config_id: raw.archive_config_id,
@@ -25747,21 +26922,25 @@ impl<'de> ::serde::Deserialize<'de> for HostArchiveRuntimeImageReceipt {
 }
 impl<'de> ::serde::Deserialize<'de> for HostHelperContainerLabels {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub installation_id: ::uuid::Uuid,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub plan_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>"
+            )]
             pub run_generation: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub run_id: ::uuid::Uuid,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub target_id: ::uuid::Uuid,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("HostHelperContainerLabels"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             installation_id: raw.installation_id,
             plan_digest: raw.plan_digest,
@@ -25773,23 +26952,32 @@ impl<'de> ::serde::Deserialize<'de> for HostHelperContainerLabels {
 }
 impl<'de> ::serde::Deserialize<'de> for HostHelperGrantClaims {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<HostHelperGrantClaimsAuthorityRule, 0, {usize::MAX}>>"
+            )]
             pub authority: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, {i128::MIN}, 9223372036854775807>>"
+            )]
             pub expires_at: i64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, 1, 9223372036854775807>>"
+            )]
             pub issued_at: i64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::NodeId, 0, {usize::MAX}>>"
+            )]
             pub node_id: ::std::string::String,
             pub operation: HostOperation,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub request_id: ::uuid::Uuid,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
             pub schema_version: u8,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("HostHelperGrantClaims"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             authority: raw.authority,
             expires_at: raw.expires_at,
@@ -25803,36 +26991,30 @@ impl<'de> ::serde::Deserialize<'de> for HostHelperGrantClaims {
 }
 impl<'de> ::serde::Deserialize<'de> for HostHelperGrantResponse {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub grant: SignedHostHelperGrant,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("HostHelperGrantResponse"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self { grant: raw.grant })
     }
 }
 impl<'de> ::serde::Deserialize<'de> for HostHelperProcessLogs {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>"
+            )]
+            #[serde(default)]
             pub exit_code: ::std::option::Option<u32>,
             pub stderr: FailureLogTail,
             pub stdout: FailureLogTail,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("HostHelperProcessLogs"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             exit_code: raw.exit_code,
             stderr: raw.stderr,
@@ -25842,38 +27024,55 @@ impl<'de> ::serde::Deserialize<'de> for HostHelperProcessLogs {
 }
 impl<'de> ::serde::Deserialize<'de> for HostHelperResponse {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub container_labels: ::std::option::Option<HostHelperContainerLabels>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 8192>>>"
+            )]
+            #[serde(default)]
             pub diagnostic: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub error_code: ::std::option::Option<HelperErrorCode>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>"
+            )]
+            #[serde(default)]
             pub exit_code: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub installation_intent_nonce: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(
                 serialize_with = "crate::wire_datetime::serialize_optional",
                 deserialize_with = "crate::wire_datetime::deserialize_optional"
             )]
+            #[serde(default)]
             pub job_progress_at: ::std::option::Option<::chrono::DateTime<::chrono::FixedOffset>>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub process_logs: ::std::option::Option<HostHelperProcessLogs>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub process_running: ::std::option::Option<bool>,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+            )]
             pub request_id: ::std::option::Option<::uuid::Uuid>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
             pub schema_version: u8,
             pub status: HostHelperResponseStatus,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("HostHelperResponse"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             container_labels: raw.container_labels,
             diagnostic: raw.diagnostic,
@@ -25920,18 +27119,7 @@ impl ::std::cmp::PartialEq<&str> for HostHelperResponseStatus {
 }
 impl<'de> ::serde::Deserialize<'de> for HostHelperResponseStatus {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "gpu-clock-reconciled")]
             GpuClockReconciled,
@@ -25948,11 +27136,7 @@ impl<'de> ::serde::Deserialize<'de> for HostHelperResponseStatus {
             #[serde(rename = "container-runtime-stop-uncertain")]
             ContainerRuntimeStopUncertain,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("HostHelperResponseStatus"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::GpuClockReconciled => Self::GpuClockReconciled,
             Raw::SwapReconciled => Self::SwapReconciled,
@@ -25966,17 +27150,23 @@ impl<'de> ::serde::Deserialize<'de> for HostHelperResponseStatus {
 }
 impl<'de> ::serde::Deserialize<'de> for HostHelperSignature {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<HostHelperSignatureAlgorithmRule, 0, {usize::MAX}>>"
+            )]
             pub algorithm: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub key_id: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradeGrantRequestPackageSignatureRule, 0, {usize::MAX}>>"
+            )]
             pub value: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("HostHelperSignature"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             algorithm: raw.algorithm,
             key_id: raw.key_id,
@@ -25986,44 +27176,22 @@ impl<'de> ::serde::Deserialize<'de> for HostHelperSignature {
 }
 impl<'de> ::serde::Deserialize<'de> for HostOperation {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("HostOperation"))?;
-        let object_keys = value
-            .as_object()
-            .map(|object| object.keys().map(String::as_str).collect::<Vec<_>>());
-        if crate::wire_schema::may_match_wire_model_shape(
-            "ApplyGpuClockOperation",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<ApplyGpuClockOperation>(value.clone())
-        {
+        let value = crate::wire_check::original_value(deserializer)?;
+        if let Ok(payload) = ::serde_json::from_value::<ApplyGpuClockOperation>(value.clone()) {
             return Ok(Self::ApplyGpuClockOperation(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "ApplySwapOperation",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<ApplySwapOperation>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<ApplySwapOperation>(value.clone()) {
             return Ok(Self::ApplySwapOperation(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "InstallVonkDebOperation",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<InstallVonkDebOperation>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<InstallVonkDebOperation>(value.clone()) {
             return Ok(Self::InstallVonkDebOperation(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "ConfirmPackageActivationOperation",
-            object_keys.as_deref(),
-        ) && let Ok(payload) =
+        if let Ok(payload) =
             ::serde_json::from_value::<ConfirmPackageActivationOperation>(value.clone())
         {
             return Ok(Self::ConfirmPackageActivationOperation(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "ExecuteContainerRuntimeRequestOperation",
-            object_keys.as_deref(),
-        ) && let Ok(payload) =
+        if let Ok(payload) =
             ::serde_json::from_value::<ExecuteContainerRuntimeRequestOperation>(value.clone())
         {
             return Ok(Self::ExecuteContainerRuntimeRequestOperation(payload));
@@ -26063,18 +27231,7 @@ impl ::std::cmp::PartialEq<&str> for HostOperationKind {
 }
 impl<'de> ::serde::Deserialize<'de> for HostOperationKind {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "apply-gpu-clock")]
             ApplyGpuClock,
@@ -26087,9 +27244,7 @@ impl<'de> ::serde::Deserialize<'de> for HostOperationKind {
             #[serde(rename = "execute-container-runtime-request")]
             ExecuteContainerRuntimeRequest,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("HostOperationKind"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ApplyGpuClock => Self::ApplyGpuClock,
             Raw::ApplySwap => Self::ApplySwap,
@@ -26101,22 +27256,29 @@ impl<'de> ::serde::Deserialize<'de> for HostOperationKind {
 }
 impl<'de> ::serde::Deserialize<'de> for HostOperationOutcome {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 8192>>>"
+            )]
+            #[serde(default)]
             pub diagnostic: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub exit_code: ::std::option::Option<i64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub process_logs: ::std::option::Option<HostHelperProcessLogs>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
             pub schema_version: u8,
             pub status: HostHelperResponseStatus,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("HostOperationOutcome"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             diagnostic: raw.diagnostic,
             exit_code: raw.exit_code,
@@ -26128,22 +27290,27 @@ impl<'de> ::serde::Deserialize<'de> for HostOperationOutcome {
 }
 impl<'de> ::serde::Deserialize<'de> for HostResourceSample {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
             pub disk_free_bytes: ::std::option::Option<u64>,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
             pub disk_total_bytes: ::std::option::Option<u64>,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
             pub memory_available_bytes: ::std::option::Option<u64>,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
             pub memory_total_bytes: ::std::option::Option<u64>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("HostResourceSample"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             disk_free_bytes: raw.disk_free_bytes,
             disk_total_bytes: raw.disk_total_bytes,
@@ -26154,38 +27321,71 @@ impl<'de> ::serde::Deserialize<'de> for HostResourceSample {
 }
 impl<'de> ::serde::Deserialize<'de> for HostRuntimeGrantRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub action: HostRuntimeGrantRequestAction,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 300>>")]
             pub expires_in_seconds: u32,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub fence: ::uuid::Uuid,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+            )]
+            #[serde(default)]
             pub installation_id: ::std::option::Option<::uuid::Uuid>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub installation_intent_nonce: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub reconciliation_identity: ::std::option::Option<RecipeReconciliationIdentity>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub request_sha256: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 1, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub run_generation: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+            )]
+            #[serde(default)]
             pub runtime_installation_id: ::std::option::Option<::uuid::Uuid>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+            )]
+            #[serde(default)]
             pub runtime_run_id: ::std::option::Option<::uuid::Uuid>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+            )]
+            #[serde(default)]
             pub runtime_target_id: ::std::option::Option<::uuid::Uuid>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub start_plan_sha256: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub stop_plan_sha256: ::std::option::Option<::std::string::String>,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("HostRuntimeGrantRequest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             action: raw.action,
             expires_in_seconds: raw.expires_in_seconds,
@@ -26232,22 +27432,55 @@ impl ::std::cmp::PartialEq<&str> for HostRuntimeGrantRequestAction {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for HostRuntimeGrantRequestAction {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "runtime-preflight")]
+            RuntimePreflight,
+            #[serde(rename = "image-pull")]
+            ImagePull,
+            #[serde(rename = "image-inspect")]
+            ImageInspect,
+            #[serde(rename = "run-inspect")]
+            RunInspect,
+            #[serde(rename = "start")]
+            Start,
+            #[serde(rename = "stop")]
+            Stop,
+            #[serde(rename = "installation-cleanup")]
+            InstallationCleanup,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::RuntimePreflight => Self::RuntimePreflight,
+            Raw::ImagePull => Self::ImagePull,
+            Raw::ImageInspect => Self::ImageInspect,
+            Raw::RunInspect => Self::RunInspect,
+            Raw::Start => Self::Start,
+            Raw::Stop => Self::Stop,
+            Raw::InstallationCleanup => Self::InstallationCleanup,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for HostRuntimeImageReceipt {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub image_config_id: ::std::string::String,
             pub local_image_reference: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub platform_manifest_digest: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 3, 3>>")]
             pub schema_version: u8,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("HostRuntimeImageReceipt"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             image_config_id: raw.image_config_id,
             local_image_reference: raw.local_image_reference,
@@ -26258,31 +27491,45 @@ impl<'de> ::serde::Deserialize<'de> for HostRuntimeImageReceipt {
 }
 impl<'de> ::serde::Deserialize<'de> for HostRuntimeRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub action: HostRuntimeRequestAction,
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Text<ContainerRunTargetCommandRule, 0, {usize::MAX}>>>"
+            )]
             pub arguments: ::std::vec::Vec<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub fence: ::uuid::Uuid,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub inspect_target: ::std::option::Option<RunInspectTarget>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+            )]
+            #[serde(default)]
             pub installation_id: ::std::option::Option<::uuid::Uuid>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub job_plan: ::std::option::Option<RecipeJobRunRequest>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub reconciliation_identity: ::std::option::Option<RecipeReconciliationIdentity>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 1, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub run_generation: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub start_plan: ::std::option::Option<RecipeStartPayload>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub stop_plan: ::std::option::Option<RecipeStopPayload>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("HostRuntimeRequest"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             action: raw.action,
             arguments: raw.arguments,
@@ -26326,34 +27573,75 @@ impl ::std::cmp::PartialEq<&str> for HostRuntimeRequestAction {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for HostRuntimeRequestAction {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "runtime-preflight")]
+            RuntimePreflight,
+            #[serde(rename = "image-pull")]
+            ImagePull,
+            #[serde(rename = "image-inspect")]
+            ImageInspect,
+            #[serde(rename = "run-inspect")]
+            RunInspect,
+            #[serde(rename = "start")]
+            Start,
+            #[serde(rename = "stop")]
+            Stop,
+            #[serde(rename = "installation-cleanup")]
+            InstallationCleanup,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::RuntimePreflight => Self::RuntimePreflight,
+            Raw::ImagePull => Self::ImagePull,
+            Raw::ImageInspect => Self::ImageInspect,
+            Raw::RunInspect => Self::RunInspect,
+            Raw::Start => Self::Start,
+            Raw::Stop => Self::Stop,
+            Raw::InstallationCleanup => Self::InstallationCleanup,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for HostSettings {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub display_manager_active: bool,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub display_memory: ::std::option::Option<DisplayMemoryObservation>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<FabricDevice>, 0, 16>>"
+            )]
+            #[serde(default = "default_host_settings_fabric_devices")]
             pub fabric_devices: ::std::vec::Vec<FabricDevice>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub gpu_clock_support: ::std::option::Option<GpuClockSupport>,
             pub graphical_default_target: bool,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub kernel_writes_rtc: ::std::option::Option<bool>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub memory_fragmentation: ::std::option::Option<MemoryFragmentation>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub nvidia_modules: ::std::option::Option<NvidiaModules>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub store_retention_failure: ::std::option::Option<StoreRetentionFailure>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub swap: ::std::option::Option<SwapObservation>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub tuning: ::std::option::Option<HostTuning>,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("HostSettings"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             display_manager_active: raw.display_manager_active,
             display_memory: raw.display_memory,
@@ -26371,25 +27659,41 @@ impl<'de> ::serde::Deserialize<'de> for HostSettings {
 }
 impl<'de> ::serde::Deserialize<'de> for HostTuning {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 100>>>"
+            )]
+            #[serde(default)]
             pub compaction_proactiveness: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub free_memory: ::std::option::Option<FreeMemory>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub kernel_splash: ::std::option::Option<bool>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Text<HostTuningSnapsRule, 0, {usize::MAX}>, 0, 128>>>"
+            )]
+            #[serde(default)]
             pub snaps: ::std::option::Option<::std::vec::Vec<::std::string::String>>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<InstalledUnit>, 0, 12>>>"
+            )]
+            #[serde(default)]
             pub units: ::std::option::Option<::std::vec::Vec<InstalledUnit>>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 2147483647>>>"
+            )]
+            #[serde(default)]
             pub watermark_boost_factor: ::std::option::Option<u32>,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("HostTuning"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             compaction_proactiveness: raw.compaction_proactiveness,
             free_memory: raw.free_memory,
@@ -26436,18 +27740,7 @@ impl ::std::cmp::PartialEq<&str> for HostUnit {
 }
 impl<'de> ::serde::Deserialize<'de> for HostUnit {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "bluetooth.service")]
             BluetoothService,
@@ -26474,8 +27767,7 @@ impl<'de> ::serde::Deserialize<'de> for HostUnit {
             #[serde(rename = "fwupd-refresh.timer")]
             FwupdRefreshTimer,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("HostUnit"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::BluetoothService => Self::BluetoothService,
             Raw::CupsService => Self::CupsService,
@@ -26494,16 +27786,16 @@ impl<'de> ::serde::Deserialize<'de> for HostUnit {
 }
 impl<'de> ::serde::Deserialize<'de> for HttpTransient {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub reason: TransientReason,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 0, {i128::MAX}>>"
+            )]
             pub retry_after: Integer,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("HttpTransient"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             reason: raw.reason,
             retry_after: raw.retry_after,
@@ -26547,18 +27839,7 @@ impl ::std::cmp::PartialEq<&str> for ImageStoreCode {
 }
 impl<'de> ::serde::Deserialize<'de> for ImageStoreCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "image_store.busy")]
             ImageStoreBusy,
@@ -26587,9 +27868,7 @@ impl<'de> ::serde::Deserialize<'de> for ImageStoreCode {
             #[serde(rename = "image_store.referenced_manifest_damaged")]
             ImageStoreReferencedManifestDamaged,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ImageStoreCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ImageStoreBusy => Self::ImageStoreBusy,
             Raw::ImageStoreCollectionDeferred => Self::ImageStoreCollectionDeferred,
@@ -26645,18 +27924,7 @@ impl ::std::cmp::PartialEq<&str> for InstallAdmissionCode {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallAdmissionCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "install.agent_upgrade_required")]
             InstallAgentUpgradeRequired,
@@ -26687,9 +27955,7 @@ impl<'de> ::serde::Deserialize<'de> for InstallAdmissionCode {
             #[serde(rename = "install.stale_inventory")]
             InstallStaleInventory,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("InstallAdmissionCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::InstallAgentUpgradeRequired => Self::InstallAgentUpgradeRequired,
             Raw::InstallArtifactSizeUnderdeclared => Self::InstallArtifactSizeUnderdeclared,
@@ -26740,18 +28006,7 @@ impl ::std::cmp::PartialEq<&str> for InstallDegradedReason {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallDegradedReason {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "external-member")]
             ExternalMember,
@@ -26770,11 +28025,7 @@ impl<'de> ::serde::Deserialize<'de> for InstallDegradedReason {
             #[serde(rename = "rank-incomplete-bytes")]
             RankIncompleteBytes,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallDegradedReason"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ExternalMember => Self::ExternalMember,
             Raw::MappingIncomplete => Self::MappingIncomplete,
@@ -26789,21 +28040,25 @@ impl<'de> ::serde::Deserialize<'de> for InstallDegradedReason {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallVonkDebOperation {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub package_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradeGrantRequestPackageSignatureRule, 0, {usize::MAX}>>"
+            )]
             pub package_signature: ::std::string::String,
             pub rollback: PackageRollbackAuthority,
             #[serde(rename = "type")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<InstallVonkDebOperationTypeRule, 0, {usize::MAX}>>"
+            )]
             pub type_: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallVonkDebOperation"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             package_sha256: raw.package_sha256,
             package_signature: raw.package_signature,
@@ -26814,16 +28069,15 @@ impl<'de> ::serde::Deserialize<'de> for InstallVonkDebOperation {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallationBytes {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub bytes: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub installation_id: ::uuid::Uuid,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("InstallationBytes"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             bytes: raw.bytes,
             installation_id: raw.installation_id,
@@ -26832,18 +28086,14 @@ impl<'de> ::serde::Deserialize<'de> for InstallationBytes {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallationInUseTarget {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub installation_id: ::uuid::Uuid,
             pub kind: InstallationInUseTargetKind,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallationInUseTarget"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             installation_id: raw.installation_id,
             kind: raw.kind,
@@ -26873,23 +28123,39 @@ impl ::std::cmp::PartialEq<&str> for InstallationInUseTargetKind {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for InstallationInUseTargetKind {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "installation-in-use")]
+            InstallationInUse,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::InstallationInUse => Self::InstallationInUse,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for InstallationIntentFence {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub cancelled: bool,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9223372036854775807>>"
+            )]
             pub highest_ordinal: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub installation_id: ::uuid::Uuid,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub nonce: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
             pub schema_version: u8,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallationIntentFence"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             cancelled: raw.cancelled,
             highest_ordinal: raw.highest_ordinal,
@@ -26901,24 +28167,37 @@ impl<'de> ::serde::Deserialize<'de> for InstallationIntentFence {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallationMetadataEntry {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+            )]
             pub ctime_ns: i64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub dev: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub ino: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+            )]
             pub mtime_ns: i64,
             pub path: ::std::string::String,
             pub selection_id: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub size_bytes: u64,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallationMetadataEntry"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             ctime_ns: raw.ctime_ns,
             dev: raw.dev,
@@ -26933,18 +28212,14 @@ impl<'de> ::serde::Deserialize<'de> for InstallationMetadataEntry {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallationMetadataReceipt {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub entries: ::std::vec::Vec<InstallationMetadataEntry>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
             pub schema_version: u8,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallationMetadataReceipt"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             entries: raw.entries,
             schema_version: raw.schema_version,
@@ -26979,18 +28254,7 @@ impl ::std::cmp::PartialEq<&str> for InstallationNodeState {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallationNodeState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "planned")]
             Planned,
@@ -27001,11 +28265,7 @@ impl<'de> ::serde::Deserialize<'de> for InstallationNodeState {
             #[serde(rename = "uninstalled")]
             Uninstalled,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallationNodeState"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Planned => Self::Planned,
             Raw::Installed => Self::Installed,
@@ -27016,21 +28276,23 @@ impl<'de> ::serde::Deserialize<'de> for InstallationNodeState {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallationReconciliationCheckpoint {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub identity: RecipeReconciliationIdentity,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub installation_device: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub installation_inode: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 3, 3>>")]
             pub schema_version: u8,
             pub state: InstallationReconciliationCheckpointState,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallationReconciliationCheckpoint"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             identity: raw.identity,
             installation_device: raw.installation_device,
@@ -27065,22 +28327,43 @@ impl ::std::cmp::PartialEq<&str> for InstallationReconciliationCheckpointState {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for InstallationReconciliationCheckpointState {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "prepared")]
+            Prepared,
+            #[serde(rename = "removing")]
+            Removing,
+            #[serde(rename = "complete")]
+            Complete,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Prepared => Self::Prepared,
+            Raw::Removing => Self::Removing,
+            Raw::Complete => Self::Complete,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for InstallationReconciliationReceipt {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub identity: RecipeReconciliationIdentity,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub installation_device: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub installation_inode: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 3, 3>>")]
             pub schema_version: u8,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallationReconciliationReceipt"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             identity: raw.identity,
             installation_device: raw.installation_device,
@@ -27119,18 +28402,7 @@ impl ::std::cmp::PartialEq<&str> for InstallationState {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallationState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "planned")]
             Planned,
@@ -27145,9 +28417,7 @@ impl<'de> ::serde::Deserialize<'de> for InstallationState {
             #[serde(rename = "uninstalled")]
             Uninstalled,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("InstallationState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Planned => Self::Planned,
             Raw::Installing => Self::Installing,
@@ -27160,18 +28430,19 @@ impl<'de> ::serde::Deserialize<'de> for InstallationState {
 }
 impl<'de> ::serde::Deserialize<'de> for InstalledUnit {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub active: bool,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
+            #[serde(default)]
             pub memory_bytes: ::std::option::Option<u64>,
             pub unit: HostUnit,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("InstalledUnit"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             active: raw.active,
             memory_bytes: raw.memory_bytes,
@@ -27181,25 +28452,31 @@ impl<'de> ::serde::Deserialize<'de> for InstalledUnit {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallerAcceptanceBaselineRelease {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Flag<true>>")]
             pub acceptance_only: bool,
             pub artifacts: InstallerBaselineArtifacts,
             pub bootstraps: InstallerBaselineBootstraps,
             pub channel: InstallerAcceptanceBaselineReleaseChannel,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub generation: ::std::string::String,
             pub images: InstallerReleaseImages,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
             pub schema_version: u8,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionSourceShaRule, 0, {usize::MAX}>>"
+            )]
             pub source_sha: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionVersionRule, 0, {usize::MAX}>>"
+            )]
             pub version: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallerAcceptanceBaselineRelease"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             acceptance_only: raw.acceptance_only,
             artifacts: raw.artifacts,
@@ -27237,11 +28514,26 @@ impl ::std::cmp::PartialEq<&str> for InstallerAcceptanceBaselineReleaseChannel {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for InstallerAcceptanceBaselineReleaseChannel {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "dev")]
+            Dev,
+            #[serde(rename = "stable")]
+            Stable,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Dev => Self::Dev,
+            Raw::Stable => Self::Stable,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for InstallerBaselineArtifacts {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(rename = "agent-package-linux-arm64")]
             pub agent_package_linux_arm64: InstallerReleaseObject,
@@ -27252,11 +28544,7 @@ impl<'de> ::serde::Deserialize<'de> for InstallerBaselineArtifacts {
             #[serde(rename = "spark-setup-signature-linux-arm64")]
             pub spark_setup_signature_linux_arm64: InstallerReleaseObject,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallerBaselineArtifacts"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             agent_package_linux_arm64: raw.agent_package_linux_arm64,
             cli_wheel: raw.cli_wheel,
@@ -27267,25 +28555,19 @@ impl<'de> ::serde::Deserialize<'de> for InstallerBaselineArtifacts {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallerBaselineBootstraps {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub spark: InstallerReleaseObject,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallerBaselineBootstraps"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self { spark: raw.spark })
     }
 }
 impl<'de> ::serde::Deserialize<'de> for InstallerCandidateArtifacts {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(rename = "agent-package-linux-arm64")]
             pub agent_package_linux_arm64: InstallerPackageArtifact,
@@ -27302,11 +28584,7 @@ impl<'de> ::serde::Deserialize<'de> for InstallerCandidateArtifacts {
             #[serde(rename = "spark-setup-signature-linux-arm64")]
             pub spark_setup_signature_linux_arm64: InstallerReleaseObject,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallerCandidateArtifacts"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             agent_package_linux_arm64: raw.agent_package_linux_arm64,
             agent_package_signature_linux_arm64: raw.agent_package_signature_linux_arm64,
@@ -27320,18 +28598,13 @@ impl<'de> ::serde::Deserialize<'de> for InstallerCandidateArtifacts {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallerCandidateBootstraps {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub nas: InstallerReleaseObject,
             pub spark: InstallerReleaseObject,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallerCandidateBootstraps"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             nas: raw.nas,
             spark: raw.spark,
@@ -27340,24 +28613,29 @@ impl<'de> ::serde::Deserialize<'de> for InstallerCandidateBootstraps {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallerCandidateRelease {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub artifacts: InstallerCandidateArtifacts,
             pub bootstraps: InstallerCandidateBootstraps,
             pub channel: InstallerCandidateReleaseChannel,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub generation: ::std::string::String,
             pub images: InstallerReleaseImages,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
             pub schema_version: u8,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionSourceShaRule, 0, {usize::MAX}>>"
+            )]
             pub source_sha: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionVersionRule, 0, {usize::MAX}>>"
+            )]
             pub version: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallerCandidateRelease"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             artifacts: raw.artifacts,
             bootstraps: raw.bootstraps,
@@ -27394,26 +28672,59 @@ impl ::std::cmp::PartialEq<&str> for InstallerCandidateReleaseChannel {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for InstallerCandidateReleaseChannel {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "dev")]
+            Dev,
+            #[serde(rename = "stable")]
+            Stable,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Dev => Self::Dev,
+            Raw::Stable => Self::Stable,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for InstallerPackageArtifact {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentPackageSourceArchitectureRule, 0, {usize::MAX}>>"
+            )]
             pub architecture: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradeGrantRequestPackageSignatureRule, 0, {usize::MAX}>>"
+            )]
             pub host_signature: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionVersionRule, 0, {usize::MAX}>>"
+            )]
             pub package_version: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<CliWheelProjectionPathRule, 0, {usize::MAX}>>"
+            )]
             pub path: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
             pub size: u32,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub target_binary_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub target_build_digest: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallerPackageArtifact"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             architecture: raw.architecture,
             host_signature: raw.host_signature,
@@ -27428,22 +28739,27 @@ impl<'de> ::serde::Deserialize<'de> for InstallerPackageArtifact {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallerReleaseIdentity {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub channel: InstallerReleaseIdentityChannel,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub generation: ::std::string::String,
             pub images: InstallerReleaseImages,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
             pub schema_version: u8,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionSourceShaRule, 0, {usize::MAX}>>"
+            )]
             pub source_sha: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<CliReleaseProjectionVersionRule, 0, {usize::MAX}>>"
+            )]
             pub version: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallerReleaseIdentity"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             channel: raw.channel,
             generation: raw.generation,
@@ -27478,21 +28794,41 @@ impl ::std::cmp::PartialEq<&str> for InstallerReleaseIdentityChannel {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for InstallerReleaseIdentityChannel {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "dev")]
+            Dev,
+            #[serde(rename = "stable")]
+            Stable,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Dev => Self::Dev,
+            Raw::Stable => Self::Stable,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for InstallerReleaseImages {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<InstallerReleaseImagesApiRule, 0, {usize::MAX}>>"
+            )]
             pub api: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<InstallerReleaseImagesApiRule, 0, {usize::MAX}>>"
+            )]
             pub litellm: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<InstallerReleaseImagesApiRule, 0, {usize::MAX}>>"
+            )]
             pub worker: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallerReleaseImages"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             api: raw.api,
             litellm: raw.litellm,
@@ -27502,25 +28838,11 @@ impl<'de> ::serde::Deserialize<'de> for InstallerReleaseImages {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallerReleaseManifest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallerReleaseManifest"),
-        )?;
-        let object_keys = value
-            .as_object()
-            .map(|object| object.keys().map(String::as_str).collect::<Vec<_>>());
-        if crate::wire_schema::may_match_wire_model_shape(
-            "InstallerCandidateRelease",
-            object_keys.as_deref(),
-        ) && let Ok(payload) =
-            ::serde_json::from_value::<InstallerCandidateRelease>(value.clone())
-        {
+        let value = crate::wire_check::original_value(deserializer)?;
+        if let Ok(payload) = ::serde_json::from_value::<InstallerCandidateRelease>(value.clone()) {
             return Ok(Self::CandidateRelease(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "InstallerAcceptanceBaselineRelease",
-            object_keys.as_deref(),
-        ) && let Ok(payload) =
+        if let Ok(payload) =
             ::serde_json::from_value::<InstallerAcceptanceBaselineRelease>(value.clone())
         {
             return Ok(Self::AcceptanceBaselineRelease(payload));
@@ -27533,19 +28855,21 @@ impl<'de> ::serde::Deserialize<'de> for InstallerReleaseManifest {
 }
 impl<'de> ::serde::Deserialize<'de> for InstallerReleaseObject {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<CliWheelProjectionPathRule, 0, {usize::MAX}>>"
+            )]
             pub path: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
             pub size: u32,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("InstallerReleaseObject"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             path: raw.path,
             sha256: raw.sha256,
@@ -27555,18 +28879,19 @@ impl<'de> ::serde::Deserialize<'de> for InstallerReleaseObject {
 }
 impl<'de> ::serde::Deserialize<'de> for InvalidRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub category: InvalidRequestCategory,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
+            )]
+            #[serde(default)]
             pub field: ::std::option::Option<::std::string::String>,
             pub reason: InvalidRequestReason,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("InvalidRequest"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             category: raw.category,
             field: raw.field,
@@ -27595,6 +28920,19 @@ impl ::std::cmp::PartialEq<str> for InvalidRequestCategory {
 impl ::std::cmp::PartialEq<&str> for InvalidRequestCategory {
     fn eq(&self, other: &&str) -> bool {
         self.as_str() == *other
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for InvalidRequestCategory {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "invalid-request")]
+            InvalidRequest,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::InvalidRequest => Self::InvalidRequest,
+        })
     }
 }
 impl InvalidRequestReason {
@@ -27633,18 +28971,7 @@ impl ::std::cmp::PartialEq<&str> for InvalidRequestReason {
 }
 impl<'de> ::serde::Deserialize<'de> for InvalidRequestReason {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "malformed")]
             Malformed,
@@ -27671,9 +28998,7 @@ impl<'de> ::serde::Deserialize<'de> for InvalidRequestReason {
             #[serde(rename = "unsupported")]
             Unsupported,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("InvalidRequestReason"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Malformed => Self::Malformed,
             Raw::OutOfRange => Self::OutOfRange,
@@ -27692,38 +29017,81 @@ impl<'de> ::serde::Deserialize<'de> for InvalidRequestReason {
 }
 impl<'de> ::serde::Deserialize<'de> for InventoryRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Raw {
             pub artifact_store_read_only: bool,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Text<InventoryRequestCapabilitiesRule, 0, {usize::MAX}>, 0, 64>>"
+            )]
             pub capabilities: ::std::vec::Vec<::std::string::String>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<InventoryRequestContainerRuntimeVersionRule, 1, 256>>"
+            )]
             pub container_runtime_version: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub disk_free_bytes: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub disk_total_bytes: u64,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 45>>>"
+            )]
+            #[serde(default)]
             pub fabric_address: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 1000000>>>"
+            )]
+            #[serde(default)]
             pub fabric_bandwidth_mbps: ::std::option::Option<u32>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 64>>")]
             pub gpu_count: u32,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub gpu_health: ::std::option::Option<GpuHealth>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub gpu_memory_free_bytes: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub gpu_memory_total_bytes: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub host_memory_free_bytes: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub host_memory_total_bytes: u64,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub host_settings: ::std::option::Option<HostSettings>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<InstallationBytes>, 0, 4096>>>"
+            )]
+            #[serde(default)]
             pub installation_bytes: ::std::option::Option<::std::vec::Vec<InstallationBytes>>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::WireUuid<true, false>, 0, 4096>>>"
+            )]
+            #[serde(default)]
             pub installations: ::std::option::Option<::std::vec::Vec<::uuid::Uuid>>,
             pub memory_pool: InventoryRequestMemoryPool,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub model_objects: ::std::option::Option<::std::vec::Vec<ModelStoreObject>>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<InventoryRequestNasRouteInterfaceRule, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub nas_route_interface: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<NetworkInterface>, 0, 16>>>"
+            )]
+            #[serde(default)]
             pub network_interfaces: ::std::option::Option<::std::vec::Vec<NetworkInterface>>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<InventoryRequestContainerRuntimeVersionRule, 1, 256>>"
+            )]
             pub nvidia_driver_version: ::std::string::String,
             #[serde(
                 serialize_with = "crate::wire_datetime::serialize",
@@ -27731,14 +29099,21 @@ impl<'de> ::serde::Deserialize<'de> for InventoryRequest {
             )]
             pub observed_at: ::chrono::DateTime<::chrono::FixedOffset>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::WireUuid<true, false>, 0, 4096>>>"
+            )]
+            #[serde(default)]
             pub runs: ::std::option::Option<::std::vec::Vec<::uuid::Uuid>>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
             pub schema_version: u8,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
+            #[serde(default)]
             pub unused_model_bytes: ::std::option::Option<u64>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("InventoryRequest"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             artifact_store_read_only: raw.artifact_store_read_only,
             capabilities: raw.capabilities,
@@ -27792,25 +29167,48 @@ impl ::std::cmp::PartialEq<&str> for InventoryRequestMemoryPool {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for InventoryRequestMemoryPool {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "shared")]
+            Shared,
+            #[serde(rename = "separate")]
+            Separate,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Shared => Self::Shared,
+            Raw::Separate => Self::Separate,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for InventoryVerdict {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub gpu_clock_grant: ::std::option::Option<SignedHostHelperGrant>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub store_retention: ::std::option::Option<StoreRetentionRequest>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub swap_grant: ::std::option::Option<SignedHostHelperGrant>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::WireUuid<true, false>, 0, 4096>>"
+            )]
             pub untracked_installations: ::std::vec::Vec<::uuid::Uuid>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::WireUuid<true, false>, 0, 4096>>>"
+            )]
+            #[serde(default)]
             pub untracked_runs: ::std::option::Option<::std::vec::Vec<::uuid::Uuid>>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("InventoryVerdict"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             gpu_clock_grant: raw.gpu_clock_grant,
             store_retention: raw.store_retention,
@@ -27822,24 +29220,43 @@ impl<'de> ::serde::Deserialize<'de> for InventoryVerdict {
 }
 impl<'de> ::serde::Deserialize<'de> for IssuedCertificateResponse {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, {usize::MAX}>>"
+            )]
             pub certificate_pem: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, {usize::MAX}>>"
+            )]
             pub chain_pem: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub fingerprint: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 18446744073709551615>>"
+            )]
             pub generation: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::NodeId, 0, {usize::MAX}>>"
+            )]
             pub node_id: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, {usize::MAX}>>"
+            )]
             pub not_after: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, {usize::MAX}>>"
+            )]
             pub not_before: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, {usize::MAX}>>"
+            )]
             pub serial: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("IssuedCertificateResponse"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             certificate_pem: raw.certificate_pem,
             chain_pem: raw.chain_pem,
@@ -27854,20 +29271,26 @@ impl<'de> ::serde::Deserialize<'de> for IssuedCertificateResponse {
 }
 impl<'de> ::serde::Deserialize<'de> for JobIdentityTarget {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub installation_id: ::uuid::Uuid,
             pub kind: JobIdentityTargetKind,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub plan_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>"
+            )]
             pub run_generation: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub run_id: ::uuid::Uuid,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub runtime_id: ::uuid::Uuid,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("JobIdentityTarget"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             installation_id: raw.installation_id,
             kind: raw.kind,
@@ -27901,6 +29324,19 @@ impl ::std::cmp::PartialEq<&str> for JobIdentityTargetKind {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for JobIdentityTargetKind {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "job-identity")]
+            JobIdentity,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::JobIdentity => Self::JobIdentity,
+        })
+    }
+}
 impl JournalRepairCode {
     pub const fn as_str(&self) -> &'static str {
         match self {
@@ -27929,27 +29365,14 @@ impl ::std::cmp::PartialEq<&str> for JournalRepairCode {
 }
 impl<'de> ::serde::Deserialize<'de> for JournalRepairCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "run-switch.journal-repair-exhausted")]
             RunSwitchJournalRepairExhausted,
             #[serde(rename = "run-switch.journal-repair-evidence-unavailable")]
             RunSwitchJournalRepairEvidenceUnavailable,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("JournalRepairCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::RunSwitchJournalRepairExhausted => Self::RunSwitchJournalRepairExhausted,
             Raw::RunSwitchJournalRepairEvidenceUnavailable => {
@@ -27986,18 +29409,7 @@ impl ::std::cmp::PartialEq<&str> for LibraryAssessmentCode {
 }
 impl<'de> ::serde::Deserialize<'de> for LibraryAssessmentCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "library.assessment_unavailable")]
             LibraryAssessmentUnavailable,
@@ -28008,11 +29420,7 @@ impl<'de> ::serde::Deserialize<'de> for LibraryAssessmentCode {
             #[serde(rename = "library.insufficient_nodes")]
             LibraryInsufficientNodes,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("LibraryAssessmentCode"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::LibraryAssessmentUnavailable => Self::LibraryAssessmentUnavailable,
             Raw::LibraryCacheMissing => Self::LibraryCacheMissing,
@@ -28047,29 +29455,14 @@ impl ::std::cmp::PartialEq<&str> for LibraryProjectionCode {
 }
 impl<'de> ::serde::Deserialize<'de> for LibraryProjectionCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "projection.evidence_truncated")]
             ProjectionEvidenceTruncated,
             #[serde(rename = "projection.reasons_truncated")]
             ProjectionReasonsTruncated,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("LibraryProjectionCode"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ProjectionEvidenceTruncated => Self::ProjectionEvidenceTruncated,
             Raw::ProjectionReasonsTruncated => Self::ProjectionReasonsTruncated,
@@ -28105,18 +29498,7 @@ impl ::std::cmp::PartialEq<&str> for LifecycleEffect {
 }
 impl<'de> ::serde::Deserialize<'de> for LifecycleEffect {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "unknown")]
             Unknown,
@@ -28129,9 +29511,7 @@ impl<'de> ::serde::Deserialize<'de> for LifecycleEffect {
             #[serde(rename = "stopped")]
             Stopped,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("LifecycleEffect"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Unknown => Self::Unknown,
             Raw::None => Self::None,
@@ -28174,18 +29554,7 @@ impl ::std::cmp::PartialEq<&str> for LifecycleEventKind {
 }
 impl<'de> ::serde::Deserialize<'de> for LifecycleEventKind {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "submitted")]
             Submitted,
@@ -28206,9 +29575,7 @@ impl<'de> ::serde::Deserialize<'de> for LifecycleEventKind {
             #[serde(rename = "tick")]
             Tick,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("LifecycleEventKind"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Submitted => Self::Submitted,
             Raw::Claimed => Self::Claimed,
@@ -28255,18 +29622,7 @@ impl ::std::cmp::PartialEq<&str> for LifecycleState {
 }
 impl<'de> ::serde::Deserialize<'de> for LifecycleState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "queued")]
             Queued,
@@ -28287,9 +29643,7 @@ impl<'de> ::serde::Deserialize<'de> for LifecycleState {
             #[serde(rename = "needs-operator")]
             NeedsOperator,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("LifecycleState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Queued => Self::Queued,
             Raw::Running => Self::Running,
@@ -28334,18 +29688,7 @@ impl ::std::cmp::PartialEq<&str> for LifecycleSubject {
 }
 impl<'de> ::serde::Deserialize<'de> for LifecycleSubject {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             Job,
             JobAttempt,
@@ -28355,9 +29698,7 @@ impl<'de> ::serde::Deserialize<'de> for LifecycleSubject {
             ArtifactJob,
             FleetProfileApplication,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("LifecycleSubject"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Job => Self::Job,
             Raw::JobAttempt => Self::JobAttempt,
@@ -28371,9 +29712,8 @@ impl<'de> ::serde::Deserialize<'de> for LifecycleSubject {
 }
 impl<'de> ::serde::Deserialize<'de> for LifecycleVocabulary {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub agent_client_decision: AgentClientDecision,
             pub agent_diagnostic_operation: AgentDiagnosticOperation,
@@ -28452,9 +29792,7 @@ impl<'de> ::serde::Deserialize<'de> for LifecycleVocabulary {
             pub wait_resume_condition: WaitResumeCondition,
             pub wait_verdict: WaitVerdict,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("LifecycleVocabulary"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             agent_client_decision: raw.agent_client_decision,
             agent_diagnostic_operation: raw.agent_diagnostic_operation,
@@ -28537,14 +29875,16 @@ impl<'de> ::serde::Deserialize<'de> for LifecycleVocabulary {
 }
 impl<'de> ::serde::Deserialize<'de> for MemoryCompaction {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 4294967295>>")]
             pub duration_ms: u32,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub free_after: ::std::option::Option<FreeMemory>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub free_before: ::std::option::Option<FreeMemory>,
             pub outcome: MemoryCompactionOutcome,
             #[serde(
@@ -28553,9 +29893,7 @@ impl<'de> ::serde::Deserialize<'de> for MemoryCompaction {
             )]
             pub started_at: ::chrono::DateTime<::chrono::FixedOffset>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("MemoryCompaction"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             duration_ms: raw.duration_ms,
             free_after: raw.free_after,
@@ -28593,18 +29931,7 @@ impl ::std::cmp::PartialEq<&str> for MemoryCompactionOutcome {
 }
 impl<'de> ::serde::Deserialize<'de> for MemoryCompactionOutcome {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "completed")]
             Completed,
@@ -28615,11 +29942,7 @@ impl<'de> ::serde::Deserialize<'de> for MemoryCompactionOutcome {
             #[serde(rename = "failed")]
             Failed,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("MemoryCompactionOutcome"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Completed => Self::Completed,
             Raw::TimedOut => Self::TimedOut,
@@ -28630,18 +29953,21 @@ impl<'de> ::serde::Deserialize<'de> for MemoryCompactionOutcome {
 }
 impl<'de> ::serde::Deserialize<'de> for MemoryFragmentation {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<MemoryFragmentationBootIdRule, 0, {usize::MAX}>>"
+            )]
             pub boot_id: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub idle_stop_first_bytes: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub idle_stop_latest_bytes: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
             pub page_size_bytes: u32,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("MemoryFragmentation"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             boot_id: raw.boot_id,
             idle_stop_first_bytes: raw.idle_stop_first_bytes,
@@ -28680,18 +30006,7 @@ impl ::std::cmp::PartialEq<&str> for MigrationStep {
 }
 impl<'de> ::serde::Deserialize<'de> for MigrationStep {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "step-2")]
             Step2,
@@ -28706,9 +30021,7 @@ impl<'de> ::serde::Deserialize<'de> for MigrationStep {
             #[serde(rename = "step-7")]
             Step7,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("MigrationStep"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Step2 => Self::Step2,
             Raw::Step3 => Self::Step3,
@@ -28746,18 +30059,7 @@ impl ::std::cmp::PartialEq<&str> for ModelAccessReason {
 }
 impl<'de> ::serde::Deserialize<'de> for ModelAccessReason {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "access_required")]
             AccessRequired,
@@ -28766,9 +30068,7 @@ impl<'de> ::serde::Deserialize<'de> for ModelAccessReason {
             #[serde(rename = "credentials_invalid")]
             CredentialsInvalid,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ModelAccessReason"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::AccessRequired => Self::AccessRequired,
             Raw::AccessDenied => Self::AccessDenied,
@@ -28803,18 +30103,7 @@ impl ::std::cmp::PartialEq<&str> for ModelCacheBlockerCode {
 }
 impl<'de> ::serde::Deserialize<'de> for ModelCacheBlockerCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "insufficient-reserved-storage")]
             InsufficientReservedStorage,
@@ -28823,11 +30112,7 @@ impl<'de> ::serde::Deserialize<'de> for ModelCacheBlockerCode {
             #[serde(rename = "recipe-not-cached")]
             RecipeNotCached,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ModelCacheBlockerCode"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::InsufficientReservedStorage => Self::InsufficientReservedStorage,
             Raw::ModelNotCached => Self::ModelNotCached,
@@ -28954,18 +30239,7 @@ impl ::std::cmp::PartialEq<&str> for ModelCacheCode {
 }
 impl<'de> ::serde::Deserialize<'de> for ModelCacheCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "model_cache.access_recheck_unavailable")]
             ModelCacheAccessRecheckUnavailable,
@@ -29146,9 +30420,7 @@ impl<'de> ::serde::Deserialize<'de> for ModelCacheCode {
             #[serde(rename = "model_cache.upstream_revision_invalid")]
             ModelCacheUpstreamRevisionInvalid,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ModelCacheCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ModelCacheAccessRecheckUnavailable => Self::ModelCacheAccessRecheckUnavailable,
             Raw::ModelCacheArtifactCount => Self::ModelCacheArtifactCount,
@@ -29273,18 +30545,7 @@ impl ::std::cmp::PartialEq<&str> for ModelCacheFailureCode {
 }
 impl<'de> ::serde::Deserialize<'de> for ModelCacheFailureCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "integrity_mismatch")]
             IntegrityMismatch,
@@ -29293,11 +30554,7 @@ impl<'de> ::serde::Deserialize<'de> for ModelCacheFailureCode {
             #[serde(rename = "interrupted")]
             Interrupted,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ModelCacheFailureCode"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::IntegrityMismatch => Self::IntegrityMismatch,
             Raw::Capacity => Self::Capacity,
@@ -29330,27 +30587,12 @@ impl ::std::cmp::PartialEq<&str> for ModelCacheOperatorStatus {
 }
 impl<'de> ::serde::Deserialize<'de> for ModelCacheOperatorStatus {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "accepted")]
             Accepted,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ModelCacheOperatorStatus"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Accepted => Self::Accepted,
         })
@@ -29384,18 +30626,7 @@ impl ::std::cmp::PartialEq<&str> for ModelFileState {
 }
 impl<'de> ::serde::Deserialize<'de> for ModelFileState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "partial")]
             Partial,
@@ -29406,9 +30637,7 @@ impl<'de> ::serde::Deserialize<'de> for ModelFileState {
             #[serde(rename = "corrupt")]
             Corrupt,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ModelFileState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Partial => Self::Partial,
             Raw::Verified => Self::Verified,
@@ -29419,19 +30648,21 @@ impl<'de> ::serde::Deserialize<'de> for ModelFileState {
 }
 impl<'de> ::serde::Deserialize<'de> for ModelStoreLayoutFault {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 4095>>>"
+            )]
+            #[serde(default)]
             pub errno: ::std::option::Option<u32>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<ModelStoreLayoutFaultPathRule, 1, 4096>>"
+            )]
             pub path: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ModelStoreLayoutFault"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             errno: raw.errno,
             path: raw.path,
@@ -29440,16 +30671,17 @@ impl<'de> ::serde::Deserialize<'de> for ModelStoreLayoutFault {
 }
 impl<'de> ::serde::Deserialize<'de> for ModelStoreObject {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub bytes: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub sha256: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ModelStoreObject"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             bytes: raw.bytes,
             sha256: raw.sha256,
@@ -29458,31 +30690,28 @@ impl<'de> ::serde::Deserialize<'de> for ModelStoreObject {
 }
 impl<'de> ::serde::Deserialize<'de> for NasEd25519KeyRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub file: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("NasEd25519KeyRequest"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self { file: raw.file })
     }
 }
 impl<'de> ::serde::Deserialize<'de> for NasGeneratedSecrets {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(default = "default_nas_generated_secrets_ed25519_pkcs8_pem")]
             pub ed25519_pkcs8_pem: ::std::vec::Vec<NasEd25519KeyRequest>,
+            #[serde(default = "default_nas_generated_secrets_postgres_urls")]
             pub postgres_urls: ::std::vec::Vec<NasPostgresUrlRequest>,
+            #[serde(default = "default_nas_generated_secrets_random_text")]
             pub random_text: ::std::vec::Vec<NasRandomTextRequest>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("NasGeneratedSecrets"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             ed25519_pkcs8_pem: raw.ed25519_pkcs8_pem,
             postgres_urls: raw.postgres_urls,
@@ -29492,19 +30721,17 @@ impl<'de> ::serde::Deserialize<'de> for NasGeneratedSecrets {
 }
 impl<'de> ::serde::Deserialize<'de> for NasInstallModes {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(default = "default_nas_install_modes_default")]
             pub default: ::std::string::String,
             pub lab_value: ::std::string::String,
             pub lab_values: ::std::vec::Vec<NasInternalValue>,
             pub prompt: ::std::string::String,
             pub secure_remote_value: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("NasInstallModes"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             default: raw.default,
             lab_value: raw.lab_value,
@@ -29516,27 +30743,33 @@ impl<'de> ::serde::Deserialize<'de> for NasInstallModes {
 }
 impl<'de> ::serde::Deserialize<'de> for NasInstallTemplate {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub docker_compose_yaml: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub generated_secrets: ::std::option::Option<NasGeneratedSecrets>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub install_modes: ::std::option::Option<NasInstallModes>,
+            #[serde(default = "default_nas_install_template_internal_values")]
             pub internal_values: ::std::vec::Vec<NasInternalValue>,
+            #[serde(default = "default_nas_install_template_optional_values")]
             pub optional_values: ::std::vec::Vec<::std::string::String>,
+            #[serde(default = "default_nas_install_template_preflight")]
             pub preflight: ::std::vec::Vec<::std::string::String>,
+            #[serde(default = "default_nas_install_template_required_values")]
             pub required_values: ::std::vec::Vec<NasRequiredValuePrompt>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
             pub schema_version: u8,
+            #[serde(default = "default_nas_install_template_secrets")]
             pub secrets: ::std::vec::Vec<NasSecretPrompt>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub step_ca_controller: ::std::option::Option<NasStepCaControllerRequest>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("NasInstallTemplate"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             docker_compose_yaml: raw.docker_compose_yaml,
             generated_secrets: raw.generated_secrets,
@@ -29553,16 +30786,13 @@ impl<'de> ::serde::Deserialize<'de> for NasInstallTemplate {
 }
 impl<'de> ::serde::Deserialize<'de> for NasInternalValue {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub env: ::std::string::String,
             pub value: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("NasInternalValue"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             env: raw.env,
             value: raw.value,
@@ -29571,23 +30801,19 @@ impl<'de> ::serde::Deserialize<'de> for NasInternalValue {
 }
 impl<'de> ::serde::Deserialize<'de> for NasPostgresUrlRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub database: ::std::string::String,
             pub file: ::std::string::String,
             pub host: ::std::string::String,
             pub password_file: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u16, 0, 65535>>")]
             pub port: u16,
             pub scheme: ::std::string::String,
             pub username: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("NasPostgresUrlRequest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             database: raw.database,
             file: raw.file,
@@ -29601,18 +30827,17 @@ impl<'de> ::serde::Deserialize<'de> for NasPostgresUrlRequest {
 }
 impl<'de> ::serde::Deserialize<'de> for NasRandomTextRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 4294967295>>")]
             pub bytes: u32,
             pub file: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub prefix: ::std::option::Option<::std::string::String>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("NasRandomTextRequest"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             bytes: raw.bytes,
             file: raw.file,
@@ -29622,21 +30847,18 @@ impl<'de> ::serde::Deserialize<'de> for NasRandomTextRequest {
 }
 impl<'de> ::serde::Deserialize<'de> for NasRequiredValuePrompt {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub default: ::std::option::Option<::std::string::String>,
             pub env: ::std::string::String,
             pub prompt: ::std::string::String,
+            #[serde(default = "default_nas_required_value_prompt_validation")]
             pub validation: NasRequiredValuePromptValidation,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("NasRequiredValuePrompt"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             default: raw.default,
             env: raw.env,
@@ -29672,20 +30894,44 @@ impl ::std::cmp::PartialEq<&str> for NasRequiredValuePromptValidation {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for NasRequiredValuePromptValidation {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "non_empty")]
+            NonEmpty,
+            #[serde(rename = "ipv4")]
+            Ipv4,
+            #[serde(rename = "cidr_list")]
+            CidrList,
+            #[serde(rename = "optional_cidr_list")]
+            OptionalCidrList,
+            #[serde(rename = "hostname")]
+            Hostname,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::NonEmpty => Self::NonEmpty,
+            Raw::Ipv4 => Self::Ipv4,
+            Raw::CidrList => Self::CidrList,
+            Raw::OptionalCidrList => Self::OptionalCidrList,
+            Raw::Hostname => Self::Hostname,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for NasSecretPrompt {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub file: ::std::string::String,
+            #[serde(default = "default_nas_secret_prompt_optional")]
             pub optional: bool,
             pub prompt: ::std::string::String,
+            #[serde(default = "default_nas_secret_prompt_secure_remote_only")]
             pub secure_remote_only: bool,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("NasSecretPrompt"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             file: raw.file,
             optional: raw.optional,
@@ -29696,9 +30942,8 @@ impl<'de> ::serde::Deserialize<'de> for NasSecretPrompt {
 }
 impl<'de> ::serde::Deserialize<'de> for NasStepCaControllerFiles {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub controller_server_certificate: ::std::string::String,
             pub controller_server_private_key: ::std::string::String,
@@ -29707,13 +30952,10 @@ impl<'de> ::serde::Deserialize<'de> for NasStepCaControllerFiles {
             pub password: ::std::string::String,
             pub provisioner_public_jwk: ::std::string::String,
             pub root_certificate: ::std::string::String,
+            #[serde(default = "default_nas_step_ca_controller_files_root_private_key")]
             pub root_private_key: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("NasStepCaControllerFiles"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             controller_server_certificate: raw.controller_server_certificate,
             controller_server_private_key: raw.controller_server_private_key,
@@ -29728,20 +30970,16 @@ impl<'de> ::serde::Deserialize<'de> for NasStepCaControllerFiles {
 }
 impl<'de> ::serde::Deserialize<'de> for NasStepCaControllerRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub files: NasStepCaControllerFiles,
             pub hostname_env: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 4294967295>>")]
             pub password_bytes: u32,
             pub provisioner_name: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("NasStepCaControllerRequest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             files: raw.files,
             hostname_env: raw.hostname_env,
@@ -29776,27 +31014,14 @@ impl ::std::cmp::PartialEq<&str> for NativeRenewalAction {
 }
 impl<'de> ::serde::Deserialize<'de> for NativeRenewalAction {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "--renew")]
             Renew,
             #[serde(rename = "--observe")]
             Observe,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("NativeRenewalAction"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Renew => Self::Renew,
             Raw::Observe => Self::Observe,
@@ -29828,25 +31053,12 @@ impl ::std::cmp::PartialEq<&str> for NativeRenewalClock {
 }
 impl<'de> ::serde::Deserialize<'de> for NativeRenewalClock {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "certificate-derived-controlled-clock")]
             CertificateDerivedControlledClock,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("NativeRenewalClock"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::CertificateDerivedControlledClock => Self::CertificateDerivedControlledClock,
         })
@@ -29854,30 +31066,52 @@ impl<'de> ::serde::Deserialize<'de> for NativeRenewalClock {
 }
 impl<'de> ::serde::Deserialize<'de> for NativeRenewalEvidence {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub replacement_certificate_sha256: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub replacement_lifetime_seconds: ::std::option::Option<i64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub replacement_public_key_sha256: ::std::option::Option<::std::string::String>,
             pub scheduling_clock: NativeRenewalClock,
             pub scheduling_clock_utc: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub source_agent_binary_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub source_agent_build_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub source_certificate_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+            )]
             pub source_lifetime_seconds: i64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub source_public_key_sha256: ::std::string::String,
             pub wall_clock_utc: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("NativeRenewalEvidence"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             replacement_certificate_sha256: raw.replacement_certificate_sha256,
             replacement_lifetime_seconds: raw.replacement_lifetime_seconds,
@@ -29895,16 +31129,13 @@ impl<'de> ::serde::Deserialize<'de> for NativeRenewalEvidence {
 }
 impl<'de> ::serde::Deserialize<'de> for NativeRenewalReport {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub helper: RenewalHelperManifest,
             pub native: NativeRenewalEvidence,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("NativeRenewalReport"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             helper: raw.helper,
             native: raw.native,
@@ -29913,19 +31144,22 @@ impl<'de> ::serde::Deserialize<'de> for NativeRenewalReport {
 }
 impl<'de> ::serde::Deserialize<'de> for NativeRenewalRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub action: NativeRenewalAction,
             pub agent_path: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub binary_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub build_digest: ::std::string::String,
             pub config_path: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("NativeRenewalRequest"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             action: raw.action,
             agent_path: raw.agent_path,
@@ -29937,14 +31171,17 @@ impl<'de> ::serde::Deserialize<'de> for NativeRenewalRequest {
 }
 impl<'de> ::serde::Deserialize<'de> for NetworkFetch {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 0, {i128::MAX}>>"
+            )]
             pub bytes: Integer,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Float<0, {i128::MAX}, false>>")]
             pub seconds: f64,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("NetworkFetch"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             bytes: raw.bytes,
             seconds: raw.seconds,
@@ -29953,30 +31190,59 @@ impl<'de> ::serde::Deserialize<'de> for NetworkFetch {
 }
 impl<'de> ::serde::Deserialize<'de> for NetworkInterface {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Raw {
             pub carrier: bool,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 4294967295>>>"
+            )]
+            #[serde(default)]
             pub frequency_mhz: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<::std::vec::Vec<wire::Text<NetworkInterfaceIpv4Rule, 0, {usize::MAX}>>>>"
+            )]
+            #[serde(default)]
             pub ipv4: ::std::option::Option<::std::vec::Vec<::std::string::String>>,
             pub kind: NetworkInterfaceKind,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 1000000>>>"
+            )]
+            #[serde(default)]
             pub link_speed_mbps: ::std::option::Option<u32>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<InventoryRequestNasRouteInterfaceRule, 0, {usize::MAX}>>"
+            )]
             pub name: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<FabricDevicePortRule, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub pci_port: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, {i128::MAX}, true>>>"
+            )]
+            #[serde(default)]
             pub rx_bitrate_mbps: ::std::option::Option<f64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<i64, {-128}, 0>>>"
+            )]
+            #[serde(default)]
             pub signal_dbm: ::std::option::Option<i64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, {i128::MAX}, true>>>"
+            )]
+            #[serde(default)]
             pub tx_bitrate_mbps: ::std::option::Option<f64>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("NetworkInterface"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             carrier: raw.carrier,
             frequency_mhz: raw.frequency_mhz,
@@ -30018,6 +31284,31 @@ impl ::std::cmp::PartialEq<&str> for NetworkInterfaceKind {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for NetworkInterfaceKind {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "wired")]
+            Wired,
+            #[serde(rename = "wifi")]
+            Wifi,
+            #[serde(rename = "fabric")]
+            Fabric,
+            #[serde(rename = "tunnel")]
+            Tunnel,
+            #[serde(rename = "other")]
+            Other,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Wired => Self::Wired,
+            Raw::Wifi => Self::Wifi,
+            Raw::Fabric => Self::Fabric,
+            Raw::Tunnel => Self::Tunnel,
+            Raw::Other => Self::Other,
+        })
+    }
+}
 impl NodeIdentityState {
     pub const fn as_str(&self) -> &'static str {
         match self {
@@ -30044,27 +31335,14 @@ impl ::std::cmp::PartialEq<&str> for NodeIdentityState {
 }
 impl<'de> ::serde::Deserialize<'de> for NodeIdentityState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "active")]
             Active,
             #[serde(rename = "retired")]
             Retired,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("NodeIdentityState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Active => Self::Active,
             Raw::Retired => Self::Retired,
@@ -30105,18 +31383,7 @@ impl ::std::cmp::PartialEq<&str> for NodeOfflineReason {
 }
 impl<'de> ::serde::Deserialize<'de> for NodeOfflineReason {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "unregistered")]
             Unregistered,
@@ -30139,9 +31406,7 @@ impl<'de> ::serde::Deserialize<'de> for NodeOfflineReason {
             #[serde(rename = "certificate-inactive")]
             CertificateInactive,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("NodeOfflineReason"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Unregistered => Self::Unregistered,
             Raw::AgentInactive => Self::AgentInactive,
@@ -30158,22 +31423,30 @@ impl<'de> ::serde::Deserialize<'de> for NodeOfflineReason {
 }
 impl<'de> ::serde::Deserialize<'de> for NvidiaModules {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<NvidiaModulesBootKernelRule, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub boot_kernel: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub boot_kernel_has_module: ::std::option::Option<bool>,
             pub driver_loaded: bool,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<NvidiaModulesPackageRule, 0, {usize::MAX}>>"
+            )]
             pub package: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<NvidiaModulesBootKernelRule, 0, {usize::MAX}>>"
+            )]
             pub running_kernel: ::std::string::String,
             pub running_kernel_has_module: bool,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("NvidiaModules"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             boot_kernel: raw.boot_kernel,
             boot_kernel_has_module: raw.boot_kernel_has_module,
@@ -30210,27 +31483,14 @@ impl ::std::cmp::PartialEq<&str> for ObservationCause {
 }
 impl<'de> ::serde::Deserialize<'de> for ObservationCause {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "reported-unknown")]
             ReportedUnknown,
             #[serde(rename = "lease-lapsed")]
             LeaseLapsed,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ObservationCause"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ReportedUnknown => Self::ReportedUnknown,
             Raw::LeaseLapsed => Self::LeaseLapsed,
@@ -30267,18 +31527,7 @@ impl ::std::cmp::PartialEq<&str> for ObservedAssignmentState {
 }
 impl<'de> ::serde::Deserialize<'de> for ObservedAssignmentState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "not-placed")]
             NotPlaced,
@@ -30293,11 +31542,7 @@ impl<'de> ::serde::Deserialize<'de> for ObservedAssignmentState {
             #[serde(rename = "degraded")]
             Degraded,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ObservedAssignmentState"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::NotPlaced => Self::NotPlaced,
             Raw::Placed => Self::Placed,
@@ -30343,18 +31588,7 @@ impl ::std::cmp::PartialEq<&str> for OciFailureCategory {
 }
 impl<'de> ::serde::Deserialize<'de> for OciFailureCategory {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "storage-permission-denied")]
             StoragePermissionDenied,
@@ -30379,9 +31613,7 @@ impl<'de> ::serde::Deserialize<'de> for OciFailureCategory {
             #[serde(rename = "reconciliation-busy")]
             ReconciliationBusy,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("OciFailureCategory"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::StoragePermissionDenied => Self::StoragePermissionDenied,
             Raw::StorageNotFound => Self::StorageNotFound,
@@ -30399,20 +31631,29 @@ impl<'de> ::serde::Deserialize<'de> for OciFailureCategory {
 }
 impl<'de> ::serde::Deserialize<'de> for OperationCheckpoint {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 512>>>"
+            )]
+            #[serde(default)]
             pub cursor: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub digest: ::std::option::Option<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
             pub key: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 0, {i128::MAX}>>"
+            )]
             pub sequence: Integer,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("OperationCheckpoint"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             cursor: raw.cursor,
             digest: raw.digest,
@@ -30449,18 +31690,7 @@ impl ::std::cmp::PartialEq<&str> for OperationFailureCode {
 }
 impl<'de> ::serde::Deserialize<'de> for OperationFailureCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "fleet_profile_application_failed")]
             FleetProfileApplicationFailed,
@@ -30471,9 +31701,7 @@ impl<'de> ::serde::Deserialize<'de> for OperationFailureCode {
             #[serde(rename = "operation_outcome_uncertain")]
             OperationOutcomeUncertain,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("OperationFailureCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::FleetProfileApplicationFailed => Self::FleetProfileApplicationFailed,
             Raw::ArtifactProcessFailed => Self::ArtifactProcessFailed,
@@ -30484,43 +31712,92 @@ impl<'de> ::serde::Deserialize<'de> for OperationFailureCode {
 }
 impl<'de> ::serde::Deserialize<'de> for OperationMemberProgress {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub activity: ::std::option::Option<OperationMemberProgressActivity>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000000, false>>>"
+            )]
+            #[serde(default)]
             pub bytes_per_second: ::std::option::Option<f64>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 0, {i128::MAX}>>"
+            )]
+            #[serde(default = "default_operation_member_progress_completed_bytes")]
             pub completed_bytes: Integer,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
+            )]
+            #[serde(default)]
             pub completed_items: ::std::option::Option<Integer>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, {i128::MAX}, false>>>"
+            )]
+            #[serde(default)]
             pub elapsed_seconds: ::std::option::Option<f64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000, false>>>"
+            )]
+            #[serde(default)]
             pub eta_seconds: ::std::option::Option<f64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 80>>>"
+            )]
+            #[serde(default)]
             pub kind: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 64>>>"
+            )]
+            #[serde(default)]
             pub last_progress_at: ::std::option::Option<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
             pub member_id: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub object_sha256: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 64>>>"
+            )]
+            #[serde(default)]
             pub observed_at: ::std::option::Option<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 80>>")]
             pub phase: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000000, false>>>"
+            )]
+            #[serde(default)]
             pub smoothed_bytes_per_second: ::std::option::Option<f64>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 32>>")]
+            #[serde(default = "default_operation_member_progress_state")]
             pub state: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
+            )]
+            #[serde(default)]
             pub total_bytes: ::std::option::Option<Integer>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
+            )]
+            #[serde(default)]
             pub total_items: ::std::option::Option<Integer>,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("OperationMemberProgress"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             activity: raw.activity,
             bytes_per_second: raw.bytes_per_second,
@@ -30566,49 +31843,127 @@ impl ::std::cmp::PartialEq<&str> for OperationMemberProgressActivity {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for OperationMemberProgressActivity {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "active")]
+            Active,
+            #[serde(rename = "waiting")]
+            Waiting,
+            #[serde(rename = "possibly_stalled")]
+            PossiblyStalled,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Active => Self::Active,
+            Raw::Waiting => Self::Waiting,
+            Raw::PossiblyStalled => Self::PossiblyStalled,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for OperationProgress {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub activity: ::std::option::Option<OperationProgressActivity>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
+            )]
+            #[serde(default)]
             pub activity_sequence: ::std::option::Option<Integer>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000000, false>>>"
+            )]
+            #[serde(default)]
             pub bytes_per_second: ::std::option::Option<f64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub checkpoint: ::std::option::Option<OperationCheckpoint>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 0, {i128::MAX}>>"
+            )]
+            #[serde(default = "default_operation_progress_completed_bytes")]
             pub completed_bytes: Integer,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
+            )]
+            #[serde(default)]
             pub completed_items: ::std::option::Option<Integer>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, {i128::MAX}, false>>>"
+            )]
+            #[serde(default)]
             pub elapsed_seconds: ::std::option::Option<f64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000, false>>>"
+            )]
+            #[serde(default)]
             pub eta_seconds: ::std::option::Option<f64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub fetched: ::std::option::Option<NetworkFetch>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 80>>>"
+            )]
+            #[serde(default)]
             pub kind: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 64>>>"
+            )]
+            #[serde(default)]
             pub last_progress_at: ::std::option::Option<::std::string::String>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<OperationMemberProgress>, 0, 1024>>"
+            )]
+            #[serde(default = "default_operation_progress_members")]
             pub members: ::std::vec::Vec<OperationMemberProgress>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub object_sha256: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 64>>>"
+            )]
+            #[serde(default)]
             pub observed_at: ::std::option::Option<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 80>>")]
             pub phase: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000000, false>>>"
+            )]
+            #[serde(default)]
             pub smoothed_bytes_per_second: ::std::option::Option<f64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
+            )]
+            #[serde(default)]
             pub total_bytes: ::std::option::Option<Integer>,
+            #[serde(default = "default_operation_progress_total_bytes_known")]
             pub total_bytes_known: bool,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
+            )]
+            #[serde(default)]
             pub total_items: ::std::option::Option<Integer>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("OperationProgress"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             activity: raw.activity,
             activity_sequence: raw.activity_sequence,
@@ -30657,6 +32012,25 @@ impl ::std::cmp::PartialEq<&str> for OperationProgressActivity {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for OperationProgressActivity {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "active")]
+            Active,
+            #[serde(rename = "waiting")]
+            Waiting,
+            #[serde(rename = "possibly_stalled")]
+            PossiblyStalled,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Active => Self::Active,
+            Raw::Waiting => Self::Waiting,
+            Raw::PossiblyStalled => Self::PossiblyStalled,
+        })
+    }
+}
 impl OperatorActionName {
     pub const fn as_str(&self) -> &'static str {
         match self {
@@ -30685,18 +32059,7 @@ impl ::std::cmp::PartialEq<&str> for OperatorActionName {
 }
 impl<'de> ::serde::Deserialize<'de> for OperatorActionName {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "resume")]
             Resume,
@@ -30707,9 +32070,7 @@ impl<'de> ::serde::Deserialize<'de> for OperatorActionName {
             #[serde(rename = "stop")]
             Stop,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("OperatorActionName"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Resume => Self::Resume,
             Raw::Retire => Self::Retire,
@@ -30747,18 +32108,7 @@ impl ::std::cmp::PartialEq<&str> for OperatorSurface {
 }
 impl<'de> ::serde::Deserialize<'de> for OperatorSurface {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "resume")]
             Resume,
@@ -30771,9 +32121,7 @@ impl<'de> ::serde::Deserialize<'de> for OperatorSurface {
             #[serde(rename = "automatic")]
             Automatic,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("OperatorSurface"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Resume => Self::Resume,
             Raw::Retire => Self::Retire,
@@ -30785,38 +32133,71 @@ impl<'de> ::serde::Deserialize<'de> for OperatorSurface {
 }
 impl<'de> ::serde::Deserialize<'de> for OrphanStopGrantRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub action: OrphanStopGrantRequestAction,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 300>>")]
             pub expires_in_seconds: u32,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub fence: ::uuid::Uuid,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+            )]
+            #[serde(default)]
             pub installation_id: ::std::option::Option<::uuid::Uuid>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub installation_intent_nonce: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub reconciliation_identity: ::std::option::Option<RecipeReconciliationIdentity>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub request_sha256: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 1, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub run_generation: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+            )]
+            #[serde(default)]
             pub runtime_installation_id: ::std::option::Option<::uuid::Uuid>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+            )]
+            #[serde(default)]
             pub runtime_run_id: ::std::option::Option<::uuid::Uuid>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::WireUuid<true, true>>>"
+            )]
+            #[serde(default)]
             pub runtime_target_id: ::std::option::Option<::uuid::Uuid>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub start_plan_sha256: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub stop_plan_sha256: ::std::option::Option<::std::string::String>,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("OrphanStopGrantRequest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             action: raw.action,
             expires_in_seconds: raw.expires_in_seconds,
@@ -30863,17 +32244,45 @@ impl ::std::cmp::PartialEq<&str> for OrphanStopGrantRequestAction {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for OrphanStopGrantRequestAction {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "runtime-preflight")]
+            RuntimePreflight,
+            #[serde(rename = "image-pull")]
+            ImagePull,
+            #[serde(rename = "image-inspect")]
+            ImageInspect,
+            #[serde(rename = "run-inspect")]
+            RunInspect,
+            #[serde(rename = "start")]
+            Start,
+            #[serde(rename = "stop")]
+            Stop,
+            #[serde(rename = "installation-cleanup")]
+            InstallationCleanup,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::RuntimePreflight => Self::RuntimePreflight,
+            Raw::ImagePull => Self::ImagePull,
+            Raw::ImageInspect => Self::ImageInspect,
+            Raw::RunInspect => Self::RunInspect,
+            Raw::Start => Self::Start,
+            Raw::Stop => Self::Stop,
+            Raw::InstallationCleanup => Self::InstallationCleanup,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for OutcomeCatalog {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub outcome: OutcomeCatalogOutcome,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("OutcomeCatalog"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             outcome: raw.outcome,
         })
@@ -30881,23 +32290,14 @@ impl<'de> ::serde::Deserialize<'de> for OutcomeCatalog {
 }
 impl<'de> ::serde::Deserialize<'de> for OutcomeCatalogOutcome {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, None)?;
-        let object_keys = value
-            .as_object()
-            .map(|object| object.keys().map(String::as_str).collect::<Vec<_>>());
-        if crate::wire_schema::may_match_wire_model_shape("OutcomeDone", object_keys.as_deref())
-            && let Ok(payload) = ::serde_json::from_value::<OutcomeDone>(value.clone())
-        {
+        let value = crate::wire_check::original_value(deserializer)?;
+        if let Ok(payload) = ::serde_json::from_value::<OutcomeDone>(value.clone()) {
             return Ok(Self::Done(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape("OutcomeFailed", object_keys.as_deref())
-            && let Ok(payload) = ::serde_json::from_value::<OutcomeFailed>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<OutcomeFailed>(value.clone()) {
             return Ok(Self::Failed(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape("OutcomeUnknown", object_keys.as_deref())
-            && let Ok(payload) = ::serde_json::from_value::<OutcomeUnknown>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<OutcomeUnknown>(value.clone()) {
             return Ok(Self::Unknown(payload));
         }
         Err(::serde::de::Error::custom(concat!(
@@ -30908,15 +32308,13 @@ impl<'de> ::serde::Deserialize<'de> for OutcomeCatalogOutcome {
 }
 impl<'de> ::serde::Deserialize<'de> for OutcomeDone {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub kind: OutcomeDoneKind,
             pub result: OutcomeDoneResult,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("OutcomeDone"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             kind: raw.kind,
             result: raw.result,
@@ -30946,89 +32344,53 @@ impl ::std::cmp::PartialEq<&str> for OutcomeDoneKind {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for OutcomeDoneKind {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "done")]
+            Done,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Done => Self::Done,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for OutcomeDoneResult {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, None)?;
-        let object_keys = value
-            .as_object()
-            .map(|object| object.keys().map(String::as_str).collect::<Vec<_>>());
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RuntimePreflightResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RuntimePreflightResult>(value.clone())
-        {
+        let value = crate::wire_check::original_value(deserializer)?;
+        if let Ok(payload) = ::serde_json::from_value::<RuntimePreflightResult>(value.clone()) {
             return Ok(Self::RuntimePreflightResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "AgentInstallResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<AgentInstallResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<AgentInstallResult>(value.clone()) {
             return Ok(Self::AgentInstallResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeStartResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeStartResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeStartResult>(value.clone()) {
             return Ok(Self::RecipeStartResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeStopResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeStopResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeStopResult>(value.clone()) {
             return Ok(Self::RecipeStopResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeReconcileResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeReconcileResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeReconcileResult>(value.clone()) {
             return Ok(Self::RecipeReconcileResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeUninstallResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeUninstallResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeUninstallResult>(value.clone()) {
             return Ok(Self::RecipeUninstallResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeBuildEvidence",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeBuildEvidence>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeBuildEvidence>(value.clone()) {
             return Ok(Self::RecipeBuildEvidence(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeBuildCleanupEvidence",
-            object_keys.as_deref(),
-        ) && let Ok(payload) =
-            ::serde_json::from_value::<RecipeBuildCleanupEvidence>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeBuildCleanupEvidence>(value.clone()) {
             return Ok(Self::RecipeBuildCleanupEvidence(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeJobRunResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeJobRunResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeJobRunResult>(value.clone()) {
             return Ok(Self::RecipeJobRunResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "ArtifactDistributionResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) =
-            ::serde_json::from_value::<ArtifactDistributionResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<ArtifactDistributionResult>(value.clone()) {
             return Ok(Self::ArtifactDistributionResult(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "AgentUpgradeResult",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<AgentUpgradeResult>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<AgentUpgradeResult>(value.clone()) {
             return Ok(Self::AgentUpgradeResult(payload));
         }
         Err(::serde::de::Error::custom(concat!(
@@ -31039,26 +32401,41 @@ impl<'de> ::serde::Deserialize<'de> for OutcomeDoneResult {
 }
 impl<'de> ::serde::Deserialize<'de> for OutcomeEvidence {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 512>>>"
+            )]
+            #[serde(default)]
             pub diagnostic: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub diagnostics: ::std::option::Option<FailureDiagnostics>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
+            )]
+            #[serde(default)]
             pub helper_error_code: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>"
+            )]
+            #[serde(default)]
             pub helper_exit_code: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub package_activation: ::std::option::Option<PackageActivationReceipt>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
+            )]
+            #[serde(default)]
             pub stage: ::std::option::Option<::std::string::String>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("OutcomeEvidence"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             diagnostic: raw.diagnostic,
             diagnostics: raw.diagnostics,
@@ -31071,25 +32448,30 @@ impl<'de> ::serde::Deserialize<'de> for OutcomeEvidence {
 }
 impl<'de> ::serde::Deserialize<'de> for OutcomeFailed {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub code: FailureCode,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub evidence: ::std::option::Option<OutcomeEvidence>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub failure_kind: ::std::option::Option<AgentFailureKind>,
             pub kind: OutcomeFailedKind,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 1024>>")]
             pub reason: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub receipt: ::std::option::Option<RecipeJobRunResult>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4294967295>>>"
+            )]
+            #[serde(default)]
             pub retry_after_seconds: ::std::option::Option<u32>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("OutcomeFailed"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             code: raw.code,
             evidence: raw.evidence,
@@ -31124,6 +32506,19 @@ impl ::std::cmp::PartialEq<&str> for OutcomeFailedKind {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for OutcomeFailedKind {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "failed")]
+            Failed,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Failed => Self::Failed,
+        })
+    }
+}
 impl OutcomeKind {
     pub const fn as_str(&self) -> &'static str {
         match self {
@@ -31152,18 +32547,7 @@ impl ::std::cmp::PartialEq<&str> for OutcomeKind {
 }
 impl<'de> ::serde::Deserialize<'de> for OutcomeKind {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "done")]
             Done,
@@ -31174,8 +32558,7 @@ impl<'de> ::serde::Deserialize<'de> for OutcomeKind {
             #[serde(rename = "unknown")]
             Unknown,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("OutcomeKind"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Done => Self::Done,
             Raw::Failed => Self::Failed,
@@ -31186,23 +32569,27 @@ impl<'de> ::serde::Deserialize<'de> for OutcomeKind {
 }
 impl<'de> ::serde::Deserialize<'de> for OutcomeUnknown {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub evidence: ::std::option::Option<OutcomeEvidence>,
             pub kind: OutcomeUnknownKind,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 1024>>")]
             pub reason: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub receipt: ::std::option::Option<RecipeJobRunResult>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4294967295>>>"
+            )]
+            #[serde(default)]
             pub retry_after_seconds: ::std::option::Option<u32>,
             pub wait_reason: WaitReason,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("OutcomeUnknown"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             evidence: raw.evidence,
             kind: raw.kind,
@@ -31236,18 +32623,27 @@ impl ::std::cmp::PartialEq<&str> for OutcomeUnknownKind {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for OutcomeUnknownKind {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "unknown")]
+            Unknown,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Unknown => Self::Unknown,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for PackageActivationGrantRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq, Eq)]
+        #[derive(::serde::Deserialize)]
         struct Raw {
             pub receipt: PackageActivationReceipt,
             pub runtime_identity: AgentRuntimeIdentity,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("PackageActivationGrantRequest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             receipt: raw.receipt,
             runtime_identity: raw.runtime_identity,
@@ -31284,18 +32680,7 @@ impl ::std::cmp::PartialEq<&str> for PackageActivationOutcome {
 }
 impl<'de> ::serde::Deserialize<'de> for PackageActivationOutcome {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "awaiting_controller_activation")]
             AwaitingControllerActivation,
@@ -31310,11 +32695,7 @@ impl<'de> ::serde::Deserialize<'de> for PackageActivationOutcome {
             #[serde(rename = "source_restore_failed")]
             SourceRestoreFailed,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("PackageActivationOutcome"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::AwaitingControllerActivation => Self::AwaitingControllerActivation,
             Raw::CandidateInstallFailed => Self::CandidateInstallFailed,
@@ -31355,18 +32736,7 @@ impl ::std::cmp::PartialEq<&str> for PackageActivationPhase {
 }
 impl<'de> ::serde::Deserialize<'de> for PackageActivationPhase {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "armed")]
             Armed,
@@ -31381,11 +32751,7 @@ impl<'de> ::serde::Deserialize<'de> for PackageActivationPhase {
             #[serde(rename = "rollback_failed")]
             RollbackFailed,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("PackageActivationPhase"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Armed => Self::Armed,
             Raw::ActivationFailed => Self::ActivationFailed,
@@ -31398,29 +32764,55 @@ impl<'de> ::serde::Deserialize<'de> for PackageActivationPhase {
 }
 impl<'de> ::serde::Deserialize<'de> for PackageActivationReceipt {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub attempt_nonce: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub candidate_binary_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub candidate_package_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<PackageActivationReceiptCandidateVersionRule, 0, {usize::MAX}>>"
+            )]
             pub candidate_version: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, 1, 9223372036854775807>>"
+            )]
             pub created_at: i64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::NodeId, 0, {usize::MAX}>>"
+            )]
             pub node_id: ::std::string::String,
             pub outcome: PackageActivationOutcome,
             pub phase: PackageActivationPhase,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
             pub schema_version: u8,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub source_binary_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub source_package_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<PackageActivationReceiptCandidateVersionRule, 0, {usize::MAX}>>"
+            )]
             pub source_version: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, 1, 9223372036854775807>>"
+            )]
             pub updated_at: i64,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("PackageActivationReceipt"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             attempt_nonce: raw.attempt_nonce,
             candidate_binary_sha256: raw.candidate_binary_sha256,
@@ -31440,19 +32832,20 @@ impl<'de> ::serde::Deserialize<'de> for PackageActivationReceipt {
 }
 impl<'de> ::serde::Deserialize<'de> for PackageRollbackAuthority {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, 1, 9223372036854775807>>"
+            )]
             pub activation_deadline: i64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub attempt_nonce: ::std::string::String,
             pub source: PackageRollbackSource,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("PackageRollbackAuthority"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             activation_deadline: raw.activation_deadline,
             attempt_nonce: raw.attempt_nonce,
@@ -31462,21 +32855,31 @@ impl<'de> ::serde::Deserialize<'de> for PackageRollbackAuthority {
 }
 impl<'de> ::serde::Deserialize<'de> for PackageRollbackSource {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub binary_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub helper_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub package_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<AgentUpgradeGrantRequestPackageSignatureRule, 0, {usize::MAX}>>"
+            )]
             pub package_signature: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<PackageActivationReceiptCandidateVersionRule, 0, {usize::MAX}>>"
+            )]
             pub package_version: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("PackageRollbackSource"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             binary_sha256: raw.binary_sha256,
             helper_sha256: raw.helper_sha256,
@@ -31488,27 +32891,41 @@ impl<'de> ::serde::Deserialize<'de> for PackageRollbackSource {
 }
 impl<'de> ::serde::Deserialize<'de> for PackageRollbackTransaction {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub candidate_binary_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub candidate_helper_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub candidate_sha256: ::std::string::String,
             pub candidate_version: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+            )]
             pub created_at: i64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::NodeId, 0, {usize::MAX}>>"
+            )]
             pub node_id: ::std::string::String,
             pub outcome: PackageActivationOutcome,
             pub phase: PackageActivationPhase,
             pub rollback: PackageRollbackAuthority,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
             pub schema_version: u8,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+            )]
             pub updated_at: i64,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("PackageRollbackTransaction"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             candidate_binary_sha256: raw.candidate_binary_sha256,
             candidate_helper_sha256: raw.candidate_helper_sha256,
@@ -31526,25 +32943,28 @@ impl<'de> ::serde::Deserialize<'de> for PackageRollbackTransaction {
 }
 impl<'de> ::serde::Deserialize<'de> for PageCacheDropEvidence {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 4294967295>>")]
             pub drops: u32,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub first: ::std::option::Option<PageCacheDropReport>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub last: ::std::option::Option<PageCacheDropReport>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub last_problem: ::std::option::Option<PageCacheDropReport>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 4294967295>>")]
             pub problems: u32,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9223372036854775807>>"
+            )]
             pub reclaimed_bytes: u64,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("PageCacheDropEvidence"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             drops: raw.drops,
             first: raw.first,
@@ -31580,25 +33000,12 @@ impl ::std::cmp::PartialEq<&str> for PageCacheDropKind {
 }
 impl<'de> ::serde::Deserialize<'de> for PageCacheDropKind {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "page-cache-drop")]
             PageCacheDrop,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("PageCacheDropKind"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::PageCacheDrop => Self::PageCacheDrop,
         })
@@ -31632,18 +33039,7 @@ impl ::std::cmp::PartialEq<&str> for PageCacheDropProblem {
 }
 impl<'de> ::serde::Deserialize<'de> for PageCacheDropProblem {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "not-permitted")]
             NotPermitted,
@@ -31654,9 +33050,7 @@ impl<'de> ::serde::Deserialize<'de> for PageCacheDropProblem {
             #[serde(rename = "helper-unavailable")]
             HelperUnavailable,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("PageCacheDropProblem"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::NotPermitted => Self::NotPermitted,
             Raw::DropFailed => Self::DropFailed,
@@ -31691,27 +33085,14 @@ impl ::std::cmp::PartialEq<&str> for PageCacheDropPurpose {
 }
 impl<'de> ::serde::Deserialize<'de> for PageCacheDropPurpose {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "load")]
             Load,
             #[serde(rename = "hygiene")]
             Hygiene,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("PageCacheDropPurpose"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Load => Self::Load,
             Raw::Hygiene => Self::Hygiene,
@@ -31720,15 +33101,23 @@ impl<'de> ::serde::Deserialize<'de> for PageCacheDropPurpose {
 }
 impl<'de> ::serde::Deserialize<'de> for PageCacheDropReport {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
+            #[serde(default)]
             pub cached_after_bytes: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
+            #[serde(default)]
             pub cached_before_bytes: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub compaction: ::std::option::Option<MemoryCompaction>,
             #[serde(
                 serialize_with = "crate::wire_datetime::serialize",
@@ -31736,16 +33125,21 @@ impl<'de> ::serde::Deserialize<'de> for PageCacheDropReport {
             )]
             pub dropped_at: ::chrono::DateTime<::chrono::FixedOffset>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
+            #[serde(default)]
             pub mem_available_after_bytes: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub problem: ::std::option::Option<PageCacheDropProblem>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<false, false>>")]
             pub request_id: ::uuid::Uuid,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub sync: ::std::option::Option<PageCacheSync>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("PageCacheDropReport"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             cached_after_bytes: raw.cached_after_bytes,
             cached_before_bytes: raw.cached_before_bytes,
@@ -31760,17 +33154,15 @@ impl<'de> ::serde::Deserialize<'de> for PageCacheDropReport {
 }
 impl<'de> ::serde::Deserialize<'de> for PageCacheDropRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub kind: PageCacheDropKind,
             pub purpose: PageCacheDropPurpose,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<false, false>>")]
             pub request_id: ::uuid::Uuid,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("PageCacheDropRequest"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             kind: raw.kind,
             purpose: raw.purpose,
@@ -31804,27 +33196,14 @@ impl ::std::cmp::PartialEq<&str> for PageCacheSync {
 }
 impl<'de> ::serde::Deserialize<'de> for PageCacheSync {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "completed")]
             Completed,
             #[serde(rename = "timed-out")]
             TimedOut,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("PageCacheSync"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Completed => Self::Completed,
             Raw::TimedOut => Self::TimedOut,
@@ -31859,18 +33238,7 @@ impl ::std::cmp::PartialEq<&str> for PlacementInstallState {
 }
 impl<'de> ::serde::Deserialize<'de> for PlacementInstallState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "complete")]
             Complete,
@@ -31881,11 +33249,7 @@ impl<'de> ::serde::Deserialize<'de> for PlacementInstallState {
             #[serde(rename = "unknown")]
             Unknown,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("PlacementInstallState"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Complete => Self::Complete,
             Raw::Partial => Self::Partial,
@@ -31921,18 +33285,7 @@ impl ::std::cmp::PartialEq<&str> for PlacementLoadState {
 }
 impl<'de> ::serde::Deserialize<'de> for PlacementLoadState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "loaded")]
             Loaded,
@@ -31941,9 +33294,7 @@ impl<'de> ::serde::Deserialize<'de> for PlacementLoadState {
             #[serde(rename = "unknown")]
             Unknown,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("PlacementLoadState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Loaded => Self::Loaded,
             Raw::NotLoaded => Self::NotLoaded,
@@ -31980,18 +33331,7 @@ impl ::std::cmp::PartialEq<&str> for PrebuiltImageCode {
 }
 impl<'de> ::serde::Deserialize<'de> for PrebuiltImageCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "prebuilt.build_key_mismatch")]
             PrebuiltBuildKeyMismatch,
@@ -32004,9 +33344,7 @@ impl<'de> ::serde::Deserialize<'de> for PrebuiltImageCode {
             #[serde(rename = "prebuilt.used")]
             PrebuiltUsed,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("PrebuiltImageCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::PrebuiltBuildKeyMismatch => Self::PrebuiltBuildKeyMismatch,
             Raw::PrebuiltNotPinned => Self::PrebuiltNotPinned,
@@ -32043,18 +33381,7 @@ impl ::std::cmp::PartialEq<&str> for ProfileAction {
 }
 impl<'de> ::serde::Deserialize<'de> for ProfileAction {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "switch")]
             Switch,
@@ -32063,9 +33390,7 @@ impl<'de> ::serde::Deserialize<'de> for ProfileAction {
             #[serde(rename = "adopt")]
             Adopt,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ProfileAction"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Switch => Self::Switch,
             Raw::Keep => Self::Keep,
@@ -32099,29 +33424,14 @@ impl ::std::cmp::PartialEq<&str> for ProfileCancellationCause {
 }
 impl<'de> ::serde::Deserialize<'de> for ProfileCancellationCause {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "operator")]
             Operator,
             #[serde(rename = "superseded")]
             Superseded,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ProfileCancellationCause"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Operator => Self::Operator,
             Raw::Superseded => Self::Superseded,
@@ -32155,18 +33465,7 @@ impl ::std::cmp::PartialEq<&str> for ProfileChildJobKind {
 }
 impl<'de> ::serde::Deserialize<'de> for ProfileChildJobKind {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "recipe.run-switch.v2")]
             RecipeRunSwitchV2,
@@ -32175,9 +33474,7 @@ impl<'de> ::serde::Deserialize<'de> for ProfileChildJobKind {
             #[serde(rename = "recipe.cleanup.v2")]
             RecipeCleanupV2,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ProfileChildJobKind"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::RecipeRunSwitchV2 => Self::RecipeRunSwitchV2,
             Raw::RecipeStopV2 => Self::RecipeStopV2,
@@ -32222,18 +33519,7 @@ impl ::std::cmp::PartialEq<&str> for ProfileChildPhase {
 }
 impl<'de> ::serde::Deserialize<'de> for ProfileChildPhase {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "model-download")]
             ModelDownload,
@@ -32262,9 +33548,7 @@ impl<'de> ::serde::Deserialize<'de> for ProfileChildPhase {
             #[serde(rename = "uninstall")]
             Uninstall,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ProfileChildPhase"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ModelDownload => Self::ModelDownload,
             Raw::ContainerDownload => Self::ContainerDownload,
@@ -32307,25 +33591,12 @@ impl ::std::cmp::PartialEq<&str> for ProfileChildSource {
 }
 impl<'de> ::serde::Deserialize<'de> for ProfileChildSource {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "switch-adapter")]
             SwitchAdapter,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ProfileChildSource"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::SwitchAdapter => Self::SwitchAdapter,
         })
@@ -32360,18 +33631,7 @@ impl ::std::cmp::PartialEq<&str> for ProfileDocumentState {
 }
 impl<'de> ::serde::Deserialize<'de> for ProfileDocumentState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "active")]
             Active,
@@ -32384,9 +33644,7 @@ impl<'de> ::serde::Deserialize<'de> for ProfileDocumentState {
             #[serde(rename = "not-created")]
             NotCreated,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ProfileDocumentState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Active => Self::Active,
             Raw::Saved => Self::Saved,
@@ -32426,18 +33684,7 @@ impl ::std::cmp::PartialEq<&str> for ProfileEffectState {
 }
 impl<'de> ::serde::Deserialize<'de> for ProfileEffectState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "not-issued")]
             NotIssued,
@@ -32452,9 +33699,7 @@ impl<'de> ::serde::Deserialize<'de> for ProfileEffectState {
             #[serde(rename = "unknown")]
             Unknown,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ProfileEffectState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::NotIssued => Self::NotIssued,
             Raw::Pending => Self::Pending,
@@ -32491,29 +33736,14 @@ impl ::std::cmp::PartialEq<&str> for ProfileInstallationPolicy {
 }
 impl<'de> ::serde::Deserialize<'de> for ProfileInstallationPolicy {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "keep-cached")]
             KeepCached,
             #[serde(rename = "exact")]
             Exact,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ProfileInstallationPolicy"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::KeepCached => Self::KeepCached,
             Raw::Exact => Self::Exact,
@@ -32545,25 +33775,12 @@ impl ::std::cmp::PartialEq<&str> for ProfileOperationKind {
 }
 impl<'de> ::serde::Deserialize<'de> for ProfileOperationKind {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "fleet-profile.apply")]
             FleetProfileApply,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ProfileOperationKind"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::FleetProfileApply => Self::FleetProfileApply,
         })
@@ -32598,18 +33815,7 @@ impl ::std::cmp::PartialEq<&str> for ProfileProjectionKind {
 }
 impl<'de> ::serde::Deserialize<'de> for ProfileProjectionKind {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "job")]
             Job,
@@ -32622,11 +33828,7 @@ impl<'de> ::serde::Deserialize<'de> for ProfileProjectionKind {
             #[serde(rename = "fleet-profile-application")]
             FleetProfileApplication,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ProfileProjectionKind"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Job => Self::Job,
             Raw::ProfileApplication => Self::ProfileApplication,
@@ -32702,18 +33904,7 @@ impl ::std::cmp::PartialEq<&str> for ProfileReasonCode {
 }
 impl<'de> ::serde::Deserialize<'de> for ProfileReasonCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "profile.alias_taken")]
             ProfileAliasTaken,
@@ -32800,9 +33991,7 @@ impl<'de> ::serde::Deserialize<'de> for ProfileReasonCode {
             #[serde(rename = "profile.asset_reservation_unavailable")]
             ProfileAssetReservationUnavailable,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ProfileReasonCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ProfileAliasTaken => Self::ProfileAliasTaken,
             Raw::ProfileAdmissionBusy => Self::ProfileAdmissionBusy,
@@ -32877,18 +34066,7 @@ impl ::std::cmp::PartialEq<&str> for ProfileReasonSeverity {
 }
 impl<'de> ::serde::Deserialize<'de> for ProfileReasonSeverity {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "info")]
             Info,
@@ -32899,11 +34077,7 @@ impl<'de> ::serde::Deserialize<'de> for ProfileReasonSeverity {
             #[serde(rename = "blocker")]
             Blocker,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ProfileReasonSeverity"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Info => Self::Info,
             Raw::Warning => Self::Warning,
@@ -32937,25 +34111,12 @@ impl ::std::cmp::PartialEq<&str> for ProfileReportedPhase {
 }
 impl<'de> ::serde::Deserialize<'de> for ProfileReportedPhase {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "final_verify")]
             FinalVerify,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ProfileReportedPhase"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::FinalVerify => Self::FinalVerify,
         })
@@ -32989,18 +34150,7 @@ impl ::std::cmp::PartialEq<&str> for ProfileSwitchChildKind {
 }
 impl<'de> ::serde::Deserialize<'de> for ProfileSwitchChildKind {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "install")]
             Install,
@@ -33011,11 +34161,7 @@ impl<'de> ::serde::Deserialize<'de> for ProfileSwitchChildKind {
             #[serde(rename = "cleanup")]
             Cleanup,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("ProfileSwitchChildKind"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Install => Self::Install,
             Raw::Run => Self::Run,
@@ -33049,25 +34195,12 @@ impl ::std::cmp::PartialEq<&str> for ProgressAlarmCode {
 }
 impl<'de> ::serde::Deserialize<'de> for ProgressAlarmCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "progress.stalled")]
             ProgressStalled,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ProgressAlarmCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ProgressStalled => Self::ProgressStalled,
         })
@@ -33120,18 +34253,7 @@ impl ::std::cmp::PartialEq<&str> for ProgressPhase {
 }
 impl<'de> ::serde::Deserialize<'de> for ProgressPhase {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "queued")]
             Queued,
@@ -33180,9 +34302,7 @@ impl<'de> ::serde::Deserialize<'de> for ProgressPhase {
             #[serde(rename = "failed")]
             Failed,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ProgressPhase"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Queued => Self::Queued,
             Raw::Pending => Self::Pending,
@@ -33273,18 +34393,7 @@ impl ::std::cmp::PartialEq<&str> for ProjectionCode {
 }
 impl<'de> ::serde::Deserialize<'de> for ProjectionCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "cpu.low-clock")]
             CpuLowClock,
@@ -33365,9 +34474,7 @@ impl<'de> ::serde::Deserialize<'de> for ProjectionCode {
             #[serde(rename = "telemetry.stale")]
             TelemetryStale,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ProjectionCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::CpuLowClock => Self::CpuLowClock,
             Raw::EvidenceRepeating => Self::EvidenceRepeating,
@@ -33413,9 +34520,8 @@ impl<'de> ::serde::Deserialize<'de> for ProjectionCode {
 }
 impl<'de> ::serde::Deserialize<'de> for ReasonCodeVocabulary {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub admission_code: AdmissionCode,
             pub agent_evidence_code: AgentEvidenceCode,
@@ -33466,9 +34572,7 @@ impl<'de> ::serde::Deserialize<'de> for ReasonCodeVocabulary {
             pub topology_code: TopologyCode,
             pub uninstall_plan_code: UninstallPlanCode,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ReasonCodeVocabulary"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             admission_code: raw.admission_code,
             agent_evidence_code: raw.agent_evidence_code,
@@ -33523,16 +34627,16 @@ impl<'de> ::serde::Deserialize<'de> for ReasonCodeVocabulary {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeBuildAdapter {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub adapter_sha256: ::std::string::String,
             pub definition: RecipeBuildAdapterDefinition,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeBuildAdapter"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             adapter_sha256: raw.adapter_sha256,
             definition: raw.definition,
@@ -33541,20 +34645,25 @@ impl<'de> ::serde::Deserialize<'de> for RecipeBuildAdapter {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeBuildAdapterDefinition {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<InventoryRequestCapabilitiesRule, 0, {usize::MAX}>>"
+            )]
             pub adapter_id: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 65536>>")]
             pub containerfile: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<RecipeBuildAdapterDefinitionEngineRule, 0, {usize::MAX}>>"
+            )]
             pub engine: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<RecipeBuildAdapterDefinitionImageUserRule, 0, {usize::MAX}>>"
+            )]
             pub image_user: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeBuildAdapterDefinition"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             adapter_id: raw.adapter_id,
             containerfile: raw.containerfile,
@@ -33565,18 +34674,17 @@ impl<'de> ::serde::Deserialize<'de> for RecipeBuildAdapterDefinition {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeBuildAdditionalContext {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<RecipeBuildAdditionalContextNameRule, 1, 64>>"
+            )]
             pub name: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 512>>")]
             pub path: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeBuildAdditionalContext"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             name: raw.name,
             path: raw.path,
@@ -33585,16 +34693,17 @@ impl<'de> ::serde::Deserialize<'de> for RecipeBuildAdditionalContext {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeBuildBaseImage {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub manifest_digest: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 512>>")]
             pub reference: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeBuildBaseImage"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             manifest_digest: raw.manifest_digest,
             reference: raw.reference,
@@ -33603,32 +34712,24 @@ impl<'de> ::serde::Deserialize<'de> for RecipeBuildBaseImage {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeBuildCleanupEvidence {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {}
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeBuildCleanupEvidence"),
-        )?;
-        let _raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let _raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {})
     }
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeBuildCleanupRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub build_id: ::uuid::Uuid,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub operation_id: ::uuid::Uuid,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeBuildCleanupRequest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             build_id: raw.build_id,
             operation_id: raw.operation_id,
@@ -33690,18 +34791,7 @@ impl ::std::cmp::PartialEq<&str> for RecipeBuildCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeBuildCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "build.adapter_unavailable")]
             BuildAdapterUnavailable,
@@ -33766,9 +34856,7 @@ impl<'de> ::serde::Deserialize<'de> for RecipeBuildCode {
             #[serde(rename = "build.shared_consumers")]
             BuildSharedConsumers,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeBuildCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::BuildAdapterUnavailable => Self::BuildAdapterUnavailable,
             Raw::BuildCancellationPending => Self::BuildCancellationPending,
@@ -33806,18 +34894,16 @@ impl<'de> ::serde::Deserialize<'de> for RecipeBuildCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeBuildEnvironmentArgument {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<RecipeBuildEnvironmentArgumentNameRule, 1, 128>>"
+            )]
             pub name: ::std::string::String,
             pub value: RecipeBuildEnvironmentArgumentValue,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeBuildEnvironmentArgument"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             name: raw.name,
             value: raw.value,
@@ -33826,12 +34912,19 @@ impl<'de> ::serde::Deserialize<'de> for RecipeBuildEnvironmentArgument {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeBuildEnvironmentArgumentValue {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, None)?;
-        if let Ok(payload) = ::serde_json::from_value::<::std::string::String>(value.clone()) {
-            return Ok(Self::String(payload));
+        let value = crate::wire_check::original_value(deserializer)?;
+        if let Ok(payload) =
+            ::serde_json::from_value::<wire::Text<wire::AnyText, 0, 1024>>(value.clone())
+        {
+            return Ok(Self::String(crate::wire_check::Wire::into_value(payload)));
         }
-        if let Ok(payload) = ::serde_json::from_value::<Integer>(value.clone()) {
-            return Ok(Self::VonkInteger(payload));
+        if let Ok(payload) = ::serde_json::from_value::<
+            wire::Int<Integer, { i128::MIN }, { i128::MAX }>,
+        >(value.clone())
+        {
+            return Ok(Self::VonkInteger(crate::wire_check::Wire::into_value(
+                payload,
+            )));
         }
         if let Ok(payload) = ::serde_json::from_value::<bool>(value.clone()) {
             return Ok(Self::Boolean(payload));
@@ -33844,17 +34937,21 @@ impl<'de> ::serde::Deserialize<'de> for RecipeBuildEnvironmentArgumentValue {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeBuildEvidence {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 17592186044416>>")]
             pub image_bytes: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub image_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub oci_layout_sha256: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeBuildEvidence"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             image_bytes: raw.image_bytes,
             image_digest: raw.image_digest,
@@ -33864,20 +34961,23 @@ impl<'de> ::serde::Deserialize<'de> for RecipeBuildEvidence {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeBuildLimits {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 256>>")]
             pub cpu_cores: u32,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 17592186044416>>")]
             pub memory_bytes: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 17592186044416>>")]
             pub output_bytes: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u16, 1, 65535>>")]
             pub processes: u16,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 17592186044416>>")]
             pub temporary_bytes: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 86400>>")]
             pub timeout_seconds: u32,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeBuildLimits"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             cpu_cores: raw.cpu_cores,
             memory_bytes: raw.memory_bytes,
@@ -33890,16 +34990,19 @@ impl<'de> ::serde::Deserialize<'de> for RecipeBuildLimits {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeBuildMetadata {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<RecipeBuildMetadataNameRule, 1, 128>>"
+            )]
             pub name: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<ContainerRunTargetCommandRule, 0, 1024>>"
+            )]
             pub value: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeBuildMetadata"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             name: raw.name,
             value: raw.value,
@@ -33908,53 +35011,88 @@ impl<'de> ::serde::Deserialize<'de> for RecipeBuildMetadata {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeBuildNetwork {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 0, 64>>"
+            )]
             pub hosts: ::std::vec::Vec<::std::string::String>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeBuildNetwork"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self { hosts: raw.hosts })
     }
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeBuildOptions {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeBuildAdditionalContext>, 0, 16>>"
+            )]
             pub additional_contexts: ::std::vec::Vec<RecipeBuildAdditionalContext>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeBuildMetadata>, 0, 64>>"
+            )]
             pub annotations: ::std::vec::Vec<RecipeBuildMetadata>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeBuildEnvironmentArgument>, 0, 64>>"
+            )]
             pub environment: ::std::vec::Vec<RecipeBuildEnvironmentArgument>,
             pub format: RecipeBuildOptionsFormat,
             pub identity_label: bool,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 512>>>"
+            )]
+            #[serde(default)]
             pub ignorefile: ::std::option::Option<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 32>>")]
             pub jobs: u32,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeBuildMetadata>, 0, 64>>"
+            )]
             pub labels: ::std::vec::Vec<RecipeBuildMetadata>,
             pub layer_compression: RecipeBuildOptionsLayerCompression,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeBuildMetadata>, 0, 64>>"
+            )]
             pub layer_labels: ::std::vec::Vec<RecipeBuildMetadata>,
             pub layers: bool,
             pub no_hostname: bool,
             pub no_hosts: bool,
             pub omit_history: bool,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Text<RecipeBuildOptionsOsFeaturesRule, 1, 64>, 0, 32>>"
+            )]
             pub os_features: ::std::vec::Vec<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<RecipeBuildOptionsOsVersionRule, 1, 64>>>"
+            )]
+            #[serde(default)]
             pub os_version: ::std::option::Option<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 65536, 17592186044416>>")]
             pub shm_bytes: u64,
             pub skip_unused_stages: bool,
             pub squash: RecipeBuildOptionsSquash,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4102444800>>>"
+            )]
+            #[serde(default)]
             pub timestamp: ::std::option::Option<u32>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Text<RecipeBuildEnvironmentArgumentNameRule, 1, 128>, 0, 64>>"
+            )]
             pub unset_environment: ::std::vec::Vec<::std::string::String>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Text<RecipeBuildMetadataNameRule, 1, 128>, 0, 64>>"
+            )]
             pub unset_labels: ::std::vec::Vec<::std::string::String>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeBuildOptions"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             additional_contexts: raw.additional_contexts,
             annotations: raw.annotations,
@@ -34005,6 +35143,22 @@ impl ::std::cmp::PartialEq<&str> for RecipeBuildOptionsFormat {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for RecipeBuildOptionsFormat {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "oci")]
+            Oci,
+            #[serde(rename = "docker")]
+            Docker,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Oci => Self::Oci,
+            Raw::Docker => Self::Docker,
+        })
+    }
+}
 impl RecipeBuildOptionsLayerCompression {
     pub const fn as_str(&self) -> &'static str {
         match self {
@@ -34027,6 +35181,22 @@ impl ::std::cmp::PartialEq<str> for RecipeBuildOptionsLayerCompression {
 impl ::std::cmp::PartialEq<&str> for RecipeBuildOptionsLayerCompression {
     fn eq(&self, other: &&str) -> bool {
         self.as_str() == *other
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for RecipeBuildOptionsLayerCompression {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "disabled")]
+            Disabled,
+            #[serde(rename = "gzip")]
+            Gzip,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Disabled => Self::Disabled,
+            Raw::Gzip => Self::Gzip,
+        })
     }
 }
 impl RecipeBuildOptionsSquash {
@@ -34054,30 +35224,66 @@ impl ::std::cmp::PartialEq<&str> for RecipeBuildOptionsSquash {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for RecipeBuildOptionsSquash {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "none")]
+            None,
+            #[serde(rename = "new")]
+            New,
+            #[serde(rename = "all")]
+            All,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::None => Self::None,
+            Raw::New => Self::New,
+            Raw::All => Self::All,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for RecipeBuildRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub adapter: RecipeBuildAdapter,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub base_image_storage_bytes: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeBuildBaseImage>, 0, 8>>"
+            )]
             pub base_images: ::std::vec::Vec<RecipeBuildBaseImage>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub build_id: ::uuid::Uuid,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub build_input_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 0, 11>>"
+            )]
             pub capabilities: ::std::vec::Vec<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 512>>")]
             pub dockerfile: ::std::string::String,
             pub limits: RecipeBuildLimits,
             pub network: RecipeBuildNetwork,
             pub options: RecipeBuildOptions,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub recipe_content_sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub recipe_revision_id: ::uuid::Uuid,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 67108864>>")]
             pub source_bundle_bytes: u32,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub source_bundle_sha256: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeBuildRequest"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             adapter: raw.adapter,
             base_image_storage_bytes: raw.base_image_storage_bytes,
@@ -34176,18 +35382,7 @@ impl ::std::cmp::PartialEq<&str> for RecipeImageCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeImageCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "recipe_image.action_invalid")]
             RecipeImageActionInvalid,
@@ -34290,9 +35485,7 @@ impl<'de> ::serde::Deserialize<'de> for RecipeImageCode {
             #[serde(rename = "recipe_image.waiting_for_worker")]
             RecipeImageWaitingForWorker,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeImageCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::RecipeImageActionInvalid => Self::RecipeImageActionInvalid,
             Raw::RecipeImageBuildCancelled => Self::RecipeImageBuildCancelled,
@@ -34353,18 +35546,20 @@ impl<'de> ::serde::Deserialize<'de> for RecipeImageCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeInstallPayload {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub compiled_execution_plan: CompiledExecutionPlan,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub expected_bytes: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub installation_id: ::uuid::Uuid,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub plan_digest: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeInstallPayload"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             compiled_execution_plan: raw.compiled_execution_plan,
             expected_bytes: raw.expected_bytes,
@@ -34375,17 +35570,19 @@ impl<'de> ::serde::Deserialize<'de> for RecipeInstallPayload {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeJobEnding {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 512>>>"
+            )]
+            #[serde(default)]
             pub diagnostic: ::std::option::Option<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
             pub stage: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeJobEnding"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             diagnostic: raw.diagnostic,
             stage: raw.stage,
@@ -34394,17 +35591,17 @@ impl<'de> ::serde::Deserialize<'de> for RecipeJobEnding {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeJobEvidence {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 604800000>>")]
             pub elapsed_milliseconds: u32,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
             pub peak_memory_bytes: ::std::option::Option<u64>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeJobEvidence"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             elapsed_milliseconds: raw.elapsed_milliseconds,
             peak_memory_bytes: raw.peak_memory_bytes,
@@ -34413,18 +35610,25 @@ impl<'de> ::serde::Deserialize<'de> for RecipeJobEvidence {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeJobFile {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<RecipeJobFileMediaTypeRule, 0, {usize::MAX}>>"
+            )]
             pub media_type: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<RecipeJobFileNameRule, 0, {usize::MAX}>>"
+            )]
             pub name: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 1073741824>>")]
             pub size_bytes: u32,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeJobFile"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             media_type: raw.media_type,
             name: raw.name,
@@ -34435,19 +35639,29 @@ impl<'de> ::serde::Deserialize<'de> for RecipeJobFile {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeJobInputFile {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<RecipeJobFileMediaTypeRule, 0, {usize::MAX}>>"
+            )]
             pub media_type: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<RecipeJobFileNameRule, 0, {usize::MAX}>>"
+            )]
             pub name: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 536870912>>")]
             pub size_bytes: u32,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<CompiledJobInputSlotIdRule, 0, {usize::MAX}>>"
+            )]
             pub slot: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeJobInputFile"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             media_type: raw.media_type,
             name: raw.name,
@@ -34459,19 +35673,19 @@ impl<'de> ::serde::Deserialize<'de> for RecipeJobInputFile {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeJobInputManifest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeJobInputFile>, 0, 32>>"
+            )]
             pub files: ::std::vec::Vec<RecipeJobInputFile>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
             pub schema_version: u8,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 1073741824>>")]
             pub total_bytes: u32,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeJobInputManifest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             files: raw.files,
             schema_version: raw.schema_version,
@@ -34481,20 +35695,25 @@ impl<'de> ::serde::Deserialize<'de> for RecipeJobInputManifest {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeJobInputRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<RecipeJobFileNameRule, 0, {usize::MAX}>>"
+            )]
             pub name: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 536870912>>")]
             pub size_bytes: u32,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<CompiledJobInputSlotIdRule, 0, {usize::MAX}>>"
+            )]
             pub slot: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeJobInputRequest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             name: raw.name,
             sha256: raw.sha256,
@@ -34505,20 +35724,21 @@ impl<'de> ::serde::Deserialize<'de> for RecipeJobInputRequest {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeJobOutputLimits {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<::std::string::String>, 1, 16>>"
+            )]
             pub allowed_media_types: ::std::vec::Vec<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 1073741824>>")]
             pub max_file_bytes: u32,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 32>>")]
             pub max_files: u32,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 2147483648>>")]
             pub max_total_bytes: u32,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeJobOutputLimits"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             allowed_media_types: raw.allowed_media_types,
             max_file_bytes: raw.max_file_bytes,
@@ -34529,20 +35749,23 @@ impl<'de> ::serde::Deserialize<'de> for RecipeJobOutputLimits {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeJobOutputManifest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeJobFile>, 0, 32>>"
+            )]
             pub files: ::std::vec::Vec<RecipeJobFile>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub manifest_sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
             pub schema_version: u8,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 2147483648>>")]
             pub total_bytes: u32,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeJobOutputManifest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             files: raw.files,
             manifest_sha256: raw.manifest_sha256,
@@ -34553,19 +35776,19 @@ impl<'de> ::serde::Deserialize<'de> for RecipeJobOutputManifest {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeJobOutputManifestContent {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeJobFile>, 0, 32>>"
+            )]
             pub files: ::std::vec::Vec<RecipeJobFile>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
             pub schema_version: u8,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 2147483648>>")]
             pub total_bytes: u32,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeJobOutputManifestContent"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             files: raw.files,
             schema_version: raw.schema_version,
@@ -34575,19 +35798,23 @@ impl<'de> ::serde::Deserialize<'de> for RecipeJobOutputManifestContent {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeJobOutputMapping {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Text<RecipeJobOutputMappingExtensionsRule, 0, {usize::MAX}>, 1, 16>>"
+            )]
             pub extensions: ::std::vec::Vec<::std::string::String>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<RecipeJobFileMediaTypeRule, 0, {usize::MAX}>>"
+            )]
             pub media_type: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<CompiledJobInputSlotIdRule, 0, {usize::MAX}>>"
+            )]
             pub slot: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeJobOutputMapping"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             extensions: raw.extensions,
             media_type: raw.media_type,
@@ -34597,29 +35824,51 @@ impl<'de> ::serde::Deserialize<'de> for RecipeJobOutputMapping {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeJobRunRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub compiled_execution_plan: CompiledExecutionPlan,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub input_manifest_sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 1073741824>>")]
             pub input_total_bytes: u32,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeJobInputFile>, 0, 32>>"
+            )]
             pub inputs: ::std::vec::Vec<RecipeJobInputFile>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub installation_id: ::uuid::Uuid,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub job_id: ::uuid::Uuid,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub mapping_id: ::uuid::Uuid,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Flag<true>>>"
+            )]
+            #[serde(default)]
             pub output_delivery_only: ::std::option::Option<bool>,
             pub output_limits: RecipeJobOutputLimits,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeJobOutputMapping>, 1, 32>>"
+            )]
             pub output_mappings: ::std::vec::Vec<RecipeJobOutputMapping>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub plan_digest: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub recipe_revision_id: ::uuid::Uuid,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>"
+            )]
             pub run_generation: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub run_id: ::uuid::Uuid,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeJobRunRequest"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             compiled_execution_plan: raw.compiled_execution_plan,
             input_manifest_sha256: raw.input_manifest_sha256,
@@ -34640,25 +35889,31 @@ impl<'de> ::serde::Deserialize<'de> for RecipeJobRunRequest {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeJobRunResult {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub diagnostics: ::std::option::Option<FailureDiagnostics>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub ending: ::std::option::Option<RecipeJobEnding>,
             pub evidence: RecipeJobEvidence,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 255>>")]
             pub exit_code: u32,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub job_id: ::uuid::Uuid,
             pub output_manifest: RecipeJobOutputManifest,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 512>>>"
+            )]
+            #[serde(default)]
             pub reason: ::std::option::Option<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub run_id: ::uuid::Uuid,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeJobRunResult"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             diagnostics: raw.diagnostics,
             ending: raw.ending,
@@ -34697,27 +35952,14 @@ impl ::std::cmp::PartialEq<&str> for RecipeOperationCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeOperationCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "recipe.operation_conflict")]
             RecipeOperationConflict,
             #[serde(rename = "recipe.evidence_unproven")]
             RecipeEvidenceUnproven,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeOperationCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::RecipeOperationConflict => Self::RecipeOperationConflict,
             Raw::RecipeEvidenceUnproven => Self::RecipeEvidenceUnproven,
@@ -34726,18 +35968,13 @@ impl<'de> ::serde::Deserialize<'de> for RecipeOperationCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeOperationRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub operation: AgentOperation,
             pub payload: RecipeOperationRequestPayload,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeOperationRequest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             operation: raw.operation,
             payload: raw.payload,
@@ -34746,43 +35983,20 @@ impl<'de> ::serde::Deserialize<'de> for RecipeOperationRequest {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeOperationRequestPayload {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, None)?;
-        let object_keys = value
-            .as_object()
-            .map(|object| object.keys().map(String::as_str).collect::<Vec<_>>());
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeInstallPayload",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeInstallPayload>(value.clone())
-        {
+        let value = crate::wire_check::original_value(deserializer)?;
+        if let Ok(payload) = ::serde_json::from_value::<RecipeInstallPayload>(value.clone()) {
             return Ok(Self::InstallPayload(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeStartPayload",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeStartPayload>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeStartPayload>(value.clone()) {
             return Ok(Self::StartPayload(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeStopPayload",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeStopPayload>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeStopPayload>(value.clone()) {
             return Ok(Self::StopPayload(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeUninstallPayload",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeUninstallPayload>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeUninstallPayload>(value.clone()) {
             return Ok(Self::UninstallPayload(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RecipeReconcilePayload",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RecipeReconcilePayload>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RecipeReconcilePayload>(value.clone()) {
             return Ok(Self::ReconcilePayload(payload));
         }
         Err(::serde::de::Error::custom(concat!(
@@ -34830,18 +36044,7 @@ impl ::std::cmp::PartialEq<&str> for RecipePackageCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipePackageCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "recipe_package.cache_unavailable")]
             RecipePackageCacheUnavailable,
@@ -34874,9 +36077,7 @@ impl<'de> ::serde::Deserialize<'de> for RecipePackageCode {
             #[serde(rename = "recipe_package.url_invalid")]
             RecipePackageUrlInvalid,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipePackageCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::RecipePackageCacheUnavailable => Self::RecipePackageCacheUnavailable,
             Raw::RecipePackageDigestMismatch => Self::RecipePackageDigestMismatch,
@@ -34898,18 +36099,17 @@ impl<'de> ::serde::Deserialize<'de> for RecipePackageCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeReconcilePayload {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub installation_id: ::uuid::Uuid,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub plan_digest: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeReconcilePayload"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             installation_id: raw.installation_id,
             plan_digest: raw.plan_digest,
@@ -34918,32 +36118,26 @@ impl<'de> ::serde::Deserialize<'de> for RecipeReconcilePayload {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeReconcileResult {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {}
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeReconcileResult"),
-        )?;
-        let _raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let _raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {})
     }
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeReconciliationIdentity {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub installation_id: ::uuid::Uuid,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub plan_digest: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeReconciliationIdentity"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             installation_id: raw.installation_id,
             plan_digest: raw.plan_digest,
@@ -34975,27 +36169,12 @@ impl ::std::cmp::PartialEq<&str> for RecipeRunDispositionValue {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeRunDispositionValue {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "unowned")]
             Unowned,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeRunDispositionValue"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Unowned => Self::Unowned,
         })
@@ -35003,22 +36182,23 @@ impl<'de> ::serde::Deserialize<'de> for RecipeRunDispositionValue {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeRunInspectionRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub content_observation: ::std::option::Option<bool>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub include_logs: ::std::option::Option<bool>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub request_id: ::uuid::Uuid,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub request_sha256: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeRunInspectionRequest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             content_observation: raw.content_observation,
             include_logs: raw.include_logs,
@@ -35029,9 +36209,8 @@ impl<'de> ::serde::Deserialize<'de> for RecipeRunInspectionRequest {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeRunObservationCheckpoint {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub had_failures: bool,
             pub had_plans: bool,
@@ -35039,15 +36218,14 @@ impl<'de> ::serde::Deserialize<'de> for RecipeRunObservationCheckpoint {
             pub metadata_stamp: ::std::option::Option<RecipeRunObservationDirectoryStamp>,
             pub root: ::std::string::String,
             pub runs_stamp: RecipeRunObservationDirectoryStamp,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<RecipeRunObservationCheckpointStartedAtRule, 0, {usize::MAX}>>"
+            )]
             pub started_at: ::std::string::String,
             #[serde(deserialize_with = "::std::option::Option::deserialize")]
             pub witness: ::std::option::Option<RecipeRunObservationCursorWitness>,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeRunObservationCheckpoint"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             had_failures: raw.had_failures,
             had_plans: raw.had_plans,
@@ -35061,20 +36239,24 @@ impl<'de> ::serde::Deserialize<'de> for RecipeRunObservationCheckpoint {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeRunObservationCursorWitness {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+            )]
             pub after: i64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+            )]
             pub before: i64,
             pub inode: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Int<u8, 0, 255>>>"
+            )]
             pub name: ::std::vec::Vec<u8>,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeRunObservationCursorWitness"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             after: raw.after,
             before: raw.before,
@@ -35085,22 +36267,29 @@ impl<'de> ::serde::Deserialize<'de> for RecipeRunObservationCursorWitness {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeRunObservationDirectoryStamp {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+            )]
             pub changed_nanoseconds: i64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+            )]
             pub changed_seconds: i64,
             pub device: ::std::string::String,
             pub inode: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+            )]
             pub modified_nanoseconds: i64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>"
+            )]
             pub modified_seconds: i64,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeRunObservationDirectoryStamp"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             changed_nanoseconds: raw.changed_nanoseconds,
             changed_seconds: raw.changed_seconds,
@@ -35113,23 +36302,23 @@ impl<'de> ::serde::Deserialize<'de> for RecipeRunObservationDirectoryStamp {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeRunObservationWire {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(deserialize_with = "::std::option::Option::deserialize")]
             pub endpoint_ready: ::std::option::Option<bool>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub failure_diagnostics: ::std::option::Option<FailureDiagnostics>,
             pub process_running: bool,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>"
+            )]
             pub run_generation: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub run_id: ::uuid::Uuid,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeRunObservationWire"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             endpoint_ready: raw.endpoint_ready,
             failure_diagnostics: raw.failure_diagnostics,
@@ -35141,22 +36330,20 @@ impl<'de> ::serde::Deserialize<'de> for RecipeRunObservationWire {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeRunObservationsWire {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(
                 serialize_with = "crate::wire_datetime::serialize",
                 deserialize_with = "crate::wire_datetime::deserialize"
             )]
             pub observed_at: ::chrono::DateTime<::chrono::FixedOffset>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RecipeRunObservationWire>, 0, 64>>"
+            )]
             pub runs: ::std::vec::Vec<RecipeRunObservationWire>,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeRunObservationsWire"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             observed_at: raw.observed_at,
             runs: raw.runs,
@@ -35165,27 +36352,37 @@ impl<'de> ::serde::Deserialize<'de> for RecipeRunObservationsWire {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeStartPayload {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub compiled_execution_plan: CompiledExecutionPlan,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub gpu_clock: ::std::option::Option<GpuClockIntent>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub installation_id: ::uuid::Uuid,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub mapping_id: ::uuid::Uuid,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub phase: ::std::option::Option<RecipeStartPayloadPhase>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub plan_digest: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub recipe_revision_id: ::uuid::Uuid,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>"
+            )]
             pub run_generation: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub run_id: ::uuid::Uuid,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub start_deadline: ::std::option::Option<::std::string::String>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeStartPayload"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             compiled_execution_plan: raw.compiled_execution_plan,
             gpu_clock: raw.gpu_clock,
@@ -35224,18 +36421,32 @@ impl ::std::cmp::PartialEq<&str> for RecipeStartPayloadPhase {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for RecipeStartPayloadPhase {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "rank-launch")]
+            RankLaunch,
+            #[serde(rename = "collective-readiness")]
+            CollectiveReadiness,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::RankLaunch => Self::RankLaunch,
+            Raw::CollectiveReadiness => Self::CollectiveReadiness,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for RecipeStartResult {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub endpoint: ::std::option::Option<::std::string::String>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeStartResult"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             endpoint: raw.endpoint,
         })
@@ -35243,26 +36454,45 @@ impl<'de> ::serde::Deserialize<'de> for RecipeStartResult {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeStopPayload {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(default = "default_recipe_stop_payload_cancel_pending_start")]
             pub cancel_pending_start: bool,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub installation_id: ::uuid::Uuid,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub mapping_id: ::uuid::Uuid,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub plan_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 0, {i128::MAX}>>"
+            )]
             pub rank: Integer,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub recipe_content_sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub recipe_revision_id: ::uuid::Uuid,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<RecipeStopPayloadRoleRule, 0, {usize::MAX}>>"
+            )]
             pub role: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>"
+            )]
             pub run_generation: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub run_id: ::uuid::Uuid,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 600>>")]
             pub stop_timeout_seconds: u32,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub target_runtime_id: ::uuid::Uuid,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeStopPayload"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             cancel_pending_start: raw.cancel_pending_start,
             installation_id: raw.installation_id,
@@ -35281,35 +36511,37 @@ impl<'de> ::serde::Deserialize<'de> for RecipeStopPayload {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeStopResult {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {}
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeStopResult"))?;
-        let _raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let _raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {})
     }
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeUninstallPayload {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
             pub cleanup_model_content_sha256: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub compiled_execution_plan: ::std::option::Option<CompiledExecutionPlan>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub installation_id: ::uuid::Uuid,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub plan_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub recipe_content_sha256: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeUninstallPayload"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             cleanup_model_content_sha256: raw.cleanup_model_content_sha256,
             compiled_execution_plan: raw.compiled_execution_plan,
@@ -35321,15 +36553,10 @@ impl<'de> ::serde::Deserialize<'de> for RecipeUninstallPayload {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeUninstallResult {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {}
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RecipeUninstallResult"),
-        )?;
-        let _raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let _raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {})
     }
 }
@@ -35363,18 +36590,7 @@ impl ::std::cmp::PartialEq<&str> for RecipeUpdateCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RecipeUpdateCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "recipe_update.claim_lost")]
             RecipeUpdateClaimLost,
@@ -35389,9 +36605,7 @@ impl<'de> ::serde::Deserialize<'de> for RecipeUpdateCode {
             #[serde(rename = "recipe-update.cancel-effect-unknown")]
             RecipeUpdateCancelEffectUnknown,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RecipeUpdateCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::RecipeUpdateClaimLost => Self::RecipeUpdateClaimLost,
             Raw::RecipeUpdateObservationInvalid => Self::RecipeUpdateObservationInvalid,
@@ -35445,18 +36659,7 @@ impl ::std::cmp::PartialEq<&str> for ReconcileCode {
 }
 impl<'de> ::serde::Deserialize<'de> for ReconcileCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "reconcile.active_effect_unknown")]
             ReconcileActiveEffectUnknown,
@@ -35485,9 +36688,7 @@ impl<'de> ::serde::Deserialize<'de> for ReconcileCode {
             #[serde(rename = "reconcile.spec_identity_mismatch")]
             ReconcileSpecIdentityMismatch,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ReconcileCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ReconcileActiveEffectUnknown => Self::ReconcileActiveEffectUnknown,
             Raw::ReconcileAgentUnavailable => Self::ReconcileAgentUnavailable,
@@ -35513,15 +36714,17 @@ impl<'de> ::serde::Deserialize<'de> for ReconcileCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RenewRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 16384>>")]
             pub csr: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::NodeId, 0, {usize::MAX}>>"
+            )]
             pub node_id: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("RenewRequest"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             csr: raw.csr,
             node_id: raw.node_id,
@@ -35530,21 +36733,25 @@ impl<'de> ::serde::Deserialize<'de> for RenewRequest {
 }
 impl<'de> ::serde::Deserialize<'de> for RenewalHelperManifest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub binary_sha256: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::OciDigest, 0, {usize::MAX}>>"
+            )]
             pub build_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::collections::BTreeMap<::std::string::String, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
             pub source_inputs:
                 ::std::collections::BTreeMap<::std::string::String, ::std::string::String>,
             pub source_sha: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RenewalHelperManifest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             binary_sha256: raw.binary_sha256,
             build_digest: raw.build_digest,
@@ -35555,20 +36762,15 @@ impl<'de> ::serde::Deserialize<'de> for RenewalHelperManifest {
 }
 impl<'de> ::serde::Deserialize<'de> for RequestValidationIssue {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub loc: ::std::vec::Vec<RequestValidationIssueLocItem>,
             pub msg: ::std::string::String,
             #[serde(rename = "type")]
             pub type_: ::std::string::String,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RequestValidationIssue"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             loc: raw.loc,
             msg: raw.msg,
@@ -35578,12 +36780,17 @@ impl<'de> ::serde::Deserialize<'de> for RequestValidationIssue {
 }
 impl<'de> ::serde::Deserialize<'de> for RequestValidationIssueLocItem {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, None)?;
+        let value = crate::wire_check::original_value(deserializer)?;
         if let Ok(payload) = ::serde_json::from_value::<::std::string::String>(value.clone()) {
             return Ok(Self::String(payload));
         }
-        if let Ok(payload) = ::serde_json::from_value::<Integer>(value.clone()) {
-            return Ok(Self::VonkInteger(payload));
+        if let Ok(payload) = ::serde_json::from_value::<
+            wire::Int<Integer, { i128::MIN }, { i128::MAX }>,
+        >(value.clone())
+        {
+            return Ok(Self::VonkInteger(crate::wire_check::Wire::into_value(
+                payload,
+            )));
         }
         Err(::serde::de::Error::custom(concat!(
             "invalid canonical union ",
@@ -35593,22 +36800,23 @@ impl<'de> ::serde::Deserialize<'de> for RequestValidationIssueLocItem {
 }
 impl<'de> ::serde::Deserialize<'de> for RequestValidationProblem {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<::std::vec::Vec<wire::Text<RequestValidationProblemCandidatesRule, 0, 127>>>>"
+            )]
+            #[serde(default)]
             pub candidates: ::std::option::Option<::std::vec::Vec<::std::string::String>>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub context: ::std::option::Option<ErrorContextResponse>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 256>>")]
             pub detail: ::std::string::String,
             pub issues: ::std::vec::Vec<RequestValidationIssue>,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RequestValidationProblem"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             candidates: raw.candidates,
             context: raw.context,
@@ -35645,18 +36853,7 @@ impl ::std::cmp::PartialEq<&str> for ReservationState {
 }
 impl<'de> ::serde::Deserialize<'de> for ReservationState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "active")]
             Active,
@@ -35667,9 +36864,7 @@ impl<'de> ::serde::Deserialize<'de> for ReservationState {
             #[serde(rename = "expired")]
             Expired,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ReservationState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Active => Self::Active,
             Raw::Promised => Self::Promised,
@@ -35714,18 +36909,7 @@ impl ::std::cmp::PartialEq<&str> for ResourceBlockerCode {
 }
 impl<'de> ::serde::Deserialize<'de> for ResourceBlockerCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "resource.capacity_unknown")]
             ResourceCapacityUnknown,
@@ -35744,9 +36928,7 @@ impl<'de> ::serde::Deserialize<'de> for ResourceBlockerCode {
             #[serde(rename = "resource.resident_usage_unknown")]
             ResourceResidentUsageUnknown,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ResourceBlockerCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ResourceCapacityUnknown => Self::ResourceCapacityUnknown,
             Raw::ResourceDemandExceedsCapacity => Self::ResourceDemandExceedsCapacity,
@@ -35813,18 +36995,7 @@ impl ::std::cmp::PartialEq<&str> for ResourcePlanningCode {
 }
 impl<'de> ::serde::Deserialize<'de> for ResourcePlanningCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "resource.envelope_exceeds_capacity")]
             ResourceEnvelopeExceedsCapacity,
@@ -35879,9 +37050,7 @@ impl<'de> ::serde::Deserialize<'de> for ResourcePlanningCode {
             #[serde(rename = "resource.batch_evidence_unknown")]
             ResourceBatchEvidenceUnknown,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ResourcePlanningCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ResourceEnvelopeExceedsCapacity => Self::ResourceEnvelopeExceedsCapacity,
             Raw::ResourceEnvelopeUnverified => Self::ResourceEnvelopeUnverified,
@@ -35939,18 +37108,7 @@ impl ::std::cmp::PartialEq<&str> for ResourceTerm {
 }
 impl<'de> ::serde::Deserialize<'de> for ResourceTerm {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "context")]
             Context,
@@ -35959,8 +37117,7 @@ impl<'de> ::serde::Deserialize<'de> for ResourceTerm {
             #[serde(rename = "batch")]
             Batch,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("ResourceTerm"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Context => Self::Context,
             Raw::Concurrency => Self::Concurrency,
@@ -35996,18 +37153,7 @@ impl ::std::cmp::PartialEq<&str> for ResourceTermProblem {
 }
 impl<'de> ::serde::Deserialize<'de> for ResourceTermProblem {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "unknown")]
             Unknown,
@@ -36018,9 +37164,7 @@ impl<'de> ::serde::Deserialize<'de> for ResourceTermProblem {
             #[serde(rename = "evidence_unknown")]
             EvidenceUnknown,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("ResourceTermProblem"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Unknown => Self::Unknown,
             Raw::EvidenceInvalid => Self::EvidenceInvalid,
@@ -36058,18 +37202,7 @@ impl ::std::cmp::PartialEq<&str> for RoutePublicationState {
 }
 impl<'de> ::serde::Deserialize<'de> for RoutePublicationState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "withdrawal-pending")]
             WithdrawalPending,
@@ -36082,11 +37215,7 @@ impl<'de> ::serde::Deserialize<'de> for RoutePublicationState {
             #[serde(rename = "failed")]
             Failed,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RoutePublicationState"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::WithdrawalPending => Self::WithdrawalPending,
             Raw::RoutesWithdrawn => Self::RoutesWithdrawn,
@@ -36124,18 +37253,7 @@ impl ::std::cmp::PartialEq<&str> for RouteState {
 }
 impl<'de> ::serde::Deserialize<'de> for RouteState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "withdrawn")]
             Withdrawn,
@@ -36146,8 +37264,7 @@ impl<'de> ::serde::Deserialize<'de> for RouteState {
             #[serde(rename = "failed")]
             Failed,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("RouteState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Withdrawn => Self::Withdrawn,
             Raw::Pending => Self::Pending,
@@ -36196,18 +37313,7 @@ impl ::std::cmp::PartialEq<&str> for RunAdmissionCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RunAdmissionCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "run.plan_invalid")]
             RunPlanInvalid,
@@ -36242,9 +37348,7 @@ impl<'de> ::serde::Deserialize<'de> for RunAdmissionCode {
             #[serde(rename = "run.fabric_address_duplicate")]
             RunFabricAddressDuplicate,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RunAdmissionCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::RunPlanInvalid => Self::RunPlanInvalid,
             Raw::RunPlanStale => Self::RunPlanStale,
@@ -36299,18 +37403,7 @@ impl ::std::cmp::PartialEq<&str> for RunDegradedReason {
 }
 impl<'de> ::serde::Deserialize<'de> for RunDegradedReason {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "external-member")]
             ExternalMember,
@@ -36333,9 +37426,7 @@ impl<'de> ::serde::Deserialize<'de> for RunDegradedReason {
             #[serde(rename = "rank.requests-not-progressing")]
             RankRequestsNotProgressing,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RunDegradedReason"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ExternalMember => Self::ExternalMember,
             Raw::MappingIncomplete => Self::MappingIncomplete,
@@ -36352,49 +37443,23 @@ impl<'de> ::serde::Deserialize<'de> for RunDegradedReason {
 }
 impl<'de> ::serde::Deserialize<'de> for RunInspectTarget {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RunInspectTarget"))?;
-        let object_keys = value
-            .as_object()
-            .map(|object| object.keys().map(String::as_str).collect::<Vec<_>>());
-        if crate::wire_schema::may_match_wire_model_shape(
-            "InstallationInUseTarget",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<InstallationInUseTarget>(value.clone())
-        {
+        let value = crate::wire_check::original_value(deserializer)?;
+        if let Ok(payload) = ::serde_json::from_value::<InstallationInUseTarget>(value.clone()) {
             return Ok(Self::InstallationInUseTarget(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape("RunNameTarget", object_keys.as_deref())
-            && let Ok(payload) = ::serde_json::from_value::<RunNameTarget>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RunNameTarget>(value.clone()) {
             return Ok(Self::RunNameTarget(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "JobIdentityTarget",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<JobIdentityTarget>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<JobIdentityTarget>(value.clone()) {
             return Ok(Self::JobIdentityTarget(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "RuntimeIdentityTarget",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<RuntimeIdentityTarget>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<RuntimeIdentityTarget>(value.clone()) {
             return Ok(Self::RuntimeIdentityTarget(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "StopIdentityTarget",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<StopIdentityTarget>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<StopIdentityTarget>(value.clone()) {
             return Ok(Self::StopIdentityTarget(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "ContainerRunTarget",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<ContainerRunTarget>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<ContainerRunTarget>(value.clone()) {
             return Ok(Self::ContainerRunTarget(payload));
         }
         Err(::serde::de::Error::custom(concat!(
@@ -36405,16 +37470,18 @@ impl<'de> ::serde::Deserialize<'de> for RunInspectTarget {
 }
 impl<'de> ::serde::Deserialize<'de> for RunLifecycleRecord {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq, Eq)]
+        #[derive(::serde::Deserialize)]
         struct Raw {
             pub installation_id: ::std::string::String,
             pub placement: CompiledPlacement,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub run_generation: ::std::option::Option<u64>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RunLifecycleRecord"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             installation_id: raw.installation_id,
             placement: raw.placement,
@@ -36424,16 +37491,14 @@ impl<'de> ::serde::Deserialize<'de> for RunLifecycleRecord {
 }
 impl<'de> ::serde::Deserialize<'de> for RunNameTarget {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub kind: RunNameTargetKind,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub run_id: ::uuid::Uuid,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RunNameTarget"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             kind: raw.kind,
             run_id: raw.run_id,
@@ -36461,6 +37526,19 @@ impl ::std::cmp::PartialEq<str> for RunNameTargetKind {
 impl ::std::cmp::PartialEq<&str> for RunNameTargetKind {
     fn eq(&self, other: &&str) -> bool {
         self.as_str() == *other
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for RunNameTargetKind {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "run-name")]
+            RunName,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::RunName => Self::RunName,
+        })
     }
 }
 impl RunState {
@@ -36494,18 +37572,7 @@ impl ::std::cmp::PartialEq<&str> for RunState {
 }
 impl<'de> ::serde::Deserialize<'de> for RunState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "planned")]
             Planned,
@@ -36522,8 +37589,7 @@ impl<'de> ::serde::Deserialize<'de> for RunState {
             #[serde(rename = "lost")]
             Lost,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("RunState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Planned => Self::Planned,
             Raw::Starting => Self::Starting,
@@ -36902,18 +37968,7 @@ impl ::std::cmp::PartialEq<&str> for RunSwitchCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RunSwitchCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "gpu-clock.invalid")]
             GpuClockInvalid,
@@ -37298,9 +38353,7 @@ impl<'de> ::serde::Deserialize<'de> for RunSwitchCode {
             #[serde(rename = "run-switch.uninstall.rank_membership_changed")]
             RunSwitchUninstallRankMembershipChanged,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RunSwitchCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::GpuClockInvalid => Self::GpuClockInvalid,
             Raw::GpuClockAboveDefault => Self::GpuClockAboveDefault,
@@ -37628,21 +38681,22 @@ impl<'de> ::serde::Deserialize<'de> for RunSwitchCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RuntimeGenerationFence {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub cancelled: bool,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9223372036854775807>>"
+            )]
             pub highest_generation: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub installation_id: ::uuid::Uuid,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub runtime_id: ::uuid::Uuid,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
             pub schema_version: u8,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RuntimeGenerationFence"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             cancelled: raw.cancelled,
             highest_generation: raw.highest_generation,
@@ -37654,22 +38708,26 @@ impl<'de> ::serde::Deserialize<'de> for RuntimeGenerationFence {
 }
 impl<'de> ::serde::Deserialize<'de> for RuntimeIdentityTarget {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub installation_id: ::uuid::Uuid,
             pub kind: RuntimeIdentityTargetKind,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub plan_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>"
+            )]
             pub run_generation: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub run_id: ::uuid::Uuid,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub runtime_id: ::uuid::Uuid,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RuntimeIdentityTarget"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             installation_id: raw.installation_id,
             kind: raw.kind,
@@ -37701,6 +38759,19 @@ impl ::std::cmp::PartialEq<str> for RuntimeIdentityTargetKind {
 impl ::std::cmp::PartialEq<&str> for RuntimeIdentityTargetKind {
     fn eq(&self, other: &&str) -> bool {
         self.as_str() == *other
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for RuntimeIdentityTargetKind {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "runtime-identity")]
+            RuntimeIdentity,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::RuntimeIdentity => Self::RuntimeIdentity,
+        })
     }
 }
 impl RuntimeImageCode {
@@ -37769,18 +38840,7 @@ impl ::std::cmp::PartialEq<&str> for RuntimeImageCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RuntimeImageCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "registry.destination_forbidden")]
             RegistryDestinationForbidden,
@@ -37863,9 +38923,7 @@ impl<'de> ::serde::Deserialize<'de> for RuntimeImageCode {
             #[serde(rename = "runtime_image.transfer_contended")]
             RuntimeImageTransferContended,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RuntimeImageCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::RegistryDestinationForbidden => Self::RegistryDestinationForbidden,
             Raw::RegistryDigestMismatch => Self::RegistryDigestMismatch,
@@ -37946,18 +39004,7 @@ impl ::std::cmp::PartialEq<&str> for RuntimePreflightCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RuntimePreflightCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "runtime_preflight.child_missing")]
             RuntimePreflightChildMissing,
@@ -37984,9 +39031,7 @@ impl<'de> ::serde::Deserialize<'de> for RuntimePreflightCode {
             #[serde(rename = "runtime_preflight.capability_failed")]
             RuntimePreflightCapabilityFailed,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("RuntimePreflightCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::RuntimePreflightChildMissing => Self::RuntimePreflightChildMissing,
             Raw::RuntimePreflightExecutionFailed => Self::RuntimePreflightExecutionFailed,
@@ -38005,18 +39050,14 @@ impl<'de> ::serde::Deserialize<'de> for RuntimePreflightCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RuntimePreflightCompletion {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub fence: ::uuid::Uuid,
             pub result: RuntimePreflightResult,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RuntimePreflightCompletion"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             fence: raw.fence,
             result: raw.result,
@@ -38025,19 +39066,20 @@ impl<'de> ::serde::Deserialize<'de> for RuntimePreflightCompletion {
 }
 impl<'de> ::serde::Deserialize<'de> for RuntimePreflightFinding {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<RuntimePreflightFindingCapabilityRule, 0, {usize::MAX}>>"
+            )]
             pub capability: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<RuntimePreflightFindingCapabilityRule, 0, {usize::MAX}>>"
+            )]
             pub code: ::std::string::String,
             pub status: RuntimePreflightFindingStatus,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RuntimePreflightFinding"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             capability: raw.capability,
             code: raw.code,
@@ -38305,18 +39347,7 @@ impl ::std::cmp::PartialEq<&str> for RuntimePreflightFindingCode {
 }
 impl<'de> ::serde::Deserialize<'de> for RuntimePreflightFindingCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "preflight_finding.architecture_mismatch")]
             PreflightFindingArchitectureMismatch,
@@ -38501,11 +39532,7 @@ impl<'de> ::serde::Deserialize<'de> for RuntimePreflightFindingCode {
             #[serde(rename = "preflight_finding.user_service_manager_unavailable")]
             PreflightFindingUserServiceManagerUnavailable,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RuntimePreflightFindingCode"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::PreflightFindingArchitectureMismatch => Self::PreflightFindingArchitectureMismatch,
             Raw::PreflightFindingAvailable => Self::PreflightFindingAvailable,
@@ -38761,22 +39788,42 @@ impl ::std::cmp::PartialEq<&str> for RuntimePreflightFindingStatus {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for RuntimePreflightFindingStatus {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "passed")]
+            Passed,
+            #[serde(rename = "failed")]
+            Failed,
+            #[serde(rename = "unknown")]
+            Unknown,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Passed => Self::Passed,
+            Raw::Failed => Self::Failed,
+            Raw::Unknown => Self::Unknown,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for RuntimePreflightRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub fabric_connectivity: RuntimePreflightRequestFabricConnectivity,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub fabric_minimum_mbps: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub minimum_free_bytes: u64,
             pub source_build: bool,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RuntimePreflightRequest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             fabric_connectivity: raw.fabric_connectivity,
             fabric_minimum_mbps: raw.fabric_minimum_mbps,
@@ -38809,21 +39856,41 @@ impl ::std::cmp::PartialEq<&str> for RuntimePreflightRequestFabricConnectivity {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for RuntimePreflightRequestFabricConnectivity {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "none")]
+            None,
+            #[serde(rename = "connected")]
+            Connected,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::None => Self::None,
+            Raw::Connected => Self::Connected,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for RuntimePreflightResult {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<RuntimePreflightFinding>, 0, 96>>"
+            )]
             pub findings: ::std::vec::Vec<RuntimePreflightFinding>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub fingerprint: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub observed_at: u64,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("RuntimePreflightResult"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             findings: raw.findings,
             fingerprint: raw.fingerprint,
@@ -38833,16 +39900,13 @@ impl<'de> ::serde::Deserialize<'de> for RuntimePreflightResult {
 }
 impl<'de> ::serde::Deserialize<'de> for SecurityRefusal {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub category: SecurityRefusalCategory,
             pub reason: SecurityRefusalReason,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SecurityRefusal"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             category: raw.category,
             reason: raw.reason,
@@ -38870,6 +39934,19 @@ impl ::std::cmp::PartialEq<str> for SecurityRefusalCategory {
 impl ::std::cmp::PartialEq<&str> for SecurityRefusalCategory {
     fn eq(&self, other: &&str) -> bool {
         self.as_str() == *other
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for SecurityRefusalCategory {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "security-refusal")]
+            SecurityRefusal,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::SecurityRefusal => Self::SecurityRefusal,
+        })
     }
 }
 impl SecurityRefusalReason {
@@ -38950,18 +40027,7 @@ impl ::std::cmp::PartialEq<&str> for SecurityRefusalReason {
 }
 impl<'de> ::serde::Deserialize<'de> for SecurityRefusalReason {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "401")]
             X401,
@@ -39060,11 +40126,7 @@ impl<'de> ::serde::Deserialize<'de> for SecurityRefusalReason {
             #[serde(rename = "unsafe_path")]
             UnsafePath,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("SecurityRefusalReason"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::X401 => Self::X401,
             Raw::X403 => Self::X403,
@@ -39125,19 +40187,15 @@ impl<'de> ::serde::Deserialize<'de> for SecurityRefusalReason {
 }
 impl<'de> ::serde::Deserialize<'de> for SignedHostHelperGrant {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub claims: HostHelperGrantClaims,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
             pub schema_version: u8,
             pub signature: HostHelperSignature,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("SignedHostHelperGrant"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             claims: raw.claims,
             schema_version: raw.schema_version,
@@ -39147,16 +40205,21 @@ impl<'de> ::serde::Deserialize<'de> for SignedHostHelperGrant {
 }
 impl<'de> ::serde::Deserialize<'de> for SitePorts {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Int<u16, 1024, 65535>, 1, {usize::MAX}>>"
+            )]
             pub endpoint_host_ports: ::std::vec::Vec<u16>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Int<u16, 1024, 65535>, 1, {usize::MAX}>>"
+            )]
             pub host_endpoint_ports: ::std::vec::Vec<u16>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u16, 1024, 65535>>")]
             pub rendezvous_port: u16,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("SitePorts"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             endpoint_host_ports: raw.endpoint_host_ports,
             host_endpoint_ports: raw.host_endpoint_ports,
@@ -39210,18 +40273,7 @@ impl ::std::cmp::PartialEq<&str> for SourceBundleCode {
 }
 impl<'de> ::serde::Deserialize<'de> for SourceBundleCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "bundle.archive_too_large")]
             BundleArchiveTooLarge,
@@ -39268,9 +40320,7 @@ impl<'de> ::serde::Deserialize<'de> for SourceBundleCode {
             #[serde(rename = "source.digest_mismatch")]
             SourceDigestMismatch,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SourceBundleCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::BundleArchiveTooLarge => Self::BundleArchiveTooLarge,
             Raw::BundleDigestInvalid => Self::BundleDigestInvalid,
@@ -39299,19 +40349,19 @@ impl<'de> ::serde::Deserialize<'de> for SourceBundleCode {
 }
 impl<'de> ::serde::Deserialize<'de> for SourceBundleDigestManifest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<SourceBundleFile>, 0, 4096>>"
+            )]
             pub files: ::std::vec::Vec<SourceBundleFile>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
             pub schema_version: u8,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 268435456>>")]
             pub total_bytes: u32,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("SourceBundleDigestManifest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             files: raw.files,
             schema_version: raw.schema_version,
@@ -39321,18 +40371,20 @@ impl<'de> ::serde::Deserialize<'de> for SourceBundleDigestManifest {
 }
 impl<'de> ::serde::Deserialize<'de> for SourceBundleFile {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub mode: SourceBundleFileMode,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 512>>")]
             pub path: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 33554432>>")]
             pub size: u32,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SourceBundleFile"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             mode: raw.mode,
             path: raw.path,
@@ -39343,18 +40395,23 @@ impl<'de> ::serde::Deserialize<'de> for SourceBundleFile {
 }
 impl<'de> ::serde::Deserialize<'de> for SourceBundleManifest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<SourceBundleFile>, 0, 4096>>"
+            )]
             pub files: ::std::vec::Vec<SourceBundleFile>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
             pub schema_version: u8,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub sha256: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 268435456>>")]
             pub total_bytes: u32,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SourceBundleManifest"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             files: raw.files,
             schema_version: raw.schema_version,
@@ -39413,18 +40470,7 @@ impl ::std::cmp::PartialEq<&str> for SourcePolicyCode {
 }
 impl<'de> ::serde::Deserialize<'de> for SourcePolicyCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "compose.capabilities")]
             ComposeCapabilities,
@@ -39479,9 +40525,7 @@ impl<'de> ::serde::Deserialize<'de> for SourcePolicyCode {
             #[serde(rename = "dockerfile.secret_mount")]
             DockerfileSecretMount,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SourcePolicyCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::ComposeCapabilities => Self::ComposeCapabilities,
             Raw::ComposeDevices => Self::ComposeDevices,
@@ -39514,25 +40558,39 @@ impl<'de> ::serde::Deserialize<'de> for SourcePolicyCode {
 }
 impl<'de> ::serde::Deserialize<'de> for SparkApplyEnvelope {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 0, 4294967295>>")]
             pub caller_uid: u32,
             pub plan: SparkApplyOperation,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<SparkApplyEnvelopeReleaseManifestRule, 0, {usize::MAX}>>"
+            )]
             pub release_manifest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<SparkApplyEnvelopeReleaseManifestRule, 0, {usize::MAX}>>"
+            )]
             pub release_signature: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<SparkApplyEnvelopeReleaseManifestRule, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub repair_ca_pem: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub repair_firewall: ::std::option::Option<SparkFirewallConfig>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<SparkApplyEnvelopeReleaseManifestRule, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub repair_helper_authority: ::std::option::Option<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
             pub schema_version: u8,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SparkApplyEnvelope"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             caller_uid: raw.caller_uid,
             plan: raw.plan,
@@ -39547,25 +40605,32 @@ impl<'de> ::serde::Deserialize<'de> for SparkApplyEnvelope {
 }
 impl<'de> ::serde::Deserialize<'de> for SparkApplyFresh {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<SparkApplyEnvelopeReleaseManifestRule, 0, {usize::MAX}>>"
+            )]
             pub ca_pem: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub ca_sha256: ::std::string::String,
             pub controller_url: ::std::string::String,
             pub enrollment_url: ::std::string::String,
             pub firewall: SparkFirewallConfig,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<SparkApplyEnvelopeReleaseManifestRule, 0, {usize::MAX}>>"
+            )]
             pub helper_authority: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub host_mapping: ::std::option::Option<SparkHostMapping>,
             pub node_id: ::std::string::String,
             pub operation: SparkApplyFreshOperation,
             pub pairing_token: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SparkApplyFresh"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             ca_pem: raw.ca_pem,
             ca_sha256: raw.ca_sha256,
@@ -39603,42 +40668,35 @@ impl ::std::cmp::PartialEq<&str> for SparkApplyFreshOperation {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for SparkApplyFreshOperation {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "fresh")]
+            Fresh,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Fresh => Self::Fresh,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for SparkApplyOperation {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SparkApplyOperation"))?;
-        let object_keys = value
-            .as_object()
-            .map(|object| object.keys().map(String::as_str).collect::<Vec<_>>());
-        if crate::wire_schema::may_match_wire_model_shape("SparkApplyFresh", object_keys.as_deref())
-            && let Ok(payload) = ::serde_json::from_value::<SparkApplyFresh>(value.clone())
-        {
+        let value = crate::wire_check::original_value(deserializer)?;
+        if let Ok(payload) = ::serde_json::from_value::<SparkApplyFresh>(value.clone()) {
             return Ok(Self::Fresh(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape("SparkApplyPair", object_keys.as_deref())
-            && let Ok(payload) = ::serde_json::from_value::<SparkApplyPair>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<SparkApplyPair>(value.clone()) {
             return Ok(Self::Pair(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "SparkApplyReenroll",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<SparkApplyReenroll>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<SparkApplyReenroll>(value.clone()) {
             return Ok(Self::Reenroll(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "SparkApplyRecover",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<SparkApplyRecover>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<SparkApplyRecover>(value.clone()) {
             return Ok(Self::Recover(payload));
         }
-        if crate::wire_schema::may_match_wire_model_shape(
-            "SparkApplyUpgrade",
-            object_keys.as_deref(),
-        ) && let Ok(payload) = ::serde_json::from_value::<SparkApplyUpgrade>(value.clone())
-        {
+        if let Ok(payload) = ::serde_json::from_value::<SparkApplyUpgrade>(value.clone()) {
             return Ok(Self::Upgrade(payload));
         }
         Err(::serde::de::Error::custom(concat!(
@@ -39649,18 +40707,18 @@ impl<'de> ::serde::Deserialize<'de> for SparkApplyOperation {
 }
 impl<'de> ::serde::Deserialize<'de> for SparkApplyPair {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub ca_sha256: ::std::string::String,
             pub enrollment_url: ::std::string::String,
             pub operation: SparkApplyPairOperation,
             pub pairing_token: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SparkApplyPair"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             ca_sha256: raw.ca_sha256,
             enrollment_url: raw.enrollment_url,
@@ -39692,17 +40750,27 @@ impl ::std::cmp::PartialEq<&str> for SparkApplyPairOperation {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for SparkApplyPairOperation {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "pair")]
+            Pair,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Pair => Self::Pair,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for SparkApplyRecover {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub operation: SparkApplyRecoverOperation,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SparkApplyRecover"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             operation: raw.operation,
         })
@@ -39731,20 +40799,33 @@ impl ::std::cmp::PartialEq<&str> for SparkApplyRecoverOperation {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for SparkApplyRecoverOperation {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "recover")]
+            Recover,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Recover => Self::Recover,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for SparkApplyReenroll {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub ca_sha256: ::std::string::String,
             pub enrollment_url: ::std::string::String,
             pub operation: SparkApplyReenrollOperation,
             pub pairing_token: ::std::string::String,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SparkApplyReenroll"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             ca_sha256: raw.ca_sha256,
             enrollment_url: raw.enrollment_url,
@@ -39776,17 +40857,27 @@ impl ::std::cmp::PartialEq<&str> for SparkApplyReenrollOperation {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for SparkApplyReenrollOperation {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "reenroll")]
+            Reenroll,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Reenroll => Self::Reenroll,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for SparkApplyUpgrade {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub operation: SparkApplyUpgradeOperation,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SparkApplyUpgrade"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             operation: raw.operation,
         })
@@ -39815,26 +40906,57 @@ impl ::std::cmp::PartialEq<&str> for SparkApplyUpgradeOperation {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for SparkApplyUpgradeOperation {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "upgrade")]
+            Upgrade,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Upgrade => Self::Upgrade,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for SparkFirewallConfig {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Int<u16, 0, 65535>>>"
+            )]
             pub endpoint_host_ports: ::std::vec::Vec<u16>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 18446744073709551615>>"
+            )]
             pub fabric_bandwidth_mbps: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Text<SparkFirewallConfigFabricCidrsRule, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default = "default_spark_firewall_config_fabric_cidrs")]
             pub fabric_cidrs: ::std::vec::Vec<::std::string::String>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Int<u16, 0, 65535>>>"
+            )]
             pub host_endpoint_ports: ::std::vec::Vec<u16>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::CanonicalIp>")]
             pub nas_management_ip: ::std::net::IpAddr,
+            #[serde(deserialize_with = "wire::decode::<_, wire::CanonicalIp>")]
             pub node_fabric_ip: ::std::net::IpAddr,
+            #[serde(deserialize_with = "wire::decode::<_, wire::CanonicalIp>")]
             pub node_management_ip: ::std::net::IpAddr,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<SparkFirewallConfigPeerFabricIpRule, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default)]
             pub peer_fabric_ip: ::std::option::Option<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u16, 0, 65535>>")]
             pub rendezvous_port: u16,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SparkFirewallConfig"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             endpoint_host_ports: raw.endpoint_host_ports,
             fabric_bandwidth_mbps: raw.fabric_bandwidth_mbps,
@@ -39850,16 +40972,13 @@ impl<'de> ::serde::Deserialize<'de> for SparkFirewallConfig {
 }
 impl<'de> ::serde::Deserialize<'de> for SparkHostMapping {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub address: ::std::string::String,
             pub hostnames: ::std::vec::Vec<::std::string::String>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SparkHostMapping"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             address: raw.address,
             hostnames: raw.hostnames,
@@ -39868,17 +40987,12 @@ impl<'de> ::serde::Deserialize<'de> for SparkHostMapping {
 }
 impl<'de> ::serde::Deserialize<'de> for SparkInstallationObservation {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub state: SparkInstallationState,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("SparkInstallationObservation"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self { state: raw.state })
     }
 }
@@ -39910,18 +41024,7 @@ impl ::std::cmp::PartialEq<&str> for SparkInstallationState {
 }
 impl<'de> ::serde::Deserialize<'de> for SparkInstallationState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "fresh")]
             Fresh,
@@ -39932,11 +41035,7 @@ impl<'de> ::serde::Deserialize<'de> for SparkInstallationState {
             #[serde(rename = "paired-v1")]
             PairedV1,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("SparkInstallationState"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Fresh => Self::Fresh,
             Raw::UnpairedV1 => Self::UnpairedV1,
@@ -39974,18 +41073,7 @@ impl ::std::cmp::PartialEq<&str> for StateWriteKind {
 }
 impl<'de> ::serde::Deserialize<'de> for StateWriteKind {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "attribute")]
             Attribute,
@@ -39998,9 +41086,7 @@ impl<'de> ::serde::Deserialize<'de> for StateWriteKind {
             #[serde(rename = "helper-call")]
             HelperCall,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("StateWriteKind"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Attribute => Self::Attribute,
             Raw::DictItem => Self::DictItem,
@@ -40012,21 +41098,27 @@ impl<'de> ::serde::Deserialize<'de> for StateWriteKind {
 }
 impl<'de> ::serde::Deserialize<'de> for StopIdentityTarget {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub cancel_pending_start: bool,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub installation_id: ::uuid::Uuid,
             pub kind: StopIdentityTargetKind,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub plan_digest: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>"
+            )]
             pub run_generation: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub run_id: ::uuid::Uuid,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub runtime_id: ::uuid::Uuid,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("StopIdentityTarget"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             cancel_pending_start: raw.cancel_pending_start,
             installation_id: raw.installation_id,
@@ -40061,6 +41153,19 @@ impl ::std::cmp::PartialEq<&str> for StopIdentityTargetKind {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for StopIdentityTargetKind {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "stop-identity")]
+            StopIdentity,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::StopIdentity => Self::StopIdentity,
+        })
+    }
+}
 impl StopOutcome {
     pub const fn as_str(&self) -> &'static str {
         match self {
@@ -40087,26 +41192,14 @@ impl ::std::cmp::PartialEq<&str> for StopOutcome {
 }
 impl<'de> ::serde::Deserialize<'de> for StopOutcome {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "confirmed")]
             Confirmed,
             #[serde(rename = "unconfirmed")]
             Unconfirmed,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("StopOutcome"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Confirmed => Self::Confirmed,
             Raw::Unconfirmed => Self::Unconfirmed,
@@ -40142,18 +41235,7 @@ impl ::std::cmp::PartialEq<&str> for StopPlanCode {
 }
 impl<'de> ::serde::Deserialize<'de> for StopPlanCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "stop.capacity_release_deferred")]
             StopCapacityReleaseDeferred,
@@ -40166,8 +41248,7 @@ impl<'de> ::serde::Deserialize<'de> for StopPlanCode {
             #[serde(rename = "stop.target_scope_changed")]
             StopTargetScopeChanged,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("StopPlanCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::StopCapacityReleaseDeferred => Self::StopCapacityReleaseDeferred,
             Raw::StopRankMembershipChanged => Self::StopRankMembershipChanged,
@@ -40204,18 +41285,7 @@ impl ::std::cmp::PartialEq<&str> for StorageDemandCode {
 }
 impl<'de> ::serde::Deserialize<'de> for StorageDemandCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "storage.evicting")]
             StorageEvicting,
@@ -40224,9 +41294,7 @@ impl<'de> ::serde::Deserialize<'de> for StorageDemandCode {
             #[serde(rename = "storage.eviction_timed_out")]
             StorageEvictionTimedOut,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("StorageDemandCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::StorageEvicting => Self::StorageEvicting,
             Raw::StorageInsufficientAfterEviction => Self::StorageInsufficientAfterEviction,
@@ -40236,15 +41304,14 @@ impl<'de> ::serde::Deserialize<'de> for StorageDemandCode {
 }
 impl<'de> ::serde::Deserialize<'de> for StoragePolicy {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 10, 10>>")]
+            #[serde(default = "default_storage_policy_low_free_percent")]
             pub low_free_percent: u8,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("StoragePolicy"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             low_free_percent: raw.low_free_percent,
         })
@@ -40252,19 +41319,18 @@ impl<'de> ::serde::Deserialize<'de> for StoragePolicy {
 }
 impl<'de> ::serde::Deserialize<'de> for StoreRetentionFailure {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 1024>>")]
             pub diagnostic: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 4096>>")]
             pub path: ::std::string::String,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 1, 3600>>")]
+            #[serde(default = "default_store_retention_failure_retry_after_seconds")]
             pub retry_after_seconds: u32,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("StoreRetentionFailure"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             diagnostic: raw.diagnostic,
             path: raw.path,
@@ -40274,22 +41340,30 @@ impl<'de> ::serde::Deserialize<'de> for StoreRetentionFailure {
 }
 impl<'de> ::serde::Deserialize<'de> for StoreRetentionRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9007199254740991>>")]
             pub expires_at: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9007199254740991>>")]
             pub issued_at: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
             pub protected_image_addresses: ::std::vec::Vec<::std::string::String>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
             pub protected_model_objects: ::std::vec::Vec<::std::string::String>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::vec::Vec<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>>"
+            )]
+            #[serde(default = "default_store_retention_request_remove_model_objects")]
             pub remove_model_objects: ::std::vec::Vec<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub required_free_bytes: u64,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("StoreRetentionRequest"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             expires_at: raw.expires_at,
             issued_at: raw.issued_at,
@@ -40327,18 +41401,7 @@ impl ::std::cmp::PartialEq<&str> for SupersedeCode {
 }
 impl<'de> ::serde::Deserialize<'de> for SupersedeCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "superseded-by-intent")]
             SupersededByIntent,
@@ -40347,9 +41410,7 @@ impl<'de> ::serde::Deserialize<'de> for SupersedeCode {
             #[serde(rename = "effects-changed-during-admission")]
             EffectsChangedDuringAdmission,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SupersedeCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::SupersededByIntent => Self::SupersededByIntent,
             Raw::SupersededByRetry => Self::SupersededByRetry,
@@ -40359,25 +41420,35 @@ impl<'de> ::serde::Deserialize<'de> for SupersedeCode {
 }
 impl<'de> ::serde::Deserialize<'de> for SupervisorAcknowledgement {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub acknowledged_at: ::std::string::String,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub activation_sha256: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 2147483647>>>"
+            )]
+            #[serde(default)]
             pub child_pid: ::std::option::Option<u32>,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 1, 9223372036854775807>>"
+            )]
             pub generation: u64,
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
+            )]
             pub litellm_sha256: ::std::string::String,
+            #[serde(default = "default_supervisor_acknowledgement_phase")]
             pub phase: SupervisorPhase,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 1, 1>>")]
             pub schema_version: u8,
             pub state: SupervisorAcknowledgementState,
         }
-        let value = crate::wire_schema::deserialize_wire_value(
-            deserializer,
-            Some("SupervisorAcknowledgement"),
-        )?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             acknowledged_at: raw.acknowledged_at,
             activation_sha256: raw.activation_sha256,
@@ -40414,6 +41485,22 @@ impl ::std::cmp::PartialEq<&str> for SupervisorAcknowledgementState {
         self.as_str() == *other
     }
 }
+impl<'de> ::serde::Deserialize<'de> for SupervisorAcknowledgementState {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "maintenance")]
+            Maintenance,
+            #[serde(rename = "published")]
+            Published,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Maintenance => Self::Maintenance,
+            Raw::Published => Self::Published,
+        })
+    }
+}
 impl SupervisorPhase {
     pub const fn as_str(&self) -> &'static str {
         match self {
@@ -40440,27 +41527,14 @@ impl ::std::cmp::PartialEq<&str> for SupervisorPhase {
 }
 impl<'de> ::serde::Deserialize<'de> for SupervisorPhase {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "drained")]
             Drained,
             #[serde(rename = "ready")]
             Ready,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SupervisorPhase"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Drained => Self::Drained,
             Raw::Ready => Self::Ready,
@@ -40494,18 +41568,7 @@ impl ::std::cmp::PartialEq<&str> for SwapApplyState {
 }
 impl<'de> ::serde::Deserialize<'de> for SwapApplyState {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "applied")]
             Applied,
@@ -40514,9 +41577,7 @@ impl<'de> ::serde::Deserialize<'de> for SwapApplyState {
             #[serde(rename = "expired")]
             Expired,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SwapApplyState"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Applied => Self::Applied,
             Raw::Waiting => Self::Waiting,
@@ -40526,25 +41587,36 @@ impl<'de> ::serde::Deserialize<'de> for SwapApplyState {
 }
 impl<'de> ::serde::Deserialize<'de> for SwapCheckpoint {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 64>>>"
+            )]
+            #[serde(default)]
             pub applied_boot_id: ::std::option::Option<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9007199254740991>>")]
             pub deadline: u64,
             pub desired: SwapIntent,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 2048>>>"
+            )]
+            #[serde(default)]
             pub detail: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9007199254740991>>>"
+            )]
+            #[serde(default)]
             pub next_attempt_at: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub reason: ::std::option::Option<SwapWaitReason>,
             pub state: SwapApplyState,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SwapCheckpoint"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             applied_boot_id: raw.applied_boot_id,
             deadline: raw.deadline,
@@ -40558,15 +41630,17 @@ impl<'de> ::serde::Deserialize<'de> for SwapCheckpoint {
 }
 impl<'de> ::serde::Deserialize<'de> for SwapIntent {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 9223372036854775807>>"
+            )]
             pub generation: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u32, 16, 128>>")]
             pub size_gib: u32,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("SwapIntent"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             generation: raw.generation,
             size_gib: raw.size_gib,
@@ -40575,20 +41649,24 @@ impl<'de> ::serde::Deserialize<'de> for SwapIntent {
 }
 impl<'de> ::serde::Deserialize<'de> for SwapObservation {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub free_bytes: u64,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub receipt: ::std::option::Option<SwapCheckpoint>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 0, 512>>>"
+            )]
+            #[serde(default)]
             pub receipt_detail: ::std::option::Option<::std::string::String>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
             pub total_bytes: u64,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SwapObservation"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             free_bytes: raw.free_bytes,
             receipt: raw.receipt,
@@ -40599,21 +41677,35 @@ impl<'de> ::serde::Deserialize<'de> for SwapObservation {
 }
 impl<'de> ::serde::Deserialize<'de> for SwapPolicy {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 64, 64>>")]
+            #[serde(default = "default_swap_policy_default_gib")]
             pub default_gib: u8,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 2, 2>>")]
+            #[serde(default = "default_swap_policy_exhausted_free_floor_gib")]
             pub exhausted_free_floor_gib: u8,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 10, 10>>")]
+            #[serde(default = "default_swap_policy_exhausted_free_percent")]
             pub exhausted_free_percent: u8,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 90, 90>>")]
+            #[serde(default = "default_swap_policy_filling_used_percent")]
             pub filling_used_percent: u8,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 128, 128>>")]
+            #[serde(default = "default_swap_policy_maximum_gib")]
             pub maximum_gib: u8,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 16, 16>>")]
+            #[serde(default = "default_swap_policy_minimum_gib")]
             pub minimum_gib: u8,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u8, 16, 16>>")]
+            #[serde(default = "default_swap_policy_release_headroom_gib")]
             pub release_headroom_gib: u8,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 512, 512>>")]
+            #[serde(default = "default_swap_policy_tolerance_mib")]
             pub tolerance_mib: u64,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("SwapPolicy"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             default_gib: raw.default_gib,
             exhausted_free_floor_gib: raw.exhausted_free_floor_gib,
@@ -40655,18 +41747,7 @@ impl ::std::cmp::PartialEq<&str> for SwapWaitReason {
 }
 impl<'de> ::serde::Deserialize<'de> for SwapWaitReason {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "insufficient-disk")]
             InsufficientDisk,
@@ -40679,9 +41760,7 @@ impl<'de> ::serde::Deserialize<'de> for SwapWaitReason {
             #[serde(rename = "release-deferred")]
             ReleaseDeferred,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("SwapWaitReason"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::InsufficientDisk => Self::InsufficientDisk,
             Raw::CommandFailed => Self::CommandFailed,
@@ -40693,14 +41772,15 @@ impl<'de> ::serde::Deserialize<'de> for SwapWaitReason {
 }
 impl<'de> ::serde::Deserialize<'de> for TelemetryRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<TelemetrySample>, 1, 16>>"
+            )]
             pub samples: ::std::vec::Vec<TelemetrySample>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("TelemetryRequest"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             samples: raw.samples,
         })
@@ -40708,69 +41788,167 @@ impl<'de> ::serde::Deserialize<'de> for TelemetryRequest {
 }
 impl<'de> ::serde::Deserialize<'de> for TelemetrySample {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Raw {
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 150>>>"
+            )]
+            #[serde(default)]
             pub board_temperature_max_c: ::std::option::Option<u32>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
             pub boot_id: ::uuid::Uuid,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000, false>>>"
+            )]
+            #[serde(default)]
             pub cpu_busy_seconds: ::std::option::Option<f64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 20000>>>"
+            )]
+            #[serde(default)]
             pub cpu_frequency_avg_mhz: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 20000>>>"
+            )]
+            #[serde(default)]
             pub cpu_frequency_max_mhz: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 20000>>>"
+            )]
+            #[serde(default)]
             pub cpu_frequency_min_mhz: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 1000000000000, false>>>"
+            )]
+            #[serde(default)]
             pub cpu_total_seconds: ::std::option::Option<f64>,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
             pub disk_free_bytes: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub disk_read_bytes: ::std::option::Option<u64>,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
             pub disk_total_bytes: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub disk_written_bytes: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub engines: ::std::option::Option<::std::vec::Vec<EngineReading>>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 16>>>"
+            )]
+            #[serde(default)]
             pub fabric_ports_active: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub fabric_rx_bytes: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub fabric_tx_bytes: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 100000>>>"
+            )]
+            #[serde(default)]
             pub fan_rpm_max: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub gpu_clock: ::std::option::Option<GpuClockObservation>,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
             pub gpu_memory_free_bytes: ::std::option::Option<u64>,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
             pub gpu_memory_total_bytes: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, {i128::MAX}, false>>>"
+            )]
+            #[serde(default)]
             pub gpu_power_watts: ::std::option::Option<f64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
+            #[serde(default)]
             pub gpu_process_memory_bytes: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 150>>>"
+            )]
+            #[serde(default)]
             pub gpu_temperature_c: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub gpu_unavailable_reason: ::std::option::Option<GpuUnavailableReason>,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 100, false>>>"
+            )]
             pub gpu_utilization_percent: ::std::option::Option<f64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Float<0, 10000, false>>>"
+            )]
+            #[serde(default)]
             pub load_average_1m: ::std::option::Option<f64>,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
             pub memory_available_bytes: ::std::option::Option<u64>,
-            #[serde(deserialize_with = "::std::option::Option::deserialize")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
             pub memory_total_bytes: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub network_lan_rx_bytes: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub network_lan_tx_bytes: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 150>>>"
+            )]
+            #[serde(default)]
             pub nic_temperature_c: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 150>>>"
+            )]
+            #[serde(default)]
             pub nvme_temperature_c: ::std::option::Option<u32>,
             #[serde(
                 serialize_with = "crate::wire_datetime::serialize",
@@ -40778,13 +41956,19 @@ impl<'de> ::serde::Deserialize<'de> for TelemetrySample {
             )]
             pub observed_at: ::chrono::DateTime<::chrono::FixedOffset>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 9223372036854775807>>>"
+            )]
+            #[serde(default)]
             pub oom_kills: ::std::option::Option<u64>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4294967295>>>"
+            )]
+            #[serde(default)]
             pub uptime_seconds: ::std::option::Option<u32>,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("TelemetrySample"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             board_temperature_max_c: raw.board_temperature_max_c,
             boot_id: raw.boot_id,
@@ -40852,18 +42036,7 @@ impl ::std::cmp::PartialEq<&str> for TopologyCode {
 }
 impl<'de> ::serde::Deserialize<'de> for TopologyCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "topology.fabric_insufficient")]
             TopologyFabricInsufficient,
@@ -40876,8 +42049,7 @@ impl<'de> ::serde::Deserialize<'de> for TopologyCode {
             #[serde(rename = "topology.runtime_capability_missing")]
             TopologyRuntimeCapabilityMissing,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("TopologyCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::TopologyFabricInsufficient => Self::TopologyFabricInsufficient,
             Raw::TopologyInvalid => Self::TopologyInvalid,
@@ -40919,18 +42091,7 @@ impl ::std::cmp::PartialEq<&str> for TransientReason {
 }
 impl<'de> ::serde::Deserialize<'de> for TransientReason {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "ca_unavailable")]
             CaUnavailable,
@@ -40949,9 +42110,7 @@ impl<'de> ::serde::Deserialize<'de> for TransientReason {
             #[serde(rename = "clock_skew")]
             ClockSkew,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("TransientReason"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::CaUnavailable => Self::CaUnavailable,
             Raw::ControllerStarting => Self::ControllerStarting,
@@ -40997,18 +42156,7 @@ impl ::std::cmp::PartialEq<&str> for UninstallPlanCode {
 }
 impl<'de> ::serde::Deserialize<'de> for UninstallPlanCode {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "uninstall.abandon-never-installed")]
             UninstallAbandonNeverInstalled,
@@ -41025,9 +42173,7 @@ impl<'de> ::serde::Deserialize<'de> for UninstallPlanCode {
             #[serde(rename = "uninstall.rank_membership_changed")]
             UninstallRankMembershipChanged,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("UninstallPlanCode"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::UninstallAbandonNeverInstalled => Self::UninstallAbandonNeverInstalled,
             Raw::UninstallActiveRun => Self::UninstallActiveRun,
@@ -41043,15 +42189,13 @@ impl<'de> ::serde::Deserialize<'de> for UninstallPlanCode {
 }
 impl<'de> ::serde::Deserialize<'de> for UnknownError {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+        #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[derive(Eq)]
         struct Raw {
             pub category: UnknownErrorCategory,
             pub reason: WaitReason,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("UnknownError"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             category: raw.category,
             reason: raw.reason,
@@ -41079,6 +42223,19 @@ impl ::std::cmp::PartialEq<str> for UnknownErrorCategory {
 impl ::std::cmp::PartialEq<&str> for UnknownErrorCategory {
     fn eq(&self, other: &&str) -> bool {
         self.as_str() == *other
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for UnknownErrorCategory {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "unknown")]
+            Unknown,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Unknown => Self::Unknown,
+        })
     }
 }
 impl WaitOwnerKind {
@@ -41125,18 +42282,7 @@ impl ::std::cmp::PartialEq<&str> for WaitOwnerKind {
 }
 impl<'de> ::serde::Deserialize<'de> for WaitOwnerKind {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "agent-operation")]
             AgentOperation,
@@ -41179,9 +42325,7 @@ impl<'de> ::serde::Deserialize<'de> for WaitOwnerKind {
             #[serde(rename = "coordinator")]
             Coordinator,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("WaitOwnerKind"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::AgentOperation => Self::AgentOperation,
             Raw::AgentUpgrade => Self::AgentUpgrade,
@@ -41252,18 +42396,7 @@ impl ::std::cmp::PartialEq<&str> for WaitReason {
 }
 impl<'de> ::serde::Deserialize<'de> for WaitReason {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "queue.spark_busy")]
             QueueSparkBusy,
@@ -41310,8 +42443,7 @@ impl<'de> ::serde::Deserialize<'de> for WaitReason {
             #[serde(rename = "set-incomplete")]
             SetIncomplete,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("WaitReason"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::QueueSparkBusy => Self::QueueSparkBusy,
             Raw::OperationNotEnabled => Self::OperationNotEnabled,
@@ -41366,18 +42498,7 @@ impl ::std::cmp::PartialEq<&str> for WaitResumeCondition {
 }
 impl<'de> ::serde::Deserialize<'de> for WaitResumeCondition {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "dependency-changed")]
             DependencyChanged,
@@ -41388,9 +42509,7 @@ impl<'de> ::serde::Deserialize<'de> for WaitResumeCondition {
             #[serde(rename = "operator-action")]
             OperatorAction,
         }
-        let value =
-            crate::wire_schema::deserialize_wire_value(deserializer, Some("WaitResumeCondition"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::DependencyChanged => Self::DependencyChanged,
             Raw::EffectObserved => Self::EffectObserved,
@@ -41427,18 +42546,7 @@ impl ::std::cmp::PartialEq<&str> for WaitVerdict {
 }
 impl<'de> ::serde::Deserialize<'de> for WaitVerdict {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(
-            ::serde::Deserialize,
-            ::serde::Serialize,
-            Clone,
-            Copy,
-            Debug,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-        )]
+        #[derive(::serde::Deserialize)]
         enum Raw {
             #[serde(rename = "KEEP")]
             Keep,
@@ -41449,8 +42557,7 @@ impl<'de> ::serde::Deserialize<'de> for WaitVerdict {
             #[serde(rename = "DERIVED")]
             Derived,
         }
-        let value = crate::wire_schema::deserialize_wire_value(deserializer, Some("WaitVerdict"))?;
-        let raw: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+        let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
             Raw::Keep => Self::Keep,
             Raw::SelfHeal => Self::SelfHeal,
@@ -41546,6 +42653,699 @@ impl From<&TelemetrySample> for HostResourceSample {
         }
     }
 }
+use crate::wire_check as wire;
+pub(crate) struct ApplyGpuClockOperationTypeRule;
+impl wire::TextRule for ApplyGpuClockOperationTypeRule {
+    fn holds(value: &str) -> bool {
+        value == "apply-gpu-clock"
+    }
+}
+pub(crate) struct ApplySwapOperationTypeRule;
+impl wire::TextRule for ApplySwapOperationTypeRule {
+    fn holds(value: &str) -> bool {
+        value == "apply-swap"
+    }
+}
+pub(crate) struct ConfirmPackageActivationOperationTypeRule;
+impl wire::TextRule for ConfirmPackageActivationOperationTypeRule {
+    fn holds(value: &str) -> bool {
+        value == "confirm-package-activation"
+    }
+}
+pub(crate) struct HostHelperSignatureAlgorithmRule;
+impl wire::TextRule for HostHelperSignatureAlgorithmRule {
+    fn holds(value: &str) -> bool {
+        value == "ed25519"
+    }
+}
+pub(crate) struct ExecuteContainerRuntimeRequestOperationTypeRule;
+impl wire::TextRule for ExecuteContainerRuntimeRequestOperationTypeRule {
+    fn holds(value: &str) -> bool {
+        value == "execute-container-runtime-request"
+    }
+}
+pub(crate) struct AgentFailureResultStatusRule;
+impl wire::TextRule for AgentFailureResultStatusRule {
+    fn holds(value: &str) -> bool {
+        value == "failed"
+    }
+}
+pub(crate) struct InstallVonkDebOperationTypeRule;
+impl wire::TextRule for InstallVonkDebOperationTypeRule {
+    fn holds(value: &str) -> bool {
+        value == "install-vonk-deb"
+    }
+}
+pub(crate) struct AgentPackageSourceArchitectureRule;
+impl wire::TextRule for AgentPackageSourceArchitectureRule {
+    fn holds(value: &str) -> bool {
+        value == "linux-arm64"
+    }
+}
+pub(crate) struct DistributionObjectKindRule;
+impl wire::TextRule for DistributionObjectKindRule {
+    fn holds(value: &str) -> bool {
+        value == "model"
+    }
+}
+pub(crate) struct HostHelperGrantClaimsAuthorityRule;
+impl wire::TextRule for HostHelperGrantClaimsAuthorityRule {
+    fn holds(value: &str) -> bool {
+        value == "vonk.host-maintenance-helper"
+    }
+}
+pub(crate) struct AgentRuntimeIdentitySemanticVersionRule;
+impl wire::TextRule for AgentRuntimeIdentitySemanticVersionRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern =
+                wire::Pattern::new("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct NetworkInterfaceIpv4Rule;
+impl wire::TextRule for NetworkInterfaceIpv4Rule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new(
+                "^(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}/(?:3[0-2]|[12][0-9]|[89])$",
+            );
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct SparkApplyEnvelopeReleaseManifestRule;
+impl wire::TextRule for SparkApplyEnvelopeReleaseManifestRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^(?:[0-9a-f]{2})*$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct RequestValidationProblemCandidatesRule;
+impl wire::TextRule for RequestValidationProblemCandidatesRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new(
+                "^(?:[0-9a-f]{64}|spk_[0-9a-f]{32}|[a-z0-9][a-z0-9._-]{0,62}/[a-z0-9][a-z0-9._-]{0,62})$",
+            );
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct RecipeRunObservationCheckpointStartedAtRule;
+impl wire::TextRule for RecipeRunObservationCheckpointStartedAtRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new(
+                "^([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt ]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\\.[0-9]+)?(?:[Zz]|[+-]([0-9]{2}):([0-9]{2}))$(?![[\\x{9}-\\x{d}\\x{20}-\\x{20}\\x{a0}-\\x{a0}\\x{1680}-\\x{1680}\\x{2000}-\\x{200a}\\x{2028}-\\x{2029}\\x{202f}-\\x{202f}\\x{205f}-\\x{205f}\\x{3000}-\\x{3000}\\x{feff}-\\x{feff}][^\\x{9}-\\x{d}\\x{20}-\\x{20}\\x{a0}-\\x{a0}\\x{1680}-\\x{1680}\\x{2000}-\\x{200a}\\x{2028}-\\x{2029}\\x{202f}-\\x{202f}\\x{205f}-\\x{205f}\\x{3000}-\\x{3000}\\x{feff}-\\x{feff}]])",
+            );
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct ErrorContextResponseEndpointRule;
+impl wire::TextRule for ErrorContextResponseEndpointRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^/[^?#\\x00\\r\\n]{0,511}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct CliReleaseProjectionVersionRule;
+impl wire::TextRule for CliReleaseProjectionVersionRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern =
+                wire::Pattern::new("^[0-9A-Za-z](?:[0-9A-Za-z.+:~-]{0,126}[0-9A-Za-z])?$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct AgentUpgradePayloadPackageVersionRule;
+impl wire::TextRule for AgentUpgradePayloadPackageVersionRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern =
+                wire::Pattern::new("^[0-9A-Za-z][0-9A-Za-z.+~-]{0,127}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct PackageActivationReceiptCandidateVersionRule;
+impl wire::TextRule for PackageActivationReceiptCandidateVersionRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern =
+                wire::Pattern::new("^[0-9A-Za-z][0-9A-Za-z.+~:-]{0,127}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct NvidiaModulesBootKernelRule;
+impl wire::TextRule for NvidiaModulesBootKernelRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[0-9][0-9A-Za-z.+~_-]{0,63}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct SparkFirewallConfigFabricCidrsRule;
+impl wire::TextRule for SparkFirewallConfigFabricCidrsRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern =
+                wire::Pattern::new("^[0-9]{1,3}(?:\\.[0-9]{1,3}){3}/(?:[89]|[12][0-9]|3[0-2])$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct ActivationMarkerDirectoryRule;
+impl wire::TextRule for ActivationMarkerDirectoryRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[0-9]{8}-[0-9a-f]{64}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct MemoryFragmentationBootIdRule;
+impl wire::TextRule for MemoryFragmentationBootIdRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[0-9a-f-]{36}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct AgentUpgradeGrantRequestPackageSignatureRule;
+impl wire::TextRule for AgentUpgradeGrantRequestPackageSignatureRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[0-9a-f]{128}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct FabricDevicePortRule;
+impl wire::TextRule for FabricDevicePortRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[0-9a-f]{2}:[0-9a-f]{2}\\.[0-7]$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct CliReleaseProjectionSourceShaRule;
+impl wire::TextRule for CliReleaseProjectionSourceShaRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[0-9a-f]{40}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct RecipeBuildAdapterDefinitionImageUserRule;
+impl wire::TextRule for RecipeBuildAdapterDefinitionImageUserRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[1-9][0-9]*(:[1-9][0-9]*)?$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct RecipeBuildEnvironmentArgumentNameRule;
+impl wire::TextRule for RecipeBuildEnvironmentArgumentNameRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[A-Z][A-Z0-9_]{0,127}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct RecipeBuildOptionsOsVersionRule;
+impl wire::TextRule for RecipeBuildOptionsOsVersionRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[A-Za-z0-9._+-]+$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct RecipeBuildOptionsOsFeaturesRule;
+impl wire::TextRule for RecipeBuildOptionsOsFeaturesRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[A-Za-z0-9._-]+$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct CliWheelProjectionPathRule;
+impl wire::TextRule for CliWheelProjectionPathRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern =
+                wire::Pattern::new("^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct ClaimRequestHostnameRule;
+impl wire::TextRule for ClaimRequestHostnameRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new(
+                "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$",
+            );
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct RecipeJobFileNameRule;
+impl wire::TextRule for RecipeJobFileNameRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern =
+                wire::Pattern::new("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct RecipeBuildMetadataNameRule;
+impl wire::TextRule for RecipeBuildMetadataNameRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern =
+                wire::Pattern::new("^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct ErrorContextResponseRequestIdRule;
+impl wire::TextRule for ErrorContextResponseRequestIdRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern =
+                wire::Pattern::new("^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct InventoryRequestNasRouteInterfaceRule;
+impl wire::TextRule for InventoryRequestNasRouteInterfaceRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern =
+                wire::Pattern::new("^[A-Za-z0-9][A-Za-z0-9._:-]{0,14}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct EvidenceDropLocationRule;
+impl wire::TextRule for EvidenceDropLocationRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[A-Za-z0-9_*.-]{1,256}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct CompiledJobInputSlotIdRule;
+impl wire::TextRule for CompiledJobInputSlotIdRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[A-Za-z][A-Za-z0-9_-]{0,31}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct InventoryRequestContainerRuntimeVersionRule;
+impl wire::TextRule for InventoryRequestContainerRuntimeVersionRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[\\x00-\\x7f]+$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct SparkFirewallConfigPeerFabricIpRule;
+impl wire::TextRule for SparkFirewallConfigPeerFabricIpRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new(
+                "^[^[\\x{9}-\\x{d}\\x{20}-\\x{20}\\x{a0}-\\x{a0}\\x{1680}-\\x{1680}\\x{2000}-\\x{200a}\\x{2028}-\\x{2029}\\x{202f}-\\x{202f}\\x{205f}-\\x{205f}\\x{3000}-\\x{3000}\\x{feff}-\\x{feff}]\\x00-\\x1f\\x7f-\\x9f]*$",
+            );
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct ContainerRunTargetCommandRule;
+impl wire::TextRule for ContainerRunTargetCommandRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[^\\x00]*$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct RecipeJobFileMediaTypeRule;
+impl wire::TextRule for RecipeJobFileMediaTypeRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new(
+                "^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$",
+            );
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct HostTuningSnapsRule;
+impl wire::TextRule for HostTuningSnapsRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[a-z0-9][a-z0-9-]{0,39}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct RecipeBuildAdapterDefinitionEngineRule;
+impl wire::TextRule for RecipeBuildAdapterDefinitionEngineRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[a-z0-9][a-z0-9-]{1,62}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct InstallerReleaseImagesApiRule;
+impl wire::TextRule for InstallerReleaseImagesApiRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new(
+                "^[a-z0-9][a-z0-9./_-]*:[A-Za-z0-9][A-Za-z0-9._-]*@sha256:[0-9a-f]{64}$",
+            );
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct InventoryRequestCapabilitiesRule;
+impl wire::TextRule for InventoryRequestCapabilitiesRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[a-z0-9][a-z0-9._-]{0,127}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct EvidenceDropErrorTypeRule;
+impl wire::TextRule for EvidenceDropErrorTypeRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[a-z0-9_]{1,64}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct RecipeBuildAdditionalContextNameRule;
+impl wire::TextRule for RecipeBuildAdditionalContextNameRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[a-z][a-z0-9._-]{0,63}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct RecipeStopPayloadRoleRule;
+impl wire::TextRule for RecipeStopPayloadRoleRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[a-z][a-z0-9_-]{0,63}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct RuntimePreflightFindingCapabilityRule;
+impl wire::TextRule for RuntimePreflightFindingCapabilityRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[a-z][a-z0-9_.-]{0,95}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct ErrorContextResponseCodeRule;
+impl wire::TextRule for ErrorContextResponseCodeRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[a-z][a-z0-9_.:-]{0,95}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct AgentFailureResultErrorCodeRule;
+impl wire::TextRule for AgentFailureResultErrorCodeRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^[a-z][a-z0-9_.]{0,63}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct RecipeJobOutputMappingExtensionsRule;
+impl wire::TextRule for RecipeJobOutputMappingExtensionsRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new("^\\.[a-z0-9][a-z0-9._-]{0,15}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct AgentPackageSourcePackageUrlRule;
+impl wire::TextRule for AgentPackageSourcePackageUrlRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern = wire::Pattern::new(
+                "^https://install\\.vonkforge\\.ai/[A-Za-z0-9._~!$&'()*+,;=:%/-]{1,1900}/vonk-forge-agent\\.deb$",
+            );
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct ModelStoreLayoutFaultPathRule;
+impl wire::TextRule for ModelStoreLayoutFaultPathRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern =
+                wire::Pattern::new("^installations/[^/]+/models/[^\\n\\r\\x{2028}\\x{2029}]+");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) struct NvidiaModulesPackageRule;
+impl wire::TextRule for NvidiaModulesPackageRule {
+    fn holds(value: &str) -> bool {
+        {
+            static PATTERN: wire::Pattern =
+                wire::Pattern::new("^linux-modules-nvidia-[0-9][a-z0-9.+-]{0,63}$");
+            PATTERN.matches(value)
+        }
+    }
+}
+pub(crate) fn default_agent_claim_observation_budget_seconds() -> u32 {
+    wire::default_value("3600")
+}
+pub(crate) fn default_apply_gpu_clock_operation_type() -> ::std::string::String {
+    wire::default_value("\"apply-gpu-clock\"")
+}
+pub(crate) fn default_apply_swap_operation_type() -> ::std::string::String {
+    wire::default_value("\"apply-swap\"")
+}
+pub(crate) fn default_capability_unavailable_reply_retryable() -> bool {
+    wire::default_value("true")
+}
+pub(crate) fn default_display_memory_observation_signal() -> DisplayMemorySignal {
+    wire::default_value("\"unknown\"")
+}
+pub(crate) fn default_error_context_response_retryable() -> bool {
+    wire::default_value("false")
+}
+pub(crate) fn default_failure_diagnostics_schema_version() -> u8 {
+    wire::default_value("1")
+}
+pub(crate) fn default_failure_log_policy_document_bytes() -> u64 {
+    wire::default_value("65536")
+}
+pub(crate) fn default_failure_log_policy_log_tail_bytes() -> u64 {
+    wire::default_value("16384")
+}
+pub(crate) fn default_gpu_clock_policy_default_max_mhz() -> u64 {
+    wire::default_value("2200")
+}
+pub(crate) fn default_gpu_clock_policy_default_min_mhz() -> u64 {
+    wire::default_value("300")
+}
+pub(crate) fn default_gpu_clock_policy_hard_max_mhz() -> u64 {
+    wire::default_value("2300")
+}
+pub(crate) fn default_host_settings_fabric_devices() -> ::std::vec::Vec<FabricDevice> {
+    wire::default_value("[]")
+}
+pub(crate) fn default_nas_generated_secrets_ed25519_pkcs8_pem()
+-> ::std::vec::Vec<NasEd25519KeyRequest> {
+    wire::default_value("[]")
+}
+pub(crate) fn default_nas_generated_secrets_postgres_urls() -> ::std::vec::Vec<NasPostgresUrlRequest>
+{
+    wire::default_value("[]")
+}
+pub(crate) fn default_nas_generated_secrets_random_text() -> ::std::vec::Vec<NasRandomTextRequest> {
+    wire::default_value("[]")
+}
+pub(crate) fn default_nas_install_modes_default() -> ::std::string::String {
+    wire::default_value("\"secure-remote\"")
+}
+pub(crate) fn default_nas_install_template_internal_values() -> ::std::vec::Vec<NasInternalValue> {
+    wire::default_value("[]")
+}
+pub(crate) fn default_nas_install_template_optional_values()
+-> ::std::vec::Vec<::std::string::String> {
+    wire::default_value("[]")
+}
+pub(crate) fn default_nas_install_template_preflight() -> ::std::vec::Vec<::std::string::String> {
+    wire::default_value("[]")
+}
+pub(crate) fn default_nas_install_template_required_values()
+-> ::std::vec::Vec<NasRequiredValuePrompt> {
+    wire::default_value("[]")
+}
+pub(crate) fn default_nas_install_template_secrets() -> ::std::vec::Vec<NasSecretPrompt> {
+    wire::default_value("[]")
+}
+pub(crate) fn default_nas_required_value_prompt_validation() -> NasRequiredValuePromptValidation {
+    wire::default_value("\"non_empty\"")
+}
+pub(crate) fn default_nas_secret_prompt_optional() -> bool {
+    wire::default_value("false")
+}
+pub(crate) fn default_nas_secret_prompt_secure_remote_only() -> bool {
+    wire::default_value("false")
+}
+pub(crate) fn default_nas_step_ca_controller_files_root_private_key() -> ::std::string::String {
+    wire::default_value("\"step-ca/root-key\"")
+}
+pub(crate) fn default_operation_member_progress_completed_bytes() -> Integer {
+    wire::default_value("0")
+}
+pub(crate) fn default_operation_member_progress_state() -> ::std::string::String {
+    wire::default_value("\"running\"")
+}
+pub(crate) fn default_operation_progress_completed_bytes() -> Integer {
+    wire::default_value("0")
+}
+pub(crate) fn default_operation_progress_members() -> ::std::vec::Vec<OperationMemberProgress> {
+    wire::default_value("[]")
+}
+pub(crate) fn default_operation_progress_total_bytes_known() -> bool {
+    wire::default_value("false")
+}
+pub(crate) fn default_recipe_stop_payload_cancel_pending_start() -> bool {
+    wire::default_value("false")
+}
+pub(crate) fn default_spark_firewall_config_fabric_cidrs() -> ::std::vec::Vec<::std::string::String>
+{
+    wire::default_value("[]")
+}
+pub(crate) fn default_storage_policy_low_free_percent() -> u8 {
+    wire::default_value("10")
+}
+pub(crate) fn default_store_retention_failure_retry_after_seconds() -> u32 {
+    wire::default_value("60")
+}
+pub(crate) fn default_store_retention_request_remove_model_objects()
+-> ::std::vec::Vec<::std::string::String> {
+    wire::default_value("[]")
+}
+pub(crate) fn default_supervisor_acknowledgement_phase() -> SupervisorPhase {
+    wire::default_value("\"ready\"")
+}
+pub(crate) fn default_swap_policy_default_gib() -> u8 {
+    wire::default_value("64")
+}
+pub(crate) fn default_swap_policy_exhausted_free_floor_gib() -> u8 {
+    wire::default_value("2")
+}
+pub(crate) fn default_swap_policy_exhausted_free_percent() -> u8 {
+    wire::default_value("10")
+}
+pub(crate) fn default_swap_policy_filling_used_percent() -> u8 {
+    wire::default_value("90")
+}
+pub(crate) fn default_swap_policy_maximum_gib() -> u8 {
+    wire::default_value("128")
+}
+pub(crate) fn default_swap_policy_minimum_gib() -> u8 {
+    wire::default_value("16")
+}
+pub(crate) fn default_swap_policy_release_headroom_gib() -> u8 {
+    wire::default_value("16")
+}
+pub(crate) fn default_swap_policy_tolerance_mib() -> u64 {
+    wire::default_value("512")
+}
+/// Every contract default, decoded once (`wire_check` tests).
+#[cfg(test)]
+pub(crate) fn decode_every_default() {
+    let _ = default_agent_claim_observation_budget_seconds();
+    let _ = default_apply_gpu_clock_operation_type();
+    let _ = default_apply_swap_operation_type();
+    let _ = default_capability_unavailable_reply_retryable();
+    let _ = default_display_memory_observation_signal();
+    let _ = default_error_context_response_retryable();
+    let _ = default_failure_diagnostics_schema_version();
+    let _ = default_failure_log_policy_document_bytes();
+    let _ = default_failure_log_policy_log_tail_bytes();
+    let _ = default_gpu_clock_policy_default_max_mhz();
+    let _ = default_gpu_clock_policy_default_min_mhz();
+    let _ = default_gpu_clock_policy_hard_max_mhz();
+    let _ = default_host_settings_fabric_devices();
+    let _ = default_nas_generated_secrets_ed25519_pkcs8_pem();
+    let _ = default_nas_generated_secrets_postgres_urls();
+    let _ = default_nas_generated_secrets_random_text();
+    let _ = default_nas_install_modes_default();
+    let _ = default_nas_install_template_internal_values();
+    let _ = default_nas_install_template_optional_values();
+    let _ = default_nas_install_template_preflight();
+    let _ = default_nas_install_template_required_values();
+    let _ = default_nas_install_template_secrets();
+    let _ = default_nas_required_value_prompt_validation();
+    let _ = default_nas_secret_prompt_optional();
+    let _ = default_nas_secret_prompt_secure_remote_only();
+    let _ = default_nas_step_ca_controller_files_root_private_key();
+    let _ = default_operation_member_progress_completed_bytes();
+    let _ = default_operation_member_progress_state();
+    let _ = default_operation_progress_completed_bytes();
+    let _ = default_operation_progress_members();
+    let _ = default_operation_progress_total_bytes_known();
+    let _ = default_recipe_stop_payload_cancel_pending_start();
+    let _ = default_spark_firewall_config_fabric_cidrs();
+    let _ = default_storage_policy_low_free_percent();
+    let _ = default_store_retention_failure_retry_after_seconds();
+    let _ = default_store_retention_request_remove_model_objects();
+    let _ = default_supervisor_acknowledgement_phase();
+    let _ = default_swap_policy_default_gib();
+    let _ = default_swap_policy_exhausted_free_floor_gib();
+    let _ = default_swap_policy_exhausted_free_percent();
+    let _ = default_swap_policy_filling_used_percent();
+    let _ = default_swap_policy_maximum_gib();
+    let _ = default_swap_policy_minimum_gib();
+    let _ = default_swap_policy_release_headroom_gib();
+    let _ = default_swap_policy_tolerance_mib();
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Integer(::serde_json::Number);
 impl Integer {
@@ -41561,7 +43361,7 @@ impl Integer {
 }
 impl<'de> ::serde::Deserialize<'de> for Integer {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::wire_schema::deserialize_integer_number(deserializer).map(Self)
+        crate::wire_check::deserialize_integer_number(deserializer).map(Self)
     }
 }
 impl ::serde::Serialize for Integer {

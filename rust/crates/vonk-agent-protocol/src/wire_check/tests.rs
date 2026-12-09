@@ -2,7 +2,7 @@
 use crate::generated::FailureLogTail;
 
 #[test]
-fn union_shape_does_not_replace_named_authority_or_select_a_branch() {
+fn union_member_is_chosen_by_its_own_contract() {
     use crate::generated::{AgentClaimPayload, SparkApplyOperation};
     let valid = br#"{"installation_id":"11111111-1111-4111-8111-111111111111","plan_digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#;
     assert!(matches!(
@@ -15,8 +15,7 @@ fn union_shape_does_not_replace_named_authority_or_select_a_branch() {
     let extra = br#"{"installation_id":"11111111-1111-4111-8111-111111111111","plan_digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","unexpected":true}"#;
     assert!(crate::parse_strict::<AgentClaimPayload>(missing).is_err());
     assert!(crate::parse_strict::<AgentClaimPayload>(extra).is_err());
-    // Recover and Upgrade have identical root key shape. Full canonical
-    // const validation, not a first surviving shape, owns the decision.
+    // Recover and Upgrade have identical root key shape; the typed tag decides.
     let upgrade =
         crate::parse_strict::<SparkApplyOperation>(br#"{"operation":"upgrade"}"#).unwrap();
     assert_eq!(
@@ -30,18 +29,6 @@ fn union_shape_does_not_replace_named_authority_or_select_a_branch() {
 fn generated_tail_rejects_private_number_objects_at_raw_json_boundary() {
     let raw = br#"{"text":"tail","truncated":false,"dropped_bytes":{"$serde_json::private::Number":"2"},"dropped_lines":null}"#;
     assert!(crate::parse_strict::<FailureLogTail>(raw).is_err());
-}
-
-#[test]
-fn named_document_boundary_refuses_invalid_fields_before_typed_decoding() {
-    // A generated named decoder must not gain an unchecked document from
-    // its parser. This fails if the combined boundary skips its model.
-    let invalid = br#"{"text":2,"truncated":false,"dropped_bytes":null,"dropped_lines":null}"#;
-    let mut decoder = serde_json::Deserializer::from_slice(invalid);
-    assert!(super::deserialize_wire_value(&mut decoder, Some("FailureLogTail")).is_err());
-    // Directly constructed values use the same schema owner; serialization
-    // alone does not establish a valid model.
-    assert!(super::validate_constructed_document("FailureLogTail", &2_u64).is_err());
 }
 
 #[test]
@@ -66,13 +53,13 @@ fn original_kind_is_preserved_for_nested_and_value_deserializers() {
     // do not replace shape preservation with a global key blacklist.
     let raw = r#"{"nested":[{"$serde_json::private::Number":"18446744073709551616"}]}"#;
     let mut decoder = serde_json::Deserializer::from_str(raw);
-    let value = super::deserialize_original_value(&mut decoder).unwrap().0;
+    let value = super::original_value(&mut decoder).unwrap();
     assert!(value["nested"][0].is_object());
     assert_eq!(
         value["nested"][0]["$serde_json::private::Number"].as_str(),
         Some("18446744073709551616")
     );
-    let through_value = super::deserialize_original_value(value.clone()).unwrap().0;
+    let through_value = super::original_value(value.clone()).unwrap();
     assert_eq!(through_value, value);
 
     let raw = r#"{"text":"tail","truncated":false,"dropped_bytes":18446744073709551615,"dropped_lines":null}"#;
@@ -82,4 +69,9 @@ fn original_kind_is_preserved_for_nested_and_value_deserializers() {
         crate::passthrough::revalidate::<FailureLogTail>(&tail).unwrap(),
         tail
     );
+}
+
+#[test]
+fn every_contract_default_decodes_as_its_field_type() {
+    crate::generated::decode_every_default();
 }

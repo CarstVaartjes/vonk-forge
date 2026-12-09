@@ -32,7 +32,7 @@ const POLICIES: &[(&str, &str, &[&str])] = &[
 
 /// The Rust constants for the policy values and list bounds of `schema`.
 pub(super) fn render(schema: &Value) -> Result<String, String> {
-    let mut constants = String::new();
+    let mut constants = Vec::new();
     for (model, constant, names) in POLICIES {
         let policy = &schema["$defs"][model]["properties"];
         let mut fields = Vec::new();
@@ -42,7 +42,7 @@ pub(super) fn render(schema: &Value) -> Result<String, String> {
                 .ok_or(format!("{model}.{name} needs a typed integer constant"))?;
             fields.push(format!("{name}: {value}"));
         }
-        constants.push_str(&format!(
+        constants.push(format!(
             "pub const {constant}: {model} = {model} {{ {} }};\n",
             fields.join(",")
         ));
@@ -53,7 +53,7 @@ pub(super) fn render(schema: &Value) -> Result<String, String> {
         [0]["maximum"]
         .as_u64()
         .ok_or("TelemetrySample.memory_total_bytes needs an integer maximum")?;
-    constants.push_str(&format!(
+    constants.push(format!(
         "pub const MAX_TELEMETRY_CAPACITY_BYTES: u64 = {};\n",
         digit_groups(capacity)
     ));
@@ -71,12 +71,12 @@ pub(super) fn render(schema: &Value) -> Result<String, String> {
         let maximum = list["maxItems"]
             .as_u64()
             .ok_or("every reported id list needs a maxItems")?;
-        constants.push_str(&format!(
+        constants.push(format!(
             "/// The most {field} one inventory names (the wire limit).\npub const MAX_REPORTED_{}: usize = {maximum};\n",
             field.to_uppercase()
         ));
     }
-    Ok(constants)
+    Ok(constants.concat())
 }
 
 /// The decimal digits of `value` in groups of three, as `clippy::unreadable_literal` wants.

@@ -1,11 +1,11 @@
 //! Every keyword of the exported Pydantic schema must be honoured in Rust.
 //!
 //! A keyword is either translated into the generated declarations, enforced by
-//! the generated (de)serialization path, which validates each document against
-//! this exact schema (`vonk-agent-protocol/src/wire_schema.rs`), or an
-//! annotation without effect on which documents are valid. Rendering fails on
-//! any other keyword, or on a `format` the validator does not check, so a
-//! Python-side constraint cannot silently disappear on the Rust side.
+//! a bounded decode type the generator places on the field (`bounds.rs`, types
+//! in `vonk-agent-protocol/src/wire_check.rs`), or an annotation without effect
+//! on which documents are valid. Rendering fails on any other keyword, on a
+//! `format` no bound type checks, or on a constraint `bounds.rs` cannot place,
+//! so a Python-side constraint cannot silently disappear on the Rust side.
 use serde_json::Value;
 
 /// Shapes typify translates into Rust declarations.
@@ -23,7 +23,7 @@ const TRANSLATED: &[&str] = &[
     "const",
     "discriminator",
 ];
-/// Value constraints the generated deserializer enforces from the schema.
+/// Value constraints the generated bound types enforce.
 const VALIDATED: &[&str] = &[
     "pattern",
     "minLength",
@@ -47,9 +47,8 @@ const EXTENSIONS: &[&str] = &[
     "x-vonk-source-type",
     "x-vonk-typed-tag",
 ];
-/// Formats the validator checks (`date-time`, `uuid`, and `ip` through its
-/// registered checker), and integer width hints whose bounds are
-/// `minimum`/`maximum`.
+/// Formats a bound type checks (`date-time`, `uuid`, canonical `ip`), and
+/// integer width hints whose bounds are `minimum`/`maximum`.
 const FORMATS: &[&str] = &["date-time", "uuid", "ip", "int64", "uint8"];
 
 /// Refuse a schema that uses a keyword neither translated nor enforced.

@@ -28,7 +28,7 @@ Every change lands through an integration PR: a same-repository
 
 | Run | What runs |
 | --- | --- |
-| Member PR | The quick tier only, a few minutes on standard runners: `Ruff` (lint, format, Python types), the web typecheck and Biome (`member-web`), and `cargo fmt` plus clippy (`rust-quality`) only when the change touches Rust or an input of the Rust build (`rust_changed` in `scripts/ci/select-ci-areas`, which reads the input list from the wire crate's `build.rs`). A member push costs about 5-6 standard runner-minutes (Ruff, web, and Rust when it changed), which compete with batch CI for the concurrency limit. No full suite, proof or acceptance. The gate reports `CI gate (member PR)`, never the required `CI gate`, so a member PR cannot merge; it leaves no receipt for Release. The quick tier is a fast signal, not proof: check member work locally (`scripts/test changed`); its integration PR proves it. |
+| Member PR | The quick tier only, a few minutes on standard runners: `Ruff` (lint, format, Python types), the web typecheck and Biome (`member-web`), and `cargo fmt` plus clippy (`rust-quality`) only when the change touches Rust or an input of the Rust build (`rust_changed` in `scripts/ci/select-ci-areas`; the committed wire lives under `rust/`). A member push costs about 5-6 standard runner-minutes (Ruff, web, and Rust when it changed), which compete with batch CI for the concurrency limit. No full suite, proof or acceptance. The gate reports `CI gate (member PR)`, never the required `CI gate`, so a member PR cannot merge; it leaves no receipt for Release. The quick tier is a fast signal, not proof: check member work locally (`scripts/test changed`); its integration PR proves it. |
 | Dependabot PR | Nothing, not even the selector or the gate: every job that could start on its own skips a PR authored by `dependabot[bot]`, so it uses no runner. Its skipped gate keeps the raw name expression, never the required `CI gate`. Fold it into an integration PR, which runs CI once (`tests/test_dependabot_updates.py`). |
 | Integration PR | The complete sharded Controller and repository suites, web tests, Rust tests/lint/platform, wire contracts, every selected integration, candidate acceptance with the upgrade carry, and every selected proof (agent repair recovery, client compatibility report, installed CLI, model-cache cancellation, OCI link fallback, privileged helper, profile-effect consumer). |
 | Main / Release | `ci.yml` in full, unless Release reuses the integration PR's run for the identical tree, then release acceptance. On a signed `v*` tag `ci.yml` also calls `stable-release.yml` after `ci-gate`; that file holds the stable-channel publication jobs, and the stable package signature identity names it. `scripts/release/stable-preflight` is the read-only check of that path's settings before tagging. |
@@ -187,16 +187,13 @@ scripts/dev/check-fresh-contract-build
 
 This prepares the locked Python environment, generates clients and wire types,
 checks deterministic generation, builds the web app and CLI wheel, runs the
-Python contract tests, and checks the Rust workspace. Generated clients and wire
-schemas are ignored build inputs, never reviewable sources. `npm run build`
+Python contract tests, and checks the Rust workspace. Generated clients are
+ignored build inputs, never reviewable sources. `npm run build`
 generates web inputs in `prebuild`; the wheel hook generates its Python client
-and bundled schemas; Cargo's `build.rs` exports Pydantic and renders Rust into
-`OUT_DIR`, from the protocol alone: it reruns on `agent_protocol/src`,
-`agent_protocol/pyproject.toml`, the root `uv.lock` and the exporter (its Python call sets
-`PYTHONDONTWRITEBYTECODE`, because `__pycache__` files written into `agent_protocol/src`
-would make the next cargo invocation rerun it and recompile the dependent crates), and the
-Rust jobs (`rust-quality`, `rust-tests`, the agent package jobs) prepare only the
-protocol member (`.github/actions/protocol-env`, an inexact sync), not `python-env`. Pytest prepares missing or outdated inputs before collecting
+and bundled schemas. The Rust wire schema and `generated.rs` are committed
+(`scripts/dev/generate-agent-wire`), so Cargo needs no Python and the Rust jobs
+(`rust-quality`, `rust-tests`, coverage, fuzzing) prepare no Python environment;
+the drift tests fail while either file is stale. Pytest prepares missing or outdated inputs before collecting
 consumers: `tools/generated_contracts.py` stamps the fingerprint of the
 generator inputs and outputs under `.state/`, so a tree is generated once per
 change and every later pytest start, web hook (`prebuild`, `pretest`) and CI
@@ -564,12 +561,12 @@ npm run build --prefix control/web
 The web tests include `styles-live.test.ts`: every class a stylesheet selects must be
 named by production source, so deleting a component also deletes its CSS.
 
-Generated clients and wire outputs are ignored build inputs. Test setup prepares
-them, and `tests/test_generated_contracts.py` compares them with their Pydantic
-producers alongside the remaining checked-in installer and qualification
-schemas. CI runs `scripts/dev/check-generated-determinism` for control clients and
-`--wire` for Rust outputs: both compare two generation runs, including Python
-file membership. Existing contract round-trip tests still exercise the real
+Generated clients are ignored build inputs. Test setup prepares them, and
+`tests/test_generated_contracts.py` compares them with their Pydantic producers
+alongside the checked-in wire, installer and qualification schemas. CI runs
+`scripts/dev/check-generated-determinism` for control clients (two generation
+runs, including Python file membership); the `controller-spark-wire` job
+regenerates the committed Rust wire and fails on any difference. Existing contract round-trip tests still exercise the real
 producer and consumer boundaries.
 
 Python lint, formatting and types share one configuration, the root

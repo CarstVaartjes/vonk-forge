@@ -131,37 +131,14 @@ pub fn is_omission_marker(line: &str) -> bool {
 
 impl FailureDiagnostics {
     pub fn validate(&self) -> Result<(), crate::ProtocolError> {
-        let properties = |values: &[FailureProperty], maximum: usize| {
-            values.len() <= maximum
-                && values.iter().all(|value| {
-                    !value.name.is_empty()
-                        && value.name.chars().count() <= 64
-                        && value.value.chars().count() <= FAILURE_PROPERTY_VALUE_CHARS
-                })
-        };
-        let valid = serde_json::to_vec(self).is_ok_and(|bytes| {
-            u64::try_from(bytes.len())
-                .is_ok_and(|length| length <= FAILURE_LOG_POLICY.document_bytes)
-        }) && self.collected_at.chars().count() <= 64
-            && self.process_exit_code.is_none_or(|code| code <= 255)
-            && self
-                .readiness_refused_status
-                .is_none_or(|status| (100..=599).contains(&status))
-            && self.schema_version == 1
-            && chrono::DateTime::parse_from_rfc3339(&self.collected_at).is_ok()
-            && !self.phase.is_empty()
-            && self.phase.chars().count() <= 80
-            && self.stdout.text.chars().count() <= LOG_TAIL_BYTES
-            && self.stderr.text.chars().count() <= LOG_TAIL_BYTES
-            && properties(&self.versions, 8)
-            && properties(&self.sandbox, 12)
-            && properties(&self.storage, 8)
-            && properties(&self.preflight, MAX_PREFLIGHT_PROPERTIES)
-            && self.collector_errors.len() <= 8
-            && self
-                .collector_errors
-                .iter()
-                .all(|value| value.chars().count() <= FAILURE_PROPERTY_VALUE_CHARS);
+        // Field bounds are the generated contract's; the document size and the
+        // timestamp form are this record's own rules.
+        let valid = crate::validate_generated(self).is_ok()
+            && serde_json::to_vec(self).is_ok_and(|bytes| {
+                u64::try_from(bytes.len())
+                    .is_ok_and(|length| length <= FAILURE_LOG_POLICY.document_bytes)
+            })
+            && chrono::DateTime::parse_from_rfc3339(&self.collected_at).is_ok();
         if valid {
             Ok(())
         } else {

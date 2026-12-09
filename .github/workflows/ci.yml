@@ -270,8 +270,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Prepare the protocol environment for Cargo builds
-        uses: ./.github/actions/protocol-env
       - name: Set up Rust
         uses: ./.github/actions/setup-rust
         with:
@@ -292,16 +290,12 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Prepare the protocol environment for Cargo builds
-        uses: ./.github/actions/protocol-env
       - name: Set up Rust
         uses: ./.github/actions/setup-rust
         with:
           shared-key: linux-amd64
       - name: Fetch locked crates
         run: scripts/ci/retry_dependency_fetch.py cargo fetch --locked
-      - name: Check deterministic wire generation
-        run: scripts/dev/check-generated-determinism --wire
       # A full disk kills the runner without a log (runs 41772276715 and
       # 41784505516); these reports keep the margin visible in every run.
       - name: Report free disk before the Rust build
@@ -744,7 +738,7 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Prepare the protocol environment for Cargo builds
+      - name: Prepare the locked protocol environment
         uses: ./.github/actions/protocol-env
       - name: Set up Rust
         uses: ./.github/actions/setup-rust

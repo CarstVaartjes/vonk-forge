@@ -28,7 +28,7 @@ observation reply) lives in `vonk_agent_protocol`, never in `vonk_control`. The
 wire exporter (`scripts/dev/export-agent-wire-schema`) walks only the protocol and
 runs with only the protocol member installed (`scripts/dev/check_environment.py`
 `run_in_protocol`, into the workspace's one `.venv`, or `UV_PROJECT_ENVIRONMENT`
-when set), so Cargo's `build.rs` and the Rust jobs need no Controller environment. A route model defined outside the protocol fails
+when set). Its output is committed, so Cargo and the Rust jobs need no Python at all. A route model defined outside the protocol fails
 `require_wire_exports` in `control/tests/test_api_contract_completeness.py`.
 
 NAS/project setup and administration use Python, including the standalone

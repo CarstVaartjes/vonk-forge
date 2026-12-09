@@ -275,19 +275,28 @@ and requires its `control_contract_sha256` to equal the served
 `tests/guards/test_package_import_direction.py` guards the direction.
 
 Rust wire structs and enums are generated from the authoritative Pydantic
-models by the `vonk-wire-codegen` renderer, using pinned typify 0.8.0. Cargo's
-`build.rs` exports the validation schema and generates declarations into
-`OUT_DIR`; `scripts/dev/generate-agent-wire` invokes the same renderer for local
-contract checks. The exporter reads only `vonk_agent_protocol`: the models of
+models by the `vonk-wire-codegen` renderer, using pinned typify 0.8.0.
+`scripts/dev/generate-agent-wire` exports the validation schema to the committed
+`schema/wire.json` and renders the committed `src/generated.rs`; Cargo reads
+both and runs no Python. The exporter reads only `vonk_agent_protocol`: the models of
 the `/agent/` routes (grant requests, the bounded error envelope, the
 capability-unavailable and enrollment-observation replies) are defined there, and
 it runs with only the protocol member installed in the workspace environment
-(pydantic and jsonschema from the root `uv.lock`), so `build.rs` reruns on
-`agent_protocol/`, `uv.lock` and the exporter alone and a Controller-only change never touches the Rust workspace.
+(pydantic and jsonschema from the root `uv.lock`), so a Controller-only change never touches the Rust workspace.
 A route model defined in `vonk_control` is absent from the export and fails
-`require_wire_exports` (`control/tests/test_api_contract_completeness.py`). Generated schemas and declarations are ignored, while
-production protocol and HTTP consumers compile against the generated types. Handwritten code retains semantic,
-execution, and signature validation rather than defining competing wire fields.
+`require_wire_exports` (`control/tests/test_api_contract_completeness.py`).
+Production protocol and HTTP consumers compile against the generated types.
+
+The generated deserializers are the agent's one wire check, and they fail
+closed. Every model refuses unknown members (`deny_unknown_fields`, except the
+few `extra="ignore"` records); each constrained field decodes through a bounded
+newtype in `wire_check.rs` (`Sha256Hex`, `OciDigest`, `NodeId`, strict UUID and
+IP spellings, integer and float bounds, text length and contract patterns, array
+lengths) chosen by the generator from the schema, and an omitted field takes its
+contract default. A constraint the generator cannot place fails rendering. Each
+refusal names the rule, never the value. Handwritten `validate()` code keeps
+only cross-field, semantic, execution and signature invariants rather than
+repeating field rules or defining competing wire fields.
 Remaining adoption and connected checks are not yet complete; generated types
 beside handwritten active DTOs do not complete the chain.
 Distribution, enrollment, certificate rotation,

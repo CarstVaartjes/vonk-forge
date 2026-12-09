@@ -1,44 +1,18 @@
+use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use std::collections::BTreeMap;
 use syn::{Item, parse_quote};
-
-fn named_payload_schema<'a>(
-    payload: &syn::Type,
-    schema_names: &'a BTreeMap<String, String>,
-) -> Option<&'a String> {
-    let syn::Type::Path(path) = payload else {
-        return None;
-    };
-    if path.qself.is_some() || path.path.leading_colon.is_some() || path.path.segments.len() != 1 {
-        return None;
-    }
-    path.path
-        .segments
-        .first()
-        .filter(|segment| matches!(segment.arguments, syn::PathArguments::None))
-        .and_then(|segment| schema_names.get(&segment.ident.to_string()))
-}
 
 // Serde's derived untagged enum buffers Content, which cannot represent
 // arbitrary-precision integers or preserve RawValue through nested models.
-// Try the generated payload types directly from the original-kind Value instead.
+// Try the generated payload types in order from the original-kind Value
+// instead; each named payload refuses what its own contract refuses, and a
+// bounded scalar member decodes through its bound (`members`, by variant).
 pub(super) fn untagged_deserialize_impl(
     item: &mut syn::ItemEnum,
-    schema_name: Option<&str>,
-    schema_names: &BTreeMap<String, String>,
+    members: &[Option<TokenStream>],
 ) -> Item {
     let ident = &item.ident;
-    let object_keys = if item.variants.iter().any(|variant| {
-        matches!(&variant.fields, syn::Fields::Unnamed(fields)
-            if fields.unnamed.len() == 1
-                && named_payload_schema(&fields.unnamed.first().unwrap().ty, schema_names).is_some())
-    }) {
-        quote! {
-            let object_keys = value.as_object().map(|object|
-                object.keys().map(String::as_str).collect::<Vec<_>>());
-        }
-    } else { quote! {} };
-    let (helpers, branches): (Vec<_>, Vec<_>) = item.variants.iter().map(|variant| {
+    let (helpers, branches): (Vec<_>, Vec<_>) = item.variants.iter().zip(members).map(|(variant, member)| {
         let name = &variant.ident;
         match &variant.fields {
             syn::Fields::Unit => (quote! {}, quote! {
@@ -48,11 +22,10 @@ pub(super) fn untagged_deserialize_impl(
             }),
             syn::Fields::Unnamed(fields) if fields.unnamed.len() == 1 => {
                 let payload = &fields.unnamed.first().unwrap().ty;
-                match named_payload_schema(payload, schema_names) {
-                    Some(model) => (quote! {}, quote! {
-                        if crate::wire_schema::may_match_wire_model_shape(#model, object_keys.as_deref())
-                            && let Ok(payload) = ::serde_json::from_value::<#payload>(value.clone()) {
-                            return Ok(Self::#name(payload));
+                match member {
+                    Some(bound) => (quote! {}, quote! {
+                        if let Ok(payload) = ::serde_json::from_value::<#bound>(value.clone()) {
+                            return Ok(Self::#name(crate::wire_check::Wire::into_value(payload)));
                         }
                     }),
                     None => (quote! {}, quote! {
@@ -85,17 +58,11 @@ pub(super) fn untagged_deserialize_impl(
             }
         }
     }).unzip();
-    let schema_owner = if let Some(schema_name) = schema_name {
-        quote! { Some(#schema_name) }
-    } else {
-        quote! { None }
-    };
     let implementation = parse_quote! {
         impl<'de> ::serde::Deserialize<'de> for #ident {
             fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
                 #(#helpers)*
-                let value = crate::wire_schema::deserialize_wire_value(deserializer, #schema_owner)?;
-                #object_keys
+                let value = crate::wire_check::original_value(deserializer)?;
                 #(#branches)*
                 Err(::serde::de::Error::custom(concat!("invalid canonical union ", stringify!(#ident))))
             }
@@ -120,67 +87,79 @@ pub(super) fn untagged_deserialize_impl(
     implementation
 }
 
+/// A model decodes only from a JSON object and a word set only from a JSON
+/// string: serde's derive alone also reads a struct from an array and a unit
+/// variant from `{"word": null}`. A private `Raw` keeps the derived field
+/// decoding (bounds, defaults, unknown-member refusal) behind that gate.
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "syn::Item and syn::Type are non_exhaustive: a new syntax kind is not the generator's concern"
+    reason = "syn::Item is non_exhaustive: other items keep their declarations"
 )]
-pub(super) fn deserialize_impl(item: &mut Item, schema_name: &str) -> Option<Item> {
-    let (ident, uses_raw, attrs, raw, construction) = match item {
-        Item::Struct(item) if matches!(item.fields, syn::Fields::Named(_)) => {
-            let mut raw = item.clone();
-            raw.ident = format_ident!("Raw");
-            raw.vis = syn::Visibility::Inherited;
-            let names: Vec<_> = item
-                .fields
+pub(super) fn gated_deserialize_impl(item: &mut Item) -> Result<Option<Item>, String> {
+    let (ident, attrs, fields_or_variants, gate, construction) = match item {
+        Item::Struct(item) => {
+            let syn::Fields::Named(fields) = &item.fields else {
+                return Ok(None);
+            };
+            let names: Vec<_> = fields
+                .named
                 .iter()
-                .map(|f| f.ident.as_ref().unwrap())
+                .map(|f| f.ident.clone().unwrap())
                 .collect();
-            let construction = quote! { Self { #(#names: raw.#names),* } };
+            let binding = if names.is_empty() {
+                quote!(_raw)
+            } else {
+                quote!(raw)
+            };
             (
                 item.ident.clone(),
-                !names.is_empty(),
                 &mut item.attrs,
-                quote!(#raw),
-                construction,
+                quote!(struct Raw #fields),
+                quote!(let #binding: Raw = crate::wire_check::object(deserializer)?;),
+                quote! { Self { #(#names: raw.#names),* } },
             )
         }
         Item::Enum(item) => {
-            let mut raw = item.clone();
-            raw.ident = format_ident!("Raw");
-            raw.vis = syn::Visibility::Inherited;
-            let arms = item.variants.iter().map(|variant| {
-                let name = &variant.ident;
-                match &variant.fields {
-                    syn::Fields::Unit => quote! { Raw::#name => Self::#name },
-                    syn::Fields::Unnamed(fields) => {
-                        let names: Vec<_> = (0..fields.unnamed.len())
-                            .map(|i| format_ident!("value{i}"))
-                            .collect();
-                        quote! { Raw::#name(#(#names),*) => Self::#name(#(#names),*) }
-                    }
-                    syn::Fields::Named(fields) => {
-                        let names: Vec<_> = fields
-                            .named
-                            .iter()
-                            .map(|f| f.ident.as_ref().unwrap())
-                            .collect();
-                        quote! { Raw::#name { #(#names),* } => Self::#name { #(#names),* } }
-                    }
-                }
-            });
-            let construction = quote! { match raw { #(#arms),* } };
+            if item
+                .variants
+                .iter()
+                .any(|variant| !matches!(variant.fields, syn::Fields::Unit))
+            {
+                return Err(format!(
+                    "{}: a tagged enum with data has no wire gate",
+                    item.ident
+                ));
+            }
+            let variants = &item.variants;
+            let names: Vec<_> = item.variants.iter().map(|variant| &variant.ident).collect();
             (
                 item.ident.clone(),
-                true,
                 &mut item.attrs,
-                quote!(#raw),
-                construction,
+                quote!(enum Raw { #variants }),
+                quote!(let raw: Raw = crate::wire_check::word(deserializer)?;),
+                quote! { match raw { #(Raw::#names => Self::#names),* } },
             )
         }
-        _ => return None,
+        _ => return Ok(None),
     };
-    // An empty message constructs itself without reading its decoded fields.
-    let raw_binding = format_ident!("{}", if uses_raw { "raw" } else { "_raw" });
+    let derives_deserialize = attrs.iter().any(|attr| {
+        attr.path().is_ident("derive")
+            && attr
+                .parse_args_with(
+                    syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
+                )
+                .unwrap()
+                .iter()
+                .any(|path| path.segments.last().unwrap().ident == "Deserialize")
+    });
+    if !derives_deserialize {
+        return Ok(None);
+    }
+    let serde_attrs: Vec<_> = attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("serde"))
+        .cloned()
+        .collect();
     for attr in attrs
         .iter_mut()
         .filter(|attr| attr.path().is_ident("derive"))
@@ -192,18 +171,19 @@ pub(super) fn deserialize_impl(item: &mut Item, schema_name: &str) -> Option<Ite
             .unwrap();
         let retained: Vec<_> = paths
             .into_iter()
-            .filter(|p| p.segments.last().unwrap().ident != "Deserialize")
+            .filter(|path| path.segments.last().unwrap().ident != "Deserialize")
             .collect();
         *attr = parse_quote!(#[derive(#(#retained),*)]);
     }
-    Some(parse_quote! {
+    Ok(Some(parse_quote! {
         impl<'de> ::serde::Deserialize<'de> for #ident {
             fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                #raw
-                let value = crate::wire_schema::deserialize_wire_value(deserializer, Some(#schema_name))?;
-                let #raw_binding: Raw = ::serde_json::from_value(value).map_err(::serde::de::Error::custom)?;
+                #[derive(::serde::Deserialize)]
+                #(#serde_attrs)*
+                #fields_or_variants
+                #gate
                 Ok(#construction)
             }
         }
-    })
+    }))
 }

@@ -97,3 +97,18 @@ fn a_constraint_rust_does_not_honour_fails_rendering() {
         );
     }
 }
+
+#[test]
+fn a_constraint_no_bound_type_can_carry_fails_rendering() {
+    let schema = json!({"$defs": {"Model": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {"field": {"type": "boolean", "minimum": 1}},
+        "required": ["field"],
+    }}});
+    let path = std::env::temp_dir().join(format!("vonk-wire-{}-bound.json", std::process::id()));
+    std::fs::write(&path, schema.to_string()).unwrap();
+    let rendered = render(path.to_str().unwrap());
+    std::fs::remove_file(&path).unwrap();
+    assert!(rendered.is_err());
+}
