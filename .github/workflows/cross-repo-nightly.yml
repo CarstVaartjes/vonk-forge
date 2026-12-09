@@ -60,7 +60,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/recipe-tools.tar.gz" -C .vonk-forge
           printf 'Validated with the dev recipe-tools bundle of `%s`.\n' "$source_sha" >> "$GITHUB_STEP_SUMMARY"
       - name: Set up uv as the bundle pins it
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version-file: .vonk-forge/.tool-versions
           python-version: "3.15"
