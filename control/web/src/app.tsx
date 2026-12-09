@@ -12,8 +12,7 @@ import { SparkPage } from "./pages/spark";
 import { KeysPage } from "./pages/keys";
 import { LibraryPage } from "./pages/library";
 import { WorkloadsPage } from "./pages/workloads";
-import { sparkPath, sparkRouteId } from "./lib/spark-route";
-import { interceptPlainClick } from "./lib/plain-click";
+import { sparkPath, sparkRouteId, interceptPlainClick } from "./lib/routes";
 import { trackInputModality } from "./lib/input-modality";
 
 function pageTitle(pathname: string): string {

@@ -2,10 +2,9 @@ import { ApiError } from "../api/errors";
 import { LibraryNodeNamesProvider } from "../components/library/library-node-names";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ActivityFilters, JobDetail, OperationDetail } from "../api/types";
-import { EmptyState } from "../components/ui/empty-state";
-import { PageHeader } from "../components/ui/page-header";
+import { EmptyState, PageHeader } from "../components/ui/primitives";
 import { SkeletonRows } from "../components/ui/skeleton";
-import { relativeTime } from "../lib/time";
+import { relativeTime } from "../lib/formatting";
 import { type ActivityStatus, activityStatus } from "./activity-status";
 import {
   type ActivityApi,

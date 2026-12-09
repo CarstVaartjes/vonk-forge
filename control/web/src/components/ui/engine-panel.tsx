@@ -4,7 +4,7 @@ import { useMetricCatalogue } from "../../hooks/use-metric-catalogue";
 import { useMetricRead } from "../../hooks/use-metric-series";
 import { aliasSeries } from "../../lib/metric-units";
 import { MetricCard } from "./metric-card";
-import { RangeSwitch } from "./range-switch";
+import { RangeSwitch } from "./primitives";
 
 /**
  * The charts of one workload, one per catalogue metric, in reading order: speed, latency, queue, caches,

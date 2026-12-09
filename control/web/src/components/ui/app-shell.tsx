@@ -1,12 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { AdminMenu } from "./admin-menu";
 import type { CliTokenDownload } from "../../api/types";
 import type { LiveStatus } from "../../hooks/fleet-stream-state";
-import { BrandMark } from "./brand-mark";
-import { StatusPill } from "./status-pill";
-import { ThemeToggle } from "./theme-toggle";
-import { ActivityIcon, FleetIcon, LibraryIcon, WorkloadsIcon } from "./icons";
+import { BrandMark, StatusPill } from "./primitives";
+import { effectiveTheme, setTheme, watchSystemTheme } from "../../lib/theme";
+import { ActivityIcon, FleetIcon, LibraryIcon, MoonIcon, SunIcon, WorkloadsIcon } from "./icons";
 
 const LIVE_TONES = {
   live: "ok",
@@ -15,6 +14,25 @@ const LIVE_TONES = {
   stale: "warn",
   disconnected: "warn",
 } as const;
+
+export function ThemeToggle() {
+  const [theme, setCurrent] = useState(effectiveTheme);
+  useEffect(() => watchSystemTheme(() => setCurrent(effectiveTheme())), []);
+  const next = theme === "light" ? "dark" : "light";
+  return (
+    <button
+      type="button"
+      className="theme-toggle"
+      aria-label={`Theme: ${theme}. Switch to ${next}`}
+      onClick={() => {
+        setTheme(next);
+        setCurrent(next);
+      }}
+    >
+      {theme === "light" ? <SunIcon /> : <MoonIcon />}
+    </button>
+  );
+}
 
 /** The routed pages: the one list the shell, the app and the accessibility guard read. */
 export const appRoutes = ["overview", "workloads", "library", "keys", "activity"] as const;

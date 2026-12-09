@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ControlApi, EnrollmentGrantResponse, VisualFleetNode } from "../../api/types";
-import { errorText } from "../../lib/error-display";
+import { errorText } from "../../lib/formatting";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { EnrollmentGrant } from "../ui/enrollment-grant";
 import { useToast } from "../ui/toast";

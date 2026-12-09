@@ -1,4 +1,4 @@
-import { NoReading } from "../ui/no-reading";
+import { NoReading, Estimate, StatusPill } from "../ui/primitives";
 import "./workload-row.css";
 import type { ReactNode } from "react";
 import type { MetricsSeriesResponse } from "../../api/types";
@@ -15,8 +15,6 @@ import {
 } from "../../lib/metric-units";
 import { Sparkline } from "../chart/sparkline";
 import { sparkColor } from "../chart/series";
-import { Estimate } from "../ui/estimate";
-import { StatusPill } from "../ui/status-pill";
 
 const WINDOW_SECONDS = 1800;
 

@@ -1,4 +1,4 @@
-import { NoReading } from "../components/ui/no-reading";
+import { NoReading, StatusPill } from "../components/ui/primitives";
 import {
   availabilityProgress,
   LibraryAvailabilityProgress,
@@ -7,9 +7,9 @@ import { LifecycleState } from "../api/vocabulary.generated";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SyntheticEvent } from "react";
 import type { JobDetail } from "../api/types";
+import { usePolling } from "../hooks/use-polling";
 import { SkeletonBlock } from "../components/ui/skeleton";
-import { StatusPill } from "../components/ui/status-pill";
-import { exactTime } from "../lib/time";
+import { exactTime } from "../lib/formatting";
 import {
   activityStatus,
   isOperatorWait,
@@ -172,11 +172,11 @@ export function JobProgressDetails({
     [api, event.request_id, onUpdate],
   );
 
-  useEffect(() => {
-    if (!open || !detail || !jobUpdatesAutomatically(detail)) return undefined;
-    const interval = window.setInterval(() => loadDetail(true), jobRefreshIntervalMs(detail));
-    return () => window.clearInterval(interval);
-  }, [detail, loadDetail, open]);
+  const loadInBackground = useCallback(() => loadDetail(true), [loadDetail]);
+  usePolling(loadInBackground, detail ? jobRefreshIntervalMs(detail) : 0, {
+    enabled: open && detail !== undefined && jobUpdatesAutomatically(detail),
+    immediate: false,
+  });
 
   function toggle(event: SyntheticEvent<HTMLDetailsElement>): void {
     const nextOpen = event.currentTarget.open;

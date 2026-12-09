@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { safeErrorText } from "../../lib/error-display";
+import { safeErrorText } from "../../lib/formatting";
 import { ConfirmDialog } from "./confirm-dialog";
 import { useToast } from "./toast";
 

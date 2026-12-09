@@ -18,12 +18,7 @@ import {
 } from "./library-workcell";
 import { cacheRemovalReview } from "../../test-fixtures/cache-removal";
 import { libraryViewSnapshot } from "../../test-fixtures/library";
-import {
-  LibraryPath,
-  modelLibraryPath,
-  recipeLibraryPath,
-  modelKey,
-} from "../../lib/library-route";
+import { LibraryPath, modelLibraryPath, recipeLibraryPath, modelKey } from "../../lib/routes";
 import { formatBytes } from "../../lib/fleet";
 
 /** The snapshot with every recipe in one cache state, as the Controller would list its actions. */

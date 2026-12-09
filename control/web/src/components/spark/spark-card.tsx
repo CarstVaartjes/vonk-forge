@@ -1,8 +1,8 @@
-import { NoReading } from "../ui/no-reading";
+import { NoReading, StatusPill } from "../ui/primitives";
 import "./spark-card.css";
 import type { ControlApi, VisualFleetNode } from "../../api/types";
 import { HISTORY_SECONDS, useTelemetryHistory } from "../../hooks/use-telemetry-history";
-import { GPU_READINGS as READINGS } from "../../lib/gpu-readings";
+import { GPU_READINGS as READINGS } from "../../lib/readings";
 import {
   halfUp,
   liveSample,
@@ -14,12 +14,10 @@ import {
   nodeVitals,
   uptimeText,
 } from "../../lib/fleet";
-import { sparkPath } from "../../lib/spark-route";
+import { sparkPath, interceptPlainClick } from "../../lib/routes";
 import { sparkColor } from "../chart/series";
 import { MemoryIngot } from "../ui/memory-ingot";
-import { StatusPill } from "../ui/status-pill";
 import { TraceTile } from "../ui/trace-tile";
-import { interceptPlainClick } from "../../lib/plain-click";
 
 /** The four live traces of an online Spark; the readings as the Spark reported them, the last 30 minutes behind each. */
 function Traces({

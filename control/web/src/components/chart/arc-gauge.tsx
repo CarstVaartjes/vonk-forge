@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import "./chart.css";
-import { NoReading } from "../ui/no-reading";
+import { NoReading } from "../ui/primitives";
 
 const SIZE = 120;
 const CENTER = SIZE / 2;

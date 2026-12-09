@@ -1,14 +1,11 @@
-import { NoReading } from "../components/ui/no-reading";
+import { NoReading, RangeSwitch, StatusPill, Time } from "../components/ui/primitives";
 import "./spark.css";
 import { useEffect, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { ControlApi, MetricRange } from "../api/types";
 import { FleetFeedback } from "../components/fleet/fleet-feedback";
-import { RangeSwitch } from "../components/ui/range-switch";
 import { SparkLogs } from "../components/spark/spark-logs";
 import { SparkOverview } from "../components/spark/spark-overview";
 import { SparkSettings } from "../components/spark/spark-settings";
-import { StatusPill } from "../components/ui/status-pill";
-import { Time } from "../components/ui/time";
 import { sparkColor } from "../components/chart/series";
 import { type LiveStatus, liveStatus } from "../hooks/fleet-stream-state";
 import { useFleetStream } from "../hooks/use-fleet-stream";

@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import type { LibraryVocabulary, RecipeQualification } from "../../api/types";
-import { LibraryPath, modelKey, recipeLibraryPath } from "../../lib/library-route";
+import { LibraryPath, modelKey, recipeLibraryPath } from "../../lib/routes";
 import { libraryViewSnapshot, minimalLibraryDetail } from "../../test-fixtures/library";
 import { LibraryRecipeAuthority } from "./library-recipe-detail";
 import {

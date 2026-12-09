@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { formatDate } from "./time";
+import { formatDate } from "./formatting";
 
 test("a calendar date reads day, short month, year", () => {
   expect(formatDate(new Date(2026, 10, 20))).toBe("20 Nov 2026");

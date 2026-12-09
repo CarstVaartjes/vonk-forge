@@ -1,4 +1,4 @@
-import { formatDate } from "../../lib/time";
+import { formatDate } from "../../lib/formatting";
 /** A linear map from a data domain to a pixel range. A flat domain maps to the range start. */
 export function linearScale(
   [d0, d1]: readonly [number, number],

@@ -1,4 +1,4 @@
-import { NoReading } from "./no-reading";
+import { NoReading } from "./primitives";
 import { Sparkline } from "../chart/sparkline";
 
 /**

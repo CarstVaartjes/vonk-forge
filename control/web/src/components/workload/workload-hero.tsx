@@ -1,4 +1,4 @@
-import { NoReading } from "../ui/no-reading";
+import { NoReading, Estimate, EstimateTag, StatusPill } from "../ui/primitives";
 import { type JobWorkloadApi, useJobWorkload, WorkloadKind } from "../../hooks/use-workload-jobs";
 import { ENGINE_FIGURES, type WorkloadReads } from "../../hooks/use-workload-reads";
 import {
@@ -11,8 +11,6 @@ import {
 } from "../../lib/metric-units";
 import type { WorkloadGroup } from "../../lib/fleet";
 import { AreaChart } from "../chart/area-chart";
-import { Estimate, EstimateTag } from "../ui/estimate";
-import { StatusPill } from "../ui/status-pill";
 import { WorkloadChecking, WorkloadJobs } from "./workload-jobs";
 
 const WINDOW_SECONDS = 1800;

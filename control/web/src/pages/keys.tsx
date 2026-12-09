@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { ControlApi, GatewayKeyCreated, GatewayKeyList } from "../api/types";
 import { ConfirmDialog } from "../components/ui/confirm-dialog";
-import { CopyButton } from "../components/ui/copy-button";
-import { EmptyState } from "../components/ui/empty-state";
-import { PageHeader } from "../components/ui/page-header";
+import { CopyButton, EmptyState, PageHeader, StatusPill, Time } from "../components/ui/primitives";
 import { SkeletonRows } from "../components/ui/skeleton";
 import { useToast } from "../components/ui/toast";
 import { SortHeader, useSort } from "../components/ui/sort-header";
-import { StatusPill } from "../components/ui/status-pill";
-import { Time } from "../components/ui/time";
-import { safeErrorText } from "../lib/error-display";
+import { safeErrorText } from "../lib/formatting";
 
 function failure(error: unknown, fallback: string): string {
   return safeErrorText(error instanceof Error ? error.message : fallback);

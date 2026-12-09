@@ -1,9 +1,8 @@
-import { NoReading } from "./no-reading";
+import { NoReading, EstimateTag } from "./primitives";
 import "./metric-card.css";
 import type { MetricRange, MetricSpec, MetricsSeriesResponse } from "../../api/types";
 import { UNITS, formatValue } from "../../lib/metric-units";
 import { AreaChart } from "../chart/area-chart";
-import { EstimateTag } from "./estimate";
 import { toChartSeries } from "./metrics-chart";
 
 /** "24h" reads "24 h". */

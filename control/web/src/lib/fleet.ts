@@ -1,4 +1,4 @@
-import { exactTime } from "./time";
+import { exactTime } from "./formatting";
 import type { SwapShortfallEvidence, VisualFleetNode, VisualFleetSnapshot } from "../api/types";
 import {
   GroupHealth,
@@ -7,7 +7,7 @@ import {
   ProjectionCode,
   RunState,
 } from "../api/vocabulary.generated";
-import { throttleReasons } from "./throttle";
+import { throttleReasons } from "./readings";
 
 export type TelemetryFreshness = "live" | "delayed" | "stale";
 /** The words `vonkctl fleet` uses. */

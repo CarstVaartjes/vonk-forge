@@ -1,10 +1,9 @@
-import { NoReading } from "../ui/no-reading";
+import { NoReading, StatusPill } from "../ui/primitives";
 import { useId, type MouseEvent } from "react";
 import type { MetricsSeriesResponse, VisualFleetNode } from "../../api/types";
 import { UNITS, formatValue, leadReading } from "../../lib/metric-units";
 import { nodeRuns } from "../../lib/fleet";
-import { sparkPath } from "../../lib/spark-route";
-import { StatusPill } from "../ui/status-pill";
+import { sparkPath } from "../../lib/routes";
 
 /**
  * What this Spark serves: each run's alias, title and state, its rank and the Sparks it shares the run

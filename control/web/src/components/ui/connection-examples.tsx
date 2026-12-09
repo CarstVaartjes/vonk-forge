@@ -1,4 +1,4 @@
-import { CopyButton } from "./copy-button";
+import { CopyButton } from "./primitives";
 
 const PER_REQUEST_NOTE =
   "Thinking and sampling are usually set per request (for example chat_template_kwargs and temperature), not in the recipe.";

@@ -1,13 +1,16 @@
-import { NoReading } from "../ui/no-reading";
+import { NoReading, Estimate } from "../ui/primitives";
 import { useId } from "react";
 import type { MetricsSeriesResponse, VisualFleetNode } from "../../api/types";
 import { fleetFigure, formatValue } from "../../lib/metric-units";
-import { Estimate } from "../ui/estimate";
 import { HISTORY_SECONDS, type HistoryPoint } from "../../hooks/use-telemetry-history";
 import { halfUp, liveSample } from "../../lib/fleet";
-import { GPU_READINGS, num } from "../../lib/gpu-readings";
-import { throttleReasons } from "../../lib/throttle";
-import { GPU_TEMP_SERIOUS_C, GPU_TEMP_WARN_C } from "../../lib/gpu-thresholds";
+import {
+  GPU_READINGS,
+  num,
+  throttleReasons,
+  GPU_TEMP_SERIOUS_C,
+  GPU_TEMP_WARN_C,
+} from "../../lib/readings";
 import { ArcGauge } from "../chart/arc-gauge";
 import { Sparkline } from "../chart/sparkline";
 

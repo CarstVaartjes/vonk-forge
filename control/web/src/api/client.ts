@@ -72,6 +72,17 @@ function csrfToken(): string | undefined {
   return cookie?.slice(cookie.indexOf("=") + 1);
 }
 
+/**
+ * How long a read waits for the Controller before it fails. The polled reads use it, so a hung request
+ * ends in that read's error path and the next tick reads again, instead of holding the poll forever.
+ */
+export const READ_DEADLINE_MS = 10_000;
+
+function deadlineOption(signal: AbortSignal | undefined): { signal: AbortSignal } {
+  const deadline = AbortSignal.timeout(READ_DEADLINE_MS);
+  return { signal: signal ? AbortSignal.any([signal, deadline]) : deadline };
+}
+
 /** An absent signal is an absent key: `signal: undefined` is not an absent key under exactOptionalPropertyTypes. */
 function signalOption(signal: AbortSignal | undefined): { signal?: AbortSignal } {
   return signal ? { signal } : {};
@@ -431,9 +442,7 @@ export class ApiClient implements ControlApi {
     return resultData(
       await this.generated.GET("/api/metrics/series", {
         params: { query: { metric, range, ...(node !== undefined ? { node } : {}) } },
-        signal: signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(10000)])
-          : AbortSignal.timeout(10000),
+        ...deadlineOption(signal),
       }),
     );
   }
@@ -441,9 +450,7 @@ export class ApiClient implements ControlApi {
   async metricsCatalogue(signal?: AbortSignal) {
     return resultData(
       await this.generated.GET("/api/metrics/catalogue", {
-        signal: signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(10000)])
-          : AbortSignal.timeout(10000),
+        ...deadlineOption(signal),
       }),
     );
   }
@@ -497,7 +504,7 @@ export class ApiClient implements ControlApi {
     return resultData(
       await this.generated.GET("/api/fleet/enrollments/{grant_id}", {
         params: { path: { grant_id: grantId } },
-        ...signalOption(signal),
+        ...deadlineOption(signal),
       }),
     );
   }
@@ -814,7 +821,7 @@ export class ApiClient implements ControlApi {
     return resultData(
       await this.generated.GET("/api/recipe/{selector}", {
         params: { path: { selector } },
-        ...signalOption(signal),
+        ...deadlineOption(signal),
       }),
     );
   }
@@ -984,7 +991,7 @@ export class ApiClient implements ControlApi {
   ): Promise<ArtifactJobList> {
     const query = limit === undefined ? "" : `?limit=${limit}`;
     return this.request(`/api/recipe/runs/${encodeURIComponent(runId)}/artifact-jobs${query}`, {
-      ...signalOption(signal),
+      ...deadlineOption(signal),
     });
   }
 
@@ -1157,7 +1164,7 @@ export class ApiClient implements ControlApi {
             ...(filters.requestId !== undefined ? { request_id: filters.requestId } : {}),
           },
         },
-        ...signalOption(signal),
+        ...deadlineOption(signal),
       }),
     );
   }
@@ -1166,7 +1173,7 @@ export class ApiClient implements ControlApi {
     return resultData(
       await this.generated.GET("/api/operations/{operation_id}", {
         params: { path: { operation_id: operationId } },
-        ...signalOption(signal),
+        ...deadlineOption(signal),
       }),
     );
   }
@@ -1182,6 +1189,7 @@ export class ApiClient implements ControlApi {
             ...(targetCursor !== undefined ? { target_cursor: targetCursor } : {}),
           },
         },
+        ...deadlineOption(undefined),
       }),
     );
   }

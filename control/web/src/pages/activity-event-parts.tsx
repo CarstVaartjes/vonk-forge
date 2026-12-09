@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { exactTime, relativeTime } from "../lib/time";
+import { exactTime, relativeTime } from "../lib/formatting";
 import { type ActivityRecord, targetSummaryNames } from "./activity-records";
 
 export function EventTime({ event, now }: { event: ActivityRecord; now: Date }) {
