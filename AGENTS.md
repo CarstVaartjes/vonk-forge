@@ -265,6 +265,11 @@ text of this section:
   local check; full suites run in batch CI, not on the laptop.
 - Use `scripts/dev/test-local` for the Controller pytest suites. CI runs the
   required Linux lane and fails when its prerequisites are absent.
+- A new short CI check is a step of the `ci.yml` job that already prepares its
+  inputs (`contract-checks`, `rust-integration`, `python-integration`), not a
+  new job: every job is a runner boot that competes for the concurrency limit
+  ([the job table](docs/testing-and-ci.md)). Keep the required check names
+  (`Ruff`, `Generated control clients`, `Compose integration`, `CI gate`).
 - `scripts/` holds one entry point, `scripts/test`, and groups by purpose:
   `dev/` (environment, local checks, contract generation, local test lanes),
   `ci/` (CI selection, reuse, retry and gates), `images/` (image build,
@@ -321,7 +326,8 @@ happen by deploy order. Since 1.0.0 the stable channel answers the previous
 stable vonkctl and agent (N-1 minor) for one minor release: a breaking response
 shape ships only in a minor release, consumer first (the vonkctl that tolerates
 it is in a published stable release before the Controller change lands, and the
-`client-compatibility-report` CI job enforces it), and a deprecated API field or
+client compatibility report in the `contract-checks` CI job enforces
+it), and a deprecated API field or
 CLI flag keeps working for one minor and is announced in the release notes. An
 added optional response field is not a break: the shipped OpenAPI copy opens
 response objects (`open_shown_words`, run by `scripts/dev/generate-control-clients`).

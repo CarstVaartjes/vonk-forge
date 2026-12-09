@@ -242,9 +242,10 @@ def test_a_control_only_pr_without_acceptance_still_passes_the_gate() -> None:
     # Every job the gate knows is green; only the lane is not selected.
     results = {job: "success" for jobs in gate["AREA_JOBS"].values() for job in jobs}
     results.update(
-        dict.fromkeys(("lint", "supply-chain", "repository-guards"), "success")
-        | dict.fromkeys(("consumer-probe", "rust-quality", "rust-tests"), "success")
-        | dict.fromkeys(("control-image-build", "controller-spark-wire"), "success")
+        dict.fromkeys(("lint", "repository-guards", "rust-quality"), "success")
+        | dict.fromkeys(
+            ("contract-checks", "rust-integration", "python-integration"), "success"
+        )
         | {"member-web": "skipped", "lane-proof": "skipped"}
     )
     assert gate["verify"]("success", selected, results) == []

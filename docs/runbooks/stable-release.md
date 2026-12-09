@@ -44,7 +44,7 @@ the tagged commit.
 - Database tables a release no longer declares are kept for one minor.
 - A breaking response shape ships only in a minor release, consumer first: the
   `vonkctl` that tolerates it is in a published stable release before the
-  Controller change lands. The `client-compatibility-report` CI job enforces
+  Controller change lands. The `contract-checks` CI job's compatibility report enforces
   this against the published stable contract (`docs/testing-and-ci.md`).
 - The dev channel has no compatibility promise.
 - Rollback is fix-forward. The previous minor's tables survive the newer one.
