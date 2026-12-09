@@ -77,7 +77,7 @@ fn driver_and_helper_receipt_produce_the_shared_controller_cli_observation() {
         let actual = collect_gpu_clock(
             &driver,
             &boot,
-            &DataRoot::new(StoreRoot::Agent, root.path()),
+            &DataRoot::new(StoreRoot::Helper, root.path()),
         );
         assert_eq!(
             serde_json::to_value(actual).unwrap(),
@@ -103,7 +103,7 @@ fn failed_query_and_missing_receipt_are_reported_then_recover_after_apply() {
     let failed = collect_gpu_clock(
         &driver,
         &boot,
-        &DataRoot::new(StoreRoot::Agent, root.path()),
+        &DataRoot::new(StoreRoot::Helper, root.path()),
     );
     assert!(failed.receipt_detail.unwrap().contains("No such file"));
     assert!(
@@ -121,7 +121,7 @@ fn failed_query_and_missing_receipt_are_reported_then_recover_after_apply() {
     let recovered = collect_gpu_clock(
         &driver,
         &boot,
-        &DataRoot::new(StoreRoot::Agent, root.path()),
+        &DataRoot::new(StoreRoot::Helper, root.path()),
     );
     assert_eq!(
         serde_json::to_value(recovered).unwrap(),
@@ -130,7 +130,7 @@ fn failed_query_and_missing_receipt_are_reported_then_recover_after_apply() {
     let rebooted = collect_gpu_clock(
         &driver,
         &Uuid::new_v4(),
-        &DataRoot::new(StoreRoot::Agent, root.path()),
+        &DataRoot::new(StoreRoot::Helper, root.path()),
     );
     assert!(rebooted.locked_range.is_none());
     assert!(rebooted.receipt_detail.unwrap().contains("this boot"));
@@ -147,7 +147,7 @@ fn unsupported_or_invalid_reading_does_not_hide_other_clocks_or_apply_receipt() 
     let actual = collect_gpu_clock(
         &driver,
         &boot,
-        &DataRoot::new(StoreRoot::Agent, root.path()),
+        &DataRoot::new(StoreRoot::Helper, root.path()),
     );
     assert_eq!(actual.graphics_mhz, Some(1700));
     assert_eq!(
