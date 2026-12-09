@@ -21,7 +21,9 @@ from cluster_profiles.control_client.errors import (
     ControlMalformedResponse,
     ControlNotFound,
 )
-from cluster_profiles.control_client.schema import validate_control_document
+from cluster_profiles.generated_control.models.artifact_job_capabilities_response import (
+    ArtifactJobCapabilitiesResponse,
+)
 from cluster_profiles.generated_control.models.artifact_job_contract_response import (
     ArtifactJobContractResponse,
 )
@@ -55,11 +57,14 @@ def _contract(
     """One bounded read; the Controller's typed answer is final."""
     by, key = ("run", args.run) if args.run else ("revision", args.revision)
     try:
-        value = client.request("GET", f"/api/artifact-jobs/contract/{by}/{quote(key)}")
+        answer = client.request(
+            "GET",
+            f"/api/artifact-jobs/contract/{by}/{quote(key)}",
+            parse=ArtifactJobContractResponse.from_dict,
+        )
     except ControlNotFound as error:
         error.recovery = _CONTRACT_NOT_FOUND_STEPS
         raise
-    answer = validate_control_document("ArtifactJobContractResponse", value)
     if answer.get("contract") is None:
         # The Controller answered that there is no contract to give; the usual
         # error document carries the state as its code, the cause and next steps.
@@ -75,10 +80,12 @@ def _contract(
 
 def _capabilities(client: ArtifactJobClient) -> dict[str, object]:
     def read(timeout: float):
-        value = client.request(
-            "GET", "/api/artifact-jobs/capabilities", timeout_seconds=timeout
+        return client.request(
+            "GET",
+            "/api/artifact-jobs/capabilities",
+            timeout_seconds=timeout,
+            parse=ArtifactJobCapabilitiesResponse.from_dict,
         )
-        return validate_control_document("ArtifactJobCapabilitiesResponse", value)
 
     return _recover(client, read, lambda _timeout: None, retry_if=_transient_failure)
 

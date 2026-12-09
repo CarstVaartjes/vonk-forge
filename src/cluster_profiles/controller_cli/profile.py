@@ -9,10 +9,8 @@ from collections.abc import Callable, Mapping
 
 from cluster_profiles.cli_outcome import operation_state
 from cluster_profiles.control_client.errors import (
-    ControlClientError,
     ControlMalformedResponse,
 )
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.controller_cli.common import (
     ControllerClient,
     NoLoadedProfile,
@@ -28,12 +26,33 @@ from cluster_profiles.controller_cli.profile_authoring import _profile_authoring
 from cluster_profiles.controller_cli.profile_load import _load_profile
 from cluster_profiles.controller_cli.selection import _read_concurrently, _spark_names
 from cluster_profiles.controller_cli.submission import _submit_idempotent_request
+from cluster_profiles.generated_control.models.fleet_profile_application_view import (
+    FleetProfileApplicationView,
+)
+from cluster_profiles.generated_control.models.fleet_profile_deletion import (
+    FleetProfileDeletion,
+)
+from cluster_profiles.generated_control.models.fleet_profile_endpoints_view import (
+    FleetProfileEndpointsView,
+)
+from cluster_profiles.generated_control.models.fleet_profile_list import (
+    FleetProfileList,
+)
+from cluster_profiles.generated_control.models.fleet_profile_preview_response import (
+    FleetProfilePreviewResponse,
+)
 
 
 def _list_profiles(client: ControllerClient, remaining: float) -> object:
     """Every saved profile, paged."""
 
-    page = client.request("GET", "/api/profile", timeout_seconds=remaining, retry=False)
+    page = client.request(
+        "GET",
+        "/api/profile",
+        timeout_seconds=remaining,
+        retry=False,
+        parse=FleetProfileList.from_dict,
+    )
     entries = page.get("profiles")
     if not isinstance(entries, list):
         raise ControlMalformedResponse("profile listing is unreadable")
@@ -50,6 +69,7 @@ def _list_profiles(client: ControllerClient, remaining: float) -> object:
             query={"after": after},
             timeout_seconds=remaining,
             retry=False,
+            parse=FleetProfileList.from_dict,
         )
         entries = page.get("profiles")
         if not isinstance(entries, list):
@@ -135,15 +155,6 @@ def _profile(
             return {**shown, "spark_names": names}
         return shown  # type: ignore[return-value]
     if action == "endpoint":
-
-        def endpoint_view(observed: object) -> None:
-            try:
-                validate_control_document("FleetProfileEndpointsView", observed)
-            except ControlClientError:
-                raise ControlMalformedResponse(
-                    "profile endpoint projection is unreadable"
-                ) from None
-
         return _poll_path(
             client,
             f"/api/profile/{number}/endpoints",
@@ -152,7 +163,7 @@ def _profile(
             query={"alias": args.alias} if args.alias is not None else None,
             fetch_initial=True,
             terminal=lambda _: True,
-            validate=endpoint_view,
+            parse=FleetProfileEndpointsView.from_dict,
         )
     if action == "progress":
         deadline = time.monotonic() + _bounded_timeout(args)
@@ -185,6 +196,7 @@ def _profile(
             path,
             {},
             args,
+            parse=FleetProfileApplicationView.from_dict,
             validate=initial_identity,
             terminal=lambda _: True,
             deadline=deadline,
@@ -215,6 +227,7 @@ def _profile(
                 path,
                 current,
                 args,
+                parse=FleetProfileApplicationView.from_dict,
                 validate=same_application,
                 deadline=deadline,
             )
@@ -236,6 +249,7 @@ def _profile(
                 f"/api/profile/applications/{_quoted(successor)}",
                 predecessor,
                 args,
+                parse=FleetProfileApplicationView.from_dict,
                 validate=lambda observed, expected=successor: same_application(
                     observed, expected
                 ),
@@ -257,6 +271,7 @@ def _profile(
                 f"/api/profile/applications/{_quoted(str(current['id']))}",
                 current,
                 args,
+                parse=FleetProfileApplicationView.from_dict,
                 terminal=lambda _: False,
                 deadline=deadline,
             )
@@ -301,6 +316,7 @@ def _profile(
         result = _submit_idempotent_request(
             client,
             args,
+            parse=FleetProfileApplicationView.from_dict,
             key=request_key,
             path=path,
             lookup=lookup,
@@ -339,6 +355,7 @@ def _profile(
             f"/api/profile/applications/{_quoted(application_id)}",
             result,
             args,
+            parse=FleetProfileApplicationView.from_dict,
             validate=validate_observed_cancellation,
         )
     if action == "delete":
@@ -353,14 +370,6 @@ def _profile(
             else {"expected_revision": args.expected_revision}
         )
 
-        def delete_validated(observed: object) -> None:
-            try:
-                validate_control_document("FleetProfileDeletion", observed)
-            except ControlClientError:
-                raise ControlMalformedResponse(
-                    "profile deletion answer is unreadable"
-                ) from None
-
         # A profile still loading is cancelled first; the same request is sent
         # again until the cancel has ended and the profile is gone.
         return _poll_path(
@@ -370,10 +379,14 @@ def _profile(
             args,
             fetch_initial=True,
             fetch=lambda remaining: client.request(
-                "POST", path, body, timeout_seconds=remaining, retry=False
+                "POST",
+                path,
+                body,
+                timeout_seconds=remaining,
+                retry=False,
+                parse=FleetProfileDeletion.from_dict,
             ),
             terminal=lambda observed: observed.get("outcome") != "cancelling",
-            validate=delete_validated,
         )
     if action == "load":
         if args.dry_run:
@@ -390,6 +403,7 @@ def _profile(
                     f"/api/profile/{number}/preview",
                     timeout_seconds=remaining,
                     retry=False,
+                    parse=FleetProfilePreviewResponse.from_dict,
                 ),
                 terminal=lambda _: True,
                 attempts=3,

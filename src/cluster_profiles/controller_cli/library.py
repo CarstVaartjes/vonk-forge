@@ -42,6 +42,18 @@ from cluster_profiles.controller_cli.unused_removal import _remove_unused
 from cluster_profiles.generated_control.models.catalog_vocabulary import (
     CatalogVocabulary,
 )
+from cluster_profiles.generated_control.models.model_detail_response import (
+    ModelDetailResponse,
+)
+from cluster_profiles.generated_control.models.model_library_response import (
+    ModelLibraryResponse,
+)
+from cluster_profiles.generated_control.models.recipe_detail_response import (
+    RecipeDetailResponse,
+)
+from cluster_profiles.generated_control.models.recipe_library_response import (
+    RecipeLibraryResponse,
+)
 
 
 def _library_query(args: argparse.Namespace, *, recipe: bool) -> dict[str, object]:
@@ -84,7 +96,12 @@ def _release_words(client: ControllerClient, args: argparse.Namespace) -> None:
     if getattr(args, "global_json", False) or getattr(args, "json", False):
         return
     try:
-        document = client.request("GET", "/api/library/vocabulary", retry=False)
+        document = client.request(
+            "GET",
+            "/api/library/vocabulary",
+            retry=False,
+            parse=CatalogVocabulary.from_dict,
+        )
         use_vocabulary(CatalogVocabulary.from_dict(document))
     except ControlClientError:
         pass
@@ -104,7 +121,7 @@ def _model(
         return _cache_progress(client, "model", args, factory)
     if action == "resume-access":
         result = _submit_model_access_resume(client, args, factory)
-        return _follow_mutation(client, "model", result.to_dict(), args)
+        return _follow_mutation(client, "model", result, args)
     if action == "cancel":
         result = _submit_model_cancellation(client, args, factory)
         return _follow_mutation(client, "model", result, args)
@@ -115,12 +132,14 @@ def _model(
             "GET",
             "/api/model/library",
             query=_library_query(args, recipe=False) or None,
+            parse=ModelLibraryResponse.from_dict,
         )
     if action == "detail":
         result = client.request(
             "GET",
             f"/api/model/{_quoted(args.selector)}",
             query=_query(technical=args.technical) or None,
+            parse=ModelDetailResponse.from_dict,
         )
         return _watch_resource(
             client,
@@ -128,6 +147,7 @@ def _model(
             result,
             args,
             query=_query(technical=args.technical) or None,
+            parse=ModelDetailResponse.from_dict,
         )
     if action == "download":
         result = _submit_cache_request(client, "model", args, factory)
@@ -220,6 +240,7 @@ def _recipe(
             "GET",
             "/api/recipe/library",
             query=_library_query(args, recipe=True) or None,
+            parse=RecipeLibraryResponse.from_dict,
         )
     if action == "sync-status":
         try:
@@ -233,6 +254,7 @@ def _recipe(
             "GET",
             f"/api/recipe/{_quoted(args.selector)}",
             query=_query(technical=args.technical) or None,
+            parse=RecipeDetailResponse.from_dict,
         )
         return _watch_resource(
             client,
@@ -240,6 +262,7 @@ def _recipe(
             result,
             args,
             query=_query(technical=args.technical) or None,
+            parse=RecipeDetailResponse.from_dict,
         )
     if action == "download":
         result = _submit_cache_request(client, "recipe", args, factory)
@@ -256,7 +279,7 @@ def _recipe(
         return _follow_mutation(client, "recipe", result, args)
     if action == "retry":
         result = _submit_recipe_retry(client, args, factory)
-        return _follow_mutation(client, "recipe", result.to_dict(), args)
+        return _follow_mutation(client, "recipe", result, args)
     if action == "cancel":
         if not args.yes:
             raise ValueError("recipe cancel requires --yes in noninteractive mode")

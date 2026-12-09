@@ -10,7 +10,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from contextlib import redirect_stdout
-from typing import cast
+from typing import Any, cast
 
 from cluster_profiles.cli_outcome import Submission, SubmissionAcceptance
 from cluster_profiles.cli_render.dispatch import render_payload
@@ -20,7 +20,6 @@ from cluster_profiles.control_client.errors import (
     ControlMalformedResponse,
     ControlNotFound,
 )
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.controller_cli.common import (
     ControllerClient,
     _cache_operation_id,
@@ -31,6 +30,31 @@ from cluster_profiles.controller_cli.common import (
 from cluster_profiles.controller_cli.confirmation import _can_prompt, _confirm_action
 from cluster_profiles.controller_cli.observation import _poll_path
 from cluster_profiles.controller_cli.submission import _submit_idempotent_request
+from cluster_profiles.generated_control.models.cache_removal_review import (
+    CacheRemovalReview,
+)
+from cluster_profiles.generated_control.models.model_cache_operator_response import (
+    ModelCacheOperatorResponse,
+)
+from cluster_profiles.generated_control.models.recipe_operator_response import (
+    RecipeOperatorResponse,
+)
+from cluster_profiles.generated_control.models.recipe_removal_unavailable_view import (
+    RecipeRemovalUnavailableView,
+)
+
+
+def _removal_receipt(noun: str) -> Callable[[Mapping[str, Any]], object]:
+    """The generated model of a removal receipt; an unknown recipe has its own."""
+
+    def parse(document: Mapping[str, Any]) -> object:
+        if noun == "model":
+            return ModelCacheOperatorResponse.from_dict(document)
+        if document.get("state") == "unknown":
+            return RecipeRemovalUnavailableView.from_dict(document)
+        return RecipeOperatorResponse.from_dict(document)
+
+    return parse
 
 
 def _validate_cache_removal_receipt(
@@ -43,24 +67,14 @@ def _validate_cache_removal_receipt(
 ) -> str:
     """Bind a removal receipt to its submitted target and durable identity."""
 
+    # The read already parsed ``result`` through ``_removal_receipt(noun)``.
     if noun == "recipe" and result.get("state") == "unknown":
-        unavailable = validate_control_document(
-            "RecipeRemovalUnavailableView", dict(result)
-        )
-        if unavailable["request_key"] != request_key:
+        if result.get("request_key") != request_key:
             raise ControlMalformedResponse("unknown removal identifies another request")
         # This binds observation to the accepted Job; it does not confirm the
         # unreadable target, retention choice, effect or successful outcome.
-        return _cache_operation_id(noun, unavailable)
-    contract = (
-        "ModelCacheOperatorResponse" if noun == "model" else "RecipeOperatorResponse"
-    )
-    try:
-        receipt = validate_control_document(contract, dict(result))
-    except ControlClientError:
-        raise ControlMalformedResponse(
-            f"{noun} removal receipt does not match its canonical contract"
-        ) from None
+        return _cache_operation_id(noun, result)
+    receipt = result
     receipt_selector = receipt.get("selector")
     selector_matches = (
         isinstance(receipt_selector, str)
@@ -103,15 +117,14 @@ def _cache_removal_review(
         if fleet
         else None
     )
-    document = client.request(
-        "GET", path, query=query, timeout_seconds=timeout_seconds, retry=False
+    review = client.request(
+        "GET",
+        path,
+        query=query,
+        timeout_seconds=timeout_seconds,
+        retry=False,
+        parse=CacheRemovalReview.from_dict,
     )
-    try:
-        review = validate_control_document("CacheRemovalReview", document)
-    except ControlClientError:
-        raise ControlMalformedResponse(
-            f"{noun} removal review does not match its canonical contract"
-        ) from None
     if fleet and not isinstance(review.get("fleet"), Mapping):
         raise ControlMalformedResponse(
             "Fleet removal review is missing its Spark effects"
@@ -258,6 +271,7 @@ def _existing_cache_removal(
         attempts=3,
         deadline=deadline,
         validate=validate_receipt,
+        parse=_removal_receipt(noun),
     )
     if args.observation.status != "complete":
         # The owner decides exact replay; an unreadable projection cannot
@@ -326,6 +340,7 @@ def _submit_model_removal(
         action="remove",
         validate=validate,
         lookup_validate=validate,
+        parse=_removal_receipt("model"),
         # A reviewed scope that moved is the Controller's refusal: re-plan.
         conflict_is_refusal=True,
         reconnect=_model_removal_reconnect(
@@ -371,6 +386,7 @@ def _submit_recipe_removal(
         action="remove",
         validate=validate,
         lookup_validate=validate,
+        parse=_removal_receipt("recipe"),
         conflict_is_refusal=True,
         reconnect=shlex.join(
             [

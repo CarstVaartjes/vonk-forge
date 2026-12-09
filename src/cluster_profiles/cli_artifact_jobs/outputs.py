@@ -38,6 +38,9 @@ from cluster_profiles.control_client.transfers import local_filesystem_error
 from cluster_profiles.control_client.transfers import (
     verified_output as _existing_verified_file,
 )
+from cluster_profiles.generated_control.models.artifact_job_response import (
+    ArtifactJobResponse,
+)
 
 
 def _output_directory(path: Path, *, create: bool = False) -> Path:
@@ -72,7 +75,10 @@ def _download(
     args.artifact_job_downloaded = []
     result = _job(
         client.request(
-            "GET", f"/api/artifact-jobs/{quote(args.job_id)}", timeout_seconds=timeout
+            "GET",
+            f"/api/artifact-jobs/{quote(args.job_id)}",
+            timeout_seconds=timeout,
+            parse=ArtifactJobResponse.from_dict,
         ),
         expected_id=args.job_id,
     )

@@ -852,6 +852,7 @@ def test_profile_revision_conflict_is_reported_without_a_second_write() -> None:
             query=None,
             timeout_seconds=None,
             retry=True,
+            parse=None,
         ):
             self._validate_request(method, path, payload, query)
             self.calls.append((method, path, payload, query))
@@ -911,6 +912,7 @@ def test_ambiguous_mutation_error_is_not_retried_or_fuzzily_resolved() -> None:
             query=None,
             timeout_seconds=None,
             retry=True,
+            parse=None,
         ):
             self._validate_request(method, path, payload, query)
             self.calls.append((method, path, payload, query))

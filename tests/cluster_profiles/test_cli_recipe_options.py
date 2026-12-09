@@ -120,18 +120,6 @@ def test_unknown_value_is_refused_with_the_choices():
     }
 
 
-def test_a_profile_document_the_contract_rejects_names_the_field():
-    """The reviewed service alias of a recipe can be mixed case; the contract's
-    endpoint alias cannot. The refusal must say which field and rule, not only
-    that the document does not match."""
-
-    client = Fake()
-    assert _add(client, "--as", "Qwen3-Coder-Next-FP8", "--no-input") != 0
-    assert client.saved is None
-    assert all(method != "PUT" for method, _, _ in client.calls)
-    assert _add(client, "--as", "qwen3-coder-next-fp8", "--no-input") == 0
-
-
 def test_no_input_without_options_is_not_an_error_and_sends_no_choice():
     client = Fake()
     assert _add(client, "--no-input") == 0

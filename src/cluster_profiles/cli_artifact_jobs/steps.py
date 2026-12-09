@@ -34,6 +34,10 @@ from cluster_profiles.control_client.errors import (
     ControlMalformedResponse,
     ControlNotFound,
 )
+from cluster_profiles.generated_control.models.artifact_job_response import (
+    ArtifactJobResponse,
+)
+from cluster_profiles.generated_control.models.fleet_snapshot import FleetSnapshot
 
 _RUN_KEY_NAMESPACE = uuid.UUID("7d0c9a64-3f0e-5b1a-8c52-1f0b6a9e2d41")
 
@@ -70,6 +74,7 @@ def _content_key_for_rerun(
                     "GET",
                     f"/api/artifact-jobs/requests/{quote(request_key)}",
                     timeout_seconds=timeout,
+                    parse=ArtifactJobResponse.from_dict,
                 ),
                 expected_run=args.run,
             )
@@ -118,7 +123,9 @@ def _resolve_run(client: ArtifactJobClient, selector: str | None) -> str:
         )
 
     def read(timeout: float):
-        return client.request("GET", "/api/fleet", timeout_seconds=timeout)
+        return client.request(
+            "GET", "/api/fleet", timeout_seconds=timeout, parse=FleetSnapshot.from_dict
+        )
 
     fleet = _recover(client, read, lambda _timeout: None, retry_if=_transient_failure)
     nodes = fleet.get("nodes")
@@ -229,6 +236,7 @@ def _create_with_reconcile(
                 body,
                 extra_headers={"X-Request-ID": key},
                 timeout_seconds=timeout,
+                parse=ArtifactJobResponse.from_dict,
             ),
             expected_run=expected_run,
             expected_body=body,
@@ -240,6 +248,7 @@ def _create_with_reconcile(
                 "GET",
                 f"/api/artifact-jobs/requests/{quote(key)}",
                 timeout_seconds=timeout,
+                parse=ArtifactJobResponse.from_dict,
             ),
             expected_run=expected_run,
         )
@@ -272,6 +281,7 @@ def _upload_existing(
                 "GET",
                 f"/api/artifact-jobs/{quote(args.job_id)}",
                 timeout_seconds=timeout,
+                parse=ArtifactJobResponse.from_dict,
             ),
             expected_id=args.job_id,
         ),
@@ -323,6 +333,7 @@ def _submit(
                 path,
                 extra_headers={"X-Request-ID": key},
                 timeout_seconds=timeout,
+                parse=ArtifactJobResponse.from_dict,
             )
         )
 
@@ -332,6 +343,7 @@ def _submit(
                 "GET",
                 f"/api/artifact-jobs/{quote(args.job_id)}",
                 timeout_seconds=timeout,
+                parse=ArtifactJobResponse.from_dict,
             ),
             expected_id=args.job_id,
         )
@@ -400,6 +412,7 @@ def _cancel(
                 {"reason": reason},
                 extra_headers={"X-Request-ID": key},
                 timeout_seconds=timeout,
+                parse=ArtifactJobResponse.from_dict,
             ),
             expected_id=args.job_id,
         )
@@ -415,6 +428,7 @@ def _cancel(
                 "GET",
                 f"/api/artifact-jobs/{quote(args.job_id)}",
                 timeout_seconds=timeout,
+                parse=ArtifactJobResponse.from_dict,
             ),
             expected_id=args.job_id,
         )
