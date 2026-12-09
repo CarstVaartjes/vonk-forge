@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import type { ControlApi, EnrollmentGrantResponse, EnrollmentGrantStatus } from "../../api/types";
+import { usePolling } from "../../hooks/use-polling";
 import { safeErrorText } from "../../lib/error-display";
 import { ConfirmDialog } from "./confirm-dialog";
 import { CopyButton } from "./copy-button";
@@ -29,18 +30,12 @@ export function EnrollmentGrant({
   const command = enrollmentCommand(grant);
   const open = !status || status.state === "pending";
 
-  useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    const poll = () =>
-      api.enrollmentStatus(grant.id, controller.signal).then(setStatus, () => undefined);
-    void poll();
-    const timer = setInterval(() => void poll(), 5000);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-    };
-  }, [api, grant.id, open]);
+  const poll = useCallback(
+    (signal: AbortSignal) =>
+      api.enrollmentStatus(grant.id, signal).then(setStatus, () => undefined),
+    [api, grant.id],
+  );
+  usePolling(poll, 5000, { enabled: open });
 
   async function revoke() {
     setBusy(true);

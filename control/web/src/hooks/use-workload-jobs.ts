@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ArtifactJob, ArtifactJobInterface, ControlApi } from "../api/types";
 import { jobInterfacesOf } from "../lib/artifact-job";
 import { safeErrorText } from "../lib/error-display";
+import { usePolling } from "./use-polling";
 
 /** What the Overview reads for a workload: its recipe revision, and the jobs of its run. */
 export type JobWorkloadApi = Pick<ControlApi, "recipeDetail" | "artifactJobsForRun">;
@@ -41,54 +42,53 @@ export function useJobWorkload(
 ): JobWorkload {
   const { runId, recipeRevisionId } = unit;
   const [state, setState] = useState<JobWorkload>({ kind: WorkloadKind.UNREAD });
+  // The recipe's job interface once read; a new run or revision reads the recipe again.
+  const job = useRef<{ interface: ArtifactJobInterface } | undefined>(undefined);
+  const reads = canRead(api) && recipeRevisionId ? api : undefined;
   useEffect(() => {
+    job.current = undefined;
     setState({ kind: WorkloadKind.UNREAD });
-    if (!canRead(api) || !recipeRevisionId) return;
-    const reads = api;
-    const controller = new AbortController();
-    let busy = false;
-    let job: { interface: ArtifactJobInterface } | undefined;
-    const tick = async () => {
-      if (busy) return;
-      busy = true;
+  }, [api, runId, recipeRevisionId]);
+  const tick = useCallback(
+    async (signal: AbortSignal) => {
+      if (!reads || !recipeRevisionId) return;
       try {
-        if (!job) {
-          const detail = await reads.recipeDetail(recipeRevisionId, controller.signal);
+        if (!job.current) {
+          const detail = await reads.recipeDetail(recipeRevisionId, signal);
           const jobs = jobInterfacesOf(detail.document);
           const [firstJob] = jobs;
           if (!firstJob || jobs.length < detail.document.interfaces.length) {
-            window.clearInterval(timer);
-            if (!controller.signal.aborted) setState({ kind: WorkloadKind.CHAT });
+            // A model recipe: polling ends with this state.
+            if (!signal.aborted) setState({ kind: WorkloadKind.CHAT });
             return;
           }
-          job = { interface: firstJob.adapter };
+          job.current = { interface: firstJob.adapter };
         }
         let jobs: ArtifactJob[] | string;
         try {
-          jobs = (await reads.artifactJobsForRun(runId, controller.signal, RECENT)).jobs;
+          jobs = (await reads.artifactJobsForRun(runId, signal, RECENT)).jobs;
         } catch (cause) {
-          if (controller.signal.aborted) return;
+          if (signal.aborted) return;
           jobs = safeErrorText(cause instanceof Error ? cause.message : "Jobs unavailable");
         }
-        if (!controller.signal.aborted)
-          setState({ kind: WorkloadKind.JOBS, revision: recipeRevisionId, ...job, jobs });
+        if (!signal.aborted)
+          setState({
+            kind: WorkloadKind.JOBS,
+            revision: recipeRevisionId,
+            ...job.current,
+            jobs,
+          });
       } catch (cause) {
-        if (!controller.signal.aborted)
+        if (!signal.aborted)
           setState({
             kind: WorkloadKind.UNREAD,
             error: safeErrorText(cause instanceof Error ? cause.message : "Recipe unavailable"),
           });
-      } finally {
-        busy = false;
       }
-    };
-    const timer = window.setInterval(() => void tick(), POLL_MS);
-    void tick();
-    return () => {
-      controller.abort();
-      window.clearInterval(timer);
-    };
-  }, [api, runId, recipeRevisionId]);
+    },
+    [reads, runId, recipeRevisionId],
+  );
+  usePolling(tick, POLL_MS, { enabled: Boolean(reads) && state.kind !== WorkloadKind.CHAT });
   // Without a way to read the recipe the workload shows as a model, as before.
   if (!canRead(api) || !recipeRevisionId) return { kind: WorkloadKind.CHAT };
   return state;

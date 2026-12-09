@@ -106,7 +106,7 @@ reason.
 | `control/web/src/components/artifact-job/artifact-hash.ts` | `WorkerMessage` | browser-local upload hashing progress and worker messages; not API data |
 | `control/web/src/components/artifact-job/artifact-hash.worker.ts` | `HashRequest` | browser-local upload hashing progress and worker messages; not API data |
 | `control/web/src/components/artifact-job/artifact-hash.worker.ts` | `WorkerScope` | browser-local upload hashing progress and worker messages; not API data |
-| `control/web/src/components/artifact-job/artifact-job-workspace.tsx` | `ActiveRun` | UI-only view model derived from generated API types for one screen; not an API document |
+| `control/web/src/components/artifact-job/use-artifact-job.ts` | `ActiveRun` | UI-only view model derived from generated API types for one screen; not an API document |
 | `control/web/src/components/artifact-job/artifact-job-submission.tsx` | `CancelRecovery` | UI-only state or form draft; never serialized to the API |
 | `control/web/src/components/artifact-job/artifact-job-submission.tsx` | `InputPayload` | UI-only state or form draft; never serialized to the API |
 | `control/web/src/components/artifact-job/artifact-job-form.tsx` | `RecipeParameter` | UI-only view model derived from generated API types for one screen; not an API document |
