@@ -628,7 +628,10 @@ def test_installer_acceptance_signer_requires_current_gate_report_set() -> None:
         Loader=yaml.BaseLoader,  # noqa: S506 -- BaseLoader is deliberate
     )
     acceptance = publication["jobs"]["acceptance"]
+    # The signer also needs the candidate job for the generation it signs;
+    # the candidate writes no gate report, so the signed set stays two reports.
     assert acceptance["needs"] == [
+        "candidate",
         "nas-acceptance",
         "spark-acceptance",
         "spark-upgrade-acceptance",
