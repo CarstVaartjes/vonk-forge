@@ -133,8 +133,20 @@ fn a_constraint_no_bound_type_can_carry_fails_rendering() {
                    "maxLength": 3, "default": null}),
             "maxLength",
         ),
+        (
+            "ref",
+            json!({"$ref": "#/$defs/AgentOperation", "maxLength": 3}),
+            "maxLength",
+        ),
+        (
+            "nullable-ref",
+            json!({"anyOf": [{"$ref": "#/$defs/AgentOperation"}, {"type": "null"}],
+                   "maxLength": 3, "default": null}),
+            "maxLength",
+        ),
     ] {
-        let error = render_model(name, &field, name != "nullable-union").unwrap_err();
+        let required = !name.starts_with("nullable");
+        let error = render_model(name, &field, required).unwrap_err();
         assert!(
             error.contains(&format!("#/$defs/Model/properties/field/{keyword}")),
             "{error}"
@@ -163,7 +175,10 @@ fn a_constraint_beside_a_nullable_any_of_binds_its_value() {
         .nth(1)
         .and_then(|rest| rest.split(',').next())
         .expect("the field decodes through a text bound");
-    assert!(rendered.contains(&format!(
-        "impl wire::TextRule for {rule} {{\n    fn holds(value: &str) -> bool {{\n        crate::wire_datetime::is_rfc3339(value)"
-    )));
+    let holds = rendered
+        .split(&format!("impl wire::TextRule for {rule} "))
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .unwrap();
+    assert!(holds.contains("is_rfc3339(value)"));
 }

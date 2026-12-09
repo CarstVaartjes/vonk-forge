@@ -252,16 +252,16 @@ impl<'a> Bounds<'a> {
                 .mirror(inner, &schema, at, owner)?
                 .map(|mirror| quote!(::std::option::Option<#mirror>)));
         }
+        if ["anyOf", "oneOf", "$ref"]
+            .iter()
+            .any(|key| schema.get(*key).is_some())
+        {
+            // The referenced or member types check their own values; a
+            // constraint written beside them has nothing to bind to.
+            unhandled(schema, &[], at)?;
+        }
         let text = type_text(ty);
         if let Some(name) = self.generated.get(&text).cloned() {
-            if ["anyOf", "oneOf", "$ref"]
-                .iter()
-                .any(|key| schema.get(*key).is_some())
-            {
-                // The referenced or member types check their own values; a
-                // constraint written beside them has nothing to bind to.
-                unhandled(schema, &[], at)?;
-            }
             let resolved = self.resolve(schema);
             let is_union = ["anyOf", "oneOf"]
                 .iter()
