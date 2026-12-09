@@ -126,9 +126,9 @@ that every sample reaches the browser.
 
 ### How a Spark reports
 
-A separate `vonk-monitor` process (`vonk-forge-monitor.service`, shipped in
-the agent package) samples the host and uploads telemetry; the control agent
-never does. A monitor fault therefore cannot stop command polling or corrupt
+A separate monitor process (`vonk-agent monitor`, run by its own sandboxed
+`vonk-forge-monitor.service` from the agent package) samples the host and
+uploads telemetry; the control agent never does. A monitor fault therefore cannot stop command polling or corrupt
 control progress. The monitor uses the agent's configuration and reloads the
 current identity for each upload, so a certificate rotation needs no restart;
 a missing or rotating credential skips that upload and is logged.

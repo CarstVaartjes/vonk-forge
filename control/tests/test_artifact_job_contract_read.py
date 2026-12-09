@@ -15,7 +15,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from vonk_forge_contracts import read_recipe
 
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.generated_control.models.artifact_job_contract_response import (
     ArtifactJobContractResponse as ClientArtifactJobContractResponse,
 )
@@ -48,6 +47,7 @@ from .artifact_jobs_support import (
     create_artifact_job,
     running_artifact_service,
 )
+from .control_schema_oracle import validate_control_document
 from .recipe_operations_support import NOW, installed_recipe, setup_services
 from .test_artifact_job_uncompilable_contract import (
     _required_input_without_required_slot,

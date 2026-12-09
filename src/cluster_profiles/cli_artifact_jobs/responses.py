@@ -8,7 +8,6 @@ from typing import cast
 from cluster_profiles.cli_artifact_jobs.values import _UUID
 from cluster_profiles.cli_states import ARTIFACT_JOB_STATES, preparation
 from cluster_profiles.control_client.errors import ControlMalformedResponse
-from cluster_profiles.control_client.schema import validate_control_document
 
 
 def _job(
@@ -18,7 +17,8 @@ def _job(
     expected_run: str | None = None,
     expected_submit_request_id: str | None = None,
 ) -> dict[str, object]:
-    job = validate_control_document("ArtifactJobResponse", dict(value))
+    # The read already parsed ``value`` through ``ArtifactJobResponse``.
+    job = dict(value)
     identifier = job.get("id")
     run_id = job.get("run_id")
     if not isinstance(identifier, str) or _UUID.fullmatch(identifier) is None:

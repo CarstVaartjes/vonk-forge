@@ -147,12 +147,7 @@ def corpus() -> dict[str, Any]:
                 "text": text,
                 "accepted": accepted,
                 "normalized_text": normalized,
-                "consumers": consumers
-                or (
-                    ["python", "rust"]
-                    if component == "AgentResult"
-                    else ["python", "rust", "browser"]
-                ),
+                "consumers": consumers or ["python", "rust"],
             }
         )
 
@@ -162,21 +157,21 @@ def corpus() -> dict[str, Any]:
         "catalog-sync-produced-omission",
         "ManagedCatalogSyncResult",
         produced_sync.model_dump_json(exclude_none=True),
-        consumers=["python", "browser"],
+        consumers=["python"],
     )
     add(
         "catalog-sync-produced-null",
         "ManagedCatalogSyncResult",
         produced_sync.model_dump_json(),
-        consumers=["python", "browser"],
+        consumers=["python"],
     )
     profile_documents = (
-        ("FleetProfileInput", "expected_revision", {}, ["python", "browser"]),
+        ("FleetProfileInput", "expected_revision", {}, ["python"]),
         (
             "FleetProfileDefinitionView",
             "number",
             {"id": None, "revision": 0, "definition": {}},
-            ["python", "browser"],
+            ["python"],
         ),
     )
     start_document = {
@@ -222,7 +217,7 @@ def corpus() -> dict[str, Any]:
                 json.dumps({**fields, "value": "__NUMBER__"}).replace(
                     '"__NUMBER__"', token
                 ),
-                consumers=["python", "browser"],
+                consumers=["python"],
             )
     spoof = {"$serde_json::private::Number": "2"}
     diagnostic_spoof = diagnostic()
@@ -313,7 +308,7 @@ def corpus() -> dict[str, Any]:
         "job-diagnostics-producer",
         "JobDetailResponse",
         job_envelope(leaf),
-        consumers=["python", "cli", "generated-http", "browser"],
+        consumers=["python", "cli", "generated-http"],
     )
     numeric_leaf = diagnostic()
     numeric_leaf["stdout"]["dropped_bytes"] = 9007199254740993
@@ -323,7 +318,7 @@ def corpus() -> dict[str, Any]:
         "job-diagnostics-numeric-envelope",
         "JobDetailResponse",
         job_envelope(leaf_text),
-        consumers=["python", "cli", "generated-http", "browser"],
+        consumers=["python", "cli", "generated-http"],
     )
     for token in (
         "0",
@@ -344,9 +339,7 @@ def corpus() -> dict[str, Any]:
             + (token if len(token) < 30 else str(len(token)) + "-digits"),
             "OperationProgress",
             raw,
-            consumers=["python"]
-            if len(token) > 4096
-            else ["python", "rust", "browser"],
+            consumers=["python"] if len(token) > 4096 else ["python", "rust"],
         )
     for token in (
         "0",
@@ -364,7 +357,7 @@ def corpus() -> dict[str, Any]:
             "progress-rate-" + token,
             "OperationProgress",
             '{"phase":"transfer","bytes_per_second":' + token + "}",
-            consumers=["python", "rust", "browser"],
+            consumers=["python", "rust"],
         )
     for token in ("18446744073709551617", "9" * 200):
         add(
@@ -463,7 +456,6 @@ def corpus() -> dict[str, Any]:
                 "status": 200,
                 "text": case["text"],
             }
-            case["browserGeneratedMethod"] = "job"
         elif case["id"].startswith("error-"):
             case["http"] = {
                 "method": "GET",
@@ -478,8 +470,8 @@ def corpus() -> dict[str, Any]:
             "OperationProgress": "Rust agent protocol/heartbeat consumer covered; no Rust Controller API response parser is claimed.",
             "FleetProfileInput": "Canonical input component validation only; no browser HTTP write or Rust API parser is claimed.",
             "FleetProfileDefinitionView": "Canonical projection component validation only; no invented route or Rust parser is claimed.",
-            "RecipeSetting": "Canonical scalar component; browser export returns to the actual Python recipe reader, no Rust or HTTP route is claimed.",
-            "RecipeRuntimeEnvironment": "Canonical scalar component; browser export returns to the actual Python runtime-environment reader, no Rust or HTTP route is claimed.",
+            "RecipeSetting": "Canonical scalar component read by the actual Python recipe reader; no Rust or HTTP route is claimed.",
+            "RecipeRuntimeEnvironment": "Canonical scalar component read by the actual Python runtime-environment reader; no Rust or HTTP route is claimed.",
             "RecipeStartPayload": "Actual generated Rust Agent payload decoder; no browser route exists.",
             "CompiledExecutionPlan": "Agent/helper wire only; no browser route exists.",
             "RecipeStopPayload": "Agent/helper wire only; no browser route exists.",

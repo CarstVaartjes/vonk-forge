@@ -24,7 +24,12 @@ def _metric_series(
         query["node"] = _resolve_spark_selectors(client, [args.spark])[0]
         names[query["node"]] = args.spark
     response = MetricsSeriesResponse.from_dict(
-        client.request("GET", "/api/metrics/series", query=query)
+        client.request(
+            "GET",
+            "/api/metrics/series",
+            query=query,
+            parse=MetricsSeriesResponse.from_dict,
+        )
     )
     if not names and response.series:
         names = _spark_names(client)

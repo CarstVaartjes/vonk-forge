@@ -255,7 +255,11 @@ The server never imports vonkctl. The Controller owns the document bound
 copy (`src/cluster_profiles/schemas/control-openapi.json`) and the Python client
 are generated from the admin contract with the closed response sets vonkctl
 only shows opened to any word (`cluster_profiles.control_client.shown_words`);
-`control/openapi.json` and the TypeScript client stay exact. See
+`control/openapi.json` and the TypeScript client stay exact. vonkctl reads
+answers through the generated models and never validates against its copy at
+runtime; the copy still ships in the wheel as the input of the
+`control_contract_sha256` stamp and of `tools/client_compatibility_report.py`,
+which reads it from published wheels. See
 [error reporting](error-reporting.md) for which sets stay closed. Every
 consumer reads a committed copy generated with `app.openapi()`; the running
 Controller does not serve `/openapi.json` (nor docs or ReDoc), and tests read
@@ -379,41 +383,28 @@ generated clients or weakening their schema. Rust wire compatibility requires
 tests that serialize actual producer values and pass them to the other
 language's real parser and validator, in both directions.
 
-### Browser numeric values and runtime acceptance
+### Browser numeric values and compile-time contracts
 
-The same canonical OpenAPI input generates browser DTOs and Ajv standalone
-validators. Both the generic browser request and the openapi-fetch response
-middleware validate raw JSON before exposing a DTO. Request bodies and path
-and query parameters use the same generated contracts. SSE frames validate
-their canonical event component before updating the retained Fleet snapshot.
-A malformed frame or response is not evidence of a completed remote operation.
+The same canonical OpenAPI input generates the browser's compile-time DTO types
+(`control/web/src/api/generated.d.ts`, via `openapi-typescript`), which
+`openapi-fetch` and the generic client use. The browser has no runtime schema
+validator: it trusts the same-release Controller, and typecheck plus the CI
+contract tests keep it in step. A response that is not JSON, or that does not
+parse, is still a typed contract failure, never evidence of a completed remote
+operation.
 
-The browser decoder uses native JSON.parse source-context revivers (ES2025)
-to retain numeric tokens in the pinned lossless-json numeric wrapper. Node 26
-and the hosted Chromium consumer exercise this capability. A browser without
-numeric source context fails with an explicit update-browser cause, rather than
-misreporting a valid network document as invalid. Own JSON keys, including
-`__proto__`, remain data through parsing and normalization. Strict
-integer fields accept integer tokens, not `1.0` or `1e0`. Integers outside the
-JavaScript safe range remain `ExactNumber` values, an alias of that library's
-single `LosslessNumber` representation. Bounds are compared exactly without
-expanding exponent tokens. Arithmetic, selection identity, copy and JSON export
-preserve integer values; display ratios alone use an explicit approximation.
-An unsafe JavaScript Number cannot silently become an exact integer request:
-its float token fails a strict integer field; use an exact integer value instead.
-
-Canonical float branches use finite IEEE materialization, including permitted
-underflow and signed zero, before checking their float bounds. The successful
-compiled union branch also owns normalization. When a canonical scalar union
-distinguishes integers from floats, an integral float keeps its float token
-through export and request serialization using the same numeric wrapper;
-`1000.0` cannot silently become the integer `1000`. A mathematical JSON Schema
-integer is a different rule from the production strict integer token rule;
-the pinned official semantics corpus exercises that distinction explicitly.
-Neither path permits non-finite float materialization. Numeric token wrappers
-cannot satisfy object branches or evade ordinary object property constraints.
-The nominal serializer treats an ordinary `isLosslessNumber` property as data,
-not as permission to emit an unchecked numeric token.
+API numbers are plain JavaScript numbers. Every number the UI displays or
+compares stays below 2^53 in practice (byte sizes, counts, durations, database
+sequence cursors and generations, profile numbers); see the field table in the
+VF-05 pull request. The one exception is artifact job parameters: a recipe
+may declare integers up to 2^63-1 (for example a seed) and float settings whose
+value is integral (`1000.0`). `parseJobJson` in `src/api/job-numbers.ts` reads
+the job contract with the native JSON.parse source-text reviver (ES2025) and
+keeps any number whose source text would not survive a round trip as
+`JSON.rawJSON(source)`. Those raw tokens travel unchanged into the job request
+body through `JSON.stringify`, so neither precision nor the integer/float kind
+is lost. A browser without source-text access fails with an explicit
+update-browser cause. This targeted parse covers only the job contract.
 
 Ordinary Controller and standalone CLI JSON decoding uses last-key wins for
 duplicate object keys, and the browser follows that boundary. Stricter owning
@@ -431,18 +422,18 @@ limit, remain separately reported consumer behavior rather than hidden schema
 bounds. No JavaScript safe-integer maximum is added to the canonical schema.
 
 The library producer packs pages into its existing shared byte budget. That
-request/library budget does not establish a universal API response ceiling;
-the browser does not impose one on unrelated responses. Transport limits must
-come from the owning route or a reviewed shared producer policy.
+request/library budget does not establish a universal API response ceiling.
+Transport limits must come from the owning route or a reviewed shared producer
+policy.
 
 The hosted consumer corpus uses actual ASGI output, installed raw and generated
-CLI HTTP consumers, both browser HTTP paths, and Rust HTTP and durable restart
-readers. Identical diagnostic leaf bytes travel inside each consumer's real
-envelope. Component-only, Python-only and Python/Rust-only cases are identified
+CLI HTTP consumers, and Rust HTTP and durable restart readers. Identical
+diagnostic leaf bytes travel inside each consumer's real envelope.
+Component-only, Python-only and Python/Rust-only cases are identified
 explicitly; an unexecuted route or a model-only semantic constraint is not
 reported as cross-language network proof. Generated outputs carry their exact
-source SHA and file digests, and the required drift check includes browser
-runtime validators as well as DTO declarations.
+source SHA and file digests, and the required drift check includes the browser
+DTO declarations.
 
 Test the actual FastAPI serialization schema as well as Pydantic validation.
 A custom serializer can accidentally erase a nested model from OpenAPI even
@@ -743,7 +734,7 @@ they do not skip because a temporary receipt from an earlier run is missing.
   structure, provider authentication, transport failure, and an engine rejecting
   an option. Keep secrets out of errors.
 
-Telemetry preserves complete valid samples: `vonk-monitor` uploads each sample
+Telemetry preserves complete valid samples: the monitor (`vonk-agent monitor`) uploads each sample
 whole, as its own batch; upload failure handling is in the
 [telemetry runbook](runbooks/control-plane-telemetry.md). The authenticated endpoint and shared parser use the same 16 MiB
 transport memory ceiling; there is no separate serialized metrics-size limit.

@@ -11,7 +11,6 @@ import httpx2
 import pytest
 
 from cluster_profiles.control_client.errors import ControlClientError
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.generated_control.api.default import (
     enroll_fleet_node,
     resume_job,
@@ -26,6 +25,7 @@ from cluster_profiles.generated_control.models.fleet_profile_assignment_input im
 from cluster_profiles.generated_control.models.run_switch_operation import (
     RunSwitchOperation,
 )
+from control.tests.control_schema_oracle import validate_control_document
 from vonk_agent_protocol.error_response import BoundedErrorResponse
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.evidence import NodeOfflineReason

@@ -1828,7 +1828,6 @@ def test_litellm_signature_script_refuses_an_unpinned_reference(tmp_path: Path) 
     (root / "deploy/compose/trust").mkdir(parents=True)
     for relative in (
         "scripts/images/verify-litellm-base-signature",
-        "scripts/ci/retry-dependency-fetch",
         "scripts/ci/retry_dependency_fetch.py",
         "deploy/compose/litellm/Dockerfile",
         "deploy/compose/trust/litellm-cosign.pub",

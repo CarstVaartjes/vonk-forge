@@ -69,6 +69,7 @@ def test_error_output_redacts_request_secrets_and_keeps_json_clean() -> None:
             query=None,
             timeout_seconds=None,
             retry=True,
+            parse=None,
         ):
             raise ValueError("authorization: Bearer secret-value")
 

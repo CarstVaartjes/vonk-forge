@@ -1,6 +1,4 @@
 import { matchesFleetCursor } from "../api/fleet-event-connection";
-import { compareWire, formatWire, type WireNumber } from "../api/contract-numeric";
-import { validateComponent } from "../api/contract-json";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type {
   ControlApi,
@@ -20,15 +18,15 @@ const SPARSE_RETRY_MAX_MS = 10_000;
 const STALE_AFTER_MS = 90_000;
 const MAX_ERROR_LENGTH = 512;
 
-function cursorFrom(event: MessageEvent<string>, canonicalCursor: WireNumber): WireNumber | null {
+function cursorFrom(event: MessageEvent<string>, canonicalCursor: number): number | null {
   // The generated payload model owns the SQL cursor bounds. Transport text is
   // only an identity match, never an independent numeric authority.
   return matchesFleetCursor(event.lastEventId, canonicalCursor) ? canonicalCursor : null;
 }
 
-function eventData(event: MessageEvent<string>, component: string): Record<string, unknown> | null {
+function eventData(event: MessageEvent<string>): Record<string, unknown> | null {
   try {
-    const value: unknown = validateComponent(component, event.data);
+    const value: unknown = JSON.parse(event.data);
     return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
   } catch {
     return null;
@@ -60,8 +58,8 @@ export function useFleetStream(api: Pick<ControlApi, "visualFleet" | "fleetEvent
     let active = true;
     let requestInFlight = false;
     let refreshQueued = false;
-    let appliedCursor: WireNumber = -1;
-    let requiredRefreshCursor: WireNumber | null = null;
+    let appliedCursor: number = -1;
+    let requiredRefreshCursor: number | null = null;
     let refreshAttempt = 0;
     let timelineGeneration = 0;
     let pendingReset: string | null = null;
@@ -109,7 +107,7 @@ export function useFleetStream(api: Pick<ControlApi, "visualFleet" | "fleetEvent
           active &&
           !controller.signal.aborted &&
           requestTimelineGeneration === timelineGeneration &&
-          (pendingReset !== null || compareWire(snapshot.event_cursor, appliedCursor) >= 0)
+          (pendingReset !== null || snapshot.event_cursor >= appliedCursor)
         ) {
           if (pendingReset !== null) {
             dispatch({ type: "reset-snapshot", snapshot, reason: pendingReset });
@@ -119,10 +117,7 @@ export function useFleetStream(api: Pick<ControlApi, "visualFleet" | "fleetEvent
           setRefreshError("");
           observationGap = false;
           appliedCursor = snapshot.event_cursor;
-          if (
-            requiredRefreshCursor !== null &&
-            compareWire(snapshot.event_cursor, requiredRefreshCursor) >= 0
-          ) {
+          if (requiredRefreshCursor !== null && snapshot.event_cursor >= requiredRefreshCursor) {
             requiredRefreshCursor = null;
             refreshAttempt = 0;
           }
@@ -203,9 +198,9 @@ export function useFleetStream(api: Pick<ControlApi, "visualFleet" | "fleetEvent
 
     function onRefresh(rawEvent: Event): void {
       const event = rawEvent as MessageEvent<string>;
-      const data = eventData(event, "FleetRefreshEvent") as FleetRefreshEvent | null;
+      const data = eventData(event) as FleetRefreshEvent | null;
       const cursor = data ? cursorFrom(event, data.event_cursor) : null;
-      if (cursor === null || !data || compareWire(data.event_cursor, cursor) !== 0) {
+      if (cursor === null || !data || data.event_cursor !== cursor) {
         unavailableEvent();
         return;
       }
@@ -227,7 +222,7 @@ export function useFleetStream(api: Pick<ControlApi, "visualFleet" | "fleetEvent
 
     function onTelemetry(rawEvent: Event): void {
       const event = rawEvent as MessageEvent<string>;
-      const data = eventData(event, "FleetTelemetryEvent") as FleetTelemetryEvent | null;
+      const data = eventData(event) as FleetTelemetryEvent | null;
       const cursor = data ? cursorFrom(event, data.event_cursor) : null;
       if (
         cursor === null ||
@@ -241,13 +236,13 @@ export function useFleetStream(api: Pick<ControlApi, "visualFleet" | "fleetEvent
         return;
       }
       if (requiredRefreshCursor !== null || pendingReset !== null || observationGap) {
-        if (requiredRefreshCursor === null || compareWire(cursor, requiredRefreshCursor) > 0)
+        if (requiredRefreshCursor === null || cursor > requiredRefreshCursor)
           requiredRefreshCursor = cursor;
         dispatch({ type: "projection-refresh", cursor });
         scheduleRefresh();
         return;
       }
-      if (compareWire(cursor, appliedCursor) <= 0) return;
+      if (cursor <= appliedCursor) return;
       appliedCursor = cursor;
       dispatch({
         type: "node-telemetry",
@@ -262,15 +257,15 @@ export function useFleetStream(api: Pick<ControlApi, "visualFleet" | "fleetEvent
 
     function onSparse(rawEvent: Event): void {
       const event = rawEvent as MessageEvent<string>;
-      const data = eventData(event, "FleetChangeEvent") as FleetChangeEvent | null;
+      const data = eventData(event) as FleetChangeEvent | null;
       const cursor = data ? cursorFrom(event, data.event_cursor) : null;
       if (cursor === null || data?.projection_refresh_required !== true) {
         unavailableEvent();
         return;
       }
       if (
-        (pendingReset === null && compareWire(cursor, appliedCursor) <= 0) ||
-        compareWire(cursor, requiredRefreshCursor ?? -1) <= 0
+        (pendingReset === null && cursor <= appliedCursor) ||
+        cursor <= (requiredRefreshCursor ?? -1)
       )
         return;
       requiredRefreshCursor = cursor;
@@ -280,9 +275,7 @@ export function useFleetStream(api: Pick<ControlApi, "visualFleet" | "fleetEvent
 
     currentRefresh.current = (signal) => requestSnapshot("refresh", signal);
     void requestSnapshot("initial");
-    const source = api.fleetEvents(() =>
-      compareWire(appliedCursor, 0) >= 0 ? formatWire(appliedCursor) : "",
-    );
+    const source = api.fleetEvents(() => (appliedCursor >= 0 ? String(appliedCursor) : ""));
     if (source) {
       source.addEventListener("open", onOpen);
       source.addEventListener("error", onError);

@@ -1,5 +1,4 @@
 import { NoReading } from "../components/ui/no-reading";
-import { compareWire, displayRatio, formatWire } from "../api/contract-numeric";
 import {
   availabilityProgress,
   LibraryAvailabilityProgress,
@@ -68,8 +67,7 @@ function AgentUpgradeDiagnostics({
             <div className="activity-upgrade-target">
               <strong>{friendlyTarget(target.node_id, targetNames)}</strong>
               <span>
-                {formatWire(target.attempts)} install{" "}
-                {compareWire(target.attempts, 1) === 0 ? "attempt" : "attempts"} ·{" "}
+                {target.attempts} install {target.attempts === 1 ? "attempt" : "attempts"} ·{" "}
                 {target.target_proven ? "exact target reported" : "exact target not reported"}
               </span>
             </div>
@@ -221,10 +219,7 @@ export function JobProgressDetails({
   const visibleOperations = detail?.operations ?? [];
   const completed = detail?.progress?.completed ?? 0;
   const total = detail?.progress?.total ?? 0;
-  const completion =
-    compareWire(total, 0) > 0
-      ? Math.min(100, Math.max(0, displayRatio(completed, total) * 100))
-      : 0;
+  const completion = total > 0 ? Math.min(100, Math.max(0, (completed / total) * 100)) : 0;
   const agentRetryQueued =
     detail?.agent_upgrade_diagnostics?.targets.some((target) => target.retry_queued) ?? false;
 
@@ -287,24 +282,24 @@ export function JobProgressDetails({
               <section className="activity-job-progress" aria-label="Operation progress">
                 <div>
                   <span>Completed</span>
-                  <strong>{formatWire(detail.progress.completed)}</strong>
+                  <strong>{detail.progress.completed}</strong>
                 </div>
                 <div>
                   <span>Running</span>
-                  <strong>{formatWire(detail.progress.running)}</strong>
+                  <strong>{detail.progress.running}</strong>
                 </div>
                 <div>
                   <span>Failed</span>
-                  <strong>{formatWire(detail.progress.failed)}</strong>
+                  <strong>{detail.progress.failed}</strong>
                 </div>
                 <div>
                   <span>Total</span>
-                  <strong>{formatWire(detail.progress.total)}</strong>
+                  <strong>{detail.progress.total}</strong>
                 </div>
                 <div
                   className="activity-job-progress-track"
                   role="img"
-                  aria-label={`${formatWire(completed)} of ${formatWire(total)} operation steps completed`}
+                  aria-label={`${completed} of ${total} operation steps completed`}
                 >
                   <span style={{ width: `${completion}%` }} />
                 </div>
@@ -312,7 +307,7 @@ export function JobProgressDetails({
             )}
             {detail.kind !== "agent-upgrade" && (
               <p className="activity-job-attempt">
-                Current attempt <strong>{formatWire(detail.current_attempt)}</strong>
+                Current attempt <strong>{detail.current_attempt}</strong>
               </p>
             )}
             <AgentUpgradeDiagnostics detail={detail} targetNames={targetNames} />
@@ -325,10 +320,9 @@ export function JobProgressDetails({
                     <li key={`${detail.targets[index]}:${index}`}>{target}</li>
                   ))}
                 </ul>
-                {compareWire(detail.target_total, detail.targets.length) > 0 && (
+                {detail.target_total > detail.targets.length && (
                   <p>
-                    Showing {detail.targets.length} of {formatWire(detail.target_total)} affected
-                    targets.
+                    Showing {detail.targets.length} of {detail.target_total} affected targets.
                   </p>
                 )}
               </section>
@@ -377,10 +371,10 @@ export function JobProgressDetails({
                   ))}
                 </ul>
                 {detail.operation_total != null &&
-                  compareWire(detail.operation_total, visibleOperations.length) > 0 && (
+                  detail.operation_total > visibleOperations.length && (
                     <p>
-                      Showing {visibleOperations.length} of {formatWire(detail.operation_total)}{" "}
-                      operation steps.
+                      Showing {visibleOperations.length} of {detail.operation_total} operation
+                      steps.
                     </p>
                   )}
               </section>

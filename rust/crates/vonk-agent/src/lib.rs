@@ -13,7 +13,6 @@ pub mod failure_evidence;
 mod gpu_health;
 mod hardware_clock;
 pub mod health;
-mod held_lock;
 pub mod helper_codes;
 pub mod host_runtime;
 mod host_tuning;

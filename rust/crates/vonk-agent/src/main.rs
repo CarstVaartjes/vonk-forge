@@ -32,6 +32,7 @@ use vonk_agent::{
 };
 
 mod certificate_rotation_loop;
+mod monitor;
 use certificate_rotation_loop::run_rotation_lane;
 
 #[derive(Parser)]
@@ -50,6 +51,8 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     Run,
+    /// The Spark monitor that `vonk-forge-monitor.service` runs.
+    Monitor,
     SelfTest,
     #[command(hide = true)]
     CollectInventory {
@@ -134,6 +137,7 @@ async fn agent_main() -> Result<(), Box<dyn std::error::Error>> {
             )
             .await?;
         }
+        Command::Monitor => monitor::run(&cli.config).await?,
         Command::CollectInventory {
             store_path,
             fabric_address,

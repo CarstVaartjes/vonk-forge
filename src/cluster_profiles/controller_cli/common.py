@@ -9,7 +9,7 @@ import urllib.parse
 import uuid
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Protocol, override, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, override, runtime_checkable
 
 from cluster_profiles.control_client.errors import (
     ControlClientError,
@@ -48,6 +48,7 @@ class ControllerClient(Protocol):
         query: Mapping[str, object] | None = None,
         timeout_seconds: float | None = None,
         retry: bool = True,
+        parse: Callable[[Mapping[str, Any]], object] | None = None,
     ) -> dict[str, object]: ...
 
     def profile_endpoints(

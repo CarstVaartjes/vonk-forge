@@ -3,20 +3,8 @@ import { LifecycleState, OperatorActionName } from "./vocabulary.generated";
 import { FleetEventConnection } from "./fleet-event-connection";
 import { readObservationTransfer } from "./observation-transfer";
 import createClient, { createQuerySerializer } from "openapi-fetch";
-import {
-  ContractResponse,
-  readControlResponse,
-  readControlResponseText,
-  serializeControlBody,
-  validateControlBody,
-  validateControlParameters,
-} from "./contract-json";
-import {
-  stringifyContractJson,
-  parseContractJson,
-  isWireNumber,
-  formatWire,
-} from "./contract-numeric";
+import { ContractViolation } from "./errors";
+import { parseJobJson } from "./job-numbers";
 import { AuthenticationRequired } from "../auth";
 import type { components, paths } from "./generated";
 import type {
@@ -102,6 +90,44 @@ function requestIdOf(source: Response | XMLHttpRequest): string | undefined {
 
 export { ApiError } from "./errors";
 
+/** A Control API body: JSON, or nothing. A body that is neither is a ContractViolation. */
+function parseBody(
+  text: string,
+  media: string,
+  method: string,
+  path: string,
+  status: number,
+  parse: (text: string) => unknown = JSON.parse,
+): unknown {
+  if (text === "") return undefined;
+  const type = (media.split(";")[0] ?? "").trim().toLowerCase();
+  if (!/^application\/(?:[a-z0-9.+-]+\+)?json$/.test(type))
+    throw new ContractViolation(method, path, status);
+  try {
+    return parse(text);
+  } catch (error) {
+    // Only malformed JSON is the Controller's fault; a reader's own refusal keeps its cause.
+    if (error instanceof SyntaxError) throw new ContractViolation(method, path, status);
+    throw error;
+  }
+}
+
+async function readBody(
+  response: Response,
+  method: string,
+  path: string,
+  parse?: (text: string) => unknown,
+): Promise<unknown> {
+  return parseBody(
+    await response.text(),
+    response.headers.get("content-type") ?? "",
+    method,
+    path,
+    response.status,
+    parse,
+  );
+}
+
 const API_DETAIL_LIMIT = 256;
 
 function formatValidationDetail(detail: unknown): string | undefined {
@@ -175,31 +201,16 @@ export class ApiClient implements ControlApi {
     baseUrl: location.origin,
     credentials: "same-origin",
     headers: { Accept: "application/json" },
-    bodySerializer: stringifyContractJson,
-    querySerializer: (query) =>
-      createQuerySerializer()(
-        Object.fromEntries(
-          Object.entries(query).map(([key, value]) => [
-            key,
-            Array.isArray(value)
-              ? value.map((item) => (isWireNumber(item) ? formatWire(item) : item))
-              : isWireNumber(value)
-                ? formatWire(value)
-                : value,
-          ]),
-        ),
-      ),
+    querySerializer: createQuerySerializer(),
   });
 
   constructor() {
     this.generated.use({
       onRequest: async ({ request, params, schemaPath }) => {
-        validateControlParameters(request.method, schemaPath, params);
         const url = new URL(request.url);
         url.pathname = schemaPath.replace(/\{([^}]+)\}/g, (_, key: string) => {
           const value = params.path?.[key];
-          if (isWireNumber(value)) return encodeURIComponent(formatWire(value));
-          if (typeof value !== "string" && typeof value !== "boolean")
+          if (typeof value !== "number" && typeof value !== "string" && typeof value !== "boolean")
             throw new Error("Unsupported API path parameter");
           return encodeURIComponent(String(value));
         });
@@ -224,36 +235,15 @@ export class ApiClient implements ControlApi {
           duplex: "half",
         };
         request = new Request(url, init);
-        if (
-          request.headers.get("content-type")?.startsWith("application/json") &&
-          request.body !== null
-        ) {
-          const text = await request.clone().text();
-          serializeControlBody(request.method, request.url, parseContractJson(text));
-        }
         if (!["GET", "HEAD"].includes(request.method)) {
           request.headers.set("X-CSRF-Token", await this.requiredCsrfToken());
         }
         return request;
       },
       onResponse: async ({ request, response }) => {
-        let text: string;
-        let value: unknown;
-        try {
-          text = await readControlResponseText(response, request.method, request.url);
-          value = validateControlBody(
-            request.method,
-            request.url,
-            response.status,
-            response.headers.get("content-type") ?? "",
-            text,
-          );
-        } catch (cause) {
-          this.requireAuthentication(response, cause);
-          throw cause;
-        }
         this.requireAuthentication(response);
         if (!response.ok) {
+          const value = await readBody(response, request.method, request.url);
           const detail =
             typeof value === "object" && value !== null && "detail" in value
               ? formatApiDetail(value.detail)
@@ -264,8 +254,7 @@ export class ApiClient implements ControlApi {
             requestIdOf(response),
           );
         }
-        if (response.status === 204 || request.method === "HEAD") return response;
-        return new ContractResponse(response, value, text);
+        return response;
       },
     });
   }
@@ -277,12 +266,10 @@ export class ApiClient implements ControlApi {
     };
   }
 
-  private requireAuthentication(response: Response, cause?: unknown): void {
+  private requireAuthentication(response: Response): void {
     if (response.status !== 401) return;
     this.authenticationRequired?.();
-    const error = new AuthenticationRequired();
-    if (cause !== undefined) error.cause = cause;
-    throw error;
+    throw new AuthenticationRequired();
   }
 
   private async requiredCsrfToken(): Promise<string> {
@@ -296,7 +283,11 @@ export class ApiClient implements ControlApi {
     return refreshed;
   }
 
-  async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  async request<T>(
+    path: string,
+    init: RequestInit = {},
+    parse?: (text: string) => unknown,
+  ): Promise<T> {
     if (!path.startsWith("/api/") || path.includes("..")) throw new Error("Unsafe API path");
     // fetch would only reject a body on the implicit GET at send time, with a
     // generic TypeError; refuse the ambiguity up front like other unsafe input.
@@ -310,20 +301,11 @@ export class ApiClient implements ControlApi {
     const method = (init.method ?? "GET").toUpperCase();
     if (!["GET", "HEAD"].includes(method) && path !== "/api/auth/login")
       headers.set("X-CSRF-Token", await this.requiredCsrfToken());
-    if (init.body !== undefined && init.body !== null) {
-      if (typeof init.body !== "string")
-        throw new Error("JSON API request requires a serialized document");
-      serializeControlBody(method, path, parseContractJson(init.body));
-    }
+    if (init.body !== undefined && init.body !== null && typeof init.body !== "string")
+      throw new Error("JSON API request requires a serialized document");
     const response = await fetch(path, { ...init, method, headers, credentials: "same-origin" });
-    let decoded: unknown;
-    try {
-      decoded = await readControlResponse(response, method, path);
-    } catch (cause) {
-      this.requireAuthentication(response, cause);
-      throw cause;
-    }
     this.requireAuthentication(response);
+    const decoded = await readBody(response, method, path, parse);
     if (!response.ok) {
       const problem = decoded;
       if (typeof problem === "object" && problem !== null) {
@@ -350,7 +332,7 @@ export class ApiClient implements ControlApi {
   login(subject: "admin", password: string): Promise<AuthSession> {
     return this.request("/api/auth/login", {
       method: "POST",
-      body: stringifyContractJson({ subject, password }),
+      body: JSON.stringify({ subject, password }),
     });
   }
 
@@ -362,13 +344,8 @@ export class ApiClient implements ControlApi {
       headers,
       credentials: "same-origin",
     });
-    try {
-      await readControlResponse(response, "POST", "/api/auth/logout");
-    } catch (cause) {
-      this.requireAuthentication(response, cause);
-      throw cause;
-    }
     this.requireAuthentication(response);
+    await readBody(response, "POST", "/api/auth/logout");
     if (response.status !== 204)
       throw new ApiError(
         response.status,
@@ -386,14 +363,8 @@ export class ApiClient implements ControlApi {
       credentials: "same-origin",
     });
     if (!response.ok) {
-      let problem: unknown;
-      try {
-        problem = await readControlResponse(response, "POST", "/api/auth/cli-token");
-      } catch (cause) {
-        this.requireAuthentication(response, cause);
-        throw cause;
-      }
       this.requireAuthentication(response);
+      const problem = await readBody(response, "POST", "/api/auth/cli-token");
       const detail =
         typeof problem === "object" && problem !== null && "detail" in problem
           ? formatApiDetail(problem.detail)
@@ -429,14 +400,8 @@ export class ApiClient implements ControlApi {
       headers: { Accept: "application/x-vonk-observation+ndjson" },
     });
     if (!response.ok) {
-      let value: unknown;
-      try {
-        value = await readControlResponse(response, "GET", path);
-      } catch (cause) {
-        this.requireAuthentication(response, cause);
-        throw cause;
-      }
       this.requireAuthentication(response);
+      const value = await readBody(response, "GET", path);
       return resultData<unknown>({ response, error: value });
     }
     return readObservationTransfer(response, path);
@@ -1034,9 +999,11 @@ export class ApiClient implements ControlApi {
   }
 
   artifactJobContract(runId: string, signal?: AbortSignal): Promise<ArtifactJobContractRead> {
-    return this.request(`/api/artifact-jobs/contract/run/${encodeURIComponent(runId)}`, {
-      ...signalOption(signal),
-    });
+    return this.request(
+      `/api/artifact-jobs/contract/run/${encodeURIComponent(runId)}`,
+      { ...signalOption(signal) },
+      parseJobJson,
+    );
   }
 
   createArtifactJob(
@@ -1047,7 +1014,7 @@ export class ApiClient implements ControlApi {
   ): Promise<ArtifactJob> {
     return this.request(`/api/recipe/runs/${encodeURIComponent(runId)}/artifact-jobs`, {
       method: "POST",
-      body: stringifyContractJson(input),
+      body: JSON.stringify(input),
       headers: { "X-Request-ID": requestId },
       ...signalOption(signal),
     });
@@ -1091,25 +1058,14 @@ export class ApiClient implements ControlApi {
         const response = new Response(null, { status: request.status });
         let value: unknown;
         try {
-          value = validateControlBody(
+          this.requireAuthentication(response);
+          value = parseBody(
+            request.responseText,
+            request.getResponseHeader("Content-Type") ?? "",
             "PUT",
             path,
             request.status,
-            request.getResponseHeader("Content-Type") ?? "",
-            request.responseText,
           );
-        } catch (cause) {
-          try {
-            this.requireAuthentication(response, cause);
-          } catch (error) {
-            reject(error);
-            return;
-          }
-          reject(cause);
-          return;
-        }
-        try {
-          this.requireAuthentication(response);
         } catch (error) {
           reject(error);
           return;
@@ -1128,7 +1084,7 @@ export class ApiClient implements ControlApi {
           );
           return;
         }
-        // The sole cast is the declared, runtime-validated network DTO boundary.
+        // The sole cast is the declared network DTO boundary.
         resolve(value as ArtifactJob);
       };
       if (signal?.aborted) {
@@ -1169,7 +1125,7 @@ export class ApiClient implements ControlApi {
   ): Promise<ArtifactJob> {
     return this.request(`/api/artifact-jobs/${encodeURIComponent(jobId)}/cancel`, {
       method: "POST",
-      body: stringifyContractJson({ reason }),
+      body: JSON.stringify({ reason }),
       headers: { "X-Request-ID": requestId },
       ...signalOption(signal),
     });

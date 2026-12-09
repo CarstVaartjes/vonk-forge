@@ -87,7 +87,6 @@ def main(argv: list[str] | None = None) -> int:
             raise VerificationError("binary directory is unavailable or unsafe")
         expected_names = {
             "vonk-agent",
-            "vonk-monitor",
             "vonk-agent-helper",
             "vonk-build-egress",
             "vonk-runtime-probe",

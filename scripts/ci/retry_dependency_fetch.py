@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Bounded retries for dependency acquisition, never builds or test execution."""
 
 from __future__ import annotations

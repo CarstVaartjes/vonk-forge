@@ -20,12 +20,12 @@ from cluster_profiles.control_client.errors import (
     ControlTransportError,
     ControlUnavailable,
 )
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.controller_cli import fleet as fleet_module
 from cluster_profiles.controller_cli import observation as observation_module
 from cluster_profiles.controller_cli import profile_load as profile_load_module
 from cluster_profiles.controller_cli import selection
 from cluster_profiles.error_reporting import protocol_context
+from control.tests.control_schema_oracle import validate_control_document
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.profiles import ProfileReasonCode
 

@@ -9,10 +9,8 @@ from collections.abc import Callable, Mapping
 
 from cluster_profiles.cli_states import CANCEL_ACCEPTED_STATES
 from cluster_profiles.control_client.errors import (
-    ControlClientError,
     ControlMalformedResponse,
 )
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.controller_cli.common import (
     ControllerClient,
     _cache_operation_id,
@@ -26,9 +24,6 @@ from cluster_profiles.generated_control.models.model_cache_operator_response imp
 )
 from cluster_profiles.generated_control.models.recipe_image_availability_response import (
     RecipeImageAvailabilityResponse,
-)
-from cluster_profiles.generated_control.models.recipe_retry_intent import (
-    RecipeRetryIntent,
 )
 
 
@@ -105,47 +100,33 @@ def _submit_model_access_resume(
     client: ControllerClient,
     args: argparse.Namespace,
     factory: Callable[[], str],
-) -> ModelCacheOperatorResponse:
+) -> dict[str, object]:
     """Recheck through the Controller, reconciling a lost response by request key."""
 
     operation_id = str(uuid.UUID(args.operation_id))
     key = _request_key(args, factory)
 
-    def decode(document: object) -> ModelCacheOperatorResponse:
-        if not isinstance(document, Mapping):
-            raise ControlMalformedResponse("access recheck receipt is not an object")
-        try:
-            return ModelCacheOperatorResponse.from_dict(
-                validate_control_document("ModelCacheOperatorResponse", document)
-            )
-        except (ControlClientError, KeyError, TypeError, ValueError) as error:
-            raise ControlMalformedResponse(
-                "access recheck receipt is malformed"
-            ) from error
-
-    def validate(document: object) -> str:
-        result = decode(document)
-        if result.request_key != key:
+    def validate(document: Mapping[str, object]) -> str:
+        if document.get("request_key") != key:
             raise ControlMalformedResponse(
                 "access recheck receipt identifies another request"
             )
-        return _cache_operation_id("model", result.to_dict())
+        return _cache_operation_id("model", document)
 
-    return decode(
-        _submit_idempotent_request(
-            client,
-            args,
-            key=key,
-            path=f"/api/model/operations/{_quoted(operation_id)}/resume-access",
-            lookup=f"/api/model/requests/{key}",
-            body={"request_key": key},
-            noun="model",
-            action="resume-access",
-            validate=validate,
-            reconnect=shlex.join(
-                ["vonkctl", "model", "progress", "--request-key", key, "--follow"]
-            ),
-        )
+    return _submit_idempotent_request(
+        client,
+        args,
+        key=key,
+        path=f"/api/model/operations/{_quoted(operation_id)}/resume-access",
+        lookup=f"/api/model/requests/{key}",
+        body={"request_key": key},
+        noun="model",
+        action="resume-access",
+        validate=validate,
+        parse=ModelCacheOperatorResponse.from_dict,
+        reconnect=shlex.join(
+            ["vonkctl", "model", "progress", "--request-key", key, "--follow"]
+        ),
     )
 
 
@@ -240,22 +221,8 @@ def _submit_recipe_retry(
     client: ControllerClient,
     args: argparse.Namespace,
     factory: Callable[[], str],
-) -> RecipeImageAvailabilityResponse:
+) -> dict[str, object]:
     """Preserve the owning frozen intent instead of a mutable recipe selector."""
-
-    def decode(value: object) -> RecipeImageAvailabilityResponse:
-        if not isinstance(value, Mapping):
-            raise ControlMalformedResponse(
-                "recipe preparation receipt is not an object"
-            )
-        try:
-            return RecipeImageAvailabilityResponse.from_dict(
-                validate_control_document("RecipeImageAvailabilityResponse", value)
-            )
-        except (ControlClientError, KeyError, TypeError, ValueError) as error:
-            raise ControlMalformedResponse(
-                "recipe preparation receipt is malformed"
-            ) from error
 
     original_id = args.operation_id
     _confirm_action(
@@ -264,37 +231,35 @@ def _submit_recipe_retry(
     )
     key = _request_key(args, factory)
 
-    def validate(document: object) -> str:
-        result = decode(document)
-        intent = result.request
+    def validate(document: Mapping[str, object]) -> str:
+        intent = document.get("request")
         if (
-            result.kind != "recipe.image.availability.v2"
-            or result.request_id != key
-            or not isinstance(intent, RecipeRetryIntent)
-            or intent.kind != "retry"
-            or intent.operation_id != original_id
+            document.get("kind") != "recipe.image.availability.v2"
+            or document.get("request_id") != key
+            or not isinstance(intent, Mapping)
+            or intent.get("kind") != "retry"
+            or intent.get("operation_id") != original_id
         ):
             raise ControlMalformedResponse(
                 "recipe retry receipt identifies another request or frozen intent"
             )
-        operation_id = _cache_operation_id("recipe", result.to_dict())
+        operation_id = _cache_operation_id("recipe", document)
         return operation_id  # noqa: RET504 -- inlining re-adds a contract-literal guard finding
 
-    return decode(
-        _submit_idempotent_request(
-            client,
-            args,
-            key=key,
-            path=f"/api/recipe/operations/{_quoted(original_id)}/retry",
-            lookup=f"/api/recipe/requests/{key}",
-            body={"request_key": key},
-            noun="recipe",
-            action="retry",
-            validate=validate,
-            reconnect=shlex.join(
-                ["vonkctl", "recipe", "progress", "--request-key", key, "--follow"]
-            ),
-        )
+    return _submit_idempotent_request(
+        client,
+        args,
+        key=key,
+        path=f"/api/recipe/operations/{_quoted(original_id)}/retry",
+        lookup=f"/api/recipe/requests/{key}",
+        body={"request_key": key},
+        noun="recipe",
+        action="retry",
+        validate=validate,
+        parse=RecipeImageAvailabilityResponse.from_dict,
+        reconnect=shlex.join(
+            ["vonkctl", "recipe", "progress", "--request-key", key, "--follow"]
+        ),
     )
 
 

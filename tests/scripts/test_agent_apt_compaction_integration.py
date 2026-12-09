@@ -4,13 +4,10 @@ import hashlib
 import json
 import shutil
 import subprocess
-import sys
-from importlib.machinery import SourceFileLoader
-from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
-from types import ModuleType
 
 import pytest
+from apt_state import bundle, packages_index
 
 pytestmark = [
     pytest.mark.linux_only,
@@ -19,19 +16,8 @@ pytestmark = [
 ]
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "scripts/agent/agent-apt-state"
 SOURCE_SHA = "0123456789abcdef0123456789abcdef01234567"
 REPOSITORIES = {"dev": "vonk-forge-dev", "stable": "vonk-forge"}
-
-
-def load_state_module() -> ModuleType:
-    loader = SourceFileLoader("agent_apt_state_integration", str(SCRIPT))
-    spec = spec_from_loader(loader.name, loader)
-    assert spec is not None
-    module = module_from_spec(spec)
-    sys.modules[loader.name] = module
-    loader.exec_module(module)
-    return module
 
 
 def aptly(config: Path, *arguments: str) -> str:
@@ -99,7 +85,6 @@ def receipt(channel: str, version: str, package_dir: Path) -> dict[str, object]:
 def run_channel(
     tmp_path: Path, channel: str, versions: tuple[str, ...]
 ) -> tuple[list[int], bytes]:
-    state = load_state_module()
     work = tmp_path / channel
     package_dir = work / "packages"
     package_dir.mkdir(parents=True)
@@ -146,7 +131,7 @@ def run_channel(
         publication = receipt(channel, version, package_dir)
         snapshot = publication["snapshot"]
         assert isinstance(snapshot, str)
-        state.compact_aptly_state(
+        packages_index.compact_aptly_state(
             publication,
             config,
             repository,
@@ -154,7 +139,7 @@ def run_channel(
             public,
             "prepare",
         )
-        state.compact_aptly_state(
+        packages_index.compact_aptly_state(
             publication,
             config,
             repository,
@@ -193,7 +178,7 @@ def run_channel(
                 "filesystem:integration:",
                 snapshot,
             )
-        state.compact_aptly_state(
+        packages_index.compact_aptly_state(
             publication,
             config,
             repository,
@@ -201,7 +186,7 @@ def run_channel(
             public,
             "finalize",
         )
-        state.compact_aptly_state(
+        packages_index.compact_aptly_state(
             publication,
             config,
             repository,
@@ -225,7 +210,7 @@ def run_channel(
             "filesystem:integration:",
             snapshot,
         )
-        state.compact_aptly_state(
+        packages_index.compact_aptly_state(
             publication,
             config,
             repository,
@@ -236,16 +221,21 @@ def run_channel(
         assert aptly(config, "snapshot", "list", "-raw").splitlines() == [
             publication["snapshot"]
         ]
-        records = state._repository_records(config, repository)
+        records = packages_index._repository_records(config, repository)
         expected_versions = 1 if channel == "dev" else min(position + 1, 3)
         assert len(records) == expected_versions
-        assert state._sorted_versions({record[1] for record in records})[-1] == version
-        state_sizes.append(len(state.build_bundle(aptly_root, "state", publication)))
+        assert (
+            packages_index._sorted_versions({record[1] for record in records})[-1]
+            == version
+        )
+        state_sizes.append(len(bundle.build_bundle(aptly_root, "state", publication)))
         if first_public_path is None:
             index = public / f"dists/{channel}/main/binary-arm64/Packages"
             fields = next(
                 item
-                for item in state._debian_control_paragraphs(index.read_bytes())
+                for item in packages_index._debian_control_paragraphs(
+                    index.read_bytes()
+                )
                 if item["Version"] == version
             )
             filename = fields["Filename"]

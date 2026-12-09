@@ -155,8 +155,8 @@ runs:
         set -euo pipefail
         test "$(uname -m)" = aarch64
         rustup set profile minimal
-        scripts/ci/retry-dependency-fetch rustup toolchain install
-        scripts/ci/retry-dependency-fetch rustup target add aarch64-unknown-linux-gnu
+        scripts/ci/retry_dependency_fetch.py rustup toolchain install
+        scripts/ci/retry_dependency_fetch.py rustup target add aarch64-unknown-linux-gnu
 
     - name: Restore Rust dependency cache
       if: inputs.binary_source_mode == 'compile'
@@ -213,13 +213,11 @@ runs:
           prebuilt/arm64/baseline/vonk-agent \
           prebuilt/arm64/baseline/vonk-agent-helper \
           prebuilt/arm64/baseline/vonk-build-egress \
-          prebuilt/arm64/baseline/vonk-monitor \
           prebuilt/arm64/baseline/vonk-runtime-probe \
           prebuilt/arm64/candidate.json \
           prebuilt/arm64/candidate/vonk-agent \
           prebuilt/arm64/candidate/vonk-agent-helper \
           prebuilt/arm64/candidate/vonk-build-egress \
-          prebuilt/arm64/candidate/vonk-monitor \
           prebuilt/arm64/candidate/vonk-runtime-probe)
         actual=$(find prebuilt -type f -print | LC_ALL=C sort)
         test "$actual" = "$expected"

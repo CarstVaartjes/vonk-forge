@@ -1,4 +1,3 @@
-import { formatWire } from "../api/contract-numeric";
 import {
   availabilityProgress,
   LibraryAvailabilityProgress,
@@ -98,14 +97,13 @@ export function CanonicalOperationDetails({
       {detail.observation_unavailable && <p role="status">Details temporarily unavailable.</p>}
       {detail.projection_issues?.map((issue) => (
         <p key={issue.field} role="status" style={{ margin: 0 }}>
-          {titleCase(issue.field)} unavailable: this observation requires{" "}
-          {formatWire(issue.observed_bytes)} bytes; its reader budget is{" "}
-          {formatWire(issue.budget_bytes)} bytes. Operation identity and state remain known. Refresh
-          after the evidence changes.
+          {titleCase(issue.field)} unavailable: this observation requires {issue.observed_bytes}{" "}
+          bytes; its reader budget is {issue.budget_bytes} bytes. Operation identity and state
+          remain known. Refresh after the evidence changes.
         </p>
       ))}
       <p className="activity-job-attempt" style={{ margin: 0 }}>
-        Attempt {formatWire(detail.attempt)}
+        Attempt {detail.attempt}
         {active ? " · Updates automatically" : ""}
       </p>
       {detail.recovery?.uncertain ||

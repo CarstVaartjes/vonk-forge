@@ -1,5 +1,4 @@
 import { GroupHealth, ProfileReasonSeverity, ProjectionCode } from "../api/vocabulary.generated";
-import { parseContractJson, materialize, type WireNumber } from "../api/contract-numeric";
 import type { VisualFleetNode } from "../api/types";
 import {
   formatBytes,
@@ -203,13 +202,9 @@ describe("recipe update notices", () => {
   });
 });
 
-function wireInteger(token: string): WireNumber {
-  return materialize(parseContractJson(token)) as WireNumber;
-}
-
-test("retains wide memory counters while deriving only a presentation ratio", () => {
-  const total = wireInteger("18446744073709551615");
-  const free = wireInteger("9223372036854775807");
+test("derives inventory memory use and its byte units", () => {
+  const total = 128 * 1024 ** 3;
+  const free = 64 * 1024 ** 3;
   const observed = node({
     inventory: {
       host_memory_total_bytes: total,
@@ -217,8 +212,7 @@ test("retains wide memory counters while deriving only a presentation ratio", ()
     } as VisualFleetNode["inventory"],
   });
   expect(nodeMemory(observed)).toMatchObject({ usedPercent: 50, totalBytes: total });
-  expect(formatBytes(total)).toBe("16777216.0 TiB");
-  expect(formatBytes(wireInteger(`1${"0".repeat(400)}`))).toBe(`1${"0".repeat(400)} B`);
+  expect(formatBytes(total)).toBe("128.0 GiB");
 });
 
 test("GPU reset warnings retain the operator fix while a Spark remains online", () => {

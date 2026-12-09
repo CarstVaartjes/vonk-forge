@@ -18,6 +18,12 @@ from cluster_profiles.controller_cli.library import _job, _model, _recipe
 from cluster_profiles.controller_cli.metrics import _metric_series
 from cluster_profiles.controller_cli.profile import _profile
 from cluster_profiles.controller_cli.run import _run
+from cluster_profiles.generated_control.models.gateway_key_created import (
+    GatewayKeyCreated,
+)
+from cluster_profiles.generated_control.models.platform_observation import (
+    PlatformObservation,
+)
 
 
 def run_controller(
@@ -27,7 +33,9 @@ def run_controller(
 ) -> dict[str, object]:
     command = getattr(args, "command", None) or "profile"
     if command == "platform":
-        return client.request("GET", "/api/platform")
+        return client.request(
+            "GET", "/api/platform", parse=PlatformObservation.from_dict
+        )
     if command == "run":
         return _run(args, client, request_id_factory)
     if command == "fleet":
@@ -85,7 +93,9 @@ def _key(args: argparse.Namespace, client: ControllerClient) -> dict[str, object
         return client.request("POST", path, payload, query=query)
     # Reserve the private file before the key exists so it cannot be lost.
     with PrivateOutput(args.output) as destination:
-        result = client.request("POST", path, payload, query=query)
+        result = client.request(
+            "POST", path, payload, query=query, parse=GatewayKeyCreated.from_dict
+        )
         destination.write_bytes(f"{result.pop('key')}\n".encode())
     result["output"] = str(args.output.absolute())
     return result

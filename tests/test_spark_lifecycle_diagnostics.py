@@ -148,7 +148,7 @@ def test_failed_report_cannot_be_signed_as_release_evidence(
     monkeypatch.syspath_prepend(str(root / "scripts/release"))
     loader = importlib.machinery.SourceFileLoader(
         "acceptance_report_signer",
-        str(root / "scripts/release/install-release-publication"),
+        str(root / "scripts/release/publication/verification.py"),
     )
     spec = importlib.util.spec_from_loader(loader.name, loader)
     assert spec is not None

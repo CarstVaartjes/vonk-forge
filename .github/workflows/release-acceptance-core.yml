@@ -550,12 +550,12 @@ jobs:
           set -euo pipefail
           fixture_dir="$RUNNER_TEMP/compose-fixtures"
           mkdir -p "$fixture_dir"
-          scripts/ci/retry-dependency-fetch curl --fail --location --silent --show-error \
+          scripts/ci/retry_dependency_fetch.py curl --fail --location --silent --show-error \
             https://github.com/docker/compose/releases/download/v5.1.3/docker-compose-linux-x86_64 \
             --output "$fixture_dir/docker-compose-v5.1.3"
           printf '%s  %s\n' "$COMPOSE_UGREEN_SHA256" \
             "$fixture_dir/docker-compose-v5.1.3" | sha256sum --check --status
-          scripts/ci/retry-dependency-fetch curl --fail --location --silent --show-error \
+          scripts/ci/retry_dependency_fetch.py curl --fail --location --silent --show-error \
             https://github.com/docker/compose/releases/download/v2.24.6/docker-compose-linux-x86_64 \
             --output "$fixture_dir/docker-compose-v2.24.6"
           printf '%s  %s\n' "$COMPOSE_LOWER_SHA256" \
@@ -960,8 +960,8 @@ jobs:
         run: |
           set -euo pipefail
           rustup set profile minimal
-          scripts/ci/retry-dependency-fetch rustup toolchain install
-          scripts/ci/retry-dependency-fetch rustup target add aarch64-unknown-linux-gnu
+          scripts/ci/retry_dependency_fetch.py rustup toolchain install
+          scripts/ci/retry_dependency_fetch.py rustup target add aarch64-unknown-linux-gnu
 
       - name: Restore native renewal proof dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

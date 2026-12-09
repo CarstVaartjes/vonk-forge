@@ -58,6 +58,7 @@ from cluster_profiles.control_client.errors import (
     CommandInterrupted,
     ControlClientError,
     ControlNotConfigured,
+    ControlSchemaRejected,
     ControlTransportError,
     ControlTransportUnsupported,
     ControlUnavailable,
@@ -844,6 +845,7 @@ def _main(
     if interactive:
         begin_interactive_update_check()
 
+    client: object = None
     try:
         args.invocation = raw_argv
         if args.profile_number is not None and args.profile_number < 1:
@@ -1001,6 +1003,12 @@ def _main(
         ValueError,
         json.JSONDecodeError,
     ) as error:
+        if isinstance(error, ControlSchemaRejected) and isinstance(
+            client, ControlClient
+        ):
+            # A read outside ``request`` still names a Controller on another
+            # contract, once its own re-reads ended.
+            error = client.contract_mismatch_or(error)
         _emit(_control_error(error, args), args, error=True)
         return 2
     except KeyboardInterrupt:

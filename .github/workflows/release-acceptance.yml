@@ -310,7 +310,7 @@ jobs:
             docker buildx imagetools create --tag "$tag" \
               "$repository@$amd64" "$repository@$arm64"
             # The registry can briefly miss a tag it just accepted.
-            digest=$(scripts/ci/retry-dependency-fetch docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')
+            digest=$(scripts/ci/retry_dependency_fetch.py docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
             # The merged index must carry both platforms and the provenance
             # and SBOM attestation of each leaf, exactly like a published image.
@@ -437,7 +437,7 @@ jobs:
           contracts: none
           cli-dependencies: "false"
       - name: Install pinned native Rust toolchain
-        run: scripts/ci/retry-dependency-fetch rustup toolchain install
+        run: scripts/ci/retry_dependency_fetch.py rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: linux-arm64-candidate

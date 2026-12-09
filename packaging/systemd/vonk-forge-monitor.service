@@ -9,7 +9,7 @@ StartLimitIntervalSec=0
 Type=simple
 User=vonk-agent
 Group=vonk-agent
-ExecStart=/usr/lib/vonk-forge/vonk-monitor --config /etc/vonk-forge-agent/agent.toml
+ExecStart=/usr/lib/vonk-forge/vonk-agent --config /etc/vonk-forge-agent/agent.toml monitor
 Environment=HOME=/var/lib/vonk-forge-agent
 Environment=XDG_CONFIG_HOME=/var/lib/vonk-forge-agent/.config
 Environment=XDG_DATA_HOME=/var/lib/vonk-forge-agent
