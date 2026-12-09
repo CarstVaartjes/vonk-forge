@@ -54,9 +54,12 @@ fn compiled_models_materialize_selection_scoped_colliding_paths() {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     }
 
-    let paths =
-        materialize_compiled_models(data.path(), &plan, "cb555393-764b-4eb6-8f15-b416d289428f")
-            .unwrap();
+    let paths = materialize_compiled_models(
+        &DataRoot::new(StoreRoot::Agent, data.path()),
+        &plan,
+        "cb555393-764b-4eb6-8f15-b416d289428f",
+    )
+    .unwrap();
     assert_eq!(paths.len(), 2);
     assert_eq!(
         fs::read(
@@ -94,8 +97,12 @@ fn compiled_models_materialize_valid_empty_support_files() {
     let source_file = source.join(&plan.artifacts[0].sha256);
     fs::write(&source_file, []).unwrap();
     fs::set_permissions(&source_file, fs::Permissions::from_mode(0o600)).unwrap();
-    materialize_compiled_models(data.path(), &plan, "cb555393-764b-4eb6-8f15-b416d289428f")
-        .unwrap();
+    materialize_compiled_models(
+        &DataRoot::new(StoreRoot::Agent, data.path()),
+        &plan,
+        "cb555393-764b-4eb6-8f15-b416d289428f",
+    )
+    .unwrap();
     assert_eq!(
         fs::metadata(data.path().join("installations/cb555393-764b-4eb6-8f15-b416d289428f/models/primary/tokenizer_config.json")).unwrap().len(),
         0
@@ -115,9 +122,12 @@ fn compiled_models_materialize_one_source_for_two_mount_projections() {
     let source_file = source.join(&plan.artifacts[0].sha256);
     fs::write(&source_file, b"primary").unwrap();
     fs::set_permissions(&source_file, fs::Permissions::from_mode(0o600)).unwrap();
-    let paths =
-        materialize_compiled_models(data.path(), &plan, "cb555393-764b-4eb6-8f15-b416d289428f")
-            .unwrap();
+    let paths = materialize_compiled_models(
+        &DataRoot::new(StoreRoot::Agent, data.path()),
+        &plan,
+        "cb555393-764b-4eb6-8f15-b416d289428f",
+    )
+    .unwrap();
     assert_eq!(paths.len(), 1);
     assert_eq!(
         paths[0],
@@ -127,10 +137,18 @@ fn compiled_models_materialize_one_source_for_two_mount_projections() {
     let installation = data
         .path()
         .join("installations/cb555393-764b-4eb6-8f15-b416d289428f");
-    write_installation_metadata(data.path(), &installation, &plan).unwrap();
-    let repeated =
-        materialize_compiled_models(data.path(), &plan, "cb555393-764b-4eb6-8f15-b416d289428f")
-            .unwrap();
+    write_installation_metadata(
+        &DataRoot::new(StoreRoot::Agent, data.path()),
+        &installation,
+        &plan,
+    )
+    .unwrap();
+    let repeated = materialize_compiled_models(
+        &DataRoot::new(StoreRoot::Agent, data.path()),
+        &plan,
+        "cb555393-764b-4eb6-8f15-b416d289428f",
+    )
+    .unwrap();
     assert_eq!(repeated.len(), 1);
     assert_eq!(plan.artifacts.len(), 2);
 }
@@ -166,7 +184,8 @@ fn a_new_installation_links_the_shared_model_files_instead_of_copying_them() {
     );
 
     let runner = NoProcess;
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
     runtime.verify_installation(FIRST).unwrap();
     runtime.verify_installation(SECOND).unwrap();
     // The tree still measures at its full logical size.
@@ -180,7 +199,8 @@ fn a_sibling_installation_changing_the_link_count_does_not_stale_the_others_cust
     stock_store(data.path(), &plan);
     linked_installation(data.path(), &plan, FIRST);
     let runner = NoProcess;
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
     runtime.verify_installation(FIRST).unwrap();
 
     // Linking a second installation and removing it again both change the
@@ -203,7 +223,8 @@ fn a_model_file_linked_to_anything_but_the_store_object_is_refused() {
     stock_store(data.path(), &plan);
     let installation = linked_installation(data.path(), &plan, FIRST);
     let runner = NoProcess;
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
     runtime.verify_installation(FIRST).unwrap();
 
     // A second, foreign name for the same inode does not change that it is
@@ -253,7 +274,8 @@ fn an_object_a_workload_already_runs_from_still_links_into_a_new_installation() 
 
     linked_installation(data.path(), &plan, SECOND);
     let runner = NoProcess;
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
     runtime.verify_installation(FIRST).unwrap();
     runtime.verify_installation(SECOND).unwrap();
 }
@@ -265,7 +287,12 @@ fn an_installation_replaces_a_private_copy_with_the_shared_object() {
     stock_store(data.path(), &plan);
     let before = fs::metadata(installation.join("models/primary/config.json")).unwrap();
 
-    materialize_compiled_models(data.path(), &plan, &installation_id).unwrap();
+    materialize_compiled_models(
+        &DataRoot::new(StoreRoot::Agent, data.path()),
+        &plan,
+        &installation_id,
+    )
+    .unwrap();
 
     let after = fs::metadata(installation.join("models/primary/config.json")).unwrap();
     assert_ne!((after.dev(), after.ino()), (before.dev(), before.ino()));
@@ -276,9 +303,14 @@ fn an_installation_replaces_a_private_copy_with_the_shared_object() {
     )
     .unwrap();
     assert_eq!((after.dev(), after.ino()), (shared.dev(), shared.ino()));
-    write_installation_metadata(data.path(), &installation, &plan).unwrap();
+    write_installation_metadata(
+        &DataRoot::new(StoreRoot::Agent, data.path()),
+        &installation,
+        &plan,
+    )
+    .unwrap();
     let runner = NoProcess;
-    runtime(data.path(), &runner)
+    runtime(&DataRoot::new(StoreRoot::Agent, data.path()), &runner)
         .verify_installation(&installation_id)
         .unwrap();
 }
@@ -290,7 +322,10 @@ fn a_store_object_that_is_not_private_owner_only_is_never_linked() {
     let store = stock_store(data.path(), &plan);
     fs::set_permissions(&store[0], fs::Permissions::from_mode(0o644)).unwrap();
 
-    assert!(materialize_compiled_models(data.path(), &plan, FIRST).is_err());
+    assert!(
+        materialize_compiled_models(&DataRoot::new(StoreRoot::Agent, data.path()), &plan, FIRST)
+            .is_err()
+    );
     assert!(
         !data
             .path()
@@ -302,15 +337,21 @@ fn a_store_object_that_is_not_private_owner_only_is_never_linked() {
     // Unsafe local custody is retired by the reader; request preparation
     // rehydrates the exact content rather than trusting a chmod repair.
     stock_store(data.path(), &plan);
-    materialize_compiled_models(data.path(), &plan, FIRST).unwrap();
+    materialize_compiled_models(&DataRoot::new(StoreRoot::Agent, data.path()), &plan, FIRST)
+        .unwrap();
     let installation = data.path().join("installations").join(FIRST);
     fs::write(
         installation.join("spec.json"),
         serde_json::to_vec(&plan).unwrap(),
     )
     .unwrap();
-    write_installation_metadata(data.path(), &installation, &plan).unwrap();
-    runtime(data.path(), &NoProcess)
+    write_installation_metadata(
+        &DataRoot::new(StoreRoot::Agent, data.path()),
+        &installation,
+        &plan,
+    )
+    .unwrap();
+    runtime(&DataRoot::new(StoreRoot::Agent, data.path()), &NoProcess)
         .verify_installation(FIRST)
         .unwrap();
 }
@@ -321,11 +362,15 @@ fn hardlink_failure_reports_layout_without_copy_and_recovers() {
     let data = tempdir().unwrap();
     let plan: CompiledExecutionPlan = serde_json::from_value(compiled_plan()).unwrap();
     let store = stock_store(data.path(), &plan);
-    let error =
-        materialize_compiled_models_with(data.path(), &plan, FIRST, false, &mut |_, _| {}, &|| {
-            false
-        })
-        .unwrap_err();
+    let error = materialize_compiled_models_with(
+        &DataRoot::new(StoreRoot::Agent, data.path()),
+        &plan,
+        FIRST,
+        false,
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap_err();
     assert!(matches!(
         error,
         OciError::ModelStoreLayout {
@@ -375,7 +420,8 @@ fn real_cross_device_link_failure_reports_layout_without_copy() {
         fs::metadata(&data).unwrap().dev()
     );
     stock_store(&data, &plan);
-    let error = materialize_compiled_models(&data, &plan, FIRST).unwrap_err();
+    let error = materialize_compiled_models(&DataRoot::new(StoreRoot::Agent, &data), &plan, FIRST)
+        .unwrap_err();
     assert!(matches!(
         error,
         OciError::ModelStoreLayout {
@@ -398,11 +444,20 @@ fn real_cross_device_link_failure_reports_layout_without_copy() {
 fn linkable_bytes_count_only_complete_store_objects() {
     let data = tempdir().unwrap();
     let plan: CompiledExecutionPlan = serde_json::from_value(compiled_plan()).unwrap();
-    assert_eq!(linkable_model_bytes(data.path(), &plan), 0);
+    assert_eq!(
+        linkable_model_bytes(&DataRoot::new(StoreRoot::Agent, data.path()), &plan),
+        0
+    );
     let store = stock_store(data.path(), &plan);
-    assert_eq!(linkable_model_bytes(data.path(), &plan), 7 + 9);
+    assert_eq!(
+        linkable_model_bytes(&DataRoot::new(StoreRoot::Agent, data.path()), &plan),
+        7 + 9
+    );
     fs::write(&store[1], b"short").unwrap();
-    assert_eq!(linkable_model_bytes(data.path(), &plan), 7);
+    assert_eq!(
+        linkable_model_bytes(&DataRoot::new(StoreRoot::Agent, data.path()), &plan),
+        7
+    );
 }
 
 #[test]
@@ -418,7 +473,7 @@ fn cancelled_copy_yields_without_publishing_and_fresh_preparation_converges() {
     };
     assert!(
         materialize_compiled_models_controlled(
-            data.path(),
+            &DataRoot::new(StoreRoot::Agent, data.path()),
             &plan,
             FIRST,
             true,
@@ -437,7 +492,7 @@ fn cancelled_copy_yields_without_publishing_and_fresh_preparation_converges() {
     );
     assert!(store.iter().all(|path| path.exists()));
     materialize_compiled_models_controlled(
-        data.path(),
+        &DataRoot::new(StoreRoot::Agent, data.path()),
         &plan,
         FIRST,
         true,

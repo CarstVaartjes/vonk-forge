@@ -12,7 +12,9 @@ impl<R: CommandRunner> OperationExecutor<R> {
         let release_public_key = release_public_key
             .try_into()
             .map_err(|_| OperationError::InvalidArtifact)?;
-        if !roots.data.is_absolute() || !roots.incoming.starts_with(&roots.data) {
+        if !roots.data.root_itself().is_absolute()
+            || !roots.incoming.starts_with(roots.data.root_itself())
+        {
             return Err(OperationError::UnsafePath);
         }
         Ok(Self {
@@ -68,7 +70,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         operation
             .validate()
             .map_err(|_| OperationError::InvalidOperation)?;
-        self.require_directory(&self.roots.data)?;
+        self.require_directory(self.roots.data.root_itself())?;
         let (status, exit_code, evidence) = match operation {
             HostOperation::ApplyGpuClockOperation(operation) => {
                 self.reconcile_gpu_clock(Some(&operation.desired), false)?;

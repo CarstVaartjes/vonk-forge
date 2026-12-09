@@ -17,7 +17,11 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
             let root = self.ensure_installation_reconciliation_root()?;
             let checkpoint_path = reconciliation_checkpoint_path(&root, &installation_id)?;
             let quarantine = reconciliation_quarantine_path(&root, &installation_id)?;
-            let installation = managed_path(self.data_root, "installations", &installation_id)?;
+            let installation = managed_path(
+                self.data_root,
+                crate::stores::INSTALLATIONS,
+                &installation_id,
+            )?;
 
             let installed = read_reconciliation_directory_identity(&installation)?;
             let quarantined = read_reconciliation_directory_identity(&quarantine)?;
@@ -72,7 +76,11 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
             let root = self.ensure_installation_reconciliation_root()?;
             let checkpoint_path = reconciliation_checkpoint_path(&root, &installation_id)?;
             let quarantine = reconciliation_quarantine_path(&root, &installation_id)?;
-            let installation = managed_path(self.data_root, "installations", &installation_id)?;
+            let installation = managed_path(
+                self.data_root,
+                crate::stores::INSTALLATIONS,
+                &installation_id,
+            )?;
             let mut checkpoint =
                 read_reconciliation_checkpoint(&checkpoint_path)?.ok_or(OciError::Artifact)?;
             if checkpoint.schema_version != INSTALLATION_RECONCILIATION_SCHEMA_VERSION
@@ -105,7 +113,8 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
                                 return Err(OciError::Artifact);
                             }
                             fs::rename(&installation, &quarantine)?;
-                            File::open(self.data_root.join("installations"))?.sync_all()?;
+                            File::open(self.data_root.store(crate::stores::INSTALLATIONS))?
+                                .sync_all()?;
                             File::open(&root)?.sync_all()?;
                         }
                         (None, Some(found)) => {
@@ -164,7 +173,9 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
     ) -> Result<bool, OciError> {
         identity.validate().map_err(|_| OciError::Artifact)?;
         let id = identity.installation_id.to_string();
-        let root = self.data_root.join(INSTALLATION_RECONCILIATION_ROOT);
+        let root = self
+            .data_root
+            .store(crate::stores::INSTALLATION_RECONCILIATION);
         let Some(checkpoint) =
             read_reconciliation_checkpoint(&reconciliation_checkpoint_path(&root, &id)?)?
         else {
@@ -175,21 +186,24 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         {
             return Err(OciError::Artifact);
         }
-        Ok(
-            !path_exists_without_following(&managed_path(self.data_root, "installations", &id)?)?
-                && !path_exists_without_following(&reconciliation_quarantine_path(&root, &id)?)?,
-        )
+        Ok(!path_exists_without_following(&managed_path(
+            self.data_root,
+            crate::stores::INSTALLATIONS,
+            &id,
+        )?)? && !path_exists_without_following(&reconciliation_quarantine_path(&root, &id)?)?)
     }
 
     pub(super) fn ensure_installation_reconciliation_root(&self) -> Result<PathBuf, OciError> {
-        let root = self.data_root.join(INSTALLATION_RECONCILIATION_ROOT);
+        let root = self
+            .data_root
+            .store(crate::stores::INSTALLATION_RECONCILIATION);
         match fs::symlink_metadata(&root) {
             Ok(metadata) if trusted_private_directory(&metadata) => {}
             Ok(_) => return Err(OciError::Artifact),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 fs::create_dir(&root)?;
                 fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
-                File::open(self.data_root)?.sync_all()?;
+                File::open(self.data_root.root_itself())?.sync_all()?;
             }
             Err(error) => return Err(error.into()),
         }
@@ -197,7 +211,7 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         if !trusted_private_directory(&metadata) {
             return Err(OciError::Artifact);
         }
-        Ok(root)
+        Ok(root.into())
     }
 
     pub(super) fn lock_installation_reconciliation(
@@ -207,7 +221,7 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         if !canonical_uuid(installation_id) {
             return Err(OciError::Artifact);
         }
-        let root = self.data_root.join("installation-ownership");
+        let root = self.data_root.store(crate::stores::INSTALLATION_OWNERSHIP);
         match fs::symlink_metadata(&root) {
             Ok(metadata) if trusted_private_directory(&metadata) => {}
             Ok(_) => return Err(OciError::Artifact),
@@ -245,7 +259,9 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
     ) -> Result<(), OciError> {
         // Admission owns the current signed plan. Cleanup history has no
         // authority over a fresh install; quarantine bytes remain untouched.
-        let root = self.data_root.join(INSTALLATION_RECONCILIATION_ROOT);
+        let root = self
+            .data_root
+            .store(crate::stores::INSTALLATION_RECONCILIATION);
         let path = reconciliation_checkpoint_path(&root, installation_id)?;
         // The per-installation lock fences an active cleanup. Historical
         // checkpoints do not hold authority over a new preparation request.

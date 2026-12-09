@@ -21,6 +21,7 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+use vonk_agent_protocol::store_retention::DataRoot;
 
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -57,7 +58,7 @@ use crate::{
 
 pub struct OciRuntime<'a, R> {
     pub runner: &'a R,
-    pub data_root: &'a Path,
+    pub data_root: &'a DataRoot,
 }
 
 /// A throughput bound of the current observation wire envelope, not a limit on
@@ -187,7 +188,6 @@ pub struct JobOutputState {
 
 const INSTALLATION_METADATA_SCHEMA_VERSION: u8 = 2;
 const INSTALLATION_METADATA_FILE: &str = "model-metadata.json";
-const INSTALLATION_RECONCILIATION_ROOT: &str = "installation-reconciliation";
 const INSTALLATION_RECONCILIATION_SCHEMA_VERSION: u8 = 3;
 const MAX_INSTALLATION_RECONCILIATION_RECEIPT_BYTES: u64 = 64 * 1024;
 const MAX_COMPILED_DOCUMENT_BYTES: u64 = MAX_COMPILED_EXECUTION_PLAN_DOCUMENT_BYTES as u64;

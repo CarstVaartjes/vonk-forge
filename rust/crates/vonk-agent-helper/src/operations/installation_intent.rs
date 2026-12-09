@@ -14,7 +14,10 @@ impl<R: CommandRunner> OperationExecutor<R> {
         let ordinal = ordinal
             .filter(|value| i64::try_from(*value).is_ok())
             .ok_or(OperationError::InvalidOperation)?;
-        let root = self.roots.data.join("installation-intent-fences");
+        let root = self
+            .roots
+            .data
+            .store(crate::stores::INSTALLATION_INTENT_FENCES);
         let observe = || -> Result<(), OperationError> {
             ensure_runtime_directory(&root)?;
             require_exact_directory(&root, Some(rustix::process::geteuid().as_raw()), 0o700)?;
@@ -99,7 +102,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
             file.sync_all()?;
             fs::rename(&staging, &path)?;
             sync_directory(&root)?;
-            sync_directory(&self.roots.data)
+            sync_directory(self.roots.data.root_itself())
         })();
         if publish.is_err() {
             #[expect(

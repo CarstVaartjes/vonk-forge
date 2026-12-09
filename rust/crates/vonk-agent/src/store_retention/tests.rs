@@ -8,6 +8,7 @@ use std::{
 use super::{
     GRACE, LOW_FREE_PERCENT, RESERVE_FLOOR_BYTES, RESERVE_PERCENT, STORES, Swept, Untracked,
 };
+use vonk_agent_protocol::store_retention::{DataRoot, StoreName, StoreRoot};
 
 mod foreign_owned;
 
@@ -43,8 +44,8 @@ fn sweep(
     disk: &dyn Fn() -> Option<(u64, u64)>,
     tick: &dyn Fn(),
 ) -> Swept {
-    super::sweep_with(
-        root,
+    super::collector::sweep_with(
+        &DataRoot::new(StoreRoot::Agent, root),
         now,
         deadline,
         untracked,
@@ -242,7 +243,7 @@ fn the_last_installation_link_records_last_use_and_restarts_the_model_grace() {
         &root.path().join("distribution/models").join(OBJECT),
         b"weights",
     );
-    let downloaded = super::changed(&fs::metadata(&object).unwrap());
+    let downloaded = super::scanner::changed(&fs::metadata(&object).unwrap());
     let installations = root.path().join("installations");
     let first = installations.join(INSTALLATION).join("models/sel");
     let second = installations.join(ORPHAN).join("models/sel");
@@ -293,19 +294,37 @@ fn a_claim_makes_room_from_unused_model_files_least_recently_used_first() {
     let own = file(&store.join(OTHER), b"own");
     std::thread::sleep(Duration::from_millis(20));
     let newest = file(&store.join(THIRD), b"new");
-    assert_eq!(super::unused_model_bytes(root.path()), Some(9));
-    let free = super::disk_usage(root.path()).unwrap().0;
+    assert_eq!(
+        super::unused_model_bytes(&DataRoot::new(StoreRoot::Agent, root.path())),
+        Some(9)
+    );
+    let free = super::disk_usage(&DataRoot::new(StoreRoot::Agent, root.path()))
+        .unwrap()
+        .0;
 
     // Already room: nothing goes.
     let keep: BTreeSet<String> = [OTHER.to_owned()].into();
-    assert_eq!(super::make_room(root.path(), free, &keep), 0);
+    assert_eq!(
+        super::make_room(&DataRoot::new(StoreRoot::Agent, root.path()), free, &keep),
+        0
+    );
     assert!(oldest.exists() && own.exists() && newest.exists());
 
     // More than the disk can offer: every unused object goes but the claim's
     // own, least recently used first, and the claim then checks as before.
-    assert_eq!(super::make_room(root.path(), u64::MAX, &keep), 6);
+    assert_eq!(
+        super::make_room(
+            &DataRoot::new(StoreRoot::Agent, root.path()),
+            u64::MAX,
+            &keep
+        ),
+        6
+    );
     assert!(!oldest.exists() && !newest.exists() && own.exists());
-    assert_eq!(super::unused_model_bytes(root.path()), Some(3));
+    assert_eq!(
+        super::unused_model_bytes(&DataRoot::new(StoreRoot::Agent, root.path())),
+        Some(3)
+    );
 }
 
 #[test]
@@ -647,7 +666,10 @@ fn a_run_scope_no_record_owns_leaves_a_day_after_the_verdict_and_frees_its_insta
 fn inventory_names_the_run_scopes_of_both_stores() {
     let root = tempfile::tempdir().unwrap();
     authorize_retention(root.path());
-    assert_eq!(super::run_scope_names(root.path()), Some(vec![]));
+    assert_eq!(
+        super::run_scope_names(&DataRoot::new(StoreRoot::Agent, root.path())),
+        Some(vec![])
+    );
     file(
         &root.path().join("runs").join(ORPHAN).join("outputs/x"),
         b"",
@@ -670,7 +692,7 @@ fn inventory_names_the_run_scopes_of_both_stores() {
     );
     file(&root.path().join("runs/x.damaged/x"), b"");
     assert_eq!(
-        super::run_scope_names(root.path()),
+        super::run_scope_names(&DataRoot::new(StoreRoot::Agent, root.path())),
         Some(vec![INSTALLATION.parse().unwrap(), ORPHAN.parse().unwrap()])
     );
 }
@@ -757,7 +779,10 @@ fn a_removed_installations_cleanup_history_and_lock_leave_after_the_grace() {
 fn inventory_names_the_installation_directories() {
     let root = tempfile::tempdir().unwrap();
     authorize_retention(root.path());
-    assert_eq!(super::installation_names(root.path()), Some(vec![]));
+    assert_eq!(
+        super::installation_names(&DataRoot::new(StoreRoot::Agent, root.path())),
+        Some(vec![])
+    );
     file(
         &root
             .path()
@@ -784,7 +809,7 @@ fn inventory_names_the_installation_directories() {
     );
 
     assert_eq!(
-        super::installation_names(root.path()),
+        super::installation_names(&DataRoot::new(StoreRoot::Agent, root.path())),
         Some(vec![INSTALLATION.parse().unwrap(), ORPHAN.parse().unwrap()])
     );
 }
@@ -795,8 +820,8 @@ fn inventory_measures_each_installation_as_it_is_now() {
     authorize_retention(root.path());
     assert_eq!(
         super::installation_sizes(
-            root.path(),
-            &super::installation_names(root.path()).unwrap()
+            &DataRoot::new(StoreRoot::Agent, root.path()),
+            &super::installation_names(&DataRoot::new(StoreRoot::Agent, root.path())).unwrap()
         ),
         Some(vec![])
     );
@@ -812,8 +837,8 @@ fn inventory_measures_each_installation_as_it_is_now() {
     file(&installation.join("runtime-cache/compiled"), b"kernels!!");
 
     let sizes = super::installation_sizes(
-        root.path(),
-        &super::installation_names(root.path()).unwrap(),
+        &DataRoot::new(StoreRoot::Agent, root.path()),
+        &super::installation_names(&DataRoot::new(StoreRoot::Agent, root.path())).unwrap(),
     )
     .unwrap();
 
@@ -846,8 +871,15 @@ fn inventory_measures_what_it_can_read_of_an_installation() {
         .unwrap()
         .len();
 
-    let size = crate::oci::installation_tree_bytes(root.path(), INSTALLATION).unwrap();
-    let sizes = super::installation_sizes(root.path(), &[INSTALLATION.parse().unwrap()]);
+    let size = crate::oci::installation_tree_bytes(
+        &DataRoot::new(StoreRoot::Agent, root.path()),
+        INSTALLATION,
+    )
+    .unwrap();
+    let sizes = super::installation_sizes(
+        &DataRoot::new(StoreRoot::Agent, root.path()),
+        &[INSTALLATION.parse().unwrap()],
+    );
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 
     // Readable bytes plus the link's own length; the locked subtree is reported.
@@ -865,12 +897,12 @@ fn inventory_measures_what_it_can_read_of_an_installation() {
 fn an_unreadable_condition_is_reported_once_per_change() {
     let id: uuid::Uuid = INSTALLATION.parse().unwrap();
     let mut reported = std::collections::BTreeMap::new();
-    assert!(super::changed_unreadable(&mut reported, id, 1));
-    assert!(!super::changed_unreadable(&mut reported, id, 1));
-    assert!(super::changed_unreadable(&mut reported, id, 2));
-    assert!(!super::changed_unreadable(&mut reported, id, 0));
+    assert!(super::scanner::changed_unreadable(&mut reported, id, 1));
+    assert!(!super::scanner::changed_unreadable(&mut reported, id, 1));
+    assert!(super::scanner::changed_unreadable(&mut reported, id, 2));
+    assert!(!super::scanner::changed_unreadable(&mut reported, id, 0));
     // Healed, then broken again, is news again.
-    assert!(super::changed_unreadable(&mut reported, id, 2));
+    assert!(super::scanner::changed_unreadable(&mut reported, id, 2));
 }
 
 #[test]
@@ -918,8 +950,10 @@ fn the_low_space_line_is_the_controllers() {
     }
 }
 
-/// Every top-level name written below the agent data root, by the agent, its
-/// helper or its package, has a declared owner and collector.
+/// Code reaches below a data root only through `DataRoot::store`, whose names
+/// `StoreName::declared` checks against `STORES` when the crate builds. What
+/// the types cannot see is text: absolute path literals and the package hooks
+/// that use them. Every top-level name they write has an owner and collector.
 #[test]
 fn every_store_below_the_data_root_has_an_owner_and_a_collector() {
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -930,60 +964,9 @@ fn every_store_below_the_data_root_has_an_owner_and_a_collector() {
             &mut sources,
         );
     }
-    // Shared store names have one owner in the protocol crate, visible to both.
-    let mut protocol = Vec::new();
-    collect_sources(
-        &repository.join("rust/crates/vonk-agent-protocol/src"),
-        &mut protocol,
-    );
-    let shared: std::collections::BTreeMap<_, _> = protocol
-        .iter()
-        .flat_map(|source| super::source_guard::constants(&fs::read_to_string(source).unwrap()))
-        .collect();
     let mut names = BTreeSet::new();
     for source in &sources {
-        let text = fs::read_to_string(source).unwrap();
-        if source
-            .extension()
-            .is_some_and(|extension| extension == "rs")
-        {
-            let mut constants = shared.clone();
-            // Constants in a parent module are visible in its child sources.
-            for parent in source
-                .ancestors()
-                .skip(1)
-                .take_while(|path| *path != repository)
-            {
-                for name in ["mod.rs", "lib.rs"] {
-                    if let Ok(text) = fs::read_to_string(parent.join(name)) {
-                        constants.extend(super::source_guard::constants(&text));
-                    }
-                }
-            }
-            constants.extend(super::source_guard::constants(&text));
-            let default = if source
-                .components()
-                .any(|component| component.as_os_str() == "vonk-agent-helper")
-            {
-                super::StoreRoot::Helper
-            } else {
-                super::StoreRoot::Agent
-            };
-            for (root, name) in super::source_guard::stores(&text, &constants, default) {
-                names.insert((root, name, source.display().to_string()));
-            }
-        }
-    }
-    // The package hooks name their paths as plain absolute strings.
-    let hooks = repository.join("rust/crates/vonk-agent-helper/src/package_hooks");
-    for entry in fs::read_dir(&hooks).unwrap() {
-        let source = entry.unwrap().path();
-        if source.is_dir() || source.file_name().is_some_and(|name| name == "tests.rs") {
-            continue;
-        }
-        for (root, name) in
-            super::source_guard::package_stores(&fs::read_to_string(&source).unwrap())
-        {
+        for (root, name) in literal_stores(&fs::read_to_string(source).unwrap()) {
             names.insert((root, name, source.display().to_string()));
         }
     }
@@ -1003,7 +986,10 @@ fn every_store_below_the_data_root_has_an_owner_and_a_collector() {
         undeclared.is_empty(),
         "declare an owner and a collector in store_retention::STORES for {undeclared:?}"
     );
-    assert!(names.len() > 10, "the scan found the data root's stores");
+    assert!(
+        names.iter().any(|(_, name, _)| name == "installations"),
+        "the scan reads the package hooks' directories"
+    );
     assert_eq!(declared.len(), STORES.len(), "one entry per store");
     // An exact-name Ended entry is walked as a directory and never collected.
     let unreachable: Vec<_> = STORES
@@ -1048,6 +1034,78 @@ fn collect_sources(directory: &Path, sources: &mut Vec<PathBuf>) {
             sources.push(path);
         }
     }
+}
+
+/// Top-level names after the data-root prefixes in plain text; mktemp's
+/// six-X template is a crash-left pattern.
+#[expect(
+    clippy::string_slice,
+    reason = "the index comes from a search or prefix check on this same string, so it sits on a character boundary"
+)]
+fn literal_stores(text: &str) -> BTreeSet<(StoreRoot, String)> {
+    let mut names = BTreeSet::new();
+    for (prefix, root) in [
+        ("/var/lib/vonk-forge-agent/", StoreRoot::Agent),
+        ("/var/lib/vonk-forge/", StoreRoot::Helper),
+    ] {
+        for (index, _) in text.match_indices(prefix) {
+            let rest = &text[index + prefix.len()..];
+            let name = rest
+                .split(|c: char| !(c.is_ascii_alphanumeric() || "-_.".contains(c)))
+                .next()
+                .unwrap();
+            let name = name
+                .strip_suffix(".XXXXXX")
+                .map_or_else(|| name.to_owned(), |prefix| format!("{prefix}.*"));
+            if !name.is_empty() {
+                names.insert((root, name));
+            }
+        }
+    }
+    names
+}
+
+#[test]
+fn literal_paths_and_crash_left_templates_are_not_lost_at_the_root_prefix() {
+    // Catches inspecting match_indices' matched prefix instead of its suffix.
+    assert_eq!(
+        literal_stores(
+            "install /var/lib/vonk-forge/new-package-store; mktemp /var/lib/vonk-forge-agent/.receipt.XXXXXX"
+        ),
+        [
+            (StoreRoot::Helper, "new-package-store".to_owned()),
+            (StoreRoot::Agent, ".receipt.*".to_owned())
+        ]
+        .into()
+    );
+}
+
+#[test]
+fn only_a_declared_store_resolves() {
+    use vonk_agent_protocol::store_retention::declared;
+    assert!(declared(StoreRoot::Agent, b"installations"));
+    assert!(declared(StoreRoot::Helper, b"helper/requests"));
+    assert!(declared(StoreRoot::Agent, b".build-staging-*"));
+    // Another root's store, a prefix, a parent and the trailing slash are not names.
+    assert!(!declared(StoreRoot::Helper, b"installations"));
+    assert!(!declared(StoreRoot::Agent, b"installation"));
+    assert!(!declared(StoreRoot::Helper, b"helper"));
+    assert!(!declared(StoreRoot::Agent, b"installations/"));
+    let root = DataRoot::new(StoreRoot::Agent, "/data");
+    assert_eq!(
+        root.store(StoreName::declared(StoreRoot::Agent, "installations"))
+            .as_path(),
+        Path::new("/data/installations")
+    );
+    assert!(
+        std::panic::catch_unwind(|| StoreName::declared(StoreRoot::Agent, "undeclared")).is_err()
+    );
+    assert!(
+        std::panic::catch_unwind(|| {
+            root.store(StoreName::declared(StoreRoot::Helper, "job-exits"))
+        })
+        .is_err()
+    );
 }
 
 pub(crate) fn retention() -> vonk_agent_protocol::generated::StoreRetentionRequest {
@@ -1103,7 +1161,12 @@ fn a_load_demand_above_the_low_space_line_evicts_lru_objects_and_preserves_refer
     )
     .unwrap();
     let _disk = FakeDisk::mount(root.path(), stored_bytes(root.path()) + 98_000);
-    assert!(super::disk_usage(root.path()).unwrap().0 < request.required_free_bytes);
+    assert!(
+        super::disk_usage(&DataRoot::new(StoreRoot::Agent, root.path()))
+            .unwrap()
+            .0
+            < request.required_free_bytes
+    );
     let verdict = Untracked {
         retention: Some(request.clone()),
         ..Default::default()
@@ -1113,13 +1176,18 @@ fn a_load_demand_above_the_low_space_line_evicts_lru_objects_and_preserves_refer
         SystemTime::now(),
         Instant::now() + Duration::from_secs(10),
         Some(&verdict),
-        &|| super::disk_usage(root.path()),
+        &|| super::disk_usage(&DataRoot::new(StoreRoot::Agent, root.path())),
         &|| {},
     );
     assert!(!oldest.exists());
     assert!(newest.exists());
     assert!(protected.exists());
-    assert!(super::disk_usage(root.path()).unwrap().0 >= request.required_free_bytes);
+    assert!(
+        super::disk_usage(&DataRoot::new(StoreRoot::Agent, root.path()))
+            .unwrap()
+            .0
+            >= request.required_free_bytes
+    );
 }
 
 #[test]
@@ -1146,21 +1214,42 @@ fn unavailable_projection_does_not_veto_locally_unreferenced_model_reclamation()
         let installation = root.path().join("installations").join(INSTALLATION);
         fs::create_dir_all(&installation).unwrap();
         fs::hard_link(&shared, installation.join("model")).unwrap();
-        assert_eq!(super::unused_model_bytes(root.path()), Some(11));
+        assert_eq!(
+            super::unused_model_bytes(&DataRoot::new(StoreRoot::Agent, root.path())),
+            Some(11)
+        );
         let _disk = super::fake_disk::FakeDisk::mount(
             root.path(),
             super::fake_disk::stored_bytes(root.path()) + 2,
         );
-        assert_eq!(super::disk_usage(root.path()).unwrap().0, 2);
         assert_eq!(
-            super::make_room(root.path(), 8, &[THIRD.to_owned()].into()),
+            super::disk_usage(&DataRoot::new(StoreRoot::Agent, root.path()))
+                .unwrap()
+                .0,
+            2
+        );
+        assert_eq!(
+            super::make_room(
+                &DataRoot::new(StoreRoot::Agent, root.path()),
+                8,
+                &[THIRD.to_owned()].into()
+            ),
             6
         );
-        assert_eq!(super::disk_usage(root.path()).unwrap().0, 8);
+        assert_eq!(
+            super::disk_usage(&DataRoot::new(StoreRoot::Agent, root.path()))
+                .unwrap()
+                .0,
+            8
+        );
         assert!(!orphan.exists());
         assert!(shared.exists() && claimed.exists());
         assert_eq!(
-            super::make_room(root.path(), 8, &[THIRD.to_owned()].into()),
+            super::make_room(
+                &DataRoot::new(StoreRoot::Agent, root.path()),
+                8,
+                &[THIRD.to_owned()].into()
+            ),
             0
         );
     }
@@ -1206,8 +1295,11 @@ fn expired_projection_still_protects_content_but_cannot_order_removals() {
         &root.path().join("store-retention.json"),
         &serde_json::to_vec(&request).unwrap(),
     );
-    assert!(super::read_retention(root.path()).is_none());
-    assert_eq!(super::unused_model_bytes(root.path()), Some(6));
+    assert!(super::read_retention(&DataRoot::new(StoreRoot::Agent, root.path())).is_none());
+    assert_eq!(
+        super::unused_model_bytes(&DataRoot::new(StoreRoot::Agent, root.path())),
+        Some(6)
+    );
     let pass = |disk: &dyn Fn() -> Option<(u64, u64)>| {
         sweep(
             root.path(),
@@ -1246,7 +1338,7 @@ fn requested_model_objects_leave_without_pressure_but_shared_and_protected_bytes
     assert!(shared.exists() && protected.exists());
     // The real inventory scanner confirms exact absence; replay removes no
     // extra files and never counts protected bytes as reclaimed.
-    let objects = super::model_objects(root.path()).unwrap();
+    let objects = super::model_objects(&DataRoot::new(StoreRoot::Agent, root.path())).unwrap();
     assert_eq!(objects.len(), 2);
     assert_eq!(
         swept_with(root.path(), SystemTime::now(), &verdict).bytes,
@@ -1262,7 +1354,7 @@ fn incomplete_object_inventory_is_unknown_instead_of_false_absence() {
     let store = root.path().join("distribution/models");
     file(&store.join(OBJECT), b"weights");
     std::os::unix::fs::symlink(root.path().join("missing"), store.join(OTHER)).unwrap();
-    assert!(super::model_objects(root.path()).is_none());
+    assert!(super::model_objects(&DataRoot::new(StoreRoot::Agent, root.path())).is_none());
 }
 
 #[test]
@@ -1318,9 +1410,15 @@ fn inventory_rotates_past_protected_prefix_and_only_judges_its_observed_batch() 
         // Each call reloads the on-disk cursor, as the real inventory subprocess
         // does after restart. The protected prefix is never removed.
         for turn in 0..8 {
-            let installations = super::installation_names(root.path()).unwrap();
-            let runs = super::run_scope_names(root.path()).unwrap();
-            let sizes = super::installation_sizes(root.path(), &installations).unwrap();
+            let installations =
+                super::installation_names(&DataRoot::new(StoreRoot::Agent, root.path())).unwrap();
+            let runs =
+                super::run_scope_names(&DataRoot::new(StoreRoot::Agent, root.path())).unwrap();
+            let sizes = super::installation_sizes(
+                &DataRoot::new(StoreRoot::Agent, root.path()),
+                &installations,
+            )
+            .unwrap();
             assert_eq!(
                 sizes
                     .iter()
@@ -1382,18 +1480,21 @@ fn deleted_installation_directories_are_absent_on_the_next_inventory() {
     let root = tempfile::tempdir().unwrap();
     let installation = root.path().join("installations").join(INSTALLATION);
     file(&installation.join("spec.json"), b"{}");
-    let names = super::installation_names(root.path()).unwrap();
+    let names = super::installation_names(&DataRoot::new(StoreRoot::Agent, root.path())).unwrap();
     assert_eq!(names.len(), 1);
     assert_eq!(
-        super::installation_sizes(root.path(), &names)
+        super::installation_sizes(&DataRoot::new(StoreRoot::Agent, root.path()), &names)
             .unwrap()
             .len(),
         1
     );
     fs::remove_dir_all(installation).unwrap();
-    let names = super::installation_names(root.path()).unwrap();
+    let names = super::installation_names(&DataRoot::new(StoreRoot::Agent, root.path())).unwrap();
     assert!(names.is_empty(), "{names:?}");
-    assert_eq!(super::installation_sizes(root.path(), &names), Some(vec![]));
+    assert_eq!(
+        super::installation_sizes(&DataRoot::new(StoreRoot::Agent, root.path()), &names),
+        Some(vec![])
+    );
 }
 
 #[test]
@@ -1444,7 +1545,7 @@ fn abandoned_build_staging_expires_only_after_its_exact_units_are_quiescent() {
             tick: &|| {},
             owner: rustix::process::geteuid().as_raw(),
             swept: Swept::default(),
-            data_root: root.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
             remover: &|_| unreachable!("build staging has no runtime scope"),
             failure: None,
         };
@@ -1537,8 +1638,18 @@ fn one_corrupt_plan_does_not_pin_unrelated_model_objects() {
     let store = root.path().join("distribution/models");
     let live = file(&store.join(&plan.artifacts[0].sha256), b"primary");
     let unused = file(&store.join(THIRD), b"unused");
-    assert_eq!(super::unused_model_bytes(root.path()), Some(6));
-    assert_eq!(super::make_room(root.path(), u64::MAX, &BTreeSet::new()), 6);
+    assert_eq!(
+        super::unused_model_bytes(&DataRoot::new(StoreRoot::Agent, root.path())),
+        Some(6)
+    );
+    assert_eq!(
+        super::make_room(
+            &DataRoot::new(StoreRoot::Agent, root.path()),
+            u64::MAX,
+            &BTreeSet::new()
+        ),
+        6
+    );
     assert!(!unused.exists());
     assert!(live.exists() && valid.exists() && broken.exists());
 }
@@ -1596,8 +1707,8 @@ fn corrupt_idle_installations_expire_but_live_and_unknown_neighbours_survive() {
         }
     };
     let pass = |now, probe: &dyn Fn(&str) -> Result<bool, String>| {
-        super::sweep_with(
-            root.path(),
+        super::collector::sweep_with(
+            &DataRoot::new(StoreRoot::Agent, root.path()),
             now,
             Instant::now() + Duration::from_secs(60),
             None,
@@ -1651,7 +1762,7 @@ fn retention_failure_is_durable_deduplicated_and_clears_after_recovery() {
     let root = tempfile::tempdir().unwrap();
     let directory = root.path().join("runs").join(INSTALLATION);
     fs::create_dir_all(&directory).unwrap();
-    fs::write(directory.join(super::UNTRACKED_MARK), b"").unwrap();
+    fs::write(directory.join(super::policy::UNTRACKED_MARK), b"").unwrap();
     let verdict = verdict(&[], Some(&[INSTALLATION]));
     let refused = |_: &vonk_agent_protocol::generated::AgentStoreRemovalRequest| {
         Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
@@ -1659,8 +1770,8 @@ fn retention_failure_is_durable_deduplicated_and_clears_after_recovery() {
     let collect = |remove: &dyn Fn(
         &vonk_agent_protocol::generated::AgentStoreRemovalRequest,
     ) -> std::io::Result<()>| {
-        super::sweep_with(
-            root.path(),
+        super::collector::sweep_with(
+            &DataRoot::new(StoreRoot::Agent, root.path()),
             after_grace(),
             Instant::now() + Duration::from_secs(10),
             Some(&verdict),
@@ -1672,17 +1783,20 @@ fn retention_failure_is_durable_deduplicated_and_clears_after_recovery() {
         )
     };
     assert_eq!(collect(&refused).entries, 0);
-    let first = super::retention_failure(root.path()).unwrap();
+    let first = super::retention_failure(&DataRoot::new(StoreRoot::Agent, root.path())).unwrap();
     assert_eq!(first.path, format!("runs/{INSTALLATION}"));
     assert_eq!(first.retry_after_seconds, 60);
-    let evidence = root.path().join(super::FAILURE_FILE);
+    let evidence = root.path().join("store-retention-failure.json");
     let original = fs::metadata(&evidence).unwrap();
     assert_eq!(collect(&refused).entries, 0);
-    assert_eq!(super::retention_failure(root.path()), Some(first));
+    assert_eq!(
+        super::retention_failure(&DataRoot::new(StoreRoot::Agent, root.path())),
+        Some(first)
+    );
     assert_eq!(fs::metadata(&evidence).unwrap().ino(), original.ino());
-    assert!(directory.join(super::UNTRACKED_MARK).exists());
+    assert!(directory.join(super::policy::UNTRACKED_MARK).exists());
     assert_eq!(collect(&|_| fs::remove_dir_all(&directory)).entries, 1);
-    assert!(super::retention_failure(root.path()).is_none());
+    assert!(super::retention_failure(&DataRoot::new(StoreRoot::Agent, root.path())).is_none());
     assert!(!evidence.exists());
 }
 
@@ -1694,7 +1808,7 @@ fn stops_of(root: &Path, manager: &UserManager) -> Vec<String> {
         tick: &|| {},
         owner: rustix::process::geteuid().as_raw(),
         swept: Swept::default(),
-        data_root: root,
+        data_root: &DataRoot::new(StoreRoot::Agent, root),
         remover: &|_| unreachable!("build staging has no runtime scope"),
         failure: None,
     };

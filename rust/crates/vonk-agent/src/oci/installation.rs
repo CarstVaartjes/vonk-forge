@@ -1,6 +1,7 @@
 //! Installation for the oci boundary.
 
 use super::*;
+use vonk_agent_protocol::store_retention::DataRoot;
 
 /// Free space an install keeps beyond what it writes.
 const INSTALL_HEADROOM_BYTES: u64 = 10_000_000_000;
@@ -9,7 +10,7 @@ const INSTALL_HEADROOM_BYTES: u64 = 10_000_000_000;
 /// are linked, not written, and bytes already in resumable `.partial` files
 /// are not written again.
 fn install_write_bytes(
-    data_root: &Path,
+    data_root: &DataRoot,
     spec: &CompiledExecutionPlan,
     installation_id: &str,
 ) -> u64 {
@@ -182,10 +183,14 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
                 OciError::Artifact,
             ));
         }
-        let installation =
-            managed_path(self.data_root, "installations", installation_id).map_err(|error| {
-                install_error(FailureStage::InstallationPath, OciError::Workload(error))
-            })?;
+        let installation = managed_path(
+            self.data_root,
+            crate::stores::INSTALLATIONS,
+            installation_id,
+        )
+        .map_err(|error| {
+            install_error(FailureStage::InstallationPath, OciError::Workload(error))
+        })?;
         fs::create_dir_all(&installation)
             .map_err(OciError::Io)
             .map_err(|error| install_error(FailureStage::InstallationDirectory, error))?;
@@ -311,7 +316,11 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         installation_id: &str,
         recipe_content_sha256: &str,
     ) -> Result<bool, OciError> {
-        let installation = managed_path(self.data_root, "installations", installation_id)?;
+        let installation = managed_path(
+            self.data_root,
+            crate::stores::INSTALLATIONS,
+            installation_id,
+        )?;
         let metadata = match fs::symlink_metadata(&installation) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),

@@ -9,8 +9,8 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         &self,
         deadline: Instant,
     ) -> Result<Vec<RecipeRunInspectionPlan>, OciError> {
-        let runs = self.data_root.join("runs");
-        let metadata_root = self.data_root.join("run-metadata");
+        let runs = PathBuf::from(self.data_root.store(crate::stores::RUNS));
+        let metadata_root = self.data_root.store(crate::stores::RUN_METADATA);
         let runs_stamp = observation_directory_stamp(&runs)?;
         let metadata_stamp = observation_directory_stamp(&metadata_root)?;
         let mut plans = Vec::new();
@@ -91,8 +91,8 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         checkpoint: Option<&RecipeRunObservationCheckpoint>,
     ) -> Result<RecipeRunInspectionPage, OciError> {
         let observed_at = chrono::Utc::now();
-        let runs = self.data_root.join("runs");
-        let metadata_root = self.data_root.join("run-metadata");
+        let runs = PathBuf::from(self.data_root.store(crate::stores::RUNS));
+        let metadata_root = self.data_root.store(crate::stores::RUN_METADATA);
         let Some(stamp) = observation_directory_stamp(&runs)? else {
             return Ok(RecipeRunInspectionPage {
                 plans: vec![],
@@ -289,7 +289,11 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         if !canonical_uuid(&record.installation_id) {
             return Err(OciError::Artifact);
         }
-        managed_path(self.data_root, "installations", &record.installation_id)?;
+        managed_path(
+            self.data_root,
+            crate::stores::INSTALLATIONS,
+            &record.installation_id,
+        )?;
         let spec: CompiledExecutionPlan = serde_json::from_slice(&read_regular_file(
             &metadata.join("runtime.json"),
             MAX_COMPILED_EXECUTION_PLAN_SPEC_BYTES as u64,
@@ -324,11 +328,14 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         if !canonical_uuid(run_id) {
             return Err(OciError::Artifact);
         }
-        Ok(self.data_root.join("run-metadata").join(run_id))
+        Ok(self
+            .data_root
+            .store(crate::stores::RUN_METADATA)
+            .join(run_id))
     }
 
     pub(super) fn ensure_run_metadata(&self, run_id: &str) -> Result<PathBuf, OciError> {
-        let root = self.data_root.join("run-metadata");
+        let root = self.data_root.store(crate::stores::RUN_METADATA);
         fs::create_dir_all(&root)?;
         let root_metadata = fs::symlink_metadata(&root)?;
         if !root_metadata.file_type().is_dir() || root_metadata.file_type().is_symlink() {

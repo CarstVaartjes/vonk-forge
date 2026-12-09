@@ -16,7 +16,8 @@
 use super::*;
 use vonk_agent_protocol::generated::HostHelperResponse;
 
-const DIRECTORY: &str = "job-exits";
+const DIRECTORY: vonk_agent_protocol::store_retention::StoreName =
+    vonk_agent_protocol::store_retention::StoreName::declared(StoreRoot::Helper, "job-exits");
 const MAX_RECORD_BYTES: u64 = 256 * 1024;
 
 /// The record's name: the digest of the job's whole identity.
@@ -75,7 +76,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         name: &str,
         record: &HostHelperResponse,
     ) -> Result<(), OperationError> {
-        let root = self.roots.data.join(DIRECTORY);
+        let root = self.roots.data.store(DIRECTORY);
         ensure_runtime_directory(&root)?;
         let bytes = canonical_json(record).map_err(|_| OperationError::InvalidOperation)?;
         let temporary = root.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
@@ -110,11 +111,11 @@ impl<R: CommandRunner> OperationExecutor<R> {
         plan_digest: &str,
         include_logs: bool,
     ) -> Option<RunInspection> {
-        let path = self
-            .roots
-            .data
-            .join(DIRECTORY)
-            .join(record_name(identity, run_id, plan_digest));
+        let path =
+            self.roots
+                .data
+                .store(DIRECTORY)
+                .join(record_name(identity, run_id, plan_digest));
         let mut file = OpenOptions::new()
             .read(true)
             .custom_flags(

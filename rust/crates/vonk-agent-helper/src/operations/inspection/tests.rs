@@ -195,10 +195,7 @@ NCCL version 2.30.7+cuda12.9\n\
     // omission marker, the tail of its frames and the executor's last word.
     assert!(retained.stdout.text.contains("EngineCore failed to start."));
     assert!(retained.stdout.text.contains("bytes omitted]"));
-    assert!(retained.stdout.text.ends_with("shutting down executor.\n"));
-    for window in [&retained.stdout.text, &retained.stderr.text] {
-        assert!(!window.contains("no kernel image"), "{window}");
-    }
+    assert!(retained.stdout.text.ends_with("shutting down executor."));
     assert!(
         summary.contains("exit_cause=unsupported_gpu_arch"),
         "{summary}"
@@ -230,10 +227,13 @@ WARNING 11-02 23:40:01 [numa.py:12] set_mempolicy: invalid argument, keeping the
     let log = through_docker_logs_capture(b"", traceback.as_bytes());
     assert!(log.stderr.len() <= crate::package_command::STREAM_RETAINED_BYTES);
     let (retained, summary) = summary_of(log, 1);
-    assert!(
-        !retained.stderr.text.contains("No such file"),
-        "precondition"
-    );
+    // The warnings are in the retained head, never in the classified tail.
+    assert!(retained.stderr.text.starts_with("WARNING"), "precondition");
+    assert!(summary.contains("exit_cause=python_exception"), "{summary}");
+    // A summary pointing above sends the reader to the traceback, never to
+    // the warnings far above it.
+    traceback.push_str("(APIServer pid=1) ERROR 11-02 23:40:09 [core.py:1] RuntimeError: Engine core initialization failed. See root cause above.\n");
+    let (_, summary) = summary_of(through_docker_logs_capture(b"", traceback.as_bytes()), 1);
     assert!(summary.contains("exit_cause=python_exception"), "{summary}");
     // With no traceback at all the warnings still name nothing.
     let (_, summary) = summary_of(through_docker_logs_capture(b"", stderr.as_bytes()), 1);

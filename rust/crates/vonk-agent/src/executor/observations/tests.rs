@@ -2,6 +2,7 @@
 
 use super::super::test_support::*;
 use super::*;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[tokio::test]
 async fn sixty_five_exact_observations_use_two_bounded_native_wire_batches() {
@@ -29,7 +30,7 @@ async fn sixty_five_exact_observations_use_two_bounded_native_wire_batches() {
     plan.validate().unwrap();
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     let expected: std::collections::BTreeSet<_> = (0..65).map(|_| Uuid::new_v4()).collect();
     for id in &expected {
@@ -251,7 +252,7 @@ async fn exact_snapshot_reports_empty_only_when_no_managed_runs_exist() {
         helper_socket: Path::new(crate::host_runtime::HELPER_SOCKET),
         runtime: OciRuntime {
             runner: &runner,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: runtime.path(),
     };
@@ -301,6 +302,7 @@ fn assert_fresh_run_preparation(runtime: &OciRuntime<'_, NoProcess>) {
     let installation_id = Uuid::new_v4().to_string();
     let installation = runtime
         .data_root
+        .root_itself()
         .join("installations")
         .join(&installation_id);
     fs::create_dir_all(&installation).unwrap();
@@ -404,7 +406,7 @@ async fn unparseable_lifecycle_of_an_unowned_run_is_retired_not_skipped_forever(
         helper_socket: &socket,
         runtime: OciRuntime {
             runner: &runner,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: runtime.path(),
     };
@@ -459,7 +461,7 @@ async fn unreadable_lifecycle_of_an_unowned_run_is_retired_whatever_the_local_er
         helper_socket: &socket,
         runtime: OciRuntime {
             runner: &runner,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: runtime.path(),
     };
@@ -527,7 +529,7 @@ async fn durable_partial_history_page_does_not_starve_an_unrelated_ready_claim()
         runtime_root: directory.path(),
         runtime: OciRuntime {
             runner: &runner,
-            data_root: &data,
+            data_root: &DataRoot::new(StoreRoot::Agent, data),
         },
     };
     let page = recipes
@@ -671,10 +673,10 @@ async fn exited_serving_workload_carries_its_retained_output() {
                 response.diagnostic = Some("exit_code=1 exit_cause=unclassified".into());
                 response.process_logs = Some(HostHelperProcessLogs {
                     exit_code: None,
-                    stdout: crate::failure_evidence::log_tail(
+                    stdout: crate::failure_evidence::sanitize_stream(
                         b"INFO:     Application startup complete.\n",
                     ),
-                    stderr: crate::failure_evidence::log_tail(
+                    stderr: crate::failure_evidence::sanitize_stream(
                         b"ERROR [core.py:612] EngineCore encountered a fatal error.\n\
                           Traceback (most recent call last):\n\
                           RuntimeError: CUDA error: an illegal memory access was encountered\n\
@@ -792,7 +794,7 @@ async fn an_observation_names_the_generation_of_its_run() {
     plan.security.network_mode = "bridge".parse().unwrap();
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
     };
     runtime
         .prepare_start_with_inspection_identity(
@@ -876,7 +878,7 @@ async fn corrupt_unowned_lifecycle_keeps_its_disk_until_the_process_is_proven_go
         // Only metadata survived the crash. Retention restores the observation
         // projection before the normal runtime observer judges the lifecycle.
         crate::store_retention::sweep(
-            data.path(),
+            &DataRoot::new(StoreRoot::Agent, data.path()),
             std::time::SystemTime::now(),
             Instant::now() + Duration::from_secs(60),
             None,
@@ -896,7 +898,7 @@ async fn corrupt_unowned_lifecycle_keeps_its_disk_until_the_process_is_proven_go
             helper_socket: &socket,
             runtime: OciRuntime {
                 runner: &NoProcess,
-                data_root: data.path(),
+                data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
             },
             runtime_root: runtime.path(),
         };
@@ -1007,7 +1009,7 @@ async fn pending_cycle(
         helper_socket: Path::new(crate::host_runtime::HELPER_SOCKET),
         runtime: OciRuntime {
             runner: &runner,
-            data_root: database_root,
+            data_root: &DataRoot::new(StoreRoot::Agent, database_root),
         },
         runtime_root: runtime.path(),
     };

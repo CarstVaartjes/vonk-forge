@@ -374,7 +374,7 @@ fn docker_run_arguments(
                     && !readonly
                     && source.file_name().and_then(|value| value.to_str()) == Some("outputs")
                     && source.parent().and_then(Path::parent)
-                        == Some(roots.agent_data.join("runs").as_path())
+                        == Some(roots.agent_data.store(crate::stores::RUNS).as_path())
                     && outputs.is_none()
                 {
                     outputs = Some(source);
@@ -388,13 +388,13 @@ fn docker_run_arguments(
                     && readonly
                     && source.file_name().and_then(|value| value.to_str()) == Some("inputs")
                     && source.parent().and_then(Path::parent)
-                        == Some(roots.agent_data.join("runs").as_path())
+                        == Some(roots.agent_data.store(crate::stores::RUNS).as_path())
                     && inputs.is_none()
                 {
                     inputs = Some(source);
                 } else if target == "/run/vonk/runtime.json"
                     && readonly
-                    && source.starts_with(roots.agent_data.join("run-metadata"))
+                    && source.starts_with(roots.agent_data.store(crate::stores::RUN_METADATA))
                     && source.file_name().and_then(|value| value.to_str()) == Some("runtime.json")
                     && runtime_contract.is_none()
                 {
@@ -462,9 +462,15 @@ fn docker_run_arguments(
         || !xdg_cache_home
         || !tmpdir
         || environments == 0
-        || outputs.parent().and_then(Path::parent) != Some(roots.agent_data.join("runs").as_path())
+        || outputs.parent().and_then(Path::parent)
+            != Some(roots.agent_data.store(crate::stores::RUNS).as_path())
         || runtime_contract.parent().and_then(Path::parent)
-            != Some(roots.agent_data.join("run-metadata").as_path())
+            != Some(
+                roots
+                    .agent_data
+                    .store(crate::stores::RUN_METADATA)
+                    .as_path(),
+            )
         || runtime_contract
             .parent()
             .and_then(Path::file_name)
@@ -586,22 +592,28 @@ fn docker_run_arguments(
         let metadata = fs::symlink_metadata(path).map_err(|_| OperationError::UnsafePath)?;
         if metadata.file_type().is_symlink()
             || !(metadata.is_dir() || metadata.is_file())
-            || roots.agent_data.canonicalize().ok().is_none_or(|root| {
-                path.canonicalize()
-                    .ok()
-                    .is_none_or(|canonical| !canonical.starts_with(root))
-            })
+            || roots
+                .agent_data
+                .root_itself()
+                .canonicalize()
+                .ok()
+                .is_none_or(|root| {
+                    path.canonicalize()
+                        .ok()
+                        .is_none_or(|canonical| !canonical.starts_with(root))
+                })
         {
             return Err(OperationError::UnsafePath);
         }
     }
     let agent_data = roots
         .agent_data
+        .root_itself()
         .canonicalize()
         .map_err(|_| OperationError::UnsafePath)?;
-    let runs = roots.agent_data.join("runs");
+    let runs = PathBuf::from(roots.agent_data.store(crate::stores::RUNS));
     let run_root = runs.join(state_run_id);
-    let metadata_root = roots.agent_data.join("run-metadata");
+    let metadata_root = PathBuf::from(roots.agent_data.store(crate::stores::RUN_METADATA));
     let run_metadata = metadata_root.join(state_run_id);
     for path in [&runs, &run_root, &metadata_root, &run_metadata] {
         require_safe_directory(path, agent_data_owner_uid)?;

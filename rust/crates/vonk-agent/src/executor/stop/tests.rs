@@ -2,6 +2,7 @@
 
 use super::super::test_support::*;
 use super::*;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[tokio::test]
 async fn damaged_history_never_prevents_exact_stop_from_reaching_current_authority() {
@@ -91,7 +92,7 @@ async fn damaged_history_never_prevents_exact_stop_from_reaching_current_authori
         helper_socket: Path::new(crate::host_runtime::HELPER_SOCKET),
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: runtime_root.path(),
     };
@@ -127,8 +128,8 @@ fn a_cancelled_start_keeps_the_engines_last_lines_as_evidence() {
     let evidence = WorkloadEvidence {
         logs: Some(crate::failure_evidence::FailureProcessLogs {
             exit_code: None,
-            stdout: crate::failure_evidence::log_tail(b"loading\nkv cache allocated\n"),
-            stderr: crate::failure_evidence::log_tail(b""),
+            stdout: crate::failure_evidence::sanitize_stream(b"loading\nkv cache allocated\n"),
+            stderr: crate::failure_evidence::sanitize_stream(b""),
         }),
         account: "start_cancelled=true container_running=true".to_owned(),
         exit_summary: None,

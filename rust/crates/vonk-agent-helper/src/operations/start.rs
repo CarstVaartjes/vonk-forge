@@ -621,8 +621,8 @@ impl<R: CommandRunner> OperationExecutor<R> {
     }
 
     fn runtime_identity_mounts(&self, uid: u32, gid: u32) -> Result<Vec<String>, OperationError> {
-        self.require_directory(&self.roots.data)?;
-        let root = self.roots.data.join("runtime-identities");
+        self.require_directory(self.roots.data.root_itself())?;
+        let root = self.roots.data.store(crate::stores::RUNTIME_IDENTITIES);
         self.identity_directory(&root)?;
         let directory = root.join(format!("{uid}-{gid}"));
         self.identity_directory(&directory)?;
@@ -653,7 +653,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         }
         sync_directory(&directory)?;
         sync_directory(&root)?;
-        sync_directory(&self.roots.data)?;
+        sync_directory(self.roots.data.root_itself())?;
         Ok(arguments)
     }
 }

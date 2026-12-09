@@ -41,12 +41,13 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 return Err(OperationError::InstallationReconciliationBusy);
             }
         };
-        let store = request.store.as_str();
+        let store = match request.store {
+            AgentRetainedStore::Runs => crate::stores::RUNS,
+            AgentRetainedStore::Installations => crate::stores::INSTALLATIONS,
+        };
         let id = request.scope_id.to_string();
-        let root = StoreRoot::Agent
-            .path(&self.roots.agent_data, store)
-            .ok_or(OperationError::UnsafePath)?;
-        for path in [&self.roots.agent_data, &root] {
+        let root = self.roots.agent_data.store(store);
+        for path in [self.roots.agent_data.root_itself(), &root] {
             require_safe_directory(path, self.runtime_request_owner_uid)?;
         }
         let flags = rustix::fs::OFlags::RDONLY
@@ -56,8 +57,8 @@ impl<R: CommandRunner> OperationExecutor<R> {
         let agent = OpenOptions::new()
             .read(true)
             .custom_flags(flags.bits().cast_signed())
-            .open(&self.roots.agent_data)?;
-        let parent = rustix::fs::openat(&agent, store, flags, rustix::fs::Mode::empty())
+            .open(self.roots.agent_data.root_itself())?;
+        let parent = rustix::fs::openat(&agent, store.name(), flags, rustix::fs::Mode::empty())
             .map_err(errno_io)?;
         let scope = match rustix::fs::openat(&parent, id.as_str(), flags, rustix::fs::Mode::empty())
         {
@@ -133,9 +134,12 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 continue;
             }
             if let Some((prefix, suffix)) = name.split_once('*') {
-                self.collect_store_entries(&self.roots.data, now, deadline, &|name, _| {
-                    name.starts_with(prefix) && name.ends_with(suffix)
-                });
+                self.collect_store_entries(
+                    self.roots.data.root_itself(),
+                    now,
+                    deadline,
+                    &|name, _| name.starts_with(prefix) && name.ends_with(suffix),
+                );
                 continue;
             }
             let root = store.path(&self.roots.data);
@@ -359,21 +363,27 @@ impl<R: CommandRunner> OperationExecutor<R> {
             // A run's claim and any live/stopped container keep its fence.
             // A collected fence cannot revive a grant: prepare challenges.
             return !owners.runtimes.contains(runtime)
-                && absent(&self.roots.agent_data.join("run-metadata").join(runtime));
+                && absent(
+                    &self
+                        .roots
+                        .agent_data
+                        .store(crate::stores::RUN_METADATA)
+                        .join(runtime),
+                );
         }
         !owners.installations.contains(installation)
             && absent(
                 &self
                     .roots
                     .agent_data
-                    .join("installations")
+                    .store(crate::stores::INSTALLATIONS)
                     .join(installation),
             )
             && absent(
                 &self
                     .roots
                     .data
-                    .join("installation-reconciliation")
+                    .store(crate::stores::INSTALLATION_RECONCILIATION)
                     .join(format!("{installation}.partial")),
             )
     }
@@ -393,7 +403,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         };
         for ancestor in root
             .ancestors()
-            .take_while(|path| path.starts_with(&self.roots.data))
+            .take_while(|path| path.starts_with(self.roots.data.root_itself()))
         {
             let expected_owner = if ancestor == root {
                 owner

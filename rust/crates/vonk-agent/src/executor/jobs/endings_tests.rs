@@ -7,6 +7,7 @@
 use super::super::test_support::*;
 use super::tests::job_claim;
 use super::*;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[test]
 fn an_exit_code_out_of_range_ends_the_job_at_once_with_the_raw_value() {
@@ -19,7 +20,7 @@ fn an_exit_code_out_of_range_ends_the_job_at_once_with_the_raw_value() {
         helper_socket: Path::new(crate::host_runtime::HELPER_SOCKET),
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: data.path(),
     };
@@ -158,7 +159,7 @@ fn a_job_the_host_memory_guard_killed_fails_by_that_cause_not_by_what_it_left() 
         helper_socket: Path::new(crate::host_runtime::HELPER_SOCKET),
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: data.path(),
     };
@@ -226,7 +227,7 @@ fn a_job_that_ended_by_its_own_exception_is_still_judged_by_its_outputs() {
         helper_socket: Path::new(crate::host_runtime::HELPER_SOCKET),
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: data.path(),
     };

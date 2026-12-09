@@ -2,6 +2,7 @@
 
 use super::super::test_support::*;
 use super::*;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[test]
 fn canonical_job_claim_prepares_without_a_serving_port() {
@@ -19,7 +20,7 @@ fn canonical_job_claim_prepares_without_a_serving_port() {
     fs::create_dir_all(data.path().join("runs").join(&run_id).join("inputs")).unwrap();
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: data.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
     };
     let start = runtime
         .prepare_job_start(
@@ -320,7 +321,7 @@ async fn completed_job_upload_recovers_without_reexecution_and_new_jobs_are_admi
     let inode = fs::metadata(&path).unwrap().ino();
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: data.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
     };
     runtime.persist_job_intent(&request).unwrap();
     let manifest = collect_job_outputs(
@@ -497,7 +498,7 @@ async fn unreadable_retained_job_record_reports_its_step_and_cause_on_the_wire()
         helper_socket: &peers.socket,
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: peers.runtime_root.path(),
     };
@@ -532,7 +533,7 @@ fn job_start_preparation_reports_the_runtime_step_that_stopped_it() {
     let data = tempdir().unwrap();
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: data.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
     };
     // The job's input directory is missing when the start is prepared.
     let Err(error) = runtime.prepare_job_start(
@@ -571,7 +572,7 @@ fn a_step_before_launch_waits_at_its_stage_unless_the_input_was_refused() {
     let data = tempdir().unwrap();
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: data.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
     };
     // Production trigger: the job's input directory is not there yet when its
     // launch is prepared (the step reported an unknown effect, so the job
@@ -911,7 +912,7 @@ async fn an_exited_job_whose_outputs_break_their_bound_ends_failed_with_the_evid
     fs::write(outputs.join("result.png"), b"mesh").unwrap();
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: data.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
     };
     runtime.persist_job_intent(&request).unwrap();
     let receipt = job_receipt(
@@ -1052,7 +1053,7 @@ async fn a_job_holds_hygiene_drops_until_it_exits() {
         helper_socket: &peers.socket,
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: peers.runtime_root.path(),
     };

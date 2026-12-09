@@ -8,6 +8,8 @@ pub(super) use serde_json::{Value, json};
 
 pub(super) use sha2::Digest;
 
+pub(crate) use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
+
 pub(super) use std::{
     fs,
     os::unix::fs::{PermissionsExt, symlink},
@@ -215,11 +217,12 @@ pub(super) fn persisted_plan_installation(
         serde_json::to_vec(&plan).unwrap(),
     )
     .unwrap();
-    write_installation_metadata(data, &installation, &plan).unwrap();
+    write_installation_metadata(&DataRoot::new(StoreRoot::Agent, data), &installation, &plan)
+        .unwrap();
     (installation_id, installation, plan)
 }
 
-pub(super) fn runtime<'a>(data: &'a Path, runner: &'a NoProcess) -> OciRuntime<'a, NoProcess> {
+pub(super) fn runtime<'a>(data: &'a DataRoot, runner: &'a NoProcess) -> OciRuntime<'a, NoProcess> {
     OciRuntime {
         runner,
         data_root: data,
@@ -283,7 +286,7 @@ pub(super) fn linked_installation(
     let installation = data.join("installations").join(installation_id);
     let mut reports = Vec::new();
     materialize_compiled_models_observed(
-        data,
+        &DataRoot::new(StoreRoot::Agent, data),
         plan,
         installation_id,
         &mut |done, of| reports.push((done, of)),
@@ -292,7 +295,8 @@ pub(super) fn linked_installation(
     .unwrap();
     // Linking moves no bytes, but the progress still ends complete.
     assert_eq!(reports.last().map(|(done, of)| done == of), Some(true));
-    write_installation_metadata(data, &installation, plan).unwrap();
+    write_installation_metadata(&DataRoot::new(StoreRoot::Agent, data), &installation, plan)
+        .unwrap();
     fs::write(
         installation.join("spec.json"),
         serde_json::to_vec(plan).unwrap(),

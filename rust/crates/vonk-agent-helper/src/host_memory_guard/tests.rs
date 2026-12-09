@@ -1,5 +1,6 @@
 #![cfg(test)]
 use super::*;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 #[test]
 fn absent_container_receipts_and_interrupted_writes_leave_after_inventory_recovers() {
     // Catches collecting only JSON while per-container .tmp files leak.
@@ -18,14 +19,24 @@ fn absent_container_receipts_and_interrupted_writes_leave_after_inventory_recove
         }
     }
     let root = tempfile::tempdir().unwrap();
-    let receipt = evidence_path(root.path(), &"a".repeat(64)).unwrap();
+    let receipt = evidence_path(
+        &DataRoot::new(StoreRoot::Helper, root.path()),
+        &"a".repeat(64),
+    )
+    .unwrap();
     fs::create_dir_all(receipt.parent().unwrap()).unwrap();
     let temporary = receipt.with_extension("tmp");
     fs::write(&receipt, b"receipt").unwrap();
     fs::write(&temporary, b"partial").unwrap();
-    collect_absent_receipts(&Inventory(false), root.path());
+    collect_absent_receipts(
+        &Inventory(false),
+        &DataRoot::new(StoreRoot::Helper, root.path()),
+    );
     assert!(receipt.exists() && temporary.exists());
-    collect_absent_receipts(&Inventory(true), root.path());
+    collect_absent_receipts(
+        &Inventory(true),
+        &DataRoot::new(StoreRoot::Helper, root.path()),
+    );
     assert!(!receipt.exists() && !temporary.exists());
 }
 
@@ -78,8 +89,17 @@ fn stop_path_records_hardware_failure_and_leaves_fresh_attempt_admissible() {
     );
     let id = "a".repeat(64);
     // Without a recorded cgroup, the identity-checked Docker kill remains.
-    assert!(!stop_managed(&runner, data_root.path(), None, &id, &value).unwrap());
-    let recorded = load_evidence(data_root.path(), &id).unwrap();
+    assert!(
+        !stop_managed(
+            &runner,
+            &DataRoot::new(StoreRoot::Helper, data_root.path()),
+            None,
+            &id,
+            &value
+        )
+        .unwrap()
+    );
+    let recorded = load_evidence(&DataRoot::new(StoreRoot::Helper, data_root.path()), &id).unwrap();
     let state = crate::runtime_logs::ContainerExit {
         exit_code: Some(137),
         oom_killed: Some(false),
@@ -106,13 +126,29 @@ fn stop_path_records_hardware_failure_and_leaves_fresh_attempt_admissible() {
     drop(calls);
     // Neither a fence nor a global busy/ban survives a safety ending.
     let fresh = "b".repeat(64);
-    assert!(load_evidence(data_root.path(), &fresh).is_none());
-    stop_managed(&runner, data_root.path(), None, &fresh, &value).unwrap();
+    assert!(load_evidence(&DataRoot::new(StoreRoot::Helper, data_root.path()), &fresh).is_none());
+    stop_managed(
+        &runner,
+        &DataRoot::new(StoreRoot::Helper, data_root.path()),
+        None,
+        &fresh,
+        &value,
+    )
+    .unwrap();
     let foreign = FakeRunner {
         managed: false,
         calls: Mutex::new(vec![]),
     };
-    assert!(stop_managed(&foreign, data_root.path(), None, &id, &value).is_err());
+    assert!(
+        stop_managed(
+            &foreign,
+            &DataRoot::new(StoreRoot::Helper, data_root.path()),
+            None,
+            &id,
+            &value
+        )
+        .is_err()
+    );
     assert_eq!(foreign.calls.lock().unwrap().len(), 1);
 }
 /// The shared vector's evidence: a swapping load stopped by R2, with six
@@ -315,7 +351,7 @@ fn lane<F>(answer: F, known: Known) -> (Lane<Scripted<F>>, tempfile::TempDir) {
             answer,
             calls: Mutex::new(vec![]),
         },
-        data_root: data_root.path().to_path_buf(),
+        data_root: DataRoot::new(StoreRoot::Helper, data_root.path().to_path_buf()),
         cgroups: data_root.path().join("cgroup"),
         shared: Arc::new(Mutex::new(known.clone())),
         known,
@@ -371,7 +407,7 @@ fn hung_docker_neither_precedes_nor_blocks_the_kernel_kill() {
     );
     lane.cycle(Some((vec![id.clone()], trip())));
     assert_eq!(lane.runner.calls.lock().unwrap().len(), 1);
-    assert!(load_evidence(data_root.path(), &id).is_some());
+    assert!(load_evidence(&DataRoot::new(StoreRoot::Helper, data_root.path()), &id).is_some());
     // The failed inventory keeps the last known set for the next decision.
     assert_eq!(*lane.shared.lock().unwrap(), known);
     assert!(lane.pending.contains_key(&id));

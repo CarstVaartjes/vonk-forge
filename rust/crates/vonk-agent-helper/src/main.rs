@@ -384,7 +384,13 @@ fn run() -> Result<(), String> {
     let settings = Arc::clone(&executor);
     let mut host_settings = Some(thread::spawn(move || settings.keep_host_settings()));
     let mut next_host_settings = Instant::now() + HOST_SETTINGS_INTERVAL;
-    vonk_agent_helper::host_memory_guard::spawn(Path::new(DATA_ROOT).to_path_buf(), xids);
+    vonk_agent_helper::host_memory_guard::spawn(
+        vonk_agent_protocol::store_retention::DataRoot::new(
+            vonk_agent_protocol::store_retention::StoreRoot::Helper,
+            DATA_ROOT,
+        ),
+        xids,
+    );
 
     let mut sockets = sd_listen_fds::get().map_err(display)?;
     let Some((name, descriptor)) = sockets.pop().filter(|_| sockets.is_empty()) else {

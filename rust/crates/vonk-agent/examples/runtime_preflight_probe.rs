@@ -3,6 +3,7 @@
 use std::io::{self, Read};
 use std::path::PathBuf;
 use vonk_agent::{process::SystemProcessRunner, runtime_preflight::RuntimePreflight};
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 use vonk_agent_protocol::{
     canonical_json, parse_strict, runtime_preflight::RuntimePreflightRequest,
 };
@@ -18,7 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let request: RuntimePreflightRequest = parse_strict(&raw)?;
     let result = RuntimePreflight {
         runner: &SystemProcessRunner,
-        data_root: &data_root,
+        data_root: &DataRoot::new(StoreRoot::Agent, &data_root),
         runtime_root: &data_root.join("run"),
         probe_binary: &data_root.join("vonk-runtime-probe"),
     }
