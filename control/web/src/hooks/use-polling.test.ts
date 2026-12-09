@@ -2,7 +2,11 @@ import { renderHook } from "@testing-library/react";
 import { ApiClient, READ_DEADLINE_MS } from "../api/client";
 import { usePolling } from "./use-polling";
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 test("reads at once and on each interval, skips a tick while a read is out, and aborts on leaving", async () => {
   vi.useFakeTimers();
@@ -77,6 +81,4 @@ test("a hung Controller read fails at its deadline and the next tick reads again
   await vi.advanceTimersByTimeAsync(2001);
   expect(failures).toEqual([expect.objectContaining({ name: "TimeoutError" })]);
   expect(fetch.mock.calls.length).toBeGreaterThan(1);
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
 });

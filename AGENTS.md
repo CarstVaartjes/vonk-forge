@@ -429,7 +429,7 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
   previous read is out, and leaving aborts it. The read must end, so every
   Controller read a poll calls takes the client's `READ_DEADLINE_MS` deadline.
   A reply must not overwrite a newer local write: restart the poll on that state
-  (artifact job history) or let only the newest read write (job progress).
+  (artifact job history).
   Observers with backoff or deadlines (`use-operation-observer`,
   `use-fleet-stream`) keep their own loop.
 - Split large components by role, as `components/artifact-job/` does: a
