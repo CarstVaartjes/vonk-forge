@@ -1,10 +1,14 @@
 import json
 
+from vonkctl_schemas import validator
+
 from cluster_profiles import cli
-from cluster_profiles.control_client.schema import _request_contract
+from cluster_profiles.cli_json_contract import DocumentKind
+from cluster_profiles.control_client.common import typed
 from cluster_profiles.generated_control.models.gateway_key_create_request import (
     GatewayKeyCreateRequest,
 )
+from control.tests.control_schema_oracle import validate_request
 
 SECRET = "sk-client-" + "s" * 32
 REQUEST_ID = "10000000-0000-4000-8000-000000000001"
@@ -17,8 +21,8 @@ class KeyClient:
         self.calls = []
 
     def request(self, method, path, payload=None, **kwargs):
-        # Hold every call to the bundled OpenAPI contract, as the real client does.
-        _request_contract(path, method, payload)
+        # Hold every call to the canonical OpenAPI contract.
+        validate_request(path, method, payload)
         self.calls.append((method, path, payload))
         if method == "GET":
             return {
@@ -121,3 +125,24 @@ def test_key_roll_confirms_and_prints_the_new_key_once(capsys):
     assert cli.main(["key", "roll", "laptop", "--yes"], control_client=client) == 0
     assert capsys.readouterr().out.count(SECRET) == 1
     assert client.calls[-1] == ("POST", "/api/key/laptop/roll", None)
+
+
+def test_key_create_answer_without_its_key_is_a_protocol_error(tmp_path, capsys):
+    class KeylessClient(KeyClient):
+        def request(self, method, path, payload=None, *, parse=None, **kwargs):
+            answer = super().request(method, path, payload, **kwargs)
+            answer.pop("key")
+            if parse is not None:
+                # As the real client: the named model reads the answer first.
+                typed(parse, answer)
+            return answer
+
+    destination = tmp_path / "client-key"
+    status = cli.main(
+        ["--json", "key", "create", "ci", "--output", str(destination)],
+        control_client=KeylessClient(),
+        request_id_factory=lambda: REQUEST_ID,
+    )
+    assert status == 2
+    validator(DocumentKind.ERROR).validate(json.loads(capsys.readouterr().out))
+    assert not destination.exists() or not destination.read_text()

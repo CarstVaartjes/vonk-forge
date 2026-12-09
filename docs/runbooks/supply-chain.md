@@ -62,7 +62,7 @@ check signatures; every CI job that builds the LiteLLM image
 first runs `scripts/images/verify-litellm-base-signature`. It rechecks that both
 Dockerfile `FROM` lines equal the lock, then runs
 `cosign verify --key deploy/compose/trust/litellm-cosign.pub` on the locked
-base through `scripts/ci/retry-dependency-fetch`, failing closed. A workflow test
+base through `scripts/ci/retry_dependency_fetch.py`, failing closed. A workflow test
 requires that step, installed cosign and ordering before every LiteLLM build.
 The public contracts are pinned to the contracts wheel of one recipes release,
 never to a git ref or a sibling checkout. Each recipes release `vX.Y.Z` carries

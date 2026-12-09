@@ -141,18 +141,7 @@ pub(super) fn valid_loopback_registry(value: &str) -> bool {
         .is_some_and(|port| port >= 1024)
 }
 
-pub(super) fn valid_oci_digest(value: &str) -> bool {
-    value
-        .strip_prefix("sha256:")
-        .is_some_and(|value| lower_hex(value, 64))
-}
-
-pub(super) fn lower_hex(value: &str, length: usize) -> bool {
-    value.len() == length
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-}
+pub(super) use vonk_agent_protocol::{lower_hex, valid_oci_digest};
 
 pub(super) fn numeric_non_root_user(value: &str) -> bool {
     let mut parts = value.split(':');

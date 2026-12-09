@@ -15,6 +15,7 @@ use thiserror::Error;
 use vonk_agent_protocol::generated::{
     AgentGenerationPointer as GenerationPointer, AgentIdentityMetadata as IdentityMetadata,
 };
+use vonk_agent_protocol::valid_node_id;
 use x509_parser::{parse_x509_certificate, pem::parse_x509_pem};
 
 const MAX_RETIRED_GENERATIONS: usize = 4;
@@ -671,18 +672,6 @@ fn read_private(path: &Path) -> Result<Vec<u8>, std::io::Error> {
 
 fn temporary_path(root: &Path, name: &str) -> PathBuf {
     root.join(format!(".{name}.{}.tmp", std::process::id()))
-}
-
-#[expect(
-    clippy::string_slice,
-    reason = "the index comes from a search or prefix check on this same string, so it sits on a character boundary"
-)]
-fn valid_node_id(value: &str) -> bool {
-    value.len() == 36
-        && value.starts_with("spk_")
-        && value[4..]
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
 #[cfg(test)]

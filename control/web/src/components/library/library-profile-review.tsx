@@ -1,4 +1,3 @@
-import { compareWire, formatWire } from "../../api/contract-numeric";
 import { ProfileLoadAction } from "../../api/vocabulary.generated";
 import type { FleetProfilePreview } from "../../api/types";
 
@@ -14,9 +13,9 @@ const SUMMARY_LABELS: [keyof FleetProfilePreview["summary"], string][] = [
 
 /** Review changes: what applying will do, blockers first; selectors and digests stay in the detail. */
 export function ProfileReview({ preview }: { preview: FleetProfilePreview }) {
-  const counts = SUMMARY_LABELS.filter(
-    ([key]) => compareWire(preview.summary?.[key] ?? 0, 0) > 0,
-  ).map(([key, label]) => `${formatWire(preview.summary[key])} ${label}`);
+  const counts = SUMMARY_LABELS.filter(([key]) => (preview.summary?.[key] ?? 0) > 0).map(
+    ([key, label]) => `${preview.summary[key]} ${label}`,
+  );
   return (
     <section className="library-profile-review" aria-label="Review changes">
       <h4>Review changes</h4>
@@ -42,10 +41,9 @@ export function ProfileReview({ preview }: { preview: FleetProfilePreview }) {
         ))}
       {(preview.effects.gpu_clocks ?? []).map((effect) => (
         <p key={effect.node_id}>
-          GPU range on {effect.node_id}: {formatWire(effect.desired.min_mhz)}–
-          {formatWire(effect.desired.max_mhz)} MHz
+          GPU range on {effect.node_id}: {effect.desired.min_mhz}–{effect.desired.max_mhz} MHz
           {effect.previous_desired
-            ? ` (previous desired ${formatWire(effect.previous_desired.min_mhz)}–${formatWire(effect.previous_desired.max_mhz)} MHz)`
+            ? ` (previous desired ${effect.previous_desired.min_mhz}–${effect.previous_desired.max_mhz} MHz)`
             : " (previous desired unknown)"}
           . Workloads continue if enforcement waits.
         </p>
@@ -59,7 +57,7 @@ export function ProfileReview({ preview }: { preview: FleetProfilePreview }) {
       {(preview.steps ?? []).length > 0 ? (
         <ol className="library-profile-review-steps">
           {preview.steps.map((step) => (
-            <li key={formatWire(step.index)}>{step.label}</li>
+            <li key={step.index}>{step.label}</li>
           ))}
         </ol>
       ) : (preview.effects.adopted ?? []).length > 0 ? (

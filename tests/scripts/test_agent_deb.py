@@ -40,7 +40,6 @@ POSTRM = ROOT / "packaging/debian/postrm"
 DOCKER_FIREWALL = ROOT / "packaging/bin/vonk-forge-docker-firewall"
 PACKAGE_BINARIES = (
     "vonk-agent",
-    "vonk-monitor",
     "vonk-agent-helper",
     "vonk-build-egress",
     "vonk-runtime-probe",
@@ -483,8 +482,8 @@ def test_unsealing_refuses_unsealed_input_and_exposes_any_other_change(
     unsealed = tmp_path / f"unsealed/vonk-forge-agent_{VERSION}_arm64.unsealed.deb"
     assert _unseal(unsealed, tmp_path / "refused").returncode != 0
     # A package built from other bytes never unseals to the accepted package.
-    (binaries / "vonk-monitor").unlink()
-    _aarch64_fixture(binaries / "vonk-monitor", b"another monitor")
+    (binaries / "vonk-agent-helper").unlink()
+    _aarch64_fixture(binaries / "vonk-agent-helper", b"another helper")
     assert _build(tmp_path / "other", binaries, key).returncode == 0
     result = _unseal(
         tmp_path / f"other/vonk-forge-agent_{VERSION}_arm64.deb", tmp_path / "recovered"

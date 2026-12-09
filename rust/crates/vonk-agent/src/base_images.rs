@@ -20,8 +20,8 @@ use thiserror::Error;
 use url::Url;
 use vonk_agent_protocol::RecipeBuildBaseImage;
 
-use crate::held_lock::HeldLock;
 use crate::process::{ProcessError, ProcessRunner, Program};
+use vonk_host_util::HeldLock;
 
 const OCI_LAYOUT: &[u8] = br#"{"imageLayoutVersion":"1.0.0"}"#;
 const OCI_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";

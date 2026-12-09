@@ -15,10 +15,11 @@ from vonk_forge_contracts import ModelDefinition, document_sha256
 
 from cluster_profiles import cli
 from cluster_profiles.control_client.errors import ControlNotFound
-from cluster_profiles.control_client.schema import _operation, validate_control_document
 from cluster_profiles.generated_control.models.fleet_profile_endpoints_view import (
     FleetProfileEndpointsView,
 )
+from control.tests.control_schema_oracle import operation as _operation
+from control.tests.control_schema_oracle import validate_control_document
 
 
 class FakeClient:
@@ -40,6 +41,7 @@ class FakeClient:
         query=None,
         timeout_seconds=None,
         retry=True,
+        parse=None,
     ):
         self._validate_request(method, path, payload, query)
         if path == "/api/library/vocabulary" and (method, path) not in self.responses:

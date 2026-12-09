@@ -34,6 +34,12 @@ from cluster_profiles.cli_states_generated import (
     TERMINAL_LIFECYCLE_STATES,
 )
 from cluster_profiles.control_client.errors import ControlMalformedResponse
+from cluster_profiles.generated_control.models.artifact_job_list_response import (
+    ArtifactJobListResponse,
+)
+from cluster_profiles.generated_control.models.artifact_job_response import (
+    ArtifactJobResponse,
+)
 
 _JOB_TERMINAL_STATES = TERMINAL_LIFECYCLE_STATES | {NEEDS_OPERATOR}
 
@@ -57,6 +63,7 @@ def run_artifact_job(
                 "GET",
                 f"/api/recipe/runs/{args.run}/artifact-jobs",
                 timeout_seconds=timeout,
+                parse=ArtifactJobListResponse.from_dict,
             )
             jobs = response.get("jobs")
             if not isinstance(jobs, list):
@@ -79,7 +86,12 @@ def run_artifact_job(
         result = _recover(
             client,
             lambda timeout: _job(
-                client.request("GET", path, timeout_seconds=timeout),
+                client.request(
+                    "GET",
+                    path,
+                    timeout_seconds=timeout,
+                    parse=ArtifactJobResponse.from_dict,
+                ),
                 expected_id=args.job_id,
             ),
             lambda _timeout: None,
@@ -94,6 +106,7 @@ def run_artifact_job(
             args,
             terminal=lambda value: value.get("state") in _JOB_TERMINAL_STATES,
             validate=lambda value: _same_job(value, args.job_id),
+            parse=ArtifactJobResponse.from_dict,
         )
     if action == "cancel":
         return _cancel(args, client, request_id_factory, request_key, quote)

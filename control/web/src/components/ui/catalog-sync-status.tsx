@@ -1,4 +1,3 @@
-import { formatWire } from "../../api/contract-numeric";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { CatalogSyncStatus, LibraryApi, LibraryViewSnapshot } from "../../api/types";
@@ -112,10 +111,9 @@ export function CatalogSyncStatusLine({
             )}
           </p>
           <p>
-            {formatWire(status.imported_count)} imported · {formatWire(status.updated_count)}{" "}
-            updated · {formatWire(status.unchanged_count)} unchanged ·{" "}
-            {formatWire(status.skipped_count)} skipped · {formatWire(status.withdrawn_count)}{" "}
-            withdrawn of {formatWire(status.total_count)}
+            {status.imported_count} imported · {status.updated_count} updated ·{" "}
+            {status.unchanged_count} unchanged · {status.skipped_count} skipped ·{" "}
+            {status.withdrawn_count} withdrawn of {status.total_count}
           </p>
           {(problems.length > 0 || status.stale_recipes.length > 0) && (
             <>

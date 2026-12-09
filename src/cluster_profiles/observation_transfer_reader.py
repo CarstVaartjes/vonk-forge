@@ -54,15 +54,14 @@ def receive_observation[Receipt](
     resource: str,
     record_max_bytes: int,
     deadline: float,
-    validate_record: Callable[[object], None],
     validate_payload: Callable[[object], Receipt],
+    validate_record: Callable[[object], None] | None = None,
 ) -> Receipt:
     """Return the original full payload only after verified receipt and EOF.
 
-    Callers validate status/media against their explicit source contract before
-    this function. Every record is validated through that contract, including
-    canonical UUID/base64/numeric/presence rules. No parallel field schema lives
-    here: checks below own transfer ordering and observed completeness only.
+    Callers check status and media type before this function. The checks below
+    own record bounds, transfer ordering and observed completeness; a contract
+    test may also pass ``validate_record`` to hold every record to its schema.
     The caller supplies one finite monotonic deadline captured before opening
     the response. Its native transport must interrupt blocking I/O at that same
     deadline; these checkpoints additionally refuse late buffered records and
@@ -106,8 +105,9 @@ def receive_observation[Receipt](
                     line.decode("utf-8", errors="strict"),
                     object_pairs_hook=_unique_members,
                 )
-                validate_record(record)
-                check_observation_deadline(deadline)
+                if validate_record is not None:
+                    validate_record(record)
+                    check_observation_deadline(deadline)
                 if not isinstance(record, dict):
                     raise ObservationTransferInvalid(
                         "observation record is not an object"

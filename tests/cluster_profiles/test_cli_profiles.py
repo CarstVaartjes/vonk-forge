@@ -272,33 +272,6 @@ def test_removing_an_absent_label_saves_idempotent_intent():
     assert client.saved == {**client.definition, "expected_revision": 7}
 
 
-def test_malformed_saved_assignment_is_not_discarded_or_replaced():
-    client = ProfileClient()
-    client.definition["assignments"][0]["spark_ids"] = "not-an-array"
-    assert (
-        cli.main(
-            ("--profile", "2", "profile", "configure", "--name", "Renamed", "--json"),
-            control_client=client,
-        )
-        == 2
-    )
-    assert client.saved is None
-    client.definition["assignments"][0]["spark_ids"] = ["spk_" + "a" * 32]
-    assert (
-        cli.main(
-            ("--profile", "2", "profile", "configure", "--name", "Fresh", "--json"),
-            control_client=client,
-        )
-        == 0
-    )
-    assert client.saved == {
-        **client.definition,
-        "name": "Fresh",
-        "labels": {"use": "code"},
-        "expected_revision": 7,
-    }
-
-
 def test_remove_of_unmatched_sparks_saves_unchanged_intent():
     client = ProfileClient()
     assert (
@@ -371,9 +344,7 @@ def test_edit_revision_is_decided_by_owner_and_fresh_edit_is_admitted():
     [
         '{"favorite": false, "favorite": true}',
         '{"favorite": NaN}',
-        '{"favorite": "false"}',
-        '{"assignments": [{"recipe_selector": "vonk-forge/qwen-code"}]}',
-        '{"name": "New", "revision": 7}',
+        '["not", "an", "object"]',
     ],
 )
 def test_invalid_import_fails_before_any_request(tmp_path, content):

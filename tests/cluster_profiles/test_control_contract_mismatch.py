@@ -27,24 +27,21 @@ from cluster_profiles import cli
 from cluster_profiles.cli_json_contract import DocumentKind
 from cluster_profiles.cli_states_generated import SUCCEEDED
 from cluster_profiles.control_client import client as client_module
+from cluster_profiles.control_client.common import typed
 from cluster_profiles.control_client.errors import (
-    ControlClientError,
     ControlContractMismatch,
     ControlSchemaRejected,
 )
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.control_client.transfers import ControlClient
+from cluster_profiles.generated_control.models.enrollment_grant_status import (
+    EnrollmentGrantStatus,
+)
 from cluster_profiles.generated_control.models.job_detail_response import (
     JobDetailResponse,
 )
 from cluster_profiles.runtime_identity import RuntimeBuildIdentity
 from control.tests.observation_transfer_peer import ObservationHTTPPeer
 from vonk_control.cli_update_contract import CliUpdateContract
-from vonk_control.library.contract import (
-    FreshnessPolicy,
-    LibraryFacetValues,
-    RecipeLibraryResponse,
-)
 from vonk_control.observation.platform import (
     ApiRuntimeObservation,
     PlatformObservation,
@@ -97,20 +94,10 @@ class _Response:
         return self._body[:maximum]
 
 
-def _newer_library() -> _Response:
-    library = RecipeLibraryResponse(
-        generated_at=datetime(2026, 11, 8, tzinfo=UTC),
-        recipes=[],
-        facets=LibraryFacetValues(
-            usage=[], family=[], line=[], version=[], quantization=[]
-        ),
-        next_cursor=None,
-        freshness_policy=FreshnessPolicy(),
-    ).model_dump(mode="json")
-    # The 4.7.0 change in miniature: a value this CLI's contract knows as a
-    # string arrives as an object tagged by ``kind``.
-    library["next_cursor"] = {"kind": "levels", "key": "reasoning_effort"}
-    return _Response(200, library)
+def _newer_catalogue() -> _Response:
+    # A required field this CLI's model reads arrives as an object tagged by
+    # ``kind`` and the rest of the entry is gone: the typed model cannot read it.
+    return _Response(200, [{"metric": {"kind": "levels", "key": "reasoning_effort"}}])
 
 
 def _compatibility(served: str = SERVED) -> _Response:
@@ -187,10 +174,10 @@ def _controller(
     )
 
 
-def _library_failure(
+def _metrics_failure(
     client: ControlClient, capsys: pytest.CaptureFixture[str]
 ) -> dict[str, object]:
-    status = cli.main(("--json", "recipe", "library"), control_client=client)
+    status = cli.main(("--json", "metrics"), control_client=client)
     document = json.loads(capsys.readouterr().out)
     assert status == 2, document
     validator(DocumentKind.ERROR).validate(document)
@@ -202,28 +189,34 @@ def test_a_controller_on_another_contract_answers_update_with_one_read(
 ) -> None:
     client, requested = _controller(
         tmp_path,
-        {"/api/recipe/library": _newer_library, "/api/cli/contract": _compatibility},
+        {
+            "/api/metrics/catalogue": _newer_catalogue,
+            "/api/cli/contract": _compatibility,
+        },
     )
 
-    document = _library_failure(client, capsys)
+    document = _metrics_failure(client, capsys)
 
     assert document["code"] == "client.contract_mismatch"
     assert document["recovery_actions"] == ["vonkctl update --apply"]
     assert document["decision"] == "exit"
     assert document["retryable"] is False
     # Re-reading cannot change the answer: one read, one compatibility check.
-    assert requested == ["/api/recipe/library", "/api/cli/contract"]
+    assert requested == ["/api/metrics/catalogue", "/api/cli/contract"]
 
 
 def test_a_long_lived_client_keeps_the_answer_it_read(tmp_path: Path) -> None:
     client, requested = _controller(
         tmp_path,
-        {"/api/recipe/library": _newer_library, "/api/cli/contract": _compatibility},
+        {
+            "/api/metrics/catalogue": _newer_catalogue,
+            "/api/cli/contract": _compatibility,
+        },
     )
 
     for _ in range(2):
         with pytest.raises(ControlContractMismatch):
-            client.request("GET", "/api/recipe/library")
+            client.metrics_catalogue()
 
     assert requested.count("/api/cli/contract") == 1
 
@@ -234,18 +227,18 @@ def test_a_failed_compatibility_read_is_asked_again_within_its_bound(
     client, requested = _controller(
         tmp_path,
         {
-            "/api/recipe/library": _newer_library,
+            "/api/metrics/catalogue": _newer_catalogue,
             "/api/cli/contract": iter([_unobservable(), _compatibility()]),
         },
     )
 
     with pytest.raises(ControlContractMismatch):
-        client.request("GET", "/api/recipe/library")
+        client.metrics_catalogue()
 
     assert requested == [
-        "/api/recipe/library",
+        "/api/metrics/catalogue",
         "/api/cli/contract",
-        "/api/recipe/library",
+        "/api/metrics/catalogue",
         "/api/cli/contract",
     ]
 
@@ -255,15 +248,18 @@ def test_an_unanswered_compatibility_read_stops_at_its_bound(
 ) -> None:
     client, requested = _controller(
         tmp_path,
-        {"/api/recipe/library": _newer_library, "/api/cli/contract": _unobservable},
+        {
+            "/api/metrics/catalogue": _newer_catalogue,
+            "/api/cli/contract": _unobservable,
+        },
     )
 
-    document = _library_failure(client, capsys)
+    document = _metrics_failure(client, capsys)
 
     assert document["code"] == "controller.protocol_invalid"
     assert not document.get("recovery_actions")
     assert requested.count("/api/cli/contract") == client_module._CONTRACT_READS
-    assert requested.count("/api/recipe/library") > client_module._CONTRACT_READS
+    assert requested.count("/api/metrics/catalogue") > client_module._CONTRACT_READS
 
 
 def test_the_same_contract_keeps_protocol_invalid_and_re_reads(
@@ -272,17 +268,17 @@ def test_the_same_contract_keeps_protocol_invalid_and_re_reads(
     client, requested = _controller(
         tmp_path,
         {
-            "/api/recipe/library": _newer_library,
+            "/api/metrics/catalogue": _newer_catalogue,
             "/api/cli/contract": lambda: _compatibility(SHIPPED),
         },
     )
 
-    document = _library_failure(client, capsys)
+    document = _metrics_failure(client, capsys)
 
     assert document["code"] == "controller.protocol_invalid"
     assert not document.get("recovery_actions")
     assert requested.count("/api/cli/contract") == 1
-    assert requested.count("/api/recipe/library") > 1
+    assert requested.count("/api/metrics/catalogue") > 1
 
 
 def test_an_unstamped_cli_never_claims_a_mismatch(
@@ -293,10 +289,13 @@ def test_an_unstamped_cli_never_claims_a_mismatch(
     stamped(None)
     client, requested = _controller(
         tmp_path,
-        {"/api/recipe/library": _newer_library, "/api/cli/contract": _compatibility},
+        {
+            "/api/metrics/catalogue": _newer_catalogue,
+            "/api/cli/contract": _compatibility,
+        },
     )
 
-    document = _library_failure(client, capsys)
+    document = _metrics_failure(client, capsys)
 
     assert document["code"] == "controller.protocol_invalid"
     assert "/api/cli/contract" not in requested
@@ -455,8 +454,108 @@ def test_a_word_the_cli_decides_by_stays_closed() -> None:
         "revoked_at": None,
     }
 
-    assert validate_control_document("EnrollmentGrantStatus", grant) == grant
-    with pytest.raises(ControlClientError):
-        validate_control_document(
-            "EnrollmentGrantStatus", {**grant, "state": "newer-state"}
-        )
+    assert typed(EnrollmentGrantStatus.from_dict, grant).state == grant["state"]
+    with pytest.raises(ControlSchemaRejected):
+        typed(EnrollmentGrantStatus.from_dict, {**grant, "state": "newer-state"})
+
+
+RUN = "11111111-1111-4111-8111-111111111111"
+
+
+@pytest.mark.parametrize(
+    ("argv", "path"),
+    [
+        (("job", "contract", "--run", RUN), "/api/artifact-jobs/contract/run/" + RUN),
+        (
+            ("--profile", "1", "profile", "endpoint"),
+            "/api/profile/1/endpoints",
+        ),
+        (("--profile", "1", "profile", "delete", "--yes"), "/api/profile/1/delete"),
+    ],
+)
+def test_a_command_s_typed_read_on_another_contract_names_the_update(
+    argv: tuple[str, ...],
+    path: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    client, requested = _controller(
+        tmp_path,
+        {path: lambda: _Response(200, {}), "/api/cli/contract": _compatibility},
+    )
+
+    status = cli.main(("--json", *argv), control_client=client)
+    document = json.loads(capsys.readouterr().out)
+
+    assert status == 2, document
+    if "schema_version" in document:
+        validator(DocumentKind.ERROR).validate(document)
+    else:
+        # The error wraps a result with no published kind, so it is unpublished.
+        assert argv[-2:] == ("delete", "--yes")
+    assert document["code"] == "client.contract_mismatch"
+    assert document["recovery_actions"] == ["vonkctl update --apply"]
+    assert requested == [path, "/api/cli/contract"]
+
+
+APPLICATION = "22222222-2222-4222-8222-222222222222"
+
+
+def _load_view(effect: dict[str, object]) -> Callable[[], _Response]:
+    view = {
+        "id": APPLICATION,
+        "request_key": RUN,
+        "profile_id": "profile-1",
+        "plan_digest": "a" * 64,
+        "profile_digest": "b" * 64,
+        "state": "running",
+        "status_reason": None,
+        "current_operation_id": None,
+        "current_step": 0,
+        "total_steps": 1,
+        "result": None,
+        "created_at": "2026-12-09T00:00:00Z",
+        "updated_at": "2026-12-09T00:00:00Z",
+        "progress": {"effects": [effect]},
+    }
+    return lambda: _Response(200, view)
+
+
+def test_a_load_whose_stop_effect_the_model_cannot_read_is_never_adopted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Recipes cleanup adopts the stop effects `profile progress` prints.
+    effect: dict[str, object] = {
+        "application_id": APPLICATION,
+        "effect_id": "stop-1",
+        "kind": "stop",
+        "node_ids": ["spk_" + "a" * 32],
+        "plan_digest": "a" * 64,
+        "queue_index": 0,
+        "request_key": RUN,
+        "state": "pending",
+        "target_id": "run-1",
+        "workload_intent_ordinal": 0,
+    }
+    progress = (
+        *("--json", "profile", "progress", "--load", APPLICATION),
+        *("--timeout-seconds", "0.5", "--interval-seconds", "0.05"),
+    )
+    path = "/api/profile/applications/" + APPLICATION
+    readable, _ = _controller(tmp_path, {path: _load_view(effect)})
+    assert cli.main(progress, control_client=readable) == 0
+    assert json.loads(capsys.readouterr().out)["progress"]["effects"] == [effect]
+
+    del effect["request_key"]
+    unreadable, requested = _controller(
+        tmp_path,
+        {
+            path: _load_view(effect),
+            "/api/cli/contract": lambda: _compatibility(SHIPPED),
+        },
+    )
+    status = cli.main(progress, control_client=unreadable)
+    problem = json.loads(capsys.readouterr().out)
+    assert status != 0
+    assert problem["result"] == {}
+    assert requested.count(path) > 1

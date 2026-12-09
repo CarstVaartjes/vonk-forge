@@ -37,13 +37,13 @@ def test_late_complete_payload_validation_is_not_adopted_and_next_attempt_recove
     now = [100.0]
     late = [True]
     peers: list[ObservationHTTPPeer] = []
-    original = control_client.validate_control_document
+    original = control_client.json_object
 
-    def validate(component: str, value: object) -> dict[str, object]:
-        validated = original(component, value)
+    def parse(value: object) -> dict[str, object]:
+        parsed = original(value)
         if late[0]:
             now[0] = 102.0
-        return validated
+        return parsed
 
     def opener(
         _request: urllib.request.Request, *, timeout: float
@@ -54,7 +54,7 @@ def test_late_complete_payload_validation_is_not_adopted_and_next_attempt_recove
         return peer
 
     monkeypatch.setattr(observation_transfer_reader.time, "monotonic", lambda: now[0])
-    monkeypatch.setattr(control_client, "validate_control_document", validate)
+    monkeypatch.setattr(control_client, "json_object", parse)
     token = tmp_path / "token"
     token.write_text("private-fixture-token", encoding="utf-8")
     token.chmod(0o600)

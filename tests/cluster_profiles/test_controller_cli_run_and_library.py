@@ -321,6 +321,7 @@ def test_run_reviews_and_waits_before_reporting_endpoint(
             query: Mapping[str, object] | None = None,
             timeout_seconds: float | None = None,
             retry: bool = True,
+            parse: object = None,
         ) -> dict[str, object]:
             del extra_headers, query, timeout_seconds
             paths.append(path)

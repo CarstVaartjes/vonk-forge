@@ -13,11 +13,12 @@ Every NDJSON record, including its newline, is limited by the existing CLI
 1 MiB individual document allocation. OpenAPI owns the record budget and payload
 schema through `x-vonk-response-record-max-bytes` and
 `x-vonk-observation-payload`. Both Python and browser readers verify the full
-receipt and EOF before publishing the original payload model. A single node's
+receipt and EOF before publishing the payload; the browser trusts its
+same-release Controller for the record budget and payload schema. A single node's
 membership can span multiple records; no domain fact is clipped or independently
 published. Hosted proof exports real Python-produced small and larger-than-1-MiB
-indivisible Fleet payloads into the browser reader, including a signed-BIGINT
-cursor that JavaScript must preserve exactly.
+indivisible Fleet payloads into the browser reader. Real cursors are database
+sequences far below 2^53, so the browser reads them as plain numbers.
 
 Fleet SSE initial/reset frames contain refresh notices rather than snapshots.
 Notices retain the last completed roster and applied cursor. A new timeline fences
@@ -36,8 +37,8 @@ encoding-unavailable cause and no invented byte measurement. Healthy outbox
 writes already enforce an 8 KiB payload limit; the oversized regression corrupts
 a stored row after a normal write and preserves it through same-cursor repair.
 
-The browser uses a fetch stream with the schema-derived frame budget before
-retaining or decoding a line. It implements the WHATWG SSE field/delimiter rules,
+The browser reads the stream with a fetch body and trusts its same-release
+Controller for the frame budget. It implements the WHATWG SSE field/delimiter rules,
 including CRLF/CR/LF, one leading BOM, multiline data, persistent/empty IDs,
 server retry values and incomplete EOF discard. The Control contract additionally
 refuses invalid UTF-8 rather than replacing it with new text. One connection

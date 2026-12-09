@@ -72,7 +72,6 @@ extend-exclude = [
     "scripts/build-recipe-library",
     "scripts/dev/check-fresh-contract-build",
     "scripts/ci/ci-apt-install",
-    "scripts/dev/dev-agent-wire-linux",
     "scripts/images/dev-publication-sequence",
     "scripts/dev/ensure-project-venv",
     "scripts/dev/install-git-hooks",
@@ -91,7 +90,6 @@ extend-exclude = [
     "scripts/dev/test-changed",
     "scripts/dev/test-local",
     "scripts/dev/test-vm-lane",
-    "scripts/fleet/validate-fabric",
     "scripts/recipes/validate-recipe-checkout",
     "scripts/images/verify-controller-skopeo",
     "scripts/images/verify-litellm-base-signature",
@@ -168,7 +166,7 @@ pythonPlatform = "Linux"
 typeCheckingMode = "standard"
 # Mirror the import roots the test suites add to sys.path, so static analysis
 # resolves the same modules the runtime does.
-extraPaths = ["src", "scripts/ci", "scripts/dev", "scripts/fleet", "scripts/release", "agent_protocol/src", "control/src", "tests/scripts", "nas_setup/src", "qualification/src"]
+extraPaths = ["src", "scripts/agent", "scripts/ci", "scripts/dev", "scripts/fleet", "scripts/release", "agent_protocol/src", "control/src", "tests/scripts", "nas_setup/src", "qualification/src"]
 # The extensionless scripts are not globbed (pyright reads *.py only);
 # scripts/dev/check-python-types passes them, from Ruff's file selection.
 include = [
@@ -209,7 +207,7 @@ reportSelfClsParameterName = "error"
 
 [tool.pytest.ini_options]
 # scripts/<group>/: the sibling modules the repository scripts import by bare name.
-pythonpath = ["src", ".", "scripts/ci", "scripts/dev", "scripts/fleet", "scripts/release"]
+pythonpath = ["src", ".", "scripts/agent", "scripts/ci", "scripts/dev", "scripts/fleet", "scripts/release"]
 testpaths = ["tests"]
 # Hang guard only. Per-test timing (10 s, or @pytest.mark.slow up to 60 s)
 # lives in tools/pytest_budget.py: reported for every test, enforced only on

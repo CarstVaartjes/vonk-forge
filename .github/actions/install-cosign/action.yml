@@ -1,7 +1,7 @@
 name: Install Cosign
 description: >-
   Install the pinned Cosign release. The download goes through
-  scripts/ci/retry-dependency-fetch (a refused connection to github.com is
+  scripts/ci/retry_dependency_fetch.py (a refused connection to github.com is
   retried) and is checked against the SHA-256 pinned here before it runs.
 runs:
   using: composite
@@ -21,7 +21,7 @@ runs:
         esac
         dir="$RUNNER_TEMP/cosign-bin"
         mkdir -p "$dir"
-        scripts/ci/retry-dependency-fetch curl --fail --location --silent --show-error --connect-timeout 30 \
+        scripts/ci/retry_dependency_fetch.py curl --fail --location --silent --show-error --connect-timeout 30 \
           --proto '=https' --proto-redir '=https' --tlsv1.2 \
           "https://github.com/sigstore/cosign/releases/download/$COSIGN_VERSION/cosign-linux-$arch" \
           --output "$dir/cosign"

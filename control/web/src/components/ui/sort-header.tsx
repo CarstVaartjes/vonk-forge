@@ -1,4 +1,3 @@
-import { compareWire, type WireNumber } from "../../api/contract-numeric";
 import { useMemo, useState } from "react";
 
 export type Sort<K extends string> = { key: K; descending: boolean };
@@ -7,7 +6,7 @@ export type Sort<K extends string> = { key: K; descending: boolean };
 export function useSort<T, K extends string>(
   rows: T[],
   initial: Sort<K>,
-  values: Record<K, (row: T) => string | WireNumber | null>,
+  values: Record<K, (row: T) => string | number | null>,
 ) {
   const [sort, setSort] = useState<Sort<K>>(initial);
   const sorted = useMemo(() => {
@@ -23,7 +22,7 @@ export function useSort<T, K extends string>(
             : -1
           : typeof right === "string"
             ? 1
-            : compareWire(left, right);
+            : left - right;
       return sort.descending ? -order : order;
     });
     // `values` is a stable literal per table; rows and sort are the inputs.

@@ -19,7 +19,7 @@ from sqlalchemy import create_engine, insert, text
 from sqlalchemy.orm import sessionmaker
 from vonk_forge_contracts import CONTRACT_MAJOR
 
-from cluster_profiles.control_client.schema import validate_control_document
+from control.tests.control_schema_oracle import validate_control_document
 from control.tests.index_envelope import index_envelope
 from control.tests.token_support import TokenCodec
 from scripts.fleet.canary_package import canary_package_path

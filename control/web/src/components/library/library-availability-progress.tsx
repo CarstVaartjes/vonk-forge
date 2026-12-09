@@ -1,10 +1,3 @@
-import {
-  compareWire,
-  displayRatio,
-  formatWire,
-  isWireNumber,
-  type WireNumber,
-} from "../../api/contract-numeric";
 import "./library-availability-progress.css";
 import { useMemo } from "react";
 import { BYTE_PHASES } from "../../api/vocabulary.generated";
@@ -23,12 +16,12 @@ export type AvailabilityMember = Pick<
 export type AvailabilityProgress = {
   phase: string;
   members: AvailabilityMember[];
-  completedBytes?: WireNumber | undefined;
-  totalBytes?: WireNumber | undefined;
+  completedBytes?: number | undefined;
+  totalBytes?: number | undefined;
   bytesPerSecond?: number | undefined;
   etaSeconds?: number | undefined;
-  completedItems?: WireNumber | undefined;
-  totalItems?: WireNumber | undefined;
+  completedItems?: number | undefined;
+  totalItems?: number | undefined;
   elapsedSeconds?: number | undefined;
   lastProgressAt?: string | undefined;
   activity?: string | undefined;
@@ -40,8 +33,8 @@ function finiteNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
-function nonnegativeWire(value: unknown): WireNumber | undefined {
-  return isWireNumber(value) && compareWire(value, 0) >= 0 ? value : undefined;
+function nonnegativeWire(value: unknown): number | undefined {
+  return typeof value === "number" && value >= 0 ? value : undefined;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -117,10 +110,8 @@ function eta(value: number): string {
 function MemberBar({ member }: { member: AvailabilityMember }) {
   const memberName = useLibraryNodeName();
   const percent =
-    member.completedBytes !== undefined &&
-    member.totalBytes !== undefined &&
-    compareWire(member.totalBytes, 0) > 0
-      ? Math.min(100, displayRatio(member.completedBytes, member.totalBytes) * 100)
+    member.completedBytes !== undefined && member.totalBytes !== undefined && member.totalBytes > 0
+      ? Math.min(100, (member.completedBytes / member.totalBytes) * 100)
       : undefined;
   const sizes =
     member.completedBytes === undefined
@@ -164,8 +155,8 @@ export function LibraryAvailabilityProgress({ progress }: { progress: Availabili
       transferring &&
       progress.completedBytes !== undefined &&
       progress.totalBytes !== undefined &&
-      compareWire(progress.totalBytes, 0) > 0
-        ? Math.min(100, displayRatio(progress.completedBytes, progress.totalBytes) * 100)
+      progress.totalBytes > 0
+        ? Math.min(100, (progress.completedBytes / progress.totalBytes) * 100)
         : undefined,
     [progress.completedBytes, progress.totalBytes, transferring],
   );
@@ -231,9 +222,8 @@ export function LibraryAvailabilityProgress({ progress }: { progress: Availabili
           )}
           {progress.completedItems !== undefined && (
             <span>
-              {formatWire(progress.completedItems)}
-              {progress.totalItems !== undefined ? ` of ${formatWire(progress.totalItems)}` : ""}{" "}
-              items
+              {progress.completedItems}
+              {progress.totalItems !== undefined ? ` of ${progress.totalItems}` : ""} items
             </span>
           )}
           {progress.elapsedSeconds !== undefined && (

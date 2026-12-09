@@ -19,6 +19,7 @@ tempfile.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 vonk-agent-protocol = { path = "../vonk-agent-protocol" }
+vonk-host-util = { path = "../vonk-host-util" }
 wait-timeout.workspace = true
 xattr.workspace = true
 

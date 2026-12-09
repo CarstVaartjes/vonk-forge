@@ -1,13 +1,4 @@
 import { exactTime } from "./time";
-import {
-  addWire,
-  compareWire,
-  displayRatio,
-  formatWire,
-  isWireNumber,
-  subtractWire,
-  type WireNumber,
-} from "../api/contract-numeric";
 import type { SwapShortfallEvidence, VisualFleetNode, VisualFleetSnapshot } from "../api/types";
 import {
   GroupHealth,
@@ -257,7 +248,7 @@ export type FleetSummary = {
   online: number;
   /** Online Sparks that reported a free-memory sample; the sum covers only these. */
   reporting: number;
-  freeMemoryBytes: WireNumber | null;
+  freeMemoryBytes: number | null;
 };
 
 export function summarizeFleet(fleet: VisualFleetSnapshot | undefined): FleetSummary | undefined {
@@ -266,14 +257,14 @@ export function summarizeFleet(fleet: VisualFleetSnapshot | undefined): FleetSum
   // The fleet's per-node memory rule: the node's latest telemetry sample, shared with `fleetMemory`.
   const samples = online.flatMap((node) => {
     const value = node.telemetry?.sample.memory_available_bytes;
-    return value === null || value === undefined ? [] : [value as WireNumber];
+    return value === null || value === undefined ? [] : [value as number];
   });
   return {
     enrolled: fleet.nodes.length,
     online: online.length,
     reporting: samples.length,
     freeMemoryBytes: samples.length
-      ? samples.reduce<WireNumber>((total, value) => addWire(total, value), 0)
+      ? samples.reduce<number>((total, value) => total + value, 0)
       : null,
   };
 }
@@ -290,15 +281,14 @@ export function fleetMemory(
     const sample = node.connection.online_state === "online" ? node.telemetry?.sample : null;
     const total = sample?.memory_total_bytes;
     const free = sample?.memory_available_bytes;
-    if (!sample || !isWireNumber(total) || !isWireNumber(free) || compareWire(total, 0) <= 0)
-      return [];
+    if (!sample || typeof total !== "number" || typeof free !== "number" || total <= 0) return [];
     const models = sample.gpu_process_memory_bytes;
     const system = sample.system_memory_bytes;
-    const reported = isWireNumber(models) && isWireNumber(system);
+    const reported = typeof models === "number" && typeof system === "number";
     return [
       {
         totalBytes: total,
-        usedBytes: subtractWire(total, free),
+        usedBytes: total - free,
         freeBytes: free,
         modelsBytes: reported ? models : null,
         systemBytes: reported ? system : null,
@@ -306,8 +296,8 @@ export function fleetMemory(
     ];
   });
   if (!splits.length) return null;
-  const sum = (pick: (split: MemorySplit) => WireNumber) =>
-    splits.reduce<WireNumber>((total, split) => addWire(total, pick(split)), 0);
+  const sum = (pick: (split: MemorySplit) => number) =>
+    splits.reduce<number>((total, split) => total + pick(split), 0);
   const whole = splits.every((split) => split.modelsBytes !== null && split.systemBytes !== null);
   return {
     reporting: splits.length,
@@ -315,8 +305,8 @@ export function fleetMemory(
       totalBytes: sum((split) => split.totalBytes),
       usedBytes: sum((split) => split.usedBytes),
       freeBytes: sum((split) => split.freeBytes),
-      modelsBytes: whole ? sum((split) => split.modelsBytes as WireNumber) : null,
-      systemBytes: whole ? sum((split) => split.systemBytes as WireNumber) : null,
+      modelsBytes: whole ? sum((split) => split.modelsBytes as number) : null,
+      systemBytes: whole ? sum((split) => split.systemBytes as number) : null,
     },
   };
 }
@@ -463,21 +453,18 @@ export function formatMetric(
   return typeof value === "number" && Number.isFinite(value) ? format(value) : NOT_REPORTED_TEXT;
 }
 
-export function formatBytes(value: WireNumber | null | undefined): string {
-  if (!isWireNumber(value)) return NOT_REPORTED_TEXT;
-  if (compareWire(value, 1024) < 0) return `${formatWire(value)} B`;
+export function formatBytes(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return NOT_REPORTED_TEXT;
+  if (value < 1024) return `${value} B`;
   const unit =
-    compareWire(value, 1024 ** 2) < 0
+    value < 1024 ** 2
       ? ([1024, "KiB"] as const)
-      : compareWire(value, 1024 ** 3) < 0
+      : value < 1024 ** 3
         ? ([1024 ** 2, "MiB"] as const)
-        : compareWire(value, 1024 ** 4) < 0
+        : value < 1024 ** 4
           ? ([1024 ** 3, "GiB"] as const)
           : ([1024 ** 4, "TiB"] as const);
-  const displayed = displayRatio(value, unit[0]);
-  return Number.isFinite(displayed)
-    ? `${(halfUp(displayed * 10) / 10).toFixed(1)} ${unit[1]}`
-    : `${formatWire(value)} B`;
+  return `${(halfUp((value / unit[0]) * 10) / 10).toFixed(1)} ${unit[1]}`;
 }
 
 /** The Controller's swap numbers for one wait, shown as it computed them. */
@@ -548,24 +535,24 @@ export function liveSample(node: VisualFleetNode) {
 /** Used and total memory of the Spark, from the live sample when there is one. */
 export function nodeMemory(node: VisualFleetNode): {
   usedPercent: number;
-  usedBytes: WireNumber;
-  freeBytes: WireNumber;
-  totalBytes: WireNumber;
+  usedBytes: number;
+  freeBytes: number;
+  totalBytes: number;
 } | null {
   const sample = liveSample(node);
   const total = sample ? sample.memory_total_bytes : node.inventory?.host_memory_total_bytes;
   const free = sample ? sample.memory_available_bytes : node.inventory?.host_memory_free_bytes;
-  if (!isWireNumber(total) || !isWireNumber(free) || compareWire(total, 0) <= 0) return null;
-  const used = subtractWire(total, free);
+  if (typeof total !== "number" || typeof free !== "number" || total <= 0) return null;
+  const used = total - free;
   return {
-    usedPercent: halfUp(100 * displayRatio(used, total)),
+    usedPercent: halfUp(100 * (used / total)),
     usedBytes: used,
     freeBytes: free,
     totalBytes: total,
   };
 }
 
-export function nodeDiskFreeBytes(node: VisualFleetNode): WireNumber | null {
+export function nodeDiskFreeBytes(node: VisualFleetNode): number | null {
   return node.inventory?.disk_free_bytes ?? node.telemetry?.sample.disk_free_bytes ?? null;
 }
 
@@ -583,9 +570,9 @@ export const MEMORY_LOW_WORDS = {
 } as const;
 
 /** Memory is judged by what is left, not by what is used: a model that owns the Spark is the normal state. */
-export function memoryLevel(freeBytes: WireNumber): MemoryLevel {
-  if (compareWire(freeBytes, MEMORY_SERIOUS_FREE_BYTES) < 0) return "serious";
-  return compareWire(freeBytes, MEMORY_WARN_FREE_BYTES) < 0 ? "warn" : "ok";
+export function memoryLevel(freeBytes: number): MemoryLevel {
+  if (freeBytes < MEMORY_SERIOUS_FREE_BYTES) return "serious";
+  return freeBytes < MEMORY_WARN_FREE_BYTES ? "warn" : "ok";
 }
 
 /**
@@ -593,11 +580,11 @@ export function memoryLevel(freeBytes: WireNumber): MemoryLevel {
  * report both, they are null and the caller shows Used and Free only.
  */
 export type MemorySplit = {
-  totalBytes: WireNumber;
-  freeBytes: WireNumber;
-  usedBytes: WireNumber;
-  modelsBytes: WireNumber | null;
-  systemBytes: WireNumber | null;
+  totalBytes: number;
+  freeBytes: number;
+  usedBytes: number;
+  modelsBytes: number | null;
+  systemBytes: number | null;
 };
 
 export function nodeMemorySplit(node: VisualFleetNode): MemorySplit | null {
@@ -606,7 +593,7 @@ export function nodeMemorySplit(node: VisualFleetNode): MemorySplit | null {
   const sample = liveSample(node);
   const models = sample?.gpu_process_memory_bytes;
   const system = sample?.system_memory_bytes;
-  const reported = isWireNumber(models) && isWireNumber(system);
+  const reported = typeof models === "number" && typeof system === "number";
   return {
     totalBytes: memory.totalBytes,
     usedBytes: memory.usedBytes,
@@ -629,11 +616,11 @@ export const NOT_REPORTED_TEXT = "Not reported";
 const NOT_REPORTED: Vital = { percent: null, text: null, amber: false };
 
 /** Free disk and its total: the inventory's pair, else the live sample's. */
-function diskPair(node: VisualFleetNode): { free: WireNumber; total: WireNumber } | null {
+function diskPair(node: VisualFleetNode): { free: number; total: number } | null {
   for (const source of [node.inventory, liveSample(node)]) {
     const free = source?.disk_free_bytes;
     const total = source?.disk_total_bytes;
-    if (isWireNumber(free) && isWireNumber(total) && compareWire(total, 0) > 0) {
+    if (typeof free === "number" && typeof total === "number" && total > 0) {
       return { free, total };
     }
   }
@@ -646,7 +633,7 @@ export function nodeDiskSplit(node: VisualFleetNode): MemorySplit | null {
   if (!disk) return null;
   return {
     totalBytes: disk.total,
-    usedBytes: subtractWire(disk.total, disk.free),
+    usedBytes: disk.total - disk.free,
     freeBytes: disk.free,
     modelsBytes: null,
     systemBytes: null,
@@ -667,8 +654,7 @@ export function nodeVitals(node: VisualFleetNode): { memory: Vital; disk: Vital;
     typeof temperature === "number" ? `${temperature} °C` : null,
   ].filter((reading): reading is string => reading !== null);
   const reason = sample?.gpu_unavailable_reason;
-  const usedDisk =
-    disk && halfUp(100 * displayRatio(subtractWire(disk.total, disk.free), disk.total));
+  const usedDisk = disk && halfUp(100 * ((disk.total - disk.free) / disk.total));
   return {
     memory: memory
       ? {
@@ -724,10 +710,10 @@ export function nodeGpuClock(node: VisualFleetNode): string {
   const clock = node.telemetry?.sample?.gpu_clock;
   const range = (value: NonNullable<VisualFleetNode["gpu_clock_desired"]> | null | undefined) =>
     value ? `${value.min_mhz}–${value.max_mhz} MHz` : OutcomeKind.UNKNOWN;
-  const when = (value: WireNumber) => {
-    const date = new Date(Number(formatWire(value)) * 1000);
+  const when = (value: number) => {
+    const date = new Date(Number(String(value)) * 1000);
     return Number.isNaN(date.getTime())
-      ? `${formatWire(value)} UTC epoch seconds`
+      ? `${value} UTC epoch seconds`
       : (exactTime(date.toISOString()) ?? "");
   };
   return `Graphics ${clock?.graphics_mhz ?? OutcomeKind.UNKNOWN} / SM ${clock?.sm_mhz ?? OutcomeKind.UNKNOWN} MHz · last applied ${range(clock?.locked_range)} (helper receipt) · desired ${range(node.gpu_clock_desired)} · reported maximum graphics ${clock?.max_graphics_mhz ?? OutcomeKind.UNKNOWN} / SM ${clock?.max_sm_mhz ?? OutcomeKind.UNKNOWN} MHz · policy limit ${node.gpu_clock_policy?.hard_max_mhz ?? OutcomeKind.UNKNOWN} MHz · throttle reasons ${clock?.throttle_reasons == null ? OutcomeKind.UNKNOWN : throttleReasons(clock.throttle_reasons).words}${clock?.apply_state ? ` · enforcement ${clock.apply_state}` : ""}${clock?.next_attempt_at != null ? ` · next attempt ${when(clock.next_attempt_at)}` : ""}${clock?.deadline != null ? ` · deadline ${when(clock.deadline)}` : ""}${clock?.detail ? ` · ${clock.detail}` : ""}`;

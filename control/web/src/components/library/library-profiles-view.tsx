@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConnectionExamples } from "../ui/connection-examples";
 import type { MouseEvent } from "react";
-import { addWire, compareWire, formatWire, isWireNumber } from "../../api/contract-numeric";
-import type { WireNumber } from "../../api/contract-numeric";
-import { validateControlParameters } from "../../api/contract-json";
 import { ApiError } from "../../api/client";
 import { ProfileLoadAction } from "../../api/vocabulary.generated";
 import { canonicalRecipeSelector, readableProfile } from "../../api/types";
@@ -62,9 +59,9 @@ import { ProfileReview } from "./library-profile-review";
 type Navigate = (event: MouseEvent<HTMLAnchorElement>, path: string) => void;
 /** The server reports per-assignment cache counts: {cached, missing, unknown}. */
 export function cacheSummaryText(summary: Record<string, unknown> | undefined): string {
-  const count = (key: string): WireNumber => {
+  const count = (key: string): number => {
     const value = summary?.[key];
-    return isWireNumber(value) ? value : 0;
+    return typeof value === "number" ? value : 0;
   };
   const parts = (
     [
@@ -72,9 +69,9 @@ export function cacheSummaryText(summary: Record<string, unknown> | undefined): 
       ["missing", count("missing")],
       ["unknown", count("unknown")],
     ] as const
-  ).filter(([, value]) => compareWire(value, 0) > 0);
+  ).filter(([, value]) => value > 0);
   return parts.length
-    ? parts.map(([label, value]) => `${formatWire(value)} ${label}`).join(" · ")
+    ? parts.map(([label, value]) => `${value} ${label}`).join(" · ")
     : "Latest compatible cached recipes";
 }
 
@@ -232,7 +229,7 @@ export function LibraryProfilesView({
         if (!result) return;
         const first = openingProfile(result.profiles);
         if (!initialCreate && first && !draftRef.current) {
-          const kept = unsavedDrafts.get(formatWire(first.number));
+          const kept = unsavedDrafts.get(String(first.number));
           setDraft(kept ?? draftFromProfile(first));
           setEditing(Boolean(kept));
         }
@@ -292,7 +289,7 @@ export function LibraryProfilesView({
   }, [loadingProfile, onBusyChange, saving]);
 
   function selectProfile(profile: FleetProfile) {
-    const kept = unsavedDrafts.get(formatWire(profile.number));
+    const kept = unsavedDrafts.get(String(profile.number));
     setSelectedNumber(profile.number);
     setDraft(kept ?? draftFromProfile(profile));
     setEditing(Boolean(kept));
@@ -335,9 +332,7 @@ export function LibraryProfilesView({
     const record = matchingEntries[0];
     if (!draft || !record?.recipe) return;
     const count = record.recipe.recipe_document.topology.node_count;
-    const sparkIds = availableFleet
-      .filter((_item, index) => compareWire(index, count) < 0)
-      .map((item) => item.id);
+    const sparkIds = availableFleet.filter((_item, index) => index < count).map((item) => item.id);
     const selector = canonicalRecipeSelector(record.recipe);
     const assignment: AssignmentDraft = {
       key: `assignment-${crypto.randomUUID()}`,
@@ -357,28 +352,12 @@ export function LibraryProfilesView({
     setError("");
     try {
       const savedKey = draftKey(draft);
-      const candidate =
-        draft.number ??
-        addWire(
-          profiles.reduce<WireNumber>(
-            (largest, profile) =>
-              compareWire(profile.number, largest) > 0 ? profile.number : largest,
-            0,
-          ),
-          1,
-        );
-      validateControlParameters("PUT", `/api/profile/${formatWire(candidate)}`, {
-        path: { number: candidate },
-      });
-      if (typeof candidate !== "number")
-        throw new Error("The profile number cannot be represented by the profile contract.");
-      const number: FleetProfileNumber = candidate;
+      const number = draft.number ?? Math.max(0, ...profiles.map((profile) => profile.number)) + 1;
       const result = await api.autosaveProfile(number, inputFromDraft(draft, optionsBySelector));
       setProfiles((current) =>
-        [
-          ...current.filter((profile) => compareWire(profile.number, result.number) !== 0),
-          result,
-        ].sort(loadedFirst),
+        [...current.filter((profile) => profile.number !== result.number), result].sort(
+          loadedFirst,
+        ),
       );
       unsavedDrafts.delete(savedKey);
       setSelectedNumber(result.number);
@@ -386,7 +365,7 @@ export function LibraryProfilesView({
       setEditing(false);
       setPreview(undefined);
       toast.success(
-        `Profile ${formatWire(result.number)} · ${result.name} saved. Current runs remain unchanged until load.`,
+        `Profile ${result.number} · ${result.name} saved. Current runs remain unchanged until load.`,
       );
     } catch (value) {
       toast.error(value instanceof Error ? value.message : "The profile could not be saved.");
@@ -467,7 +446,7 @@ export function LibraryProfilesView({
         );
         return;
       }
-      unsavedDrafts.delete(formatWire(number));
+      unsavedDrafts.delete(String(number));
       observer.reset();
       setPendingLoad(undefined);
       setPreview(undefined);
@@ -478,7 +457,7 @@ export function LibraryProfilesView({
         setDraft(undefined);
         setEditing(false);
       }
-      toast.success(`Profile ${formatWire(number)} deleted. Running workloads were not changed.`);
+      toast.success(`Profile ${number} deleted. Running workloads were not changed.`);
     } catch (value) {
       toast.error(value instanceof Error ? value.message : "The profile could not be deleted.");
     } finally {
@@ -524,18 +503,17 @@ export function LibraryProfilesView({
         <section className="library-profile-status state-read" aria-live="polite">
           <div className="library-profile-status-summary">
             <strong>
-              Profile {formatWire(selectedProfile.number)} · {selectedProfile.name}
+              Profile {selectedProfile.number} · {selectedProfile.name}
             </strong>
             <span>
-              {profileStateLabel(selectedProfile.status)} · revision{" "}
-              {formatWire(selectedProfile.revision)}
+              {profileStateLabel(selectedProfile.status)} · revision {selectedProfile.revision}
             </span>
           </div>
           <span className="library-profile-status-scope">
             {(selectedProfile.fleet ?? []).length} Sparks · loaded revision{" "}
             {selectedProfile.loaded_revision == null
               ? "none"
-              : formatWire(selectedProfile.loaded_revision)}
+              : String(selectedProfile.loaded_revision)}
           </span>
           {(selectedProfile.warnings ?? []).length > 0 && (
             <ul>
@@ -587,25 +565,21 @@ export function LibraryProfilesView({
           </div>
           {profiles.map((profile) =>
             !readableProfile(profile) ? (
-              <div
-                key={formatWire(profile.number)}
-                className="library-profile-list-empty"
-                role="status"
-              >
-                <strong>Profile {formatWire(profile.number)} · Definition unavailable</strong>
+              <div key={profile.number} className="library-profile-list-empty" role="status">
+                <strong>Profile {profile.number} · Definition unavailable</strong>
                 <p>{profile.projection_issue.detail}</p>
                 <p>{profile.projection_issue.next_action}</p>
               </div>
             ) : (
               <button
-                key={formatWire(profile.number)}
+                key={profile.number}
                 type="button"
                 className={sameNumber(profile.number, selectedNumber) ? "is-selected" : undefined}
                 aria-pressed={sameNumber(profile.number, selectedNumber)}
                 onClick={() => selectProfile(profile)}
               >
                 <span>
-                  Profile {formatWire(profile.number)} · {profile.name}
+                  Profile {profile.number} · {profile.name}
                 </span>
                 <small>
                   {`${profile.assignments.length} assignment${profile.assignments.length === 1 ? "" : "s"} · ${profileStateLabel(profile.status)}`}
@@ -629,7 +603,7 @@ export function LibraryProfilesView({
               <div>
                 <span>
                   {draft.number !== undefined
-                    ? `Edit profile ${formatWire(draft.number)}`
+                    ? `Edit profile ${draft.number}`
                     : "New numbered profile"}
                   {dirty && " · Unsaved changes kept"}
                 </span>
@@ -765,8 +739,7 @@ export function LibraryProfilesView({
                   </label>
                   {assignment.gpuClock && (
                     <p>
-                      GPU range {formatWire(assignment.gpuClock.min_mhz)}–
-                      {formatWire(assignment.gpuClock.max_mhz)} MHz
+                      GPU range {assignment.gpuClock.min_mhz}–{assignment.gpuClock.max_mhz} MHz
                     </p>
                   )}
                   <RecipeOptionSelects
@@ -863,7 +836,7 @@ export function LibraryProfilesView({
             title="Load this profile?"
             consequence={`Loading stops ${stoppedAliases(preview).join(", ") || "running workloads"}; requests to ${stoppedAliases(preview).length === 1 ? "it" : "them"} are interrupted. Nothing stops until you confirm.`}
             confirmLabel="Load profile"
-            command={`vonkctl --profile ${formatWire(selectedProfile.number)} profile load`}
+            command={`vonkctl --profile ${selectedProfile.number} profile load`}
             busy={loadingProfile}
             onConfirm={() => void confirmedLoad()}
             onCancel={() => setConfirmingStops(false)}
@@ -874,7 +847,7 @@ export function LibraryProfilesView({
             title="Delete this profile?"
             consequence="Removes the saved profile and its load history. Running workloads are not stopped or changed. The number can be reused."
             confirmLabel="Delete profile"
-            command={`vonkctl --profile ${formatWire(selectedProfile.number)} profile delete`}
+            command={`vonkctl --profile ${selectedProfile.number} profile delete`}
             busy={deleting}
             onConfirm={() => void deleteSelected()}
             onCancel={() => setConfirmingDelete(false)}
@@ -883,7 +856,7 @@ export function LibraryProfilesView({
         {selectedProfile && !editing && (
           <section
             className="library-profile-saved"
-            aria-label={`Profile ${formatWire(selectedProfile.number)} saved profile`}
+            aria-label={`Profile ${selectedProfile.number} saved profile`}
           >
             <header>
               <h3>{selectedProfile.name}</h3>
@@ -929,11 +902,11 @@ export function LibraryProfilesView({
             <dl>
               <div>
                 <dt>Number</dt>
-                <dd>{formatWire(selectedProfile.number)}</dd>
+                <dd>{selectedProfile.number}</dd>
               </div>
               <div>
                 <dt>Revision</dt>
-                <dd>{formatWire(selectedProfile.revision)}</dd>
+                <dd>{selectedProfile.revision}</dd>
               </div>
               <div>
                 <dt>Cache</dt>

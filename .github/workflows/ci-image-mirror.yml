@@ -55,13 +55,13 @@ jobs:
           # entries carry artifactType without rewriting it, so a digest-exact
           # copy fails; run the reviewed skopeo pin instead.
           skopeo_image=$(jq -r .build_bases.skopeo deploy/compose/images.lock.json)
-          scripts/ci/retry-dependency-fetch docker pull --quiet "$skopeo_image"
+          scripts/ci/retry_dependency_fetch.py docker pull --quiet "$skopeo_image"
           skopeo="$RUNNER_TEMP/bin/skopeo"
           mkdir -p "${skopeo%/*}"
           printf '#!/bin/sh\nexec docker run --rm --volume "$HOME/.docker/config.json:/auth.json:ro" --env REGISTRY_AUTH_FILE=/auth.json %s "$@"\n' \
             "$skopeo_image" >"$skopeo"
           chmod +x "$skopeo"
-          scripts/ci/retry-dependency-fetch "$RUNNER_TEMP/bin/skopeo" copy --all --preserve-digests \
+          scripts/ci/retry_dependency_fetch.py "$RUNNER_TEMP/bin/skopeo" copy --all --preserve-digests \
             "docker://${name}@${digest}" \
             "docker://ghcr.io/${owner}/ci-mirror/${name}:${digest#sha256:}"
 

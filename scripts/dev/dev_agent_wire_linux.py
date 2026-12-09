@@ -481,7 +481,7 @@ def container_command(docker: str, root: Path, library: Path, cache: Path) -> li
         (
             "set -euo pipefail; "
             'scripts/dev/ensure-project-venv "$UV_PROJECT_ENVIRONMENT"; '
-            "scripts/ci/retry-dependency-fetch uv sync --project control --frozen; "
+            "scripts/ci/retry_dependency_fetch.py uv sync --project control --frozen; "
             f"{TIER_COMMAND}"
         ),
     ]
@@ -493,7 +493,7 @@ def container_command(docker: str, root: Path, library: Path, cache: Path) -> li
 
 def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="scripts/dev/dev-agent-wire-linux",
+        prog="scripts/dev/dev_agent_wire_linux.py",
         description=(
             "Run the Controller/Spark wire-contract tier (the CI "
             "contract-checks job) inside a local Linux container."

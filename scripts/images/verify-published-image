@@ -40,7 +40,7 @@ trap 'exit 143' TERM
 # Buildx's JSON of `.` contains manifest and image configs, but not the
 # Provenance/SBOM methods. Project them explicitly in the same registry read.
 inspection="$scratch/inspection.json"
-scripts/ci/retry-dependency-fetch docker buildx imagetools inspect "$reference" \
+scripts/ci/retry_dependency_fetch.py docker buildx imagetools inspect "$reference" \
   --format '{"inspection":{{json .}},"provenance":{{json .Provenance}},"sbom":{{json .SBOM}}}' \
   > "$inspection"
 [[ "$(jq -er '.inspection.manifest.digest' "$inspection")" == "$digest" ]]

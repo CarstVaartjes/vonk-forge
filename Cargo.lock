@@ -2573,6 +2573,7 @@ dependencies = [
  "uuid",
  "vonk-agent-helper",
  "vonk-agent-protocol",
+ "vonk-host-util",
  "x509-parser",
 ]
 
@@ -2593,6 +2594,7 @@ dependencies = [
  "thiserror",
  "uuid",
  "vonk-agent-protocol",
+ "vonk-host-util",
  "wait-timeout",
  "xattr",
 ]
@@ -2621,12 +2623,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "vonk-monitor"
+name = "vonk-host-util"
 version = "1.0.2"
 dependencies = [
- "clap",
- "tokio",
- "vonk-agent",
+ "rustix",
+ "tempfile",
 ]
 
 [[package]]
