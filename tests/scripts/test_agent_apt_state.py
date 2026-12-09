@@ -3,44 +3,27 @@ from __future__ import annotations
 import hashlib
 import io
 import re
+import subprocess
 import sys
 import tarfile
 from collections.abc import Callable
-from importlib.machinery import SourceFileLoader
-from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
-from types import ModuleType
 
 import pytest
+from apt_state import bundle, common, packages_index, state_store
 
 from control.tests.insert_collision_support import Rendezvous
 
 pytestmark = [pytest.mark.linux_only, pytest.mark.needs_dpkg_deb]
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "scripts/agent/agent-apt-state"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 PACKAGE_BYTES = {"arm64": b"arm64 package bytes"}
-
-
-def load_state_module() -> ModuleType:
-    assert SCRIPT.is_file(), "agent-apt-state has not been implemented"
-    loaded = sys.modules.get("agent_apt_state")
-    if loaded is not None:
-        return loaded
-    loader = SourceFileLoader("agent_apt_state", str(SCRIPT))
-    spec = spec_from_loader(loader.name, loader)
-    assert spec is not None
-    module = module_from_spec(spec)
-    sys.modules[loader.name] = module
-    loader.exec_module(module)
-    return module
 
 
 def test_rclone_failure_reports_sanitized_provider_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    state = load_state_module()
     secrets = {
         "RCLONE_CONFIG_R2_ACCESS_KEY_ID": "example-access-key",
         "RCLONE_CONFIG_R2_SECRET_ACCESS_KEY": "example-secret-key",
@@ -55,28 +38,30 @@ def test_rclone_failure_reports_sanitized_provider_error(
         "?signature=query-secret: AccessDenied " + " ".join(secrets.values())
     ).encode()
     monkeypatch.setattr(
-        state.subprocess,
+        subprocess,
         "run",
-        lambda *args, **kwargs: state.subprocess.CompletedProcess(
+        lambda *args, **kwargs: subprocess.CompletedProcess(
             args[0], 3, stdout=b"", stderr=stderr
         ),
     )
 
-    with pytest.raises(state.StateError) as raised:
-        state.RcloneStore("valid-bucket")._run("write", ["copyto", "source", "target"])
+    with pytest.raises(common.StateError) as raised:
+        state_store.RcloneStore("valid-bucket")._run(
+            "write", ["copyto", "source", "target"]
+        )
 
     message = str(raised.value)
     for value in (*secrets.values(), "url-user", "url-password", "query-secret"):
         assert value not in message
     monkeypatch.setattr(
-        state.subprocess,
+        subprocess,
         "run",
-        lambda *args, **kwargs: state.subprocess.CompletedProcess(
+        lambda *args, **kwargs: subprocess.CompletedProcess(
             args[0], 0, stdout=b"verified bytes", stderr=b""
         ),
     )
     assert (
-        state.RcloneStore("valid-bucket")._run("read", ["cat", "target"])
+        state_store.RcloneStore("valid-bucket")._run("read", ["cat", "target"])
         == b"verified bytes"
     )
 
@@ -84,17 +69,16 @@ def test_rclone_failure_reports_sanitized_provider_error(
 def test_rclone_failure_without_stderr_reports_operation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    state = load_state_module()
     monkeypatch.setattr(
-        state.subprocess,
+        subprocess,
         "run",
-        lambda *args, **kwargs: state.subprocess.CompletedProcess(
+        lambda *args, **kwargs: subprocess.CompletedProcess(
             args[0], 9, stdout=b"", stderr=b""
         ),
     )
 
-    with pytest.raises(state.StateError):
-        state.RcloneStore("valid-bucket")._run("read", ["cat", "target"])
+    with pytest.raises(common.StateError):
+        state_store.RcloneStore("valid-bucket")._run("read", ["cat", "target"])
 
 
 class FakeR2:
@@ -201,7 +185,6 @@ def snapshot_name(publication: dict[str, object]) -> str:
 
 
 def test_publication_receipt_binds_the_arm64_package() -> None:
-    state = load_state_module()
     version = "0.1.0~dev.1786300000+g0123456789ab"
     publication = {
         "channel": "dev",
@@ -217,14 +200,13 @@ def test_publication_receipt_binds_the_arm64_package() -> None:
         "version": version,
     }
 
-    assert state._validate_receipt(publication) == publication
+    assert common._validate_receipt(publication) == publication
 
 
 def bundles(tmp_path: Path, publication: dict[str, object]) -> tuple[bytes, bytes]:
-    state = load_state_module()
     channel = publication["channel"]
     assert isinstance(channel, str)
-    distribution, keyring = state.CHANNELS[channel]
+    distribution, keyring = common.CHANNELS[channel]
     aptly = tmp_path / "aptly"
     aptly.mkdir()
     (aptly / "db").write_bytes(b"trusted aptly database")
@@ -249,8 +231,8 @@ def bundles(tmp_path: Path, publication: dict[str, object]) -> tuple[bytes, byte
         assert isinstance(package, dict)
         (package_root / package["filename"]).write_bytes(content)
     return (
-        state.build_bundle(aptly, "state", publication),
-        state.build_bundle(public, "public", publication),
+        bundle.build_bundle(aptly, "state", publication),
+        bundle.build_bundle(public, "public", publication),
     )
 
 
@@ -429,7 +411,6 @@ def write_public_tree(
 def test_development_compaction_makes_each_new_snapshot_exact_and_bounded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    state = load_state_module()
     previous = receipt("0.1.0~dev.1786300000+g0123456789ab")
     current = receipt("0.1.0~dev.1786300001+g0123456789ab")
     old_records = package_records(previous)
@@ -440,10 +421,10 @@ def test_development_compaction_makes_each_new_snapshot_exact_and_bounded(
         repo=old_records,
         snapshots={snapshot_name(previous): old_records},
     )
-    monkeypatch.setattr(state, "_run_aptly", aptly.run)
-    monkeypatch.setattr(state, "_compare_versions", compare_test_versions)
+    monkeypatch.setattr(packages_index, "_run_aptly", aptly.run)
+    monkeypatch.setattr(packages_index, "_compare_versions", compare_test_versions)
 
-    state.compact_aptly_state(
+    packages_index.compact_aptly_state(
         current, config, "vonk-forge-dev", package_dir, tmp_path / "public", "prepare"
     )
     assert aptly.repo == current_records
@@ -457,7 +438,7 @@ def test_development_compaction_makes_each_new_snapshot_exact_and_bounded(
 
     aptly.snapshots[snapshot_name(current)] = set(aptly.repo)
     public = write_public_tree(tmp_path, current_records)
-    state.compact_aptly_state(
+    packages_index.compact_aptly_state(
         current, config, "vonk-forge-dev", package_dir, public, "finalize"
     )
 
@@ -469,7 +450,7 @@ def test_development_compaction_makes_each_new_snapshot_exact_and_bounded(
     cleanup = aptly.operations.index(("db", "cleanup"))
     assert drop < cleanup
 
-    state.compact_aptly_state(
+    packages_index.compact_aptly_state(
         current, config, "vonk-forge-dev", package_dir, public, "finalize"
     )
     assert aptly.snapshots == {current["snapshot"]: current_records}
@@ -479,7 +460,6 @@ def test_development_compaction_makes_each_new_snapshot_exact_and_bounded(
 def test_development_compaction_workflow_retry_restores_prior_committed_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    state = load_state_module()
     publication = receipt()
     previous = receipt("0.1.0~dev.1786299999+g0123456789ab")
     old_records = package_records(previous)
@@ -489,8 +469,8 @@ def test_development_compaction_workflow_retry_restores_prior_committed_state(
         repo=old_records,
         snapshots={snapshot_name(previous): old_records},
     )
-    monkeypatch.setattr(state, "_run_aptly", aptly.run)
-    monkeypatch.setattr(state, "_compare_versions", compare_test_versions)
+    monkeypatch.setattr(packages_index, "_run_aptly", aptly.run)
+    monkeypatch.setattr(packages_index, "_compare_versions", compare_test_versions)
     failures = 0
 
     def fail_first_add(arguments: tuple[str, ...]) -> bool:
@@ -502,7 +482,7 @@ def test_development_compaction_workflow_retry_restores_prior_committed_state(
 
     aptly.fail = fail_first_add
     with pytest.raises(RuntimeError):
-        state.compact_aptly_state(
+        packages_index.compact_aptly_state(
             publication,
             config,
             "vonk-forge-dev",
@@ -513,8 +493,8 @@ def test_development_compaction_workflow_retry_restores_prior_committed_state(
     retry = FakeAptly(
         old_records, {snapshot_name(previous): old_records}, aptly.packages
     )
-    monkeypatch.setattr(state, "_run_aptly", retry.run)
-    state.compact_aptly_state(
+    monkeypatch.setattr(packages_index, "_run_aptly", retry.run)
+    packages_index.compact_aptly_state(
         publication,
         config,
         "vonk-forge-dev",
@@ -528,7 +508,6 @@ def test_development_compaction_workflow_retry_restores_prior_committed_state(
 def test_development_compaction_fails_closed_on_cumulative_current_snapshot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    state = load_state_module()
     previous = receipt("0.1.0~dev.1786300000+g0123456789ab")
     current = receipt("0.1.0~dev.1786300001+g0123456789ab")
     old_records = package_records(previous)
@@ -542,11 +521,11 @@ def test_development_compaction_fails_closed_on_cumulative_current_snapshot(
             snapshot_name(current): old_records | current_records,
         },
     )
-    monkeypatch.setattr(state, "_run_aptly", aptly.run)
-    monkeypatch.setattr(state, "_compare_versions", compare_test_versions)
+    monkeypatch.setattr(packages_index, "_run_aptly", aptly.run)
+    monkeypatch.setattr(packages_index, "_compare_versions", compare_test_versions)
 
-    with pytest.raises(state.StateError):
-        state.compact_aptly_state(
+    with pytest.raises(common.StateError):
+        packages_index.compact_aptly_state(
             current,
             config,
             "vonk-forge-dev",
@@ -579,7 +558,6 @@ def stable_receipt(version: str) -> dict[str, object]:
 def test_stable_compaction_retains_current_and_two_complete_predecessors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    state = load_state_module()
     historical = [stable_receipt(version) for version in ("1.8.0", "1.9.0", "1.10.0")]
     publication = stable_receipt("1.11.0")
     old_records = set().union(*(package_records(item) for item in historical))
@@ -590,10 +568,10 @@ def test_stable_compaction_retains_current_and_two_complete_predecessors(
         repo=old_records,
         snapshots=old_snapshots,
     )
-    monkeypatch.setattr(state, "_run_aptly", aptly.run)
-    monkeypatch.setattr(state, "_compare_versions", compare_test_versions)
+    monkeypatch.setattr(packages_index, "_run_aptly", aptly.run)
+    monkeypatch.setattr(packages_index, "_compare_versions", compare_test_versions)
 
-    state.compact_aptly_state(
+    packages_index.compact_aptly_state(
         publication,
         config,
         "vonk-forge",
@@ -605,7 +583,7 @@ def test_stable_compaction_retains_current_and_two_complete_predecessors(
     assert {record[2] for record in aptly.repo} == {"arm64"}
     aptly.snapshots[snapshot_name(publication)] = set(aptly.repo)
     public = write_public_tree(tmp_path, aptly.repo, "stable")
-    state.compact_aptly_state(
+    packages_index.compact_aptly_state(
         publication, config, "vonk-forge", package_dir, public, "finalize"
     )
     assert aptly.snapshots == {publication["snapshot"]: aptly.repo}
@@ -615,7 +593,6 @@ def test_stable_compaction_retains_current_and_two_complete_predecessors(
 def test_stable_compaction_rejects_rollback_before_mutation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    state = load_state_module()
     high = stable_receipt("2.0.0")
     publication = stable_receipt("1.9.0")
     high_records = package_records(high)
@@ -625,11 +602,11 @@ def test_stable_compaction_rejects_rollback_before_mutation(
         repo=high_records,
         snapshots={snapshot_name(high): high_records},
     )
-    monkeypatch.setattr(state, "_run_aptly", aptly.run)
-    monkeypatch.setattr(state, "_compare_versions", compare_test_versions)
+    monkeypatch.setattr(packages_index, "_run_aptly", aptly.run)
+    monkeypatch.setattr(packages_index, "_compare_versions", compare_test_versions)
 
-    with pytest.raises(state.StateError):
-        state.compact_aptly_state(
+    with pytest.raises(common.StateError):
+        packages_index.compact_aptly_state(
             publication,
             config,
             "vonk-forge",
@@ -643,23 +620,21 @@ def test_stable_compaction_rejects_rollback_before_mutation(
 
 
 def test_repository_version_rejects_an_extra_architecture() -> None:
-    state = load_state_module()
     publication = stable_receipt("1.2.3")
     records = package_records(publication)
     records.add(("vonk-forge-agent", "1.2.3", "amd64", "f" * 64))
 
-    with pytest.raises(state.StateError):
-        state._group_complete_versions(records, "stable")
+    with pytest.raises(common.StateError):
+        packages_index._group_complete_versions(records, "stable")
 
 
 def test_repository_version_rejects_incomplete_and_unexpected_packages() -> None:
-    state = load_state_module()
     records = {("vonk-forge-agent", "1.2.3", "amd64", "a" * 64)}
-    with pytest.raises(state.StateError):
-        state._group_complete_versions(records, "stable")
+    with pytest.raises(common.StateError):
+        packages_index._group_complete_versions(records, "stable")
 
-    with pytest.raises(state.StateError):
-        state._group_complete_versions(
+    with pytest.raises(common.StateError):
+        packages_index._group_complete_versions(
             {("another-package", "1.2.3", "arm64", "a" * 64)}, "stable"
         )
 
@@ -667,7 +642,6 @@ def test_repository_version_rejects_incomplete_and_unexpected_packages() -> None
 def test_public_package_matrix_requires_every_retained_version_and_architecture(
     tmp_path: Path,
 ) -> None:
-    state = load_state_module()
     publication = stable_receipt("1.2.0")
     predecessor = stable_receipt("1.1.0")
     records = package_records(publication) | package_records(predecessor)
@@ -676,19 +650,18 @@ def test_public_package_matrix_requires_every_retained_version_and_architecture(
     paragraphs = index.read_text().strip().split("\n\n")
     index.write_text(paragraphs[-1] + "\n")
 
-    assert state._public_package_records(publication, public) != records
+    assert packages_index._public_package_records(publication, public) != records
 
 
 def test_bundle_size_limit_reports_kind_limit_and_observed_bytes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    state = load_state_module()
-    monkeypatch.setattr(state, "MAX_BUNDLE_BYTES", 3)
+    monkeypatch.setattr(bundle, "MAX_BUNDLE_BYTES", 3)
 
     with pytest.raises(
-        state.StateError,
+        common.StateError,
     ):
-        state.validate_bundle(b"1234", "state")
+        bundle.validate_bundle(b"1234", "state")
 
 
 def without_bundle_member(raw: bytes, missing_name: str) -> bytes:
@@ -708,7 +681,6 @@ def without_bundle_member(raw: bytes, missing_name: str) -> bytes:
 def test_partial_immutable_objects_are_completable_and_conflicts_fail(
     tmp_path: Path,
 ) -> None:
-    state = load_state_module()
     publication = receipt()
     state_bundle, public_bundle = bundles(tmp_path, publication)
     operations: list[str] = []
@@ -716,14 +688,16 @@ def test_partial_immutable_objects_are_completable_and_conflicts_fail(
     private = FakeR2("state", operations, fail_once={f"{prefix}/commit.json"})
 
     with pytest.raises(OSError):
-        state.commit_candidate(private, publication, state_bundle, public_bundle)
+        state_store.commit_candidate(private, publication, state_bundle, public_bundle)
 
     assert set(private.objects) == {
         f"{prefix}/aptly-state.tar.gz",
         f"{prefix}/public-tree.tar.gz",
     }
 
-    manifest = state.commit_candidate(private, publication, state_bundle, public_bundle)
+    manifest = state_store.commit_candidate(
+        private, publication, state_bundle, public_bundle
+    )
 
     assert private.objects[f"{prefix}/commit.json"] == manifest
     commit_failure = operations.index(f"state:write-failed:{prefix}/commit.json")
@@ -733,21 +707,20 @@ def test_partial_immutable_objects_are_completable_and_conflicts_fail(
     assert writes[-1] == f"state:write:{prefix}/commit.json"
 
     (tmp_path / "aptly/db").write_bytes(b"different aptly database")
-    changed = state.build_bundle(tmp_path / "aptly", "state", publication)
-    with pytest.raises(state.StateError):
-        state.commit_candidate(private, publication, changed, public_bundle)
+    changed = bundle.build_bundle(tmp_path / "aptly", "state", publication)
+    with pytest.raises(common.StateError):
+        state_store.commit_candidate(private, publication, changed, public_bundle)
 
 
 def test_candidate_data_objects_upload_concurrently_before_commit(
     tmp_path: Path,
 ) -> None:
-    state = load_state_module()
     publication = receipt()
     state_bundle, public_bundle = bundles(tmp_path, publication)
     operations: list[str] = []
     private = ConcurrentBundleR2("state", operations)
 
-    state.commit_candidate(private, publication, state_bundle, public_bundle)
+    state_store.commit_candidate(private, publication, state_bundle, public_bundle)
 
     prefix = f"arm64/versions/{publication['version']}"
     commit = operations.index(f"state:write:{prefix}/commit.json")
@@ -757,7 +730,6 @@ def test_candidate_data_objects_upload_concurrently_before_commit(
 
 
 def test_single_partial_data_object_is_completed_on_exact_retry(tmp_path: Path) -> None:
-    state = load_state_module()
     publication = receipt()
     state_bundle, public_bundle = bundles(tmp_path, publication)
     operations: list[str] = []
@@ -769,10 +741,10 @@ def test_single_partial_data_object_is_completed_on_exact_retry(tmp_path: Path) 
     )
 
     with pytest.raises(OSError):
-        state.commit_candidate(private, publication, state_bundle, public_bundle)
+        state_store.commit_candidate(private, publication, state_bundle, public_bundle)
     assert set(private.objects) == {f"{prefix}/aptly-state.tar.gz"}
 
-    state.commit_candidate(private, publication, state_bundle, public_bundle)
+    state_store.commit_candidate(private, publication, state_bundle, public_bundle)
 
     assert set(private.objects) == {
         f"{prefix}/aptly-state.tar.gz",
@@ -782,7 +754,6 @@ def test_single_partial_data_object_is_completed_on_exact_retry(tmp_path: Path) 
 
 
 def test_commit_requires_persisted_data_hashes_to_match(tmp_path: Path) -> None:
-    state = load_state_module()
     publication = receipt()
     state_bundle, public_bundle = bundles(tmp_path, publication)
     operations: list[str] = []
@@ -793,8 +764,8 @@ def test_commit_requires_persisted_data_hashes_to_match(tmp_path: Path) -> None:
         corrupt_once={f"{prefix}/aptly-state.tar.gz"},
     )
 
-    with pytest.raises(state.StateError):
-        state.commit_candidate(private, publication, state_bundle, public_bundle)
+    with pytest.raises(common.StateError):
+        state_store.commit_candidate(private, publication, state_bundle, public_bundle)
 
     assert f"{prefix}/commit.json" not in private.objects
 
@@ -802,17 +773,16 @@ def test_commit_requires_persisted_data_hashes_to_match(tmp_path: Path) -> None:
 def test_committed_manifest_is_the_monotonic_high_water_without_latest(
     tmp_path: Path,
 ) -> None:
-    state = load_state_module()
     operations: list[str] = []
     private = FakeR2("state", operations)
     high = receipt("0.1.0~dev.1786300002+g0123456789ab")
     state_bundle, public_bundle = bundles(tmp_path, high)
-    state.commit_candidate(private, high, state_bundle, public_bundle)
+    state_store.commit_candidate(private, high, state_bundle, public_bundle)
     assert "latest.json" not in private.objects
 
     older = receipt("0.1.0~dev.1786300001+g0123456789ab")
-    with pytest.raises(state.StateError):
-        state.prepare_candidate(private, older)
+    with pytest.raises(common.StateError):
+        state_store.prepare_candidate(private, older)
 
 
 @pytest.mark.parametrize("object_kind", ["versioned-commit", "latest-pointer"])
@@ -827,7 +797,6 @@ def test_committed_manifest_is_the_monotonic_high_water_without_latest(
 def test_prepare_private_json_refusal_identifies_object_without_values_or_mutation(
     object_kind: str, raw: bytes, category: str
 ) -> None:
-    state = load_state_module()
     publication = receipt()
     key = (
         f"arm64/versions/{publication['version']}/commit.json"
@@ -839,8 +808,8 @@ def test_prepare_private_json_refusal_identifies_object_without_values_or_mutati
     private.objects[key] = raw
     before = dict(private.objects)
 
-    with pytest.raises(state.StateError) as raised:
-        state.prepare_candidate(private, publication)
+    with pytest.raises(common.StateError) as raised:
+        state_store.prepare_candidate(private, publication)
 
     message = str(raised.value)
     assert "phase=canonical-json-validation" in message
@@ -856,13 +825,12 @@ def test_prepare_private_json_refusal_identifies_object_without_values_or_mutati
 
 
 def test_new_arm64_epoch_ignores_legacy_state_objects() -> None:
-    state = load_state_module()
     operations: list[str] = []
     private = FakeR2("state", operations)
     private.objects["versions/legacy/commit.json"] = b"incompatible historical receipt"
 
     publication = receipt("0.1.0~dev.1786300000+g0123456789ab")
-    prepared = state.prepare_candidate(private, publication)
+    prepared = state_store.prepare_candidate(private, publication)
 
     assert prepared.mode == "pending"
     assert "state:list:versions/" not in operations
@@ -870,11 +838,10 @@ def test_new_arm64_epoch_ignores_legacy_state_objects() -> None:
 
 
 def test_new_arm64_epoch_preserves_global_publication_high_water() -> None:
-    state = load_state_module()
     operations: list[str] = []
     private = FakeR2("state", operations)
     historical_version = "0.1.0~dev.1786300001+g0123456789ab"
-    private.objects["latest.json"] = state.canonical_json(
+    private.objects["latest.json"] = common.canonical_json(
         {
             "channel": "dev",
             "commit": f"versions/{historical_version}/commit.json",
@@ -883,8 +850,8 @@ def test_new_arm64_epoch_preserves_global_publication_high_water() -> None:
         }
     )
 
-    with pytest.raises(state.StateError):
-        state.prepare_candidate(
+    with pytest.raises(common.StateError):
+        state_store.prepare_candidate(
             private,
             receipt("0.1.0~dev.1786300000+g0123456789ab"),
         )
@@ -895,8 +862,7 @@ def test_new_arm64_epoch_preserves_global_publication_high_water() -> None:
 def test_pending_prepare_only_downloads_predecessor_aptly_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    state = load_state_module()
-    monkeypatch.setattr(state, "_compare_versions", compare_test_versions)
+    monkeypatch.setattr(state_store, "_compare_versions", compare_test_versions)
     operations: list[str] = []
     private = FakeR2("state", operations)
     previous = receipt("0.1.0~dev.1786300000+g0123456789ab")
@@ -904,10 +870,10 @@ def test_pending_prepare_only_downloads_predecessor_aptly_state(
     previous_root = tmp_path / "previous"
     previous_root.mkdir()
     state_bundle, public_bundle = bundles(previous_root, previous)
-    state.commit_candidate(private, previous, state_bundle, public_bundle)
+    state_store.commit_candidate(private, previous, state_bundle, public_bundle)
     operations.clear()
 
-    prepared = state.prepare_candidate(private, current)
+    prepared = state_store.prepare_candidate(private, current)
 
     prefix = f"arm64/versions/{previous['version']}"
     assert prepared.state_bundle == state_bundle
@@ -918,27 +884,26 @@ def test_pending_prepare_only_downloads_predecessor_aptly_state(
 def test_prepare_scans_committed_manifests_concurrently(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    state = load_state_module()
-    monkeypatch.setattr(state, "_compare_versions", compare_test_versions)
+    monkeypatch.setattr(state_store, "_compare_versions", compare_test_versions)
     operations: list[str] = []
     private = ConcurrentReadR2(
-        "state", operations, concurrent_read_count=state.MAX_OBJECT_STORE_WORKERS
+        "state", operations, concurrent_read_count=state_store.MAX_OBJECT_STORE_WORKERS
     )
     committed = tuple(
         receipt(f"0.1.0~dev.{1786300000 + index}+g0123456789ab")
-        for index in range(state.MAX_OBJECT_STORE_WORKERS)
+        for index in range(state_store.MAX_OBJECT_STORE_WORKERS)
     )
     for index, publication in enumerate(committed):
         root = tmp_path / f"committed-{index}"
         root.mkdir()
         state_bundle, public_bundle = bundles(root, publication)
-        state.commit_candidate(private, publication, state_bundle, public_bundle)
+        state_store.commit_candidate(private, publication, state_bundle, public_bundle)
     private.concurrent_reads = {
         f"arm64/versions/{publication['version']}/commit.json"
         for publication in committed
     }
 
-    prepared = state.prepare_candidate(
+    prepared = state_store.prepare_candidate(
         private,
         receipt("0.1.0~dev.1786300008+g0123456789ab"),
     )
@@ -949,7 +914,6 @@ def test_prepare_scans_committed_manifests_concurrently(
 def test_concurrent_manifest_scan_rejects_corruption_before_bundle_reads(
     tmp_path: Path,
 ) -> None:
-    state = load_state_module()
     operations: list[str] = []
     private = ConcurrentReadR2("state", operations)
     committed = (
@@ -961,14 +925,14 @@ def test_concurrent_manifest_scan_rejects_corruption_before_bundle_reads(
         root = tmp_path / f"corrupt-{index}"
         root.mkdir()
         state_bundle, public_bundle = bundles(root, publication)
-        state.commit_candidate(private, publication, state_bundle, public_bundle)
+        state_store.commit_candidate(private, publication, state_bundle, public_bundle)
         commit_keys.add(f"arm64/versions/{publication['version']}/commit.json")
     private.objects[max(commit_keys)] = b"{}\n"
     private.concurrent_reads = commit_keys
     operations.clear()
 
-    with pytest.raises(state.StateError):
-        state.prepare_candidate(
+    with pytest.raises(common.StateError):
+        state_store.prepare_candidate(
             private,
             receipt("0.1.0~dev.1786300002+g0123456789ab"),
         )
@@ -980,20 +944,19 @@ def test_concurrent_manifest_scan_rejects_corruption_before_bundle_reads(
 def test_equal_replay_downloads_committed_bundles_concurrently(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    state = load_state_module()
-    monkeypatch.setattr(state, "_compare_versions", compare_test_versions)
+    monkeypatch.setattr(state_store, "_compare_versions", compare_test_versions)
     publication = receipt()
     state_bundle, public_bundle = bundles(tmp_path, publication)
     operations: list[str] = []
     private = ConcurrentReadR2("state", operations)
-    state.commit_candidate(private, publication, state_bundle, public_bundle)
+    state_store.commit_candidate(private, publication, state_bundle, public_bundle)
     prefix = f"arm64/versions/{publication['version']}"
     private.concurrent_reads = {
         f"{prefix}/aptly-state.tar.gz",
         f"{prefix}/public-tree.tar.gz",
     }
 
-    prepared = state.prepare_candidate(private, publication)
+    prepared = state_store.prepare_candidate(private, publication)
 
     assert prepared.mode == "committed"
     assert prepared.state_bundle == state_bundle
@@ -1003,15 +966,14 @@ def test_equal_replay_downloads_committed_bundles_concurrently(
 def test_commit_precedes_public_bytes_and_single_latest_pointer(
     tmp_path: Path,
 ) -> None:
-    state = load_state_module()
     publication = receipt()
     state_bundle, public_bundle = bundles(tmp_path, publication)
     operations: list[str] = []
     private = FakeR2("state", operations)
     public = FakeR2("public", operations)
 
-    state.commit_candidate(private, publication, state_bundle, public_bundle)
-    state.publish_committed(private, public, publication)
+    state_store.commit_candidate(private, publication, state_bundle, public_bundle)
+    state_store.publish_committed(private, public, publication)
 
     prefix = f"arm64/versions/{publication['version']}"
     commit_index = operations.index(f"state:write:{prefix}/commit.json")
@@ -1023,26 +985,25 @@ def test_commit_precedes_public_bytes_and_single_latest_pointer(
     latest_index = operations.index("state:write:latest.json")
     assert commit_index < min(public_indexes) < latest_index
     assert not any(key.startswith("latest/") for key in private.objects)
-    pointer = state.parse_canonical_json(private.objects["latest.json"])
+    pointer = common.parse_canonical_json(private.objects["latest.json"])
     assert pointer == {
         "channel": "dev",
         "commit": f"{prefix}/commit.json",
-        "commit_sha256": state.sha256(private.objects[f"{prefix}/commit.json"]),
+        "commit_sha256": common.sha256(private.objects[f"{prefix}/commit.json"]),
         "version": publication["version"],
     }
 
 
 def test_publication_only_downloads_committed_public_tree(tmp_path: Path) -> None:
-    state = load_state_module()
     publication = receipt()
     state_bundle, public_bundle = bundles(tmp_path, publication)
     operations: list[str] = []
     private = FakeR2("state", operations)
     public = FakeR2("public", operations)
-    state.commit_candidate(private, publication, state_bundle, public_bundle)
+    state_store.commit_candidate(private, publication, state_bundle, public_bundle)
     operations.clear()
 
-    state.publish_committed(private, public, publication)
+    state_store.publish_committed(private, public, publication)
 
     prefix = f"arm64/versions/{publication['version']}"
     assert f"state:read:{prefix}/public-tree.tar.gz" in operations
@@ -1052,15 +1013,14 @@ def test_publication_only_downloads_committed_public_tree(tmp_path: Path) -> Non
 def test_inrelease_is_the_final_public_commit_after_all_other_public_objects(
     tmp_path: Path,
 ) -> None:
-    state = load_state_module()
     publication = receipt()
     state_bundle, public_bundle = bundles(tmp_path, publication)
     operations: list[str] = []
     private = FakeR2("state", operations)
     public = FakeR2("public", operations)
 
-    state.commit_candidate(private, publication, state_bundle, public_bundle)
-    state.publish_committed(private, public, publication)
+    state_store.commit_candidate(private, publication, state_bundle, public_bundle)
+    state_store.publish_committed(private, public, publication)
 
     inrelease = operations.index("public:write:dists/dev/InRelease")
     release = operations.index("public:write:dists/dev/Release")
@@ -1083,15 +1043,14 @@ def test_inrelease_is_the_final_public_commit_after_all_other_public_objects(
 def test_public_objects_upload_concurrently_within_commit_phases(
     tmp_path: Path,
 ) -> None:
-    state = load_state_module()
     publication = receipt()
     state_bundle, public_bundle = bundles(tmp_path, publication)
     operations: list[str] = []
     private = FakeR2("state", operations)
     public = ConcurrentPublicR2("public", operations)
 
-    state.commit_candidate(private, publication, state_bundle, public_bundle)
-    state.publish_committed(private, public, publication)
+    state_store.commit_candidate(private, publication, state_bundle, public_bundle)
+    state_store.publish_committed(private, public, publication)
 
     inrelease = operations.index("public:write:dists/dev/InRelease")
     latest = operations.index("state:write:latest.json")
@@ -1116,16 +1075,15 @@ def test_public_objects_upload_concurrently_within_commit_phases(
 def test_public_failure_before_or_at_inrelease_never_advances_latest(
     tmp_path: Path, failed_key: str
 ) -> None:
-    state = load_state_module()
     publication = receipt()
     state_bundle, public_bundle = bundles(tmp_path, publication)
     operations: list[str] = []
     private = FakeR2("state", operations)
     public = FakeR2("public", operations, fail_once={failed_key})
-    state.commit_candidate(private, publication, state_bundle, public_bundle)
+    state_store.commit_candidate(private, publication, state_bundle, public_bundle)
 
     with pytest.raises(OSError):
-        state.publish_committed(private, public, publication)
+        state_store.publish_committed(private, public, publication)
 
     assert "latest.json" not in private.objects
     assert "state:write:latest.json" not in operations
@@ -1134,17 +1092,16 @@ def test_public_failure_before_or_at_inrelease_never_advances_latest(
 def test_ordinary_object_failure_stops_before_release_commit_metadata(
     tmp_path: Path,
 ) -> None:
-    state = load_state_module()
     publication = receipt()
     state_bundle, public_bundle = bundles(tmp_path, publication)
     operations: list[str] = []
     private = FakeR2("state", operations)
     failed_key = "vonk-forge-dev-archive-keyring.gpg"
     public = FakeR2("public", operations, fail_once={failed_key})
-    state.commit_candidate(private, publication, state_bundle, public_bundle)
+    state_store.commit_candidate(private, publication, state_bundle, public_bundle)
 
     with pytest.raises(OSError):
-        state.publish_committed(private, public, publication)
+        state_store.publish_committed(private, public, publication)
 
     assert "dists/dev/Release" not in public.objects
     assert "dists/dev/Release.gpg" not in public.objects
@@ -1155,16 +1112,15 @@ def test_ordinary_object_failure_stops_before_release_commit_metadata(
 def test_equal_replay_publishes_persisted_public_bytes_without_regeneration(
     tmp_path: Path,
 ) -> None:
-    state = load_state_module()
     publication = receipt()
     state_bundle, public_bundle = bundles(tmp_path, publication)
     operations: list[str] = []
     private = FakeR2("state", operations)
     public = FakeR2("public", operations)
-    state.commit_candidate(private, publication, state_bundle, public_bundle)
-    state.publish_committed(private, public, publication)
+    state_store.commit_candidate(private, publication, state_bundle, public_bundle)
+    state_store.publish_committed(private, public, publication)
 
-    prepared = state.prepare_candidate(private, publication)
+    prepared = state_store.prepare_candidate(private, publication)
     assert prepared.mode == "committed"
     assert prepared.public_bundle == public_bundle
 
@@ -1182,9 +1138,9 @@ def test_equal_replay_publishes_persisted_public_bytes_without_regeneration(
         package = packages[architecture]
         assert isinstance(package, dict)
         (package_root / package["filename"]).write_bytes(content)
-    assert state.build_bundle(regenerated, "public", publication) != public_bundle
+    assert bundle.build_bundle(regenerated, "public", publication) != public_bundle
 
-    state.publish_committed(private, public, publication)
+    state_store.publish_committed(private, public, publication)
 
     assert public.objects["dists/dev/InRelease"] == b"signed-at-t1"
 
@@ -1192,19 +1148,18 @@ def test_equal_replay_publishes_persisted_public_bytes_without_regeneration(
 def test_public_failure_does_not_advance_latest_and_exact_retry_completes(
     tmp_path: Path,
 ) -> None:
-    state = load_state_module()
     publication = receipt()
     state_bundle, public_bundle = bundles(tmp_path, publication)
     operations: list[str] = []
     private = FakeR2("state", operations)
     public = FakeR2("public", operations, fail_once={"dists/dev/InRelease"})
-    state.commit_candidate(private, publication, state_bundle, public_bundle)
+    state_store.commit_candidate(private, publication, state_bundle, public_bundle)
 
     with pytest.raises(OSError):
-        state.publish_committed(private, public, publication)
+        state_store.publish_committed(private, public, publication)
     assert "latest.json" not in private.objects
 
-    state.publish_committed(private, public, publication)
+    state_store.publish_committed(private, public, publication)
 
     assert public.objects["dists/dev/InRelease"] == b"signed-at-t1"
     assert "latest.json" in private.objects
@@ -1213,7 +1168,6 @@ def test_public_failure_does_not_advance_latest_and_exact_retry_completes(
 def test_successor_publication_preserves_older_public_pool_objects(
     tmp_path: Path,
 ) -> None:
-    state = load_state_module()
     operations: list[str] = []
     private = FakeR2("state", operations)
     public = FakeR2("public", operations)
@@ -1226,8 +1180,8 @@ def test_successor_publication_preserves_older_public_pool_objects(
     first_state, first_public = bundles(first_root, first)
     second_state, second_public = bundles(second_root, second)
 
-    state.commit_candidate(private, first, first_state, first_public)
-    state.publish_committed(private, public, first)
+    state_store.commit_candidate(private, first, first_state, first_public)
+    state_store.publish_committed(private, public, first)
     first_packages = first["packages"]
     assert isinstance(first_packages, dict)
     first_package = first_packages["arm64"]
@@ -1235,8 +1189,8 @@ def test_successor_publication_preserves_older_public_pool_objects(
     first_key = f"pool/main/v/vonk-forge-agent/{first_package['filename']}"
     immutable_bytes = public.objects[first_key]
 
-    state.commit_candidate(private, second, second_state, second_public)
-    state.publish_committed(private, public, second)
+    state_store.commit_candidate(private, second, second_state, second_public)
+    state_store.publish_committed(private, public, second)
 
     assert public.objects[first_key] == immutable_bytes
 
@@ -1244,7 +1198,6 @@ def test_successor_publication_preserves_older_public_pool_objects(
 def test_stable_successor_replays_predecessor_pool_object_immutably(
     tmp_path: Path,
 ) -> None:
-    state = load_state_module()
     operations: list[str] = []
     private = FakeR2("state", operations)
     public = FakeR2("public", operations)
@@ -1262,14 +1215,14 @@ def test_stable_successor_replays_predecessor_pool_object_immutably(
     assert isinstance(first_package, dict)
     predecessor = second_root / "public/pool/main/v/vonk-forge-agent"
     (predecessor / first_package["filename"]).write_bytes(PACKAGE_BYTES["arm64"])
-    second_public = state.build_bundle(second_root / "public", "public", second)
+    second_public = bundle.build_bundle(second_root / "public", "public", second)
 
-    state.commit_candidate(private, first, first_state, first_public)
-    state.publish_committed(private, public, first)
+    state_store.commit_candidate(private, first, first_state, first_public)
+    state_store.publish_committed(private, public, first)
     first_key = f"pool/main/v/vonk-forge-agent/{first_package['filename']}"
     immutable_bytes = public.objects[first_key]
-    state.commit_candidate(private, second, second_state, second_public)
-    state.publish_committed(private, public, second)
+    state_store.commit_candidate(private, second, second_state, second_public)
+    state_store.publish_committed(private, public, second)
 
     assert public.objects[first_key] == immutable_bytes
     assert operations.count(f"public:read:{first_key}") >= 2
@@ -1278,7 +1231,6 @@ def test_stable_successor_replays_predecessor_pool_object_immutably(
 def test_immutable_public_conflict_preserves_all_public_bytes_and_latest(
     tmp_path: Path,
 ) -> None:
-    state = load_state_module()
     operations: list[str] = []
     private = FakeR2("state", operations)
     public = FakeR2("public", operations)
@@ -1296,24 +1248,23 @@ def test_immutable_public_conflict_preserves_all_public_bytes_and_latest(
     assert isinstance(first_package, dict)
     predecessor = second_root / "public/pool/main/v/vonk-forge-agent"
     (predecessor / first_package["filename"]).write_bytes(PACKAGE_BYTES["arm64"])
-    second_public = state.build_bundle(second_root / "public", "public", second)
-    state.commit_candidate(private, first, first_state, first_public)
-    state.publish_committed(private, public, first)
-    state.commit_candidate(private, second, second_state, second_public)
+    second_public = bundle.build_bundle(second_root / "public", "public", second)
+    state_store.commit_candidate(private, first, first_state, first_public)
+    state_store.publish_committed(private, public, first)
+    state_store.commit_candidate(private, second, second_state, second_public)
     first_key = f"pool/main/v/vonk-forge-agent/{first_package['filename']}"
     public.objects[first_key] = b"pre-existing conflicting bytes"
     before_public = dict(public.objects)
     before_latest = private.objects["latest.json"]
 
-    with pytest.raises(state.StateError):
-        state.publish_committed(private, public, second)
+    with pytest.raises(common.StateError):
+        state_store.publish_committed(private, public, second)
 
     assert public.objects == before_public
     assert private.objects["latest.json"] == before_latest
 
 
 def test_public_bundle_binds_the_exact_verified_package_hash(tmp_path: Path) -> None:
-    state = load_state_module()
     publication = receipt()
     packages = publication["packages"]
     assert isinstance(packages, dict)
@@ -1321,7 +1272,7 @@ def test_public_bundle_binds_the_exact_verified_package_hash(tmp_path: Path) -> 
     assert isinstance(arm64, dict)
     arm64["sha256"] = "b" * 64
 
-    with pytest.raises(state.StateError):
+    with pytest.raises(common.StateError):
         bundles(tmp_path, publication)
 
 
@@ -1335,12 +1286,11 @@ def test_public_bundle_binds_the_exact_verified_package_hash(tmp_path: Path) -> 
 def test_public_bundle_requires_exact_release_metadata_objects(
     tmp_path: Path, missing_name: str
 ) -> None:
-    state = load_state_module()
     publication = receipt()
     _, public_bundle = bundles(tmp_path, publication)
 
-    with pytest.raises(state.StateError):
-        state.validate_bundle(
+    with pytest.raises(common.StateError):
+        bundle.validate_bundle(
             without_bundle_member(public_bundle, missing_name),
             "public",
             publication,
@@ -1348,7 +1298,6 @@ def test_public_bundle_requires_exact_release_metadata_objects(
 
 
 def test_public_bundle_excludes_valid_aptly_by_hash_aliases(tmp_path: Path) -> None:
-    state = load_state_module()
     publication = receipt()
     bundles(tmp_path, publication)
     index = tmp_path / "public/dists/dev/main/binary-arm64/Packages"
@@ -1360,8 +1309,8 @@ def test_public_bundle_excludes_valid_aptly_by_hash_aliases(tmp_path: Path) -> N
     alias = by_hash / "Packages"
     alias.symlink_to(digest_index)
 
-    raw = state.build_bundle(tmp_path / "public", "public", publication)
-    validated = state.validate_bundle(raw, "public", publication)
+    raw = bundle.build_bundle(tmp_path / "public", "public", publication)
+    validated = bundle.validate_bundle(raw, "public", publication)
 
     assert f"public/{digest_index.relative_to(tmp_path / 'public')}" in validated.files
     assert f"public/{alias.relative_to(tmp_path / 'public')}" not in validated.files
@@ -1370,15 +1319,14 @@ def test_public_bundle_excludes_valid_aptly_by_hash_aliases(tmp_path: Path) -> N
 def test_public_bundle_rejects_by_hash_alias_outside_its_digest_directory(
     tmp_path: Path,
 ) -> None:
-    state = load_state_module()
     publication = receipt()
     bundles(tmp_path, publication)
     by_hash = tmp_path / "public/dists/dev/main/binary-arm64/by-hash/SHA256"
     by_hash.mkdir(parents=True)
     (by_hash / "Packages").symlink_to(tmp_path / "public/dists/dev/Release")
 
-    with pytest.raises(state.StateError):
-        state.build_bundle(tmp_path / "public", "public", publication)
+    with pytest.raises(common.StateError):
+        bundle.build_bundle(tmp_path / "public", "public", publication)
 
 
 @pytest.mark.parametrize(
@@ -1395,7 +1343,6 @@ def test_public_bundle_rejects_by_hash_alias_outside_its_digest_directory(
 def test_structural_tar_validation_rejects_noncanonical_destinations(
     names: tuple[str, ...],
 ) -> None:
-    state = load_state_module()
     publication = receipt()
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
@@ -1406,15 +1353,15 @@ def test_structural_tar_validation_rejects_noncanonical_destinations(
                 archive.addfile(member)
             else:
                 raw = (
-                    state.canonical_json(publication)
+                    common.canonical_json(publication)
                     if name == "publication-receipt.json"
                     else b"x"
                 )
                 member.size = len(raw)
                 archive.addfile(member, io.BytesIO(raw))
 
-    with pytest.raises(state.StateError):
-        state.validate_bundle(buffer.getvalue(), "state", publication)
+    with pytest.raises(common.StateError):
+        bundle.validate_bundle(buffer.getvalue(), "state", publication)
 
 
 @pytest.mark.parametrize(
@@ -1430,7 +1377,6 @@ def test_structural_tar_validation_rejects_noncanonical_destinations(
 def test_structural_tar_validation_rejects_links_devices_and_fifos(
     member_type: bytes,
 ) -> None:
-    state = load_state_module()
     publication = receipt()
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
@@ -1441,10 +1387,10 @@ def test_structural_tar_validation_rejects_links_devices_and_fifos(
         unsafe.type = member_type
         unsafe.linkname = "aptly/db"
         archive.addfile(unsafe)
-        raw = state.canonical_json(publication)
+        raw = common.canonical_json(publication)
         receipt_member = tarfile.TarInfo("publication-receipt.json")
         receipt_member.size = len(raw)
         archive.addfile(receipt_member, io.BytesIO(raw))
 
-    with pytest.raises(state.StateError):
-        state.validate_bundle(buffer.getvalue(), "state", publication)
+    with pytest.raises(common.StateError):
+        bundle.validate_bundle(buffer.getvalue(), "state", publication)

@@ -20,7 +20,7 @@ PACKAGE_WORKFLOW = ROOT / ".github/actions/agent-package-build/action.yml"
 COMPILE_WORKFLOW = ROOT / ".github/actions/agent-package-compile/action.yml"
 SECURITY_WORKFLOW = ROOT / ".github/actions/agent-package-security/action.yml"
 APT_WORKFLOW = ROOT / ".github/actions/agent-apt-publish/action.yml"
-APT_STATE = ROOT / "scripts/agent/agent-apt-state"
+APT_STATE = ROOT / "scripts/agent/apt_state"
 NATIVE_LIFECYCLE = ROOT / "scripts/agent/test-agent-package-native-lifecycle"
 
 EXPECTED_ACTION_OUTPUTS = {
@@ -141,6 +141,10 @@ def apt_workflow() -> str:
 
 def apt_step(step_name: str) -> str:
     return workflow_step(apt_workflow(), step_name)
+
+
+def apt_state_source() -> str:
+    return "".join(path.read_text() for path in sorted(APT_STATE.glob("*.py")))
 
 
 def generate_private_key(path: Path, algorithm: str) -> None:
@@ -1139,7 +1143,7 @@ def test_apt_publish_action_downloads_only_the_selected_run_artifact() -> None:
 def test_apt_publisher_verifies_and_indexes_arm64_release() -> None:
     verify = apt_step("Verify exact downloaded package")
     generation = apt_step("Generate missing aptly state or public tree")
-    state = APT_STATE.read_text()
+    state = apt_state_source()
 
     for architecture in ("arm64",):
         assert f"vonk-forge-agent_${{VERSION}}_{architecture}.deb" in verify
@@ -1243,7 +1247,7 @@ def test_reusable_publishers_revalidate_stable_authority_at_mutation_boundaries(
 
 def test_reusable_apt_publisher_restores_only_authenticated_private_state() -> None:
     restore = apt_step("Prepare committed or recoverable private state")
-    state = APT_STATE.read_text()
+    state = apt_state_source()
 
     assert "R2_APT_STATE_BUCKET" in restore
     assert "R2_APT_PUBLIC_BUCKET" not in restore
@@ -1261,7 +1265,7 @@ def test_reusable_apt_publisher_preserves_immutable_receipts_and_ordering() -> N
     local = apt_step("Generate missing aptly state or public tree")
     commit = apt_step("Commit immutable publication manifest")
     publish = apt_step("Publish exact committed public tree and latest pointer")
-    state = APT_STATE.read_text()
+    state = apt_state_source()
 
     assert "snapshot create" in local
     assert "publish switch" in local
