@@ -300,16 +300,15 @@
 }
 
 .library-profile-status {
+  align-items: start;
   background: var(--panel);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-in);
+  display: flex;
+  gap: 0.8rem;
   justify-content: space-between;
-  align-items: center;
-  display: grid;
-  gap: 0.35rem 0.7rem;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  margin: 0.55rem 0;
-  padding: 0.6rem 0.75rem;
+  margin: 0.75rem 0;
+  padding: 0.75rem 0.85rem;
 }
 
 .library-profile-status span,
@@ -555,6 +554,15 @@
   border-top: 1px solid var(--line-strong);
   margin-top: 1rem;
   padding-top: 0.85rem;
+}
+
+.library-profile-status {
+  align-items: center;
+  display: grid;
+  gap: 0.35rem 0.7rem;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  margin: 0.55rem 0;
+  padding: 0.6rem 0.75rem;
 }
 
 .library-profile-status-summary {

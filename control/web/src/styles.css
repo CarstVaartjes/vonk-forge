@@ -663,26 +663,6 @@ progress {
 .fleet-empty .button {
   margin-top: 0.75rem;
 }
-.metric {
-  min-width: 0;
-  padding: 0.72rem 0.8rem;
-  background: var(--panel);
-}
-.metric dt {
-  color: var(--faint);
-  font-weight: 700;
-  letter-spacing: 0.035em;
-  text-transform: uppercase;
-  font-size: 0.62rem;
-}
-.metric dd {
-  color: var(--ink);
-  font-weight: 650;
-  overflow-wrap: anywhere;
-  margin: 0.12rem 0 0;
-  font-size: 0.68rem;
-  line-height: 1.2;
-}
 .secondary-button {
   background: transparent;
   color: var(--ink);
@@ -835,9 +815,6 @@ progress {
 .fleet-enrollment [role="alert"] {
   grid-column: 1 / -1;
   color: var(--bad);
-}
-.metric {
-  padding: 0.36rem 0.42rem;
 }
 
 .fleet-compact {
