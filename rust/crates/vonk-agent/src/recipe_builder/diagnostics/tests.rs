@@ -69,6 +69,7 @@ fn unclassified_commands_keep_exit_status_and_bounded_stderr_in_wire_evidence() 
         assert!(
             evidence.stderr.text.len() <= vonk_agent_protocol::failure_evidence::LOG_TAIL_BYTES
         );
+        vonk_agent_protocol::revalidate(&evidence).unwrap();
         evidence.validate().unwrap();
     }
 }
@@ -162,6 +163,7 @@ fn a_long_echoed_step_keeps_the_error_lines_printed_above_it() {
             .unwrap()
             .starts_with("RUN apt-get update && curl")
     );
+    vonk_agent_protocol::revalidate(&evidence).unwrap();
     evidence.validate().unwrap();
 }
 
@@ -181,6 +183,7 @@ fn build_evidence(stderr: String) -> vonk_agent_protocol::failure_evidence::Fail
         &vonk_agent_protocol::generated::AgentOperation::RecipeBuildV1,
         &error.failure_evidence(),
     );
+    vonk_agent_protocol::revalidate(&evidence).unwrap();
     evidence.validate().unwrap();
     evidence
 }

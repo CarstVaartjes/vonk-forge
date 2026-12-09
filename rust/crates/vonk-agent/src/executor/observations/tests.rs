@@ -719,6 +719,7 @@ async fn exited_serving_workload_carries_its_retained_output() {
     assert_eq!(helper.join().unwrap(), [false, true]);
 
     let diagnostics = exited_workload_diagnostics(&exited).unwrap();
+    vonk_agent_protocol::revalidate(&diagnostics).unwrap();
     diagnostics.validate().unwrap();
     assert!(
         diagnostics

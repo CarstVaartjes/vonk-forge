@@ -5,7 +5,9 @@
 use chrono::{DateTime, FixedOffset};
 use serde_json::json;
 use uuid::Uuid;
-use vonk_agent_protocol::{AgentDirective, AgentProgress, canonical_json, parse_strict};
+use vonk_agent_protocol::{
+    AgentDirective, AgentProgress, OperationProgress, canonical_json, parse_strict,
+};
 
 fn deadline(value: &str) -> DateTime<FixedOffset> {
     DateTime::parse_from_rfc3339(value).unwrap()
@@ -51,4 +53,18 @@ fn nested_progress_rejects_invalid_totals_scalars_and_unknown_fields() {
                 .map_or(true, |message| message.validate().is_err())
         );
     }
+}
+
+#[test]
+fn a_built_member_out_of_its_contract_bound_is_refused_with_its_progress() {
+    let mut nested: OperationProgress = serde_json::from_value(
+        json!({"phase": "copying", "members": [{"member_id": "a", "phase": "copying"}]}),
+    )
+    .unwrap();
+    let mut message = progress();
+    message.progress = Some(nested.clone());
+    message.validate().unwrap();
+    nested.members[0].completed_bytes = (-1_i64).into();
+    message.progress = Some(nested);
+    assert!(message.validate().is_err());
 }

@@ -324,3 +324,10 @@ fn mount_projection_rejects_over_duplicate_or_unsafe_targets() {
         Err(WorkloadError::Invalid("compiled security"))
     ));
 }
+
+#[test]
+fn a_placement_out_of_its_contract_bound_is_refused_when_its_plan_is_read() {
+    let mut value = fixture();
+    value["runtime"]["placement"]["memory_floor_bytes"] = json!(17_592_186_044_417_u64);
+    assert!(serde_json::from_value::<CompiledExecutionPlan>(value).is_err());
+}

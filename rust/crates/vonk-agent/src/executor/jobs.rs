@@ -226,8 +226,12 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
         receipt.diagnostics = Some(diagnostics);
         // Publish the real exit independently from output observation.
         // Failure here retains intent and output; it never repeats an
-        // already dispatched process or invents a process exit.
-        if let Err(error) = self.runtime.persist_job_completion(&receipt) {
+        // already dispatched process or invents a process exit. The
+        // diagnostics are built here: their one round trip against the contract.
+        if let Err(error) = vonk_agent_protocol::validate_generated(&receipt.diagnostics)
+            .map_err(|_| OciError::Artifact)
+            .and_then(|()| self.runtime.persist_job_completion(&receipt))
+        {
             let (stage, cause) =
                 local_step(FailureStage::JobState, "job completion record", &error);
             return Err(Box::new(job.unknown_after_exit(

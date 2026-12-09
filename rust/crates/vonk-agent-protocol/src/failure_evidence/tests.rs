@@ -102,3 +102,16 @@ fn canonical_python_failure_diagnostics_vector_round_trips() {
     diagnostics.validate().unwrap();
     assert_eq!(serde_json::to_value(diagnostics).unwrap(), document);
 }
+
+#[test]
+fn diagnostics_out_of_their_contract_bound_are_refused_when_built_or_read() {
+    let mut value: FailureDiagnostics = serde_json::from_str(include_str!(
+        "../../../../../agent_protocol/src/vonk_agent_protocol/vectors/failure-diagnostics-v1.json"
+    ))
+    .unwrap();
+    value.process_exit_code = Some(256);
+    assert!(crate::revalidate(&value).is_err());
+    assert!(
+        crate::parse_strict::<FailureDiagnostics>(&serde_json::to_vec(&value).unwrap()).is_err()
+    );
+}
