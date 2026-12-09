@@ -98,7 +98,8 @@ tests decide on data (exit status, requests sent, a typed result or the `--json`
 document), and a secret, terminal control, count, ordering or duplicated line in
 output stays tested. Artifact-job limits live only in `job_limits.py`. Startup
 schema reconciliation drops every table in the Controller's `public` schema that
-`Base.metadata` does not declare, so never keep another tool's table there. See
+`Base.metadata` does not declare (on stable after one minor release, on dev at
+once), so never keep another tool's table there. See
 [Fleet words, vonkctl tests and schema reconciliation](docs/agent-rules.md#fleet-words-vonkctl-tests-and-schema-reconciliation).
 
 Model names clients call are one namespace shared by local runs and external
