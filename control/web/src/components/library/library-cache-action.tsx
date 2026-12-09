@@ -11,8 +11,7 @@ import type {
   ModelCacheOperatorResponse,
 } from "../../api/types";
 
-import { failureNotice } from "../../lib/error-display";
-import { phaseWords } from "../../lib/phase-words";
+import { failureNotice, phaseWords } from "../../lib/formatting";
 import { CancelOperation } from "../ui/cancel-operation";
 import { WaitingFor } from "../ui/waiting-for";
 import { LibraryPreparation } from "./library-preparation";

@@ -1,8 +1,7 @@
 import "./stat-card.css";
 import type { MetricsSeriesResponse } from "../../api/types";
-import { NoReading } from "./no-reading";
+import { NoReading, Estimate, EstimateTag } from "./primitives";
 import { fleetFigure, formatValue } from "../../lib/metric-units";
-import { Estimate, EstimateTag } from "./estimate";
 
 /** What every GPU energy and power figure says about its scope. */
 export const GPU_ONLY_CAPTION = "GPU only, not the whole Spark.";

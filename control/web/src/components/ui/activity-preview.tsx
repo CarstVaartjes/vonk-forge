@@ -4,8 +4,8 @@ import type { ControlApi, VisualFleetNode } from "../../api/types";
 import { activityPreviewRows, unsuccessfulCount } from "../../pages/activity-records";
 import { usePolling } from "../../hooks/use-polling";
 import { nodeDisplayName } from "../../lib/fleet";
-import { exactTime, formatDate } from "../../lib/time";
-import { StatusPill } from "./status-pill";
+import { exactTime, formatDate } from "../../lib/formatting";
+import { StatusPill } from "./primitives";
 
 const ROWS = 7;
 const REFRESH_MS = 30_000;

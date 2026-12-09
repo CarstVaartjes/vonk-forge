@@ -1,11 +1,8 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { CatalogSyncStatus, LibraryApi, LibraryViewSnapshot } from "../../api/types";
-import { lastSyncAt } from "../../lib/catalog-sync";
-import { formatDate } from "../../lib/time";
-import { Time } from "./time";
-import { StatusPill } from "./status-pill";
-import type { StatusTone } from "./status-pill";
+import { lastSyncAt, formatDate } from "../../lib/formatting";
+import { Time, StatusPill, type StatusTone } from "./primitives";
 
 const TONE: Record<CatalogSyncStatus["state"], StatusTone> = {
   current: "ok",

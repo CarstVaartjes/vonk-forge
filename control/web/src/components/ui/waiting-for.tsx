@@ -1,7 +1,7 @@
 import type { OperationBlocker } from "../../api/types";
 import { swapShortfallText } from "../../lib/fleet";
-import { waitWords } from "../../lib/phase-words";
-import { Time } from "./time";
+import { waitWords } from "../../lib/formatting";
+import { Time } from "./primitives";
 
 type Blocker = Pick<OperationBlocker, "code" | "detail"> &
   Partial<Pick<OperationBlocker, "severity" | "node_ids" | "swap">>;

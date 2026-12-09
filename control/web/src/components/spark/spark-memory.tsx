@@ -1,4 +1,4 @@
-import { NoReading } from "../ui/no-reading";
+import { NoReading } from "../ui/primitives";
 import { useId } from "react";
 import type { VisualFleetNode } from "../../api/types";
 import { HISTORY_SECONDS, type HistoryPoint } from "../../hooks/use-telemetry-history";

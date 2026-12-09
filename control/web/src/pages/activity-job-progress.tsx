@@ -1,4 +1,4 @@
-import { NoReading } from "../components/ui/no-reading";
+import { NoReading, StatusPill } from "../components/ui/primitives";
 import {
   availabilityProgress,
   LibraryAvailabilityProgress,
@@ -9,8 +9,7 @@ import type { SyntheticEvent } from "react";
 import type { JobDetail } from "../api/types";
 import { usePolling } from "../hooks/use-polling";
 import { SkeletonBlock } from "../components/ui/skeleton";
-import { StatusPill } from "../components/ui/status-pill";
-import { exactTime } from "../lib/time";
+import { exactTime } from "../lib/formatting";
 import {
   activityStatus,
   isOperatorWait,

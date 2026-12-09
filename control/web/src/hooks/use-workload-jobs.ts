@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ArtifactJob, ArtifactJobInterface, ControlApi } from "../api/types";
 import { jobInterfacesOf } from "../lib/artifact-job";
-import { safeErrorText } from "../lib/error-display";
+import { safeErrorText } from "../lib/formatting";
 import { usePolling } from "./use-polling";
 
 /** What the Overview reads for a workload: its recipe revision, and the jobs of its run. */

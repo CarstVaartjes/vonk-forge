@@ -9,8 +9,7 @@ import {
   type CacheRemovalIntent,
   type CacheRemovalReceipt,
 } from "./cache-removal-operations";
-import { failureNotice } from "../../lib/error-display";
-import { phaseWords } from "../../lib/phase-words";
+import { failureNotice, phaseWords } from "../../lib/formatting";
 import { useToast } from "../ui/toast";
 import { CacheRemovalReviewDetails } from "./cache-removal-review";
 

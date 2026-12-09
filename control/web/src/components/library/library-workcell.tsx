@@ -1,4 +1,4 @@
-import { NoReading } from "../ui/no-reading";
+import { NoReading, EmptyState } from "../ui/primitives";
 import { useEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import type {
@@ -16,7 +16,6 @@ import type {
 import { LibraryPath, type LibraryRoute } from "../../lib/library-route";
 import { modelKey, modelLibraryPath, recipeLibraryPath } from "../../lib/library-route";
 import { formatBytes } from "../../lib/fleet";
-import { EmptyState } from "../ui/empty-state";
 import { LibraryRecipeActions } from "./library-recipe-actions";
 import { useCapabilityWords } from "./library-vocabulary";
 import {

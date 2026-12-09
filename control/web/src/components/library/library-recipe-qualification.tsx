@@ -1,6 +1,6 @@
 import type { RecipeQualification } from "../../api/types";
 import { QualificationOutcome, QualificationStatus } from "../../api/vocabulary.generated";
-import { Time } from "../ui/time";
+import { Time } from "../ui/primitives";
 import { useStatusMeaning, useStatusVerified } from "./library-vocabulary";
 
 type PublishedStatus = RecipeQualification["status"];

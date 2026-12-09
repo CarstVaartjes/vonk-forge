@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { CopyButton } from "./copy-button";
+import { CopyButton } from "./primitives";
 
 type ConfirmDialogProps = {
   title: string;

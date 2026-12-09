@@ -14,8 +14,7 @@ import type {
   VisualFleetSnapshot,
 } from "../api/types";
 import { CatalogSyncStatusLine } from "../components/ui/catalog-sync-status";
-import { Time } from "../components/ui/time";
-import { PageHeader } from "../components/ui/page-header";
+import { Time, PageHeader } from "../components/ui/primitives";
 import { SkeletonRows } from "../components/ui/skeleton";
 import { LibraryBrowser } from "../components/library/library-browser";
 import type { LibrarySubview } from "../components/library/library-browser";

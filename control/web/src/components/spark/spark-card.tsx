@@ -1,8 +1,8 @@
-import { NoReading } from "../ui/no-reading";
+import { NoReading, StatusPill } from "../ui/primitives";
 import "./spark-card.css";
 import type { ControlApi, VisualFleetNode } from "../../api/types";
 import { HISTORY_SECONDS, useTelemetryHistory } from "../../hooks/use-telemetry-history";
-import { GPU_READINGS as READINGS } from "../../lib/gpu-readings";
+import { GPU_READINGS as READINGS } from "../../lib/readings";
 import {
   halfUp,
   liveSample,
@@ -17,7 +17,6 @@ import {
 import { sparkPath } from "../../lib/spark-route";
 import { sparkColor } from "../chart/series";
 import { MemoryIngot } from "../ui/memory-ingot";
-import { StatusPill } from "../ui/status-pill";
 import { TraceTile } from "../ui/trace-tile";
 import { interceptPlainClick } from "../../lib/plain-click";
 

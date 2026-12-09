@@ -1,4 +1,4 @@
-import { throttleReasons } from "./throttle";
+import { throttleReasons } from "./readings";
 
 test("only a thermal or hardware slowdown is throttling; idle and a power cap are the clock working as designed", () => {
   expect(throttleReasons(1).mood).toBe("clear");

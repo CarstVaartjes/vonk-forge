@@ -1,10 +1,9 @@
 import { useCallback, useState } from "react";
 import type { ControlApi, EnrollmentGrantResponse, EnrollmentGrantStatus } from "../../api/types";
 import { usePolling } from "../../hooks/use-polling";
-import { safeErrorText } from "../../lib/error-display";
+import { safeErrorText } from "../../lib/formatting";
 import { ConfirmDialog } from "./confirm-dialog";
-import { CopyButton } from "./copy-button";
-import { Time } from "./time";
+import { CopyButton, Time } from "./primitives";
 import { useToast } from "./toast";
 
 function shellQuote(value: string): string {

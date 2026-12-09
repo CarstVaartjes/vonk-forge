@@ -1,9 +1,7 @@
 import "./stat-card.css";
 import type { MetricsSeriesResponse, VisualFleetNode } from "../../api/types";
-import { NoReading } from "./no-reading";
+import { NoReading, Estimate, EstimateTag, Meter } from "./primitives";
 import { compactCount, modelTotals } from "../../lib/metric-units";
-import { Estimate, EstimateTag } from "./estimate";
-import { Meter } from "./meter";
 
 function count(value: number): string {
   const { figure, unit } = compactCount(value);

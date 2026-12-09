@@ -3,8 +3,7 @@ import type { ArtifactJob, LibraryApi } from "../../api/types";
 import { usePolling } from "../../hooks/use-polling";
 import { isTerminal, phaseOf } from "../../lib/artifact-job";
 import { humanizeIdentifier } from "../library/library-technical-details";
-import { StatusPill } from "../ui/status-pill";
-import { Time } from "../ui/time";
+import { StatusPill, Time } from "../ui/primitives";
 import { JobCard, jobTone } from "./artifact-job-output";
 
 /**

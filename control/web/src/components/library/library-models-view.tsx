@@ -1,4 +1,4 @@
-import { NoReading } from "../ui/no-reading";
+import { NoReading } from "../ui/primitives";
 import { CacheOperationKind, LibraryCacheState } from "../../api/vocabulary.generated";
 import type { MouseEvent } from "react";
 import { useState } from "react";

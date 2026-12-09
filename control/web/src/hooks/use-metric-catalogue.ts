@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ControlApi, MetricSpec } from "../api/types";
-import { safeErrorText } from "../lib/error-display";
+import { safeErrorText } from "../lib/formatting";
 
 /**
  * What each metric is (title, unit, basis, hint), read from the Controller's catalogue: the list, or the

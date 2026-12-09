@@ -1,9 +1,9 @@
-import { NoReading } from "./no-reading";
+import { NoReading } from "./primitives";
 import { useId } from "react";
 import type { VisualFleetNode } from "../../api/types";
 import { HISTORY_SECONDS, type HistoryPoint } from "../../hooks/use-telemetry-history";
 import { halfUp, liveSample, nodeDisplayName } from "../../lib/fleet";
-import { SENSOR_READINGS } from "../../lib/sensor-readings";
+import { SENSOR_READINGS } from "../../lib/readings";
 import { TraceTile } from "./trace-tile";
 
 /**

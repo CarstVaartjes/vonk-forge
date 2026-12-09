@@ -1,7 +1,7 @@
 import type { LibraryApi, LibraryViewRecipeDetail } from "../../api/types";
 import { createJobTitle } from "../../lib/artifact-job";
 import { humanizeIdentifier } from "../library/library-technical-details";
-import { StatusPill } from "../ui/status-pill";
+import { StatusPill } from "../ui/primitives";
 import { ArtifactJobComposer } from "./artifact-job-composer";
 import { ArtifactJobHistory } from "./artifact-job-history";
 import { useArtifactJob } from "./use-artifact-job";

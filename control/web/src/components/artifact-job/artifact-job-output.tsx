@@ -3,8 +3,7 @@ import { LifecycleState } from "../../api/vocabulary.generated";
 import { isTerminal, jobElapsed, phaseOf } from "../../lib/artifact-job";
 import { formatBytes } from "../../lib/fleet";
 import { humanizeIdentifier, TechnicalDetails } from "../library/library-technical-details";
-import { StatusPill } from "../ui/status-pill";
-import { Time } from "../ui/time";
+import { StatusPill, Time } from "../ui/primitives";
 import { isCancelling } from "./artifact-job-submission";
 
 function jobTone(state: string): "ok" | "warn" | "bad" | "info" {
