@@ -12,7 +12,6 @@ import pytest
 
 from cluster_profiles import cli
 from cluster_profiles.cli_render.dispatch import render_payload
-from cluster_profiles.control_client import schema
 from cluster_profiles.control_client.errors import (
     ControlForbidden,
     ControlNotFound,
@@ -20,8 +19,17 @@ from cluster_profiles.control_client.errors import (
 )
 from cluster_profiles.controller_cli import cache_removal as cache_removal_module
 from cluster_profiles.controller_cli import dispatch as dispatch_module
+from cluster_profiles.generated_control.models.cache_removal_review import (
+    CacheRemovalReview,
+)
 from cluster_profiles.generated_control.models.fleet_profile_endpoints_view import (
     FleetProfileEndpointsView,
+)
+from cluster_profiles.generated_control.models.model_cache_operator_response import (
+    ModelCacheOperatorResponse,
+)
+from cluster_profiles.generated_control.models.recipe_operator_response import (
+    RecipeOperatorResponse,
 )
 from vonk_control.model_cache.fleet_removal_contract import (
     FleetModelRemovalCheckpoint,
@@ -211,20 +219,23 @@ def _parse(*argv: str):
     return cli._parser().parse_args(argv)
 
 
+def _accept_minimal(monkeypatch: pytest.MonkeyPatch, *minimal: object) -> None:
+    """FakeController answers carry only the fields these commands read."""
+    original = cache_removal_module.checked
+
+    def checked(parse, document):
+        return document if parse in minimal else original(parse, document)
+
+    monkeypatch.setattr(cache_removal_module, "checked", checked)
+
+
 def _accept_response_contracts(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = schema.validate_control_document
-
-    def validate(name: str, document: object) -> dict[str, object]:
-        if name in {
-            "CacheRemovalReview",
-            "ModelCacheOperatorResponse",
-            "RecipeOperatorResponse",
-        }:
-            assert isinstance(document, dict)
-            return document
-        return original(name, document)
-
-    monkeypatch.setattr(cache_removal_module, "validate_control_document", validate)
+    _accept_minimal(
+        monkeypatch,
+        CacheRemovalReview.from_dict,
+        ModelCacheOperatorResponse.from_dict,
+        RecipeOperatorResponse.from_dict,
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -232,15 +243,7 @@ def _fake_transport_reviews_are_contract_validated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """FakeController supplies reviews after the HTTP contract boundary."""
-    original = schema.validate_control_document
-
-    def validate(name: str, document: object) -> dict[str, object]:
-        if name == "CacheRemovalReview":
-            assert isinstance(document, dict)
-            return document
-        return original(name, document)
-
-    monkeypatch.setattr(cache_removal_module, "validate_control_document", validate)
+    _accept_minimal(monkeypatch, CacheRemovalReview.from_dict)
 
 
 def test_json_review_command_is_read_only_and_returns_exact_owner_document(

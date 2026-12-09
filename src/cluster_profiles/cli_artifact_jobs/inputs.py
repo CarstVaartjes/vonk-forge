@@ -25,7 +25,6 @@ from cluster_profiles.control_client.errors import (
     ControlTransportError,
     LocalFilesystemError,
 )
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.generated_control.media_types import canonical_media_types
 
 _CREATE_FIELDS = {
@@ -143,20 +142,20 @@ def _canonical_create(
         "output_limits": create.get("output_limits"),
         "timeout_seconds": create.get("timeout_seconds"),
     }
-    validated = validate_control_document("ArtifactJobCreate", body)
     transport = _mapping(capabilities.get("transport"), "artifact job capabilities")
-    output_limits = _mapping(validated.get("output_limits"), "artifact output limits")
+    output_limits = _mapping(body["output_limits"], "artifact output limits")
+    media_types = output_limits.get("allowed_media_types")
+    if not isinstance(media_types, list):
+        raise TypeError("artifact output limits must list allowed_media_types")
     output_limits = {
         **output_limits,
-        "allowed_media_types": canonical_media_types(
-            cast(list[str], output_limits["allowed_media_types"])
-        ),
+        "allowed_media_types": canonical_media_types(cast(list[str], media_types)),
     }
-    validated["output_limits"] = output_limits
+    body["output_limits"] = output_limits
     maximum_timeout = _integer(
         transport.get("max_timeout_seconds"), "job timeout limit"
     )
-    timeout = _integer(validated.get("timeout_seconds"), "job timeout")
+    timeout = _integer(body["timeout_seconds"], "job timeout")
     if timeout > maximum_timeout:
         raise ValueError(
             f"job timeout {timeout} exceeds the Controller limit of {maximum_timeout}"
@@ -172,7 +171,7 @@ def _canonical_create(
             raise ValueError(
                 f"output {field} {value} exceeds the Controller limit of {maximum}"
             )
-    return validated
+    return body
 
 
 def _digest_regular_file(path: Path, maximum: int, name: str) -> tuple[int, str]:

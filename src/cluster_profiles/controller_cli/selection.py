@@ -10,13 +10,13 @@ from concurrent.futures import Future
 from typing import Final, TypedDict, cast, overload
 
 from cluster_profiles.cli_select import SelectorError
+from cluster_profiles.control_client.common import typed
 from cluster_profiles.control_client.errors import (
     ControlClientError,
     ControlForbidden,
     ControlMalformedResponse,
     ControlUnauthorized,
 )
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.controller_cli.common import (
     MAX_PAGE_LIMIT,
     ControllerClient,
@@ -192,9 +192,7 @@ def _scan_recipe_rows(
                 )
             if selector.casefold() in seen_selectors:
                 raise ControlMalformedResponse("recipe library repeated a selector")
-            decoded = LibraryRecipeProjection.from_dict(
-                validate_control_document("LibraryRecipeProjection", row)
-            )
+            decoded = typed(LibraryRecipeProjection.from_dict, row)
             seen_selectors.add(selector.casefold())
             yield decoded
 

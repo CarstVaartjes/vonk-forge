@@ -15,8 +15,8 @@ from cluster_profiles.cli_outcome import operation_state
 from cluster_profiles.cli_render.common import _text, _words, terminal_text
 from cluster_profiles.cli_select import SelectorError
 from cluster_profiles.cli_states_generated import PROFILE_NOTHING_TO_CHANGE, SUCCEEDED
+from cluster_profiles.control_client.common import checked, typed
 from cluster_profiles.control_client.errors import ControlMalformedResponse
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.controller_cli.common import (
     ControllerClient,
     _profile_number,
@@ -39,6 +39,9 @@ from cluster_profiles.controller_cli.selection import (
     _resolve_spark_selectors,
     _selection_remaining,
     _skipped_read,
+)
+from cluster_profiles.generated_control.models.fleet_profile_definition import (
+    FleetProfileDefinition,
 )
 from cluster_profiles.generated_control.models.fleet_profile_effects import (
     FleetProfileEffects,
@@ -160,9 +163,7 @@ def _run(
         )
         if args.observation.status != "complete":
             return None
-        base = validate_control_document(
-            "FleetProfileDefinition", current["definition"]
-        )
+        base = checked(FleetProfileDefinition.from_dict, current["definition"])
         saved_choices = own_choices(base)
         edit_args.option = [
             *flags,
@@ -245,9 +246,7 @@ def _review_lead(number: int, spark_names: list[str], preview: object) -> list[s
 
     if not isinstance(preview, dict):
         return []
-    effects = FleetProfileEffects.from_dict(
-        validate_control_document("FleetProfileEffects", preview.get("effects"))
-    )
+    effects = typed(FleetProfileEffects.from_dict, preview.get("effects"))
     stops = [run.alias for run in effects.runs if run.action != _KEEP]
     for adopted in effects.adopted if not isinstance(effects.adopted, Unset) else ():
         stops.extend(
@@ -284,8 +283,8 @@ def _model_titles(client: ControllerClient, *, deadline: float) -> dict[str, str
                 )
             display = row.get("model_display")
             if display is not None:
-                titles[cast(str, row["selector"])] = LibraryModelDisplay.from_dict(
-                    validate_control_document("LibraryModelDisplay", display)
+                titles[cast(str, row["selector"])] = typed(
+                    LibraryModelDisplay.from_dict, display
                 ).model_title
     return titles
 

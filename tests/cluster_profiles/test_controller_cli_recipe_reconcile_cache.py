@@ -13,7 +13,6 @@ from controller_cli_support import FakeClient, _model_detail, _removal_review, r
 
 from cluster_profiles import cli
 from cluster_profiles.cli_render.dispatch import render_payload
-from cluster_profiles.control_client import schema as schema_module
 from cluster_profiles.control_client.errors import (
     ControlConflict,
     ControlHTTPError,
@@ -29,6 +28,7 @@ from cluster_profiles.generated_control.models.job_operator_receipt import (
 from cluster_profiles.generated_control.models.job_operator_receipt_action import (
     check_job_operator_receipt_action,
 )
+from cluster_profiles.generated_control.models.run_switch_plan import RunSwitchPlan
 from control.tests.consumer_outcomes import not_adopted
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, OperatorActionName
 
@@ -145,15 +145,13 @@ def _operation_owner_page(request_key: str) -> dict[str, object]:
 
 
 def _allow_minimal_reconciliation_plan(monkeypatch) -> None:
-    original = schema_module.validate_control_document
+    """The fake plan carries only the fields the review reads."""
+    original = installation_module.checked
 
-    def validate(contract: str, value: object) -> dict[str, object]:
-        if contract == "RunSwitchPlan":
-            assert isinstance(value, dict)
-            return value
-        return original(contract, value)
+    def checked(parse, value):
+        return value if parse == RunSwitchPlan.from_dict else original(parse, value)
 
-    monkeypatch.setattr(installation_module, "validate_control_document", validate)
+    monkeypatch.setattr(installation_module, "checked", checked)
 
 
 def test_recipe_installation_reconcile_review_uses_typed_preview_route(
@@ -806,13 +804,23 @@ def test_fleet_loginfo_line_count_is_bounded_without_enumerating_choices() -> No
 
 
 def test_model_and_recipe_library_use_final_singular_routes_and_facets() -> None:
-    model = FakeClient({("GET", "/api/model/library"): {"models": []}})
+    empty = {
+        "facets": {
+            facet: []
+            for facet in ("family", "line", "quantization", "usage", "version")
+        },
+        "freshness_policy": {},
+        "generated_at": "2026-12-09T00:00:00Z",
+        "models": [],
+        "next_cursor": None,
+    }
+    model = FakeClient({("GET", "/api/model/library"): empty})
     status, payload = run(
         ("model", "library", "--usage", "code", "--family", "Qwen", "--json"),
         model,
     )
     assert status == 0
-    assert payload == {"models": []}
+    assert payload == empty
     assert model.calls == [
         (
             "GET",

@@ -11,9 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Generator
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from copy import deepcopy
 from datetime import UTC, datetime
 from email.message import Message
 from pathlib import Path
@@ -25,15 +23,15 @@ import pytest
 from cluster_profiles import cli
 from cluster_profiles.cli_states_generated import RUNNING, SUCCEEDED
 from cluster_profiles.control_client import client as client_module
-from cluster_profiles.control_client import common, schema, transfers
+from cluster_profiles.control_client import common, transfers
 from cluster_profiles.control_client.errors import (
     ControlClientError,
     ControlHTTPError,
+    ControlSchemaRejected,
     ControlTimeout,
     LocalFilesystemError,
 )
 from cluster_profiles.control_client.transfers import ControlClient
-from cluster_profiles.control_client.transport import _RecordingTransport
 from cluster_profiles.controller_cli.observation import _poll_path
 from cluster_profiles.controller_cli.profile_load import (
     _review_and_submit_profile_load,
@@ -57,6 +55,7 @@ from cluster_profiles.generated_control.models.fleet_snapshot import FleetSnapsh
 from cluster_profiles.generated_control.models.job_detail_response import (
     JobDetailResponse,
 )
+from control.tests.control_schema_oracle import control_openapi
 from control.tests.observation_transfer_peer import ObservationHTTPPeer
 from vonk_agent_protocol.agent_words import AgentClientDecision
 from vonk_agent_protocol.error_response import (
@@ -484,77 +483,6 @@ def test_raw_request_rejects_error_fields_outside_openapi_contract(
     _fresh_request(client)
 
 
-def test_request_validates_canonical_route_models(
-    tmp_path: Path,
-) -> None:
-    capabilities = {
-        "storage": {
-            "in_flight_uploads": 0,
-            "max_stored_bytes": 1024,
-            "remaining_bytes": 1024,
-            "reserved_bytes": 0,
-            "used_bytes": 0,
-        },
-        "transport": {
-            "max_input_file_bytes": 512,
-            "max_input_files": 32,
-            "max_input_total_bytes": 1024,
-            "max_output_file_bytes": 1024,
-            "max_output_files": 32,
-            "max_output_total_bytes": 2048,
-            "max_timeout_seconds": 3600,
-            "reserved_input_names": ["manifest.json"],
-        },
-    }
-    observed: list[bytes | None] = []
-
-    def opener(request, *, timeout: float):
-        observed.append(request.data)
-        if request.full_url.endswith("/artifact-jobs/capabilities"):
-            return _Response(200, capabilities)
-        return _Response(204, None)
-
-    client = ControlClient(
-        "https://forge.example.test", _token(tmp_path), opener=opener
-    )
-
-    result = client.request(
-        "GET",
-        "/api/artifact-jobs/capabilities",
-    )
-    assert result == capabilities
-
-
-def test_request_rejects_undocumented_no_content_status(tmp_path: Path) -> None:
-    client = ControlClient(
-        "https://forge.example.test",
-        _token(tmp_path),
-        opener=lambda *_args, **_kwargs: _Response(204, None),
-    )
-
-    with _not_adopted():
-        client.request("GET", "/api/artifact-jobs/capabilities")
-    _fresh_request(client)
-
-
-def test_request_rejects_response_outside_canonical_route_model(tmp_path: Path) -> None:
-    client = ControlClient(
-        "https://forge.example.test",
-        _token(tmp_path),
-        opener=lambda *_args, **_kwargs: _Response(
-            200,
-            {"storage": {}, "transport": {}},
-        ),
-    )
-
-    with _not_adopted():
-        client.request(
-            "GET",
-            "/api/artifact-jobs/capabilities",
-        )
-    _fresh_request(client)
-
-
 def _capabilities() -> dict[str, Any]:
     return {
         "storage": {
@@ -577,23 +505,6 @@ def _capabilities() -> dict[str, Any]:
     }
 
 
-def test_request_rejects_a_response_field_of_the_wrong_type(tmp_path: Path) -> None:
-    payload = _capabilities()
-    payload["storage"]["max_stored_bytes"] = "1024"
-    client = ControlClient(
-        "https://forge.example.test",
-        _token(tmp_path),
-        opener=lambda *_args, **_kwargs: _Response(200, payload),
-    )
-
-    with _not_adopted():
-        client.request(
-            "GET",
-            "/api/artifact-jobs/capabilities",
-        )
-    _fresh_request(client)
-
-
 def test_request_reads_a_response_field_a_newer_controller_adds(
     tmp_path: Path,
 ) -> None:
@@ -607,84 +518,6 @@ def test_request_reads_a_response_field_a_newer_controller_adds(
     )
 
     assert client.request("GET", "/api/artifact-jobs/capabilities") == payload
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {"reason": 7},
-        {"reason": "operator requested cancellation", "unexpected": True},
-    ],
-)
-def test_request_rejects_scalar_and_unknown_request_fields(
-    tmp_path: Path, payload: dict[str, object]
-) -> None:
-    client = ControlClient(
-        "https://forge.example.test",
-        _token(tmp_path),
-        opener=lambda *_args, **_kwargs: _Response(204, None),
-    )
-
-    with _not_adopted():
-        client.request(
-            "POST",
-            "/api/artifact-jobs/job-1/cancel",
-            payload,
-        )
-    _fresh_request(client)
-
-
-def test_request_rejects_undocumented_success_status(tmp_path: Path) -> None:
-    client = ControlClient(
-        "https://forge.example.test",
-        _token(tmp_path),
-        opener=lambda *_args, **_kwargs: _Response(
-            299,
-            {
-                "storage": {
-                    "in_flight_uploads": 0,
-                    "max_stored_bytes": 1024,
-                    "remaining_bytes": 1024,
-                    "reserved_bytes": 0,
-                    "used_bytes": 0,
-                },
-                "transport": {
-                    "max_input_file_bytes": 512,
-                    "max_input_files": 32,
-                    "max_input_total_bytes": 1024,
-                    "max_output_file_bytes": 1024,
-                    "max_output_files": 32,
-                    "max_output_total_bytes": 2048,
-                    "max_timeout_seconds": 3600,
-                    "reserved_input_names": ["manifest.json"],
-                },
-            },
-        ),
-    )
-
-    with _not_adopted():
-        client.request("GET", "/api/artifact-jobs/capabilities")
-    _fresh_request(client)
-
-
-def test_request_rejects_route_missing_from_bundled_openapi(tmp_path: Path) -> None:
-    client = ControlClient("https://forge.example.test", _token(tmp_path))
-
-    with _not_adopted():
-        client.request("GET", "/api/retired-route")
-    _fresh_request(client)
-
-
-def test_request_rejects_json_body_on_binary_route(tmp_path: Path) -> None:
-    client = ControlClient("https://forge.example.test", _token(tmp_path))
-
-    with _not_adopted():
-        client.request(
-            "PUT",
-            "/api/artifact-jobs/job-1/inputs/prompt.txt",
-            {"content": "not bytes"},
-        )
-    _fresh_request(client)
 
 
 def _fleet_transfer_peer(payload: dict[str, object]) -> ObservationHTTPPeer:
@@ -745,7 +578,7 @@ def _fleet_transfer_peer(payload: dict[str, object]) -> ObservationHTTPPeer:
     )
 
 
-def test_generated_transport_uses_raw_openapi_contract_before_attrs_parser(
+def test_fleet_reads_a_field_a_newer_controller_adds(
     tmp_path: Path,
 ) -> None:
     valid = {
@@ -769,69 +602,43 @@ def test_generated_transport_uses_raw_openapi_contract_before_attrs_parser(
     assert client.fleet().to_dict() == newer
 
 
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {
-            "authority_revision": 7,
-            "event_cursor": 0,
-            "generated_at": "2026-09-07T00:00:00Z",
-            "nodes": [],
-        },
-        {
-            "authority_revision": "schema-private-fixture-value",
-            "event_cursor": 0,
-            "generated_at": "2026-09-07T00:00:00Z",
-            "nodes": [],
-        },
-    ],
-)
-def test_generated_transport_rejects_malformed_raw_response(
-    tmp_path: Path, payload: dict[str, object], monkeypatch: pytest.MonkeyPatch
+def test_a_fleet_the_typed_model_cannot_read_is_re_read_and_never_adopted(
+    tmp_path: Path,
 ) -> None:
-
+    # A missing required field: the typed model refuses it, the client re-reads
+    # within its budget, and the answer's values never reach the error text.
+    payload = {
+        "authority_revision": "schema-private-fixture-value",
+        "event_cursor": 0,
+        "generated_at": "2026-09-07T00:00:00Z",
+    }
     peers: list[ObservationHTTPPeer] = []
-    requests: list[urllib.request.Request] = []
-    attrs_calls: list[object] = []
 
     def opener(
         request: urllib.request.Request, *, timeout: float
     ) -> ObservationHTTPPeer:
         assert timeout > 0
         assert request.get_method() == "GET"
-        requests.append(request)
         peer = _fleet_transfer_peer(payload)
-        peer.headers["X-Request-ID"] = "canonical-schema-fixture"
         peers.append(peer)
         return peer
 
-    def parse_partial(document: object) -> FleetSnapshot:
-        attrs_calls.append(document)
-        raise AssertionError("malformed full observation reached attrs adoption")
-
-    monkeypatch.setattr(FleetSnapshot, "from_dict", parse_partial)
     client = ControlClient(
         "https://forge.example.test", _token(tmp_path), opener=opener
     )
 
     with _not_adopted() as failed:
         client.fleet()
+    assert isinstance(failed[0], ControlSchemaRejected)
     assert "schema-private-fixture-value" not in str(failed[0])
-    assert len(requests) > 1
-    assert not attrs_calls
+    assert len(peers) > 1
     assert all(peer._body.closed for peer in peers)
-    monkeypatch.undo()
-    valid = {
-        "authority_revision": "a" * 64,
-        "event_cursor": 0,
-        "generated_at": "2026-09-07T00:00:00+00:00",
-        "nodes": [],
-    }
+    valid = {**payload, "authority_revision": "a" * 64, "nodes": []}
     client._opener = lambda *_args, **_kwargs: _fleet_transfer_peer(valid)
-    assert client.fleet().to_dict() == valid
+    assert client.fleet().to_dict()["nodes"] == []
 
 
-def test_observation_callback_hides_arbitrary_validation_exception_text(
+def test_observation_parse_hides_arbitrary_exception_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     valid = {
@@ -840,23 +647,18 @@ def test_observation_callback_hides_arbitrary_validation_exception_text(
         "generated_at": "2026-09-07T00:00:00Z",
         "nodes": [],
     }
-    peer = _fleet_transfer_peer(valid)
-    peer.headers["X-Request-ID"] = "raw-validation-fixture"
     requests: list[urllib.request.Request] = []
 
     def opener(
         request: urllib.request.Request, *, timeout: float
     ) -> ObservationHTTPPeer:
-        assert timeout > 0
-        assert request.get_method() == "GET"
         requests.append(request)
         return _fleet_transfer_peer(valid)
 
-    def unsafe_validator(_component: str, _document: object) -> dict[str, object]:
+    def unsafe_parser(_document: object) -> FleetSnapshot:
         raise ValueError("private arbitrary parser value must not be exported")
 
-    original_validator = client_module.validate_control_document
-    monkeypatch.setattr(client_module, "validate_control_document", unsafe_validator)
+    monkeypatch.setattr(FleetSnapshot, "from_dict", unsafe_parser)
     client = ControlClient(
         "https://forge.example.test", _token(tmp_path), opener=opener
     )
@@ -864,35 +666,8 @@ def test_observation_callback_hides_arbitrary_validation_exception_text(
         client.fleet()
     assert "private arbitrary parser value" not in str(failed[0])
     assert len(requests) > 1
-    monkeypatch.setattr(client_module, "validate_control_document", original_validator)
+    monkeypatch.undo()
     assert client.fleet().to_dict()["nodes"] == []
-
-
-def test_generated_transport_rejects_malformed_request_before_network() -> None:
-    class _CountingTransport(httpx2.BaseTransport):
-        calls = 0
-
-        def handle_request(self, request: httpx2.Request) -> httpx2.Response:
-            self.calls += 1
-            raise AssertionError("malformed request reached the network")
-
-    underlying = _CountingTransport()
-    transport = _RecordingTransport(underlying)
-    request = httpx2.Request(
-        "POST",
-        "https://forge.example.test/api/model/qwen-code/download",
-        headers={"Content-Type": "application/json"},
-        content=json.dumps(
-            {
-                "request_key": 7,
-            }
-        ).encode(),
-    )
-
-    with _not_adopted():
-        transport.handle_request(request)
-
-    assert underlying.calls == 0
 
 
 def test_generated_transport_rejects_malformed_typed_error(tmp_path: Path) -> None:
@@ -916,48 +691,6 @@ def test_generated_transport_rejects_malformed_typed_error(tmp_path: Path) -> No
     with _not_adopted():
         client.fleet()
     _fresh_request(client)
-
-
-def test_openapi_validation_is_safe_for_concurrent_requests(
-    tmp_path: Path,
-) -> None:
-    capabilities = {
-        "storage": {
-            "in_flight_uploads": 0,
-            "max_stored_bytes": 1024,
-            "remaining_bytes": 1024,
-            "reserved_bytes": 0,
-            "used_bytes": 0,
-        },
-        "transport": {
-            "max_input_file_bytes": 512,
-            "max_input_files": 32,
-            "max_input_total_bytes": 1024,
-            "max_output_file_bytes": 1024,
-            "max_output_files": 32,
-            "max_output_total_bytes": 2048,
-            "max_timeout_seconds": 3600,
-            "reserved_input_names": ["manifest.json"],
-        },
-    }
-    client = ControlClient(
-        "https://forge.example.test",
-        _token(tmp_path),
-        opener=lambda *_args, **_kwargs: _Response(200, capabilities),
-    )
-
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        results = list(
-            executor.map(
-                lambda _index: client.request(
-                    "GET",
-                    "/api/artifact-jobs/capabilities",
-                ),
-                range(32),
-            )
-        )
-
-    assert results == [capabilities] * 32
 
 
 def test_artifact_input_upload_streams_the_reverified_local_file(
@@ -1224,29 +957,28 @@ def test_only_temporary_first_reply_retries_and_fresh_reads_recover(
 ) -> None:
     calls: list[urllib.request.Request] = []
     job_id = "12345678-1234-4123-8123-123456789abc"
-    path = "/api/artifact-jobs/" + job_id
+    path = "/api/jobs/" + job_id
 
     def opener(request, *, timeout):
         calls.append(request)
         return (
             _Response(first_status, {"broken": True})
             if len(calls) == 1
-            else _Response(200, _artifact_job_response())
+            else _Response(200, _job_receipt(job_id, "succeeded"))
         )
 
     client = ControlClient(
         "https://forge.example.test", _token(tmp_path), opener=opener
     )
     if first_status in {200, 503}:
-        assert client.request("GET", path)["id"] == job_id
+        assert client.job(job_id).id == job_id
     else:
         with pytest.raises(ControlClientError):
-            client.request("GET", path)
+            client.job(job_id)
     assert all(
-        request.get_method() == "GET" and request.full_url.endswith(path)
-        for request in calls
+        request.get_method() == "GET" and path in request.full_url for request in calls
     )
-    assert client.request("GET", path)["id"] == job_id
+    assert client.job(job_id).id == job_id
 
 
 @pytest.mark.parametrize("method", ["GET", "POST", "generated", "stream"])
@@ -1336,120 +1068,9 @@ def test_wait_invalid_options_have_no_effect_and_valid_fresh_read_works(
     assert len(calls) == 1
 
 
-def test_unreadable_bundled_schema_recovers_before_network(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-
-    original = schema.files
-    reads = []
-    network = []
-
-    class Unreadable:
-        def joinpath(self, _name):
-            return self
-
-        def read_text(self):
-            reads.append(None)
-            raise OSError("temporary local read failure")
-
-    def files(package):
-        return Unreadable() if not reads else original(package)
-
-    schema._control_openapi.cache_clear()
-    schema._control_validator.cache_clear()
-    schema._operation.cache_clear()
-    monkeypatch.setattr(schema, "files", files)
-
-    def opener(request, *, timeout):
-        assert reads, "network effect preceded contract recovery"
-        network.append(request)
-        return _Response(200, _artifact_job_response())
-
-    client = ControlClient(
-        "https://forge.example.test", _token(tmp_path), opener=opener
-    )
-    path = "/api/artifact-jobs/12345678-1234-4123-8123-123456789abc"
-    assert client.request("GET", path)["id"] == _artifact_job_response()["id"]
-    assert len(network) == 1
-    assert client.request("GET", path)["id"] == _artifact_job_response()["id"]
-
-
 def _fresh_request(client: ControlClient) -> None:
     client._opener = lambda *_args, **_kwargs: _Response(200, _artifact_job_response())
     path = "/api/artifact-jobs/12345678-1234-4123-8123-123456789abc"
-    assert client.request("GET", path)["id"] == _artifact_job_response()["id"]
-
-
-def test_generated_request_validation_cannot_spend_the_budget_then_dispatch(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    observation_clock: list[float],
-) -> None:
-
-    original = schema._request_contract
-    calls = []
-    job_id = "12345678-1234-4123-8123-123456789abc"
-
-    def slow(path, method, body):
-        original(path, method, body)
-        observation_clock[0] += 2
-
-    def opener(request, *, timeout):
-        calls.append(request)
-        return _Response(200, _job_receipt(job_id, SUCCEEDED))
-
-    client = ControlClient(
-        "https://forge.example.test", _token(tmp_path), opener=opener
-    )
-    monkeypatch.setattr(schema, "_request_contract", slow)
-    with _not_adopted():
-        client.job(job_id, timeout_seconds=1)
-    assert not calls
-    monkeypatch.setattr(schema, "_request_contract", original)
-    assert client.job(job_id, timeout_seconds=1).id == job_id
-    assert len(calls) == 1
-
-
-def test_damaged_cached_response_schema_is_discarded_before_adoption(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-
-    schema._control_openapi.cache_clear()
-    good = json.loads(json.dumps(schema._control_openapi()))
-    damaged = deepcopy(good)
-    damaged["paths"]["/api/artifact-jobs/{job_id}"]["get"]["responses"]["200"][
-        "content"
-    ]["application/json"].pop("schema")
-    reads = []
-    calls = []
-
-    class Document:
-        def joinpath(self, _name):
-            return self
-
-        def read_text(self):
-            reads.append(None)
-            return json.dumps(damaged if len(reads) == 1 else good)
-
-    schema._control_openapi.cache_clear()
-    schema._control_validator.cache_clear()
-    schema._operation.cache_clear()
-    monkeypatch.setattr(schema, "files", lambda _package: Document())
-
-    def opener(request, *, timeout):
-        calls.append(request)
-        return _Response(
-            200, {"broken": True} if len(calls) == 1 else _artifact_job_response()
-        )
-
-    client = ControlClient(
-        "https://forge.example.test", _token(tmp_path), opener=opener
-    )
-    path = "/api/artifact-jobs/12345678-1234-4123-8123-123456789abc"
-    assert client.request("GET", path)["id"] == _artifact_job_response()["id"]
-    assert len(calls) > 1
     assert client.request("GET", path)["id"] == _artifact_job_response()["id"]
 
 
@@ -1744,3 +1365,13 @@ def test_typed_internal_error_is_not_retried(tmp_path, generated):
     assert caught.value.context is not None
     assert caught.value.context.request_id == request_id
     assert caught.value.context.decision == AgentClientDecision.EXIT
+
+
+def test_streamed_observation_routes_are_the_ones_the_controller_streams() -> None:
+    paths = cast(dict[str, dict[str, object]], control_openapi()["paths"])
+    streamed = {
+        path
+        for path, item in paths.items()
+        if "x-vonk-observation-payload" in cast(dict[str, object], item.get("get", {}))
+    }
+    assert streamed == set(client_module.OBSERVATION_RESOURCES)

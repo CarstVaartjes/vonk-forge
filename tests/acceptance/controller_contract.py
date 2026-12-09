@@ -24,12 +24,12 @@ from typing import Any
 
 from pydantic import JsonValue, TypeAdapter
 
-from cluster_profiles.control_client.schema import source_schema_validator
 from cluster_profiles.observation_transfer_reader import (
     ObservationStream,
     check_observation_deadline,
     receive_observation,
 )
+from control.tests.control_schema_oracle import source_schema_validator
 from scripts.fleet.development_slice_client import MAXIMUM_RESPONSE_BYTES
 
 _REFERENCE = "#/components/schemas/"

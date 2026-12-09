@@ -1,8 +1,8 @@
 """Which closed word sets in a Controller response vonkctl decides by.
 
-vonkctl reads every Controller response against the OpenAPI it ships
-(``schemas/control-openapi.json``) and the Python client generated from that
-copy. A closed word set it only shows is open there: a newer Controller that
+vonkctl reads every Controller response through the Python client generated
+from the OpenAPI copy it ships (``schemas/control-openapi.json``). A closed word
+set it only shows is open there: a newer Controller that
 adds a word (a reason, attention or wait-owner code) is read, and the word is
 shown as sent. The sets it decides by stay closed, so a word it does not know
 there is a contract mismatch, answered by ``vonkctl update --apply``.
