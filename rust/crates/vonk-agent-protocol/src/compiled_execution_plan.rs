@@ -111,9 +111,10 @@ impl CompiledExecutionPlan {
     /// Validate the current document, immutable artifact identity, and paths
     /// without admitting its runtime for execution. Teardown needs this storage
     /// authority even when saved launch settings can no longer run.
+    ///
+    /// Field bounds are the generated contract's, which decoding applies: a
+    /// plan only ever enters the agent or the helper as a decoded document.
     pub fn validate_storage(&self) -> Result<(), WorkloadError> {
-        crate::passthrough::validate_generated(self)
-            .map_err(|_| WorkloadError::Invalid("compiled wire document"))?;
         let placement = &self.runtime.placement;
         if !lower_hex(&self.identity.recipe_revision_sha256, 64)
             || !lower_hex(&self.identity.model_artifact_set_sha256, 64)
@@ -519,9 +520,9 @@ impl CompiledRuntimePlacement {
             || (self.local_address.is_some() && self.local_address == self.master_address)
     }
 
+    /// The placement's own rules; its field bounds are applied when its plan
+    /// is decoded.
     pub fn validate_bound(&self) -> Result<(), WorkloadError> {
-        crate::validate_generated(self)
-            .map_err(|_| WorkloadError::Invalid("placement"))?;
         if self.rank >= self.world_size
             || self.world_size == 0
             || !valid_role(&self.role)

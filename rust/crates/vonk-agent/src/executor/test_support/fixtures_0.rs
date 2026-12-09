@@ -542,6 +542,7 @@ pub(in crate::executor) fn failed_outcome(
         .as_ref()
         .and_then(|evidence| evidence.diagnostics.as_ref())
     {
+        vonk_agent_protocol::revalidate(diagnostics).unwrap();
         diagnostics.validate().unwrap();
     }
     failed
