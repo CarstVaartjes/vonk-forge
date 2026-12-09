@@ -449,6 +449,11 @@ def named_inputs(path: str, *, text: str | None = None) -> set[str]:
             names.add(candidate.relative_to(ROOT).as_posix())
     for module, members in IMPORT.findall(text):
         stem = module.replace(".", "/")
+        # A script's sibling package is read whole: its modules import each other.
+        package = source.parent / stem.split("/")[0]
+        if (package / "__init__.py").is_file():
+            names.add(f"{package.relative_to(ROOT).as_posix()}/**")
+            continue
         for base in (source.parent, ROOT):
             for candidate in (
                 f"{stem}.py",
