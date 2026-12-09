@@ -192,6 +192,7 @@ class ArtifactJobClient:
         extra_headers: Mapping[str, str] | None = None,
         query: Mapping[str, object] | None = None,
         timeout_seconds: float | None = None,
+        parse: object = None,
     ) -> dict[str, object]:
         self.calls.append(
             (method, path, copy.deepcopy(payload), copy.deepcopy(extra_headers))

@@ -350,10 +350,11 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
   a legacy shim; see [error reporting](docs/error-reporting.md).
 - vonkctl reads Controller answers through the generated Python models; it
   never validates against the OpenAPI at runtime. A read names its answer's
-  model (`client.request(..., parse=Model.from_dict)`, threaded through
-  `_poll_path`/`_submit_idempotent_request`; `typed`/`checked` for a part of
-  an answer), so a refused answer is re-read, can name a contract mismatch and
-  is never printed. Every published `--json` kind and every read whose fields
+  model with `parse=` (`client.request(..., parse=Model.from_dict)`, also on
+  `_poll_path`/`_submit_idempotent_request` beside an identity `validate=`),
+  so a refused answer is re-read, can name a contract mismatch and is never
+  printed. `parse=` is the one way to type a whole answer; `typed` is only for
+  a part of one (an embedded definition or grant). Every published `--json` kind and every read whose fields
   the CLI subscripts names its model. JSON
   requests and the typed accessors share one exchange loop
   (`ControlClient._exchange`: retries, deadline, error mapping); artifact

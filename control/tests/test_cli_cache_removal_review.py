@@ -17,19 +17,9 @@ from cluster_profiles.control_client.errors import (
     ControlNotFound,
     ControlTransportError,
 )
-from cluster_profiles.controller_cli import cache_removal as cache_removal_module
 from cluster_profiles.controller_cli import dispatch as dispatch_module
-from cluster_profiles.generated_control.models.cache_removal_review import (
-    CacheRemovalReview,
-)
 from cluster_profiles.generated_control.models.fleet_profile_endpoints_view import (
     FleetProfileEndpointsView,
-)
-from cluster_profiles.generated_control.models.model_cache_operator_response import (
-    ModelCacheOperatorResponse,
-)
-from cluster_profiles.generated_control.models.recipe_operator_response import (
-    RecipeOperatorResponse,
 )
 from vonk_control.model_cache.fleet_removal_contract import (
     FleetModelRemovalCheckpoint,
@@ -219,33 +209,6 @@ def _parse(*argv: str):
     return cli._parser().parse_args(argv)
 
 
-def _accept_minimal(monkeypatch: pytest.MonkeyPatch, *minimal: object) -> None:
-    """FakeController answers carry only the fields these commands read."""
-    original = cache_removal_module.checked
-
-    def checked(parse, document):
-        return document if parse in minimal else original(parse, document)
-
-    monkeypatch.setattr(cache_removal_module, "checked", checked)
-
-
-def _accept_response_contracts(monkeypatch: pytest.MonkeyPatch) -> None:
-    _accept_minimal(
-        monkeypatch,
-        CacheRemovalReview.from_dict,
-        ModelCacheOperatorResponse.from_dict,
-        RecipeOperatorResponse.from_dict,
-    )
-
-
-@pytest.fixture(autouse=True)
-def _fake_transport_reviews_are_contract_validated(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """FakeController supplies reviews after the HTTP contract boundary."""
-    _accept_minimal(monkeypatch, CacheRemovalReview.from_dict)
-
-
 def test_json_review_command_is_read_only_and_returns_exact_owner_document(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -268,7 +231,6 @@ def test_noninteractive_yes_uses_the_latest_controller_review(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _FakeController(_unblocked_review(_review("model", "publisher/model")))
-    _accept_response_contracts(monkeypatch)
     args = _parse("--json", "model", "remove", "publisher/model", "--yes", "--detach")
 
     result = dispatch_module.run_controller(args, client, lambda: _REQUEST_KEY)
@@ -325,7 +287,6 @@ def test_interactive_review_is_rendered_before_prompt_and_post(
     )
     monkeypatch.setattr(sys, "stderr", rendered)
     monkeypatch.setattr(sys, "stdout", rendered)
-    _accept_response_contracts(monkeypatch)
     args = _parse("model", "remove", "publisher/model", "--detach")
 
     result = dispatch_module.run_controller(args, client, lambda: _REQUEST_KEY)
@@ -357,7 +318,6 @@ def test_scripted_remove_uses_latest_review_without_digest_gate(
     client = _FakeController(
         _unblocked_review(_review("model", "publisher/model", digest="c" * 64))
     )
-    _accept_response_contracts(monkeypatch)
     args = _parse(
         "--json",
         "model",
@@ -378,7 +338,6 @@ def test_scripted_remove_uses_latest_review_without_digest_gate(
 
 def test_unreadable_review_cannot_veto_explicit_current_intent(monkeypatch):
     client = _FakeController(_review("model", "another/model"))
-    _accept_response_contracts(monkeypatch)
     args = _parse("--json", "model", "remove", "publisher/model", "--yes", "--detach")
     result = dispatch_module.run_controller(args, client, lambda: _REQUEST_KEY)
     assert result == client.accepted
@@ -402,7 +361,6 @@ def test_review_outage_observes_or_owner_denies_then_fresh_request_works(
         else ControlTransportError("review request timed out")
     )
     client = _FakeController(_review("model", "publisher/model"), review_error=error)
-    _accept_response_contracts(monkeypatch)
     argv = ("--json", "model", "remove", "publisher/model", "--yes", "--detach")
     status = cli.main(
         argv, control_client=client, request_id_factory=lambda: _REQUEST_KEY
@@ -435,7 +393,6 @@ def test_blocked_review_is_submitted_so_the_controller_can_park_it(
     monkeypatch.setattr(sys, "stdin", _TTYInput("yes\n"))
     monkeypatch.setattr(sys, "stderr", rendered)
     monkeypatch.setattr(sys, "stdout", rendered)
-    _accept_response_contracts(monkeypatch)
     args = _parse("model", "remove", "publisher/model", "--detach")
 
     result = dispatch_module.run_controller(args, client, lambda: _REQUEST_KEY)
@@ -470,7 +427,6 @@ def test_owner_authorization_refusal_is_surfaced_after_submit_and_fresh_load_wor
         raise ControlForbidden(403, "Controller denied removal")
 
     client.before_post = denied
-    _accept_response_contracts(monkeypatch)
     assert (
         cli.main(
             ("--json", "model", "remove", "publisher/model", "--yes", "--detach"),
@@ -524,7 +480,6 @@ def test_same_key_replay_precedes_review_lookup(
         "--yes",
         "--detach",
     )
-    _accept_response_contracts(monkeypatch)
 
     result = dispatch_module.run_controller(args, client, lambda: _REQUEST_KEY)
 
@@ -564,7 +519,6 @@ def test_scripted_recipe_remove_binds_explicit_model_choice(
 ) -> None:
     review = _unblocked_review(_review("recipe", "publisher/recipe", with_model=False))
     client = _FakeController(review)
-    _accept_response_contracts(monkeypatch)
     args = _parse(
         "--json",
         "recipe",
@@ -602,7 +556,6 @@ def test_recipe_remove_accepts_owner_normalized_selector_receipt(
 ) -> None:
     review = _unblocked_review(_review("recipe", "publisher/recipe", with_model=False))
     client = _FakeController(review)
-    _accept_response_contracts(monkeypatch)
     args = _parse(
         "--json",
         "recipe",
@@ -623,7 +576,6 @@ def test_recipe_remove_accepts_owner_normalized_selector_receipt(
 
 
 def test_unreadable_existing_removal_cannot_gate_owner_acceptance(monkeypatch):
-    _accept_response_contracts(monkeypatch)
     client = _FakeController(
         _review("model", "publisher/model"),
         existing={"request_key": _REQUEST_KEY},
@@ -703,7 +655,6 @@ def test_fleet_review_is_read_only_and_submission_binds_its_scope(
             return result
 
     client = FleetController(review)
-    _accept_response_contracts(monkeypatch)
     status = cli.main(
         ("--json", "model", "remove", "publisher/model", "--fleet", "--review"),
         control_client=client,

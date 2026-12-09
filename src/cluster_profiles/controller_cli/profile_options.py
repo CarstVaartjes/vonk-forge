@@ -6,15 +6,18 @@ import argparse
 import sys
 import time
 from collections.abc import Mapping, Sequence
+from typing import cast
 
 from cluster_profiles.cli_render.common import terminal_text
 from cluster_profiles.cli_select import SelectorError
-from cluster_profiles.control_client.common import typed
 from cluster_profiles.control_client.errors import ControlMalformedResponse
 from cluster_profiles.controller_cli.common import ControllerClient, _quoted
 from cluster_profiles.controller_cli.selection import (
     _observe_selection,
     _selection_remaining,
+)
+from cluster_profiles.generated_control.models.recipe_detail_response import (
+    RecipeDetailResponse,
 )
 from cluster_profiles.generated_control.models.recipe_revision_projection import (
     RecipeRevisionProjection,
@@ -103,8 +106,12 @@ def _apply_option_choices(
             "GET",
             f"/api/recipe/{_quoted(selector)}",
             timeout_seconds=_selection_remaining(deadline),
+            parse=RecipeDetailResponse.from_dict,
         )
-        return typed(RecipeRevisionProjection.from_dict, detail.get("projected"))
+        # The read already parsed ``projected`` as part of the detail.
+        return RecipeRevisionProjection.from_dict(
+            cast(dict[str, object], detail["projected"])
+        )
 
     document = _observe_selection(recipe_options, deadline=deadline)
     options = document.options

@@ -26,6 +26,9 @@ from cluster_profiles.control_client.errors import (
     LocalFilesystemError,
 )
 from cluster_profiles.generated_control.media_types import canonical_media_types
+from cluster_profiles.generated_control.models.artifact_job_response import (
+    ArtifactJobResponse,
+)
 
 _CREATE_FIELDS = {
     "interface",
@@ -293,6 +296,7 @@ def _deliver_inputs(
                     "GET",
                     f"/api/artifact-jobs/{quote(identifier)}",
                     timeout_seconds=timeout,
+                    parse=ArtifactJobResponse.from_dict,
                 ),
                 expected_id=identifier,
             )
@@ -322,6 +326,7 @@ def _deliver_inputs(
                 "POST",
                 f"/api/artifact-jobs/{quote(identifier)}/finalize",
                 timeout_seconds=timeout,
+                parse=ArtifactJobResponse.from_dict,
             ),
             expected_id=identifier,
         )
@@ -332,6 +337,7 @@ def _deliver_inputs(
                 "GET",
                 f"/api/artifact-jobs/{quote(identifier)}",
                 timeout_seconds=timeout,
+                parse=ArtifactJobResponse.from_dict,
             ),
             expected_id=identifier,
         )

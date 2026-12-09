@@ -29,7 +29,6 @@ from urllib.parse import quote
 from cluster_profiles.cli_states import FAILED_JOB_STATES
 from cluster_profiles.cli_states_generated import NEEDS_OPERATOR, SUCCEEDED
 from cluster_profiles.control_client.common import (
-    checked,
     observation_delay,
     observation_unknown,
     typed,
@@ -100,6 +99,19 @@ def json_object(document: object) -> dict[str, object]:
     if not isinstance(document, dict):
         raise ControlMalformedResponse("control API response must be an object")
     return document
+
+
+def _read_through(
+    parse: Callable[[Mapping[str, Any]], object],
+) -> Callable[[object], dict[str, object]]:
+    """The received object, once the answer's generated model has read it."""
+
+    def read(document: object) -> dict[str, object]:
+        answer = json_object(document)
+        typed(parse, answer)
+        return answer
+
+    return read
 
 
 def _metric_specs(document: object) -> list[MetricSpec]:
@@ -247,11 +259,7 @@ class ControlClient:
             method,
             path,
             payload,
-            parse=(
-                json_object
-                if parse is None
-                else lambda document: checked(parse, json_object(document))
-            ),
+            parse=json_object if parse is None else _read_through(parse),
             extra_headers=extra_headers,
             query=query,
             timeout_seconds=timeout_seconds,

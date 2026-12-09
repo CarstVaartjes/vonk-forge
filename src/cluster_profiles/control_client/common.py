@@ -48,16 +48,6 @@ def typed[Model](
         ) from None
 
 
-def checked(
-    parse: Callable[[Mapping[str, Any]], object], document: object
-) -> dict[str, object]:
-    """``document`` itself, once its generated model reads it."""
-    typed(parse, document)
-    if not isinstance(document, dict):
-        raise ControlSchemaRejected("control API document must be an object")
-    return document
-
-
 def _status_disposition(status: int) -> str:
     return next(
         (

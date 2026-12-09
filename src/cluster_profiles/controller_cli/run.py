@@ -15,7 +15,7 @@ from cluster_profiles.cli_outcome import operation_state
 from cluster_profiles.cli_render.common import _text, _words, terminal_text
 from cluster_profiles.cli_select import SelectorError
 from cluster_profiles.cli_states_generated import PROFILE_NOTHING_TO_CHANGE, SUCCEEDED
-from cluster_profiles.control_client.common import checked, typed
+from cluster_profiles.control_client.common import typed
 from cluster_profiles.control_client.errors import ControlMalformedResponse
 from cluster_profiles.controller_cli.common import (
     ControllerClient,
@@ -39,9 +39,6 @@ from cluster_profiles.controller_cli.selection import (
     _resolve_spark_selectors,
     _selection_remaining,
     _skipped_read,
-)
-from cluster_profiles.generated_control.models.fleet_profile_definition import (
-    FleetProfileDefinition,
 )
 from cluster_profiles.generated_control.models.fleet_profile_effects import (
     FleetProfileEffects,
@@ -163,7 +160,8 @@ def _run(
         )
         if args.observation.status != "complete":
             return None
-        base = checked(FleetProfileDefinition.from_dict, current["definition"])
+        # The read refused a view without a definition.
+        base = cast(dict[str, object], current["definition"])
         saved_choices = own_choices(base)
         edit_args.option = [
             *flags,

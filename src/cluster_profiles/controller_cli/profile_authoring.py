@@ -11,7 +11,7 @@ from typing import cast
 from cluster_profiles.cli_files import read_json_document, write_private_document
 from cluster_profiles.cli_outcome import ObservationStatus
 from cluster_profiles.cli_select import SelectorError
-from cluster_profiles.control_client.common import checked, typed
+from cluster_profiles.control_client.common import typed
 from cluster_profiles.control_client.errors import (
     ControlClientError,
     ControlMalformedResponse,
@@ -97,13 +97,13 @@ def _read_saved_definition(
 ):
     """The saved definition view (revision and definition), readable or retried."""
 
-    def readable_definition(observed: object) -> None:
+    def readable_definition(observed: Mapping[str, object]) -> None:
         try:
-            view = typed(FleetProfileDefinitionView.from_dict, observed)
-            if view.definition is None:
+            definition = observed.get("definition")
+            if definition is None:
                 raise ControlMalformedResponse("saved profile has no definition")
             if check is not None:
-                check(view.definition)
+                check(typed(FleetProfileDefinition.from_dict, definition))
         except ControlClientError, TypeError, ValueError:
             raise ControlMalformedResponse(
                 "saved profile definition is unavailable"
@@ -117,6 +117,7 @@ def _read_saved_definition(
         fetch_initial=True,
         terminal=lambda _: True,
         validate=readable_definition,
+        parse=FleetProfileDefinitionView.from_dict,
         deadline=deadline,
     )
 
@@ -150,9 +151,6 @@ def _profile_save(
             # An intact owner answer is surfaced, including revision consent.
             raise
 
-        def definition_view(observed: object) -> None:
-            checked(FleetProfileDefinitionView.from_dict, observed)
-
         # There is no keyed PUT receipt route. Preserve the exact accepted
         # snapshot for observation; never overwrite a newer edit to reconcile.
         observed = _poll_path(
@@ -161,7 +159,7 @@ def _profile_save(
             {},
             args,
             fetch_initial=True,
-            validate=definition_view,
+            parse=FleetProfileDefinitionView.from_dict,
             terminal=lambda _: False,
             deadline=deadline,
             attempts=3,
@@ -232,9 +230,8 @@ def _profile_authoring(
     if args.observation.status != "complete":
         return current
     current_revision = cast(int, current["revision"])
-    definition = copy.deepcopy(
-        checked(FleetProfileDefinition.from_dict, current["definition"])
-    )
+    # The read refused a view without a definition.
+    definition = copy.deepcopy(cast(dict[str, object], current["definition"]))
     if action == "export":
         if args.output is not None:
             write_private_document(args.output, definition)

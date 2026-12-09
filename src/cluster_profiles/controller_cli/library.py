@@ -116,7 +116,7 @@ def _model(
         return _cache_progress(client, "model", args, factory)
     if action == "resume-access":
         result = _submit_model_access_resume(client, args, factory)
-        return _follow_mutation(client, "model", result.to_dict(), args)
+        return _follow_mutation(client, "model", result, args)
     if action == "cancel":
         result = _submit_model_cancellation(client, args, factory)
         return _follow_mutation(client, "model", result, args)
@@ -274,7 +274,7 @@ def _recipe(
         return _follow_mutation(client, "recipe", result, args)
     if action == "retry":
         result = _submit_recipe_retry(client, args, factory)
-        return _follow_mutation(client, "recipe", result.to_dict(), args)
+        return _follow_mutation(client, "recipe", result, args)
     if action == "cancel":
         if not args.yes:
             raise ValueError("recipe cancel requires --yes in noninteractive mode")

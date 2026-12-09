@@ -10,7 +10,6 @@ from typing import cast
 
 from cluster_profiles.cli_outcome import Submission, SubmissionAcceptance
 from cluster_profiles.cli_states_generated import JOB_KIND_CLEANUP
-from cluster_profiles.control_client.common import checked
 from cluster_profiles.control_client.errors import (
     ControlClientError,
     ControlForbidden,
@@ -50,13 +49,11 @@ def _run_switch_request_operation(
     installation_id: str,
 ) -> dict[str, object] | None:
     """Resolve one accepted Run/Switch request before considering a resubmit."""
-    page = checked(
-        OperationsResponse.from_dict,
-        send_request(
-            "GET",
-            "/api/operations",
-            query={"request_id": request_key, "limit": 100},
-        ),
+    page = send_request(
+        "GET",
+        "/api/operations",
+        query={"request_id": request_key, "limit": 100},
+        parse=OperationsResponse.from_dict,
     )
     operations = page.get("operations")
     total = page.get("total")
@@ -105,9 +102,10 @@ def _run_switch_request_operation(
     if not isinstance(owner_id, str) or len(parents) != 1:
         raise ControlMalformedResponse("request ownership projection is incomplete")
     operation_id = owner_id
-    observed = checked(
-        RunSwitchOperation.from_dict,
-        send_request("GET", f"/api/run-switch/operations/{_quoted(operation_id)}"),
+    observed = send_request(
+        "GET",
+        f"/api/run-switch/operations/{_quoted(operation_id)}",
+        parse=RunSwitchOperation.from_dict,
     )
     _validate_installation_reconcile_operation(
         observed,
@@ -205,11 +203,12 @@ def _recipe_installation_reconcile(
             fetch_initial=True,
             attempts=3,
             terminal=lambda _: True,
-            fetch=lambda remaining: checked(
-                RunSwitchPlan.from_dict,
-                client.request(
-                    "POST", preview_path, timeout_seconds=remaining, retry=False
-                ),
+            fetch=lambda remaining: client.request(
+                "POST",
+                preview_path,
+                timeout_seconds=remaining,
+                retry=False,
+                parse=RunSwitchPlan.from_dict,
             ),
         )
     if not getattr(args, "yes", False):

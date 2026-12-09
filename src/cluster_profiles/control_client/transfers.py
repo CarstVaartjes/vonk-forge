@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from cluster_profiles.control_client.client import ControlClient as HTTPControlClient
-from cluster_profiles.control_client.client import json_object
+from cluster_profiles.control_client.client import _read_through
 from cluster_profiles.control_client.common import _MAX_ARTIFACT_INPUT
 from cluster_profiles.control_client.errors import (
     _MAX_ARTIFACT_OUTPUT,
@@ -38,6 +38,9 @@ from cluster_profiles.error_reporting import (
     transport_context,
 )
 from cluster_profiles.generated_control.limits import MAX_CONTROL_DOCUMENT_BYTES
+from cluster_profiles.generated_control.models.artifact_job_response import (
+    ArtifactJobResponse,
+)
 
 
 class TransferReceipt(TypedDict):
@@ -157,7 +160,7 @@ class ControlClient(HTTPControlClient):
                     operation=f"PUT {path}",
                     endpoint=path,
                 )
-            return json_object(
+            return _read_through(ArtifactJobResponse.from_dict)(
                 self._response_document("PUT", path, status, content, response_headers)
             )
         except (ControlMalformedResponse, ControlResponseTooLarge) as error:

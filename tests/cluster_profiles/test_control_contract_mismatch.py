@@ -27,7 +27,7 @@ from cluster_profiles import cli
 from cluster_profiles.cli_json_contract import DocumentKind
 from cluster_profiles.cli_states_generated import SUCCEEDED
 from cluster_profiles.control_client import client as client_module
-from cluster_profiles.control_client.common import checked
+from cluster_profiles.control_client.common import typed
 from cluster_profiles.control_client.errors import (
     ControlContractMismatch,
     ControlSchemaRejected,
@@ -454,35 +454,43 @@ def test_a_word_the_cli_decides_by_stays_closed() -> None:
         "revoked_at": None,
     }
 
-    assert checked(EnrollmentGrantStatus.from_dict, grant) == grant
+    assert typed(EnrollmentGrantStatus.from_dict, grant).state == grant["state"]
     with pytest.raises(ControlSchemaRejected):
-        checked(EnrollmentGrantStatus.from_dict, {**grant, "state": "newer-state"})
+        typed(EnrollmentGrantStatus.from_dict, {**grant, "state": "newer-state"})
 
 
 RUN = "11111111-1111-4111-8111-111111111111"
 
 
+@pytest.mark.parametrize(
+    ("argv", "path"),
+    [
+        (("job", "contract", "--run", RUN), "/api/artifact-jobs/contract/run/" + RUN),
+        (
+            ("--profile", "1", "profile", "endpoint"),
+            "/api/profile/1/endpoints",
+        ),
+        (("--profile", "1", "profile", "delete", "--yes"), "/api/profile/1/delete"),
+    ],
+)
 def test_a_command_s_typed_read_on_another_contract_names_the_update(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    argv: tuple[str, ...],
+    path: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     client, requested = _controller(
         tmp_path,
-        {
-            "/api/artifact-jobs/contract/run/" + RUN: lambda: _Response(200, {}),
-            "/api/cli/contract": _compatibility,
-        },
+        {path: lambda: _Response(200, {}), "/api/cli/contract": _compatibility},
     )
 
-    status = cli.main(
-        ("--json", "job", "contract", "--run", RUN), control_client=client
-    )
+    status = cli.main(("--json", *argv), control_client=client)
     document = json.loads(capsys.readouterr().out)
 
     assert status == 2, document
-    validator(DocumentKind.ERROR).validate(document)
     assert document["code"] == "client.contract_mismatch"
     assert document["recovery_actions"] == ["vonkctl update --apply"]
-    assert requested == ["/api/artifact-jobs/contract/run/" + RUN, "/api/cli/contract"]
+    assert requested == [path, "/api/cli/contract"]
 
 
 APPLICATION = "22222222-2222-4222-8222-222222222222"

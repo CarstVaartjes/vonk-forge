@@ -113,17 +113,8 @@ def _real_controller_client(tmp_path: Path) -> ControlClient:
     return ControlClient("https://forge.example.test", token_file, opener=opener)
 
 
-@pytest.mark.parametrize("slug", _SWEEP_RECIPES)
-def test_the_reviewed_service_alias_is_refused_naming_its_field(
-    slug: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    definition = json.loads(
-        (ROOT / "qualification" / "recipes" / f"{slug}.json").read_text("utf-8")
-    )
-    # The library has since made its reviewed aliases valid; the sweep's
-    # historical failure is the capitalized spelling, so refuse that form.
-    alias = definition["service_recipes"]["alias"].upper()
-    document = {
+def _alias_document(slug: str, alias: str) -> dict[str, object]:
+    return {
         "name": "sweep",
         "assignments": [
             {
@@ -133,9 +124,24 @@ def test_the_reviewed_service_alias_is_refused_naming_its_field(
             }
         ],
     }
-    # The Controller refuses the capitalized alias and names its field.
+
+
+def _reviewed_alias(slug: str) -> str:
+    definition = json.loads(
+        (ROOT / "qualification" / "recipes" / f"{slug}.json").read_text("utf-8")
+    )
+    return definition["service_recipes"]["alias"]
+
+
+def test_a_capitalized_service_alias_is_refused_naming_its_field(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The library has since made its reviewed aliases valid; the sweep's
+    # historical failure is the capitalized spelling, which the Controller
+    # refuses, naming the field. One recipe proves the one refusal.
+    slug = _SWEEP_RECIPES[0]
     source = tmp_path / "definition.json"
-    source.write_text(json.dumps(document))
+    source.write_text(json.dumps(_alias_document(slug, _reviewed_alias(slug).upper())))
     status = cli.main(
         (
             *("--profile", "1", "profile", "import", "--file", str(source)),
@@ -148,6 +154,12 @@ def test_the_reviewed_service_alias_is_refused_naming_its_field(
     assert refusal["http_status"] == 422
     assert "assignment_name" in refusal["detail"]
 
+
+@pytest.mark.parametrize("slug", _SWEEP_RECIPES)
+def test_the_reviewed_service_alias_in_lowercase_is_saved(slug: str) -> None:
+    alias = _reviewed_alias(slug).lower().replace(".", "-")
+    document = _alias_document(slug, alias)
+
     class Owner:
         def __init__(self):
             self.calls = []
@@ -158,7 +170,6 @@ def test_the_reviewed_service_alias_is_refused_naming_its_field(
 
     owner = Owner()
     args = argparse.Namespace(profile_number=1, expected_revision=3, timeout_seconds=30)
-    document["assignments"][0]["assignment_name"] = alias.lower().replace(".", "-")
     accepted = _profile_save(
         args, cast(ControllerClient, owner), document, current_revision=3
     )
@@ -166,4 +177,4 @@ def test_the_reviewed_service_alias_is_refused_naming_its_field(
     assert owner.calls == [("PUT", "/api/profile/1", accepted)]
     assignments = FleetProfileInput.from_dict(accepted).assignments
     assert isinstance(assignments, list)
-    assert assignments[0].assignment_name == alias.lower().replace(".", "-")
+    assert assignments[0].assignment_name == alias

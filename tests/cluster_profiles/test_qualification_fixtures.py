@@ -531,6 +531,7 @@ class _ArtifactClient(_DownloadClient):
         extra_headers=None,
         query=None,
         timeout_seconds=None,
+        parse=None,
     ):
         self.calls.append((method, path))
         if path.endswith("/artifact-jobs"):

@@ -29,7 +29,7 @@ from cluster_profiles.controller_cli.common import (
     ControllerClient,
     _known_http_refusal_status,
 )
-from cluster_profiles.controller_cli.observation import _parsed, _poll_path
+from cluster_profiles.controller_cli.observation import _poll_path
 from cluster_profiles.error_reporting import (
     ErrorContext,
     protocol_context,
@@ -60,10 +60,12 @@ def _submit_idempotent_request(
     extra_headers: Mapping[str, str] | None = None,
     conflict_is_refusal: bool = False,
     parse: Callable[[Mapping[str, Any]], object] | None = None,
+    lookup_parse: Callable[[Mapping[str, Any]], object] | None = None,
 ) -> dict[str, object]:
     """Bounded submission, exact-request reconciliation, and one identical replay.
 
-    ``parse`` is the generated model of both the receipt and the lookup.
+    ``parse`` is the receipt's generated model, and the lookup's too unless
+    ``lookup_parse`` names another.
     """
     normal_timeout = client.request_timeout_seconds
     if not math.isfinite(normal_timeout) or normal_timeout <= 0:
@@ -82,7 +84,7 @@ def _submit_idempotent_request(
             args,
             deadline=time.monotonic(),
             fetch_initial=True,
-            parse=parse,
+            parse=lookup_parse or parse,
         )
         args.observation.reconnect_command = reconnect
         if interrupted:
@@ -134,7 +136,7 @@ def _submit_idempotent_request(
                         if extra_headers is not None and method == "POST"
                         else {}
                     ),
-                    **_parsed(parse),
+                    parse=(lookup_parse or parse) if method == "GET" else parse,
                 )
             )
             if not isinstance(result, dict):

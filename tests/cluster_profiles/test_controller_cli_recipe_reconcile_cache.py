@@ -20,7 +20,6 @@ from cluster_profiles.control_client.errors import (
     ControlTransportError,
     ControlUnavailable,
 )
-from cluster_profiles.controller_cli import installation as installation_module
 from cluster_profiles.controller_cli import observation as observation_module
 from cluster_profiles.generated_control.models.job_operator_receipt import (
     JobOperatorReceipt,
@@ -28,7 +27,6 @@ from cluster_profiles.generated_control.models.job_operator_receipt import (
 from cluster_profiles.generated_control.models.job_operator_receipt_action import (
     check_job_operator_receipt_action,
 )
-from cluster_profiles.generated_control.models.run_switch_plan import RunSwitchPlan
 from control.tests.consumer_outcomes import not_adopted
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, OperatorActionName
 
@@ -144,16 +142,6 @@ def _operation_owner_page(request_key: str) -> dict[str, object]:
     }
 
 
-def _allow_minimal_reconciliation_plan(monkeypatch) -> None:
-    """The fake plan carries only the fields the review reads."""
-    original = installation_module.checked
-
-    def checked(parse, value):
-        return value if parse == RunSwitchPlan.from_dict else original(parse, value)
-
-    monkeypatch.setattr(installation_module, "checked", checked)
-
-
 def test_recipe_installation_reconcile_review_uses_typed_preview_route(
     monkeypatch,
 ) -> None:
@@ -162,7 +150,6 @@ def test_recipe_installation_reconcile_review_uses_typed_preview_route(
     plan = _reconciliation_plan(installation_id)
     client = FakeClient({("POST", path): plan})
 
-    _allow_minimal_reconciliation_plan(monkeypatch)
     status, result = run(
         (
             "recipe",

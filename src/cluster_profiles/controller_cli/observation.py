@@ -163,11 +163,6 @@ def _reconnect_command(args: argparse.Namespace, path: str) -> str:
     return shlex.join(command)
 
 
-def _parsed(parse: Callable[[Mapping[str, Any]], object] | None) -> dict[str, Any]:
-    """The ``parse`` keyword for ``request``, only when a model is named."""
-    return {} if parse is None else {"parse": parse}
-
-
 def _poll_path(
     client: ControllerClient,
     path: str,
@@ -260,7 +255,7 @@ def _poll_path(
                     query=query,
                     timeout_seconds=remaining,
                     retry=False,
-                    **_parsed(parse),
+                    parse=parse,
                 )
             )
             if not isinstance(candidate, dict):

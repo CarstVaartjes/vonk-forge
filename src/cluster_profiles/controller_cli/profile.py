@@ -8,9 +8,7 @@ import time
 from collections.abc import Callable, Mapping
 
 from cluster_profiles.cli_outcome import operation_state
-from cluster_profiles.control_client.common import checked
 from cluster_profiles.control_client.errors import (
-    ControlClientError,
     ControlMalformedResponse,
 )
 from cluster_profiles.controller_cli.common import (
@@ -157,15 +155,6 @@ def _profile(
             return {**shown, "spark_names": names}
         return shown  # type: ignore[return-value]
     if action == "endpoint":
-
-        def endpoint_view(observed: object) -> None:
-            try:
-                checked(FleetProfileEndpointsView.from_dict, observed)
-            except ControlClientError:
-                raise ControlMalformedResponse(
-                    "profile endpoint projection is unreadable"
-                ) from None
-
         return _poll_path(
             client,
             f"/api/profile/{number}/endpoints",
@@ -174,7 +163,7 @@ def _profile(
             query={"alias": args.alias} if args.alias is not None else None,
             fetch_initial=True,
             terminal=lambda _: True,
-            validate=endpoint_view,
+            parse=FleetProfileEndpointsView.from_dict,
         )
     if action == "progress":
         deadline = time.monotonic() + _bounded_timeout(args)
@@ -381,14 +370,6 @@ def _profile(
             else {"expected_revision": args.expected_revision}
         )
 
-        def delete_validated(observed: object) -> None:
-            try:
-                checked(FleetProfileDeletion.from_dict, observed)
-            except ControlClientError:
-                raise ControlMalformedResponse(
-                    "profile deletion answer is unreadable"
-                ) from None
-
         # A profile still loading is cancelled first; the same request is sent
         # again until the cancel has ended and the profile is gone.
         return _poll_path(
@@ -398,10 +379,14 @@ def _profile(
             args,
             fetch_initial=True,
             fetch=lambda remaining: client.request(
-                "POST", path, body, timeout_seconds=remaining, retry=False
+                "POST",
+                path,
+                body,
+                timeout_seconds=remaining,
+                retry=False,
+                parse=FleetProfileDeletion.from_dict,
             ),
             terminal=lambda observed: observed.get("outcome") != "cancelling",
-            validate=delete_validated,
         )
     if action == "load":
         if args.dry_run:
