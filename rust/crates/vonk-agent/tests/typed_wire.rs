@@ -34,6 +34,11 @@ const PASSTHROUGH: &[(&str, &str)] = &[
     ),
     (
         "vonk-agent-protocol/src/wire_check.rs",
+        "the bounded decode types: serde visitors and the `Wire` field \
+         value they yield, never a JSON document",
+    ),
+    (
+        "vonk-agent-protocol/src/wire_check/original.rs",
         "the kind-preserving reader behind every generated union and wide \
          integer: its subject is the original JSON document",
     ),

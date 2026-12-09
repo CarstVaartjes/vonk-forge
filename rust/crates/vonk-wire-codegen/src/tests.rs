@@ -98,17 +98,72 @@ fn a_constraint_rust_does_not_honour_fails_rendering() {
     }
 }
 
-#[test]
-fn a_constraint_no_bound_type_can_carry_fails_rendering() {
-    let schema = json!({"$defs": {"Model": {
+/// Render the committed schema with one extra model holding `field` (the
+/// policy constants need the real contract around it).
+fn render_model(name: &str, field: &serde_json::Value, required: bool) -> Result<String, String> {
+    let committed = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vonk-agent-protocol/schema/wire.json");
+    let mut schema: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(committed).unwrap()).unwrap();
+    schema["$defs"]["Model"] = json!({
         "type": "object",
         "additionalProperties": false,
-        "properties": {"field": {"type": "boolean", "minimum": 1}},
-        "required": ["field"],
-    }}});
-    let path = std::env::temp_dir().join(format!("vonk-wire-{}-bound.json", std::process::id()));
+        "properties": {"field": field},
+        "required": if required { json!(["field"]) } else { json!([]) },
+    });
+    let path = std::env::temp_dir().join(format!("vonk-wire-{}-{name}.json", std::process::id()));
     std::fs::write(&path, schema.to_string()).unwrap();
-    let rendered = render(path.to_str().unwrap());
+    let rendered = render(path.to_str().unwrap()).map_err(|error| error.to_string());
     std::fs::remove_file(&path).unwrap();
-    assert!(rendered.is_err());
+    rendered
+}
+
+#[test]
+fn a_constraint_no_bound_type_can_carry_fails_rendering() {
+    for (name, field, keyword) in [
+        ("bool", json!({"type": "boolean", "minimum": 1}), "minimum"),
+        (
+            "union",
+            json!({"anyOf": [{"type": "string"}, {"type": "integer"}], "format": "date-time"}),
+            "format",
+        ),
+        (
+            "nullable-union",
+            json!({"anyOf": [{"type": "string"}, {"type": "integer"}, {"type": "null"}],
+                   "maxLength": 3, "default": null}),
+            "maxLength",
+        ),
+    ] {
+        let error = render_model(name, &field, name != "nullable-union").unwrap_err();
+        assert!(
+            error.contains(&format!("#/$defs/Model/properties/field/{keyword}")),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn a_constraint_beside_a_nullable_any_of_binds_its_value() {
+    // `RecipeStartPayload.start_deadline`: lexical text whose `format` sits
+    // beside `anyOf`, not inside the string branch.
+    let rendered = render_model(
+        "deadline",
+        &json!({"anyOf": [{"type": "string"}, {"type": "null"}],
+               "format": "date-time", "default": null, "x-vonk-source-type": "string"}),
+        false,
+    )
+    .unwrap();
+    let model = rendered
+        .split("pub struct Model {")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .unwrap();
+    let rule = model
+        .split("wire::Text<")
+        .nth(1)
+        .and_then(|rest| rest.split(',').next())
+        .expect("the field decodes through a text bound");
+    assert!(rendered.contains(&format!(
+        "impl wire::TextRule for {rule} {{\n    fn holds(value: &str) -> bool {{\n        crate::wire_datetime::is_rfc3339(value)"
+    )));
 }

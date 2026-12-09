@@ -24,7 +24,7 @@ const TRANSLATED: &[&str] = &[
     "discriminator",
 ];
 /// Value constraints the generated bound types enforce.
-const VALIDATED: &[&str] = &[
+pub(crate) const VALIDATED: &[&str] = &[
     "pattern",
     "minLength",
     "maxLength",

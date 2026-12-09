@@ -11,20 +11,17 @@ use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use syn::{Item, parse_quote};
 
-/// Value constraints a bound type must consume; everything else is shape,
-/// annotation or an exporter extension.
-const CONSTRAINTS: &[&str] = &[
-    "pattern",
-    "minLength",
-    "maxLength",
-    "minimum",
-    "maximum",
-    "exclusiveMinimum",
-    "minItems",
-    "maxItems",
-    "format",
-    "const",
-];
+mod text;
+mod tokens;
+
+use text::{pascal, snake};
+use tokens::{argument, compact, integer_bound, literal, type_text, usize_literal};
+
+/// Value constraints a bound type must consume: the validated keywords and
+/// `const`; everything else is shape, annotation or an exporter extension.
+fn constraints() -> impl Iterator<Item = &'static str> {
+    crate::keywords::VALIDATED.iter().copied().chain(["const"])
+}
 
 /// Patterns with a named rule in `wire_check`.
 const NAMED_TEXT: &[(&str, &str)] = &[
@@ -53,9 +50,9 @@ pub(super) struct Bounds<'a> {
 fn has_constraint(schema: &Value) -> bool {
     match schema {
         Value::Object(object) => {
-            CONSTRAINTS.iter().any(|key| {
-                object.contains_key(*key)
-                    && !(*key == "const" && object.contains_key("x-vonk-typed-tag"))
+            constraints().any(|key| {
+                object.contains_key(key)
+                    && !(key == "const" && object.contains_key("x-vonk-typed-tag"))
             }) || object
                 .iter()
                 .filter(|(key, _)| !["default", "const", "enum"].contains(&key.as_str()))
@@ -66,129 +63,14 @@ fn has_constraint(schema: &Value) -> bool {
     }
 }
 
-/// A type path as attribute text: no token spacing except after commas.
-fn compact(tokens: &TokenStream) -> String {
-    tokens.to_string().replace(' ', "").replace(',', ", ")
-}
-
-fn type_text(ty: &syn::Type) -> String {
-    ty.to_token_stream()
-        .to_string()
-        .replace(' ', "")
-        .replace("self::", "")
-}
-
-/// The single generic argument of `ty` when its path (without arguments) is `path`.
-fn argument<'t>(ty: &'t syn::Type, path: &str) -> Option<&'t syn::Type> {
-    let syn::Type::Path(type_path) = ty else {
-        return None;
-    };
-    let segments: Vec<_> = type_path
-        .path
-        .segments
-        .iter()
-        .map(|segment| segment.ident.to_string())
-        .collect();
-    let expected: Vec<_> = path.trim_start_matches("::").split("::").collect();
-    if segments != expected {
-        return None;
-    }
-    let syn::PathArguments::AngleBracketed(arguments) = &type_path.path.segments.last()?.arguments
-    else {
-        return None;
-    };
-    arguments.args.iter().rev().find_map(|argument| {
-        if let syn::GenericArgument::Type(ty) = argument {
-            Some(ty)
-        } else {
-            None
-        }
-    })
-}
-
-fn integer_bound(value: &Value, at: &str) -> Result<i128, String> {
-    if let Some(value) = value.as_i64() {
-        return Ok(i128::from(value));
-    }
-    if let Some(value) = value.as_u64() {
-        return Ok(i128::from(value));
-    }
-    match value.as_f64() {
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "checked integral and small just before"
-        )]
-        Some(value) if value.fract() == 0.0 && value.abs() < 1e18 => Ok(value as i128),
-        _ => Err(format!("{at}: bound {value} is not an integer")),
-    }
-}
-
-fn literal(value: i128) -> TokenStream {
-    match value {
-        i128::MIN => quote!({ i128::MIN }),
-        i128::MAX => quote!({ i128::MAX }),
-        value => {
-            let literal = proc_macro2::Literal::i128_unsuffixed(value);
-            if value < 0 {
-                quote!({ #literal })
-            } else {
-                quote!(#literal)
-            }
-        }
-    }
-}
-
-fn usize_literal(value: Option<&Value>, default: usize, at: &str) -> Result<TokenStream, String> {
-    match value {
-        None if default == usize::MAX => Ok(quote!({ usize::MAX })),
-        None => Ok(proc_macro2::Literal::usize_unsuffixed(default).into_token_stream()),
-        Some(value) => value
-            .as_u64()
-            .and_then(|value| usize::try_from(value).ok())
-            .map(|value| proc_macro2::Literal::usize_unsuffixed(value).into_token_stream())
-            .ok_or(format!("{at}: length bound {value} is not a count")),
-    }
-}
-
-fn pascal(text: &str) -> String {
-    text.split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|part| !part.is_empty())
-        .map(|part| {
-            let mut chars = part.chars();
-            chars.next().map_or_else(String::new, |first| {
-                first.to_ascii_uppercase().to_string() + chars.as_str()
-            })
-        })
-        .collect()
-}
-
-fn snake(text: &str) -> String {
-    let mut out = String::new();
-    for (index, c) in text.chars().enumerate() {
-        if c.is_ascii_uppercase() {
-            if index > 0 {
-                out.push('_');
-            }
-            out.push(c.to_ascii_lowercase());
-        } else if c.is_ascii_alphanumeric() {
-            out.push(c);
-        } else {
-            out.push('_');
-        }
-    }
-    out
-}
-
 /// The keys of `schema` that constrain values, besides those `handled`.
 fn unhandled(schema: &Value, handled: &[&str], at: &str) -> Result<(), String> {
-    for key in CONSTRAINTS {
-        if schema.get(*key).is_some() && !handled.contains(key) {
-            return Err(format!(
-                "{at}: constraint `{key}` has no bound type for this field type"
-            ));
-        }
+    match constraints().find(|key| schema.get(*key).is_some() && !handled.contains(key)) {
+        Some(key) => Err(format!(
+            "{at}/{key}: no bound type carries this constraint here"
+        )),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 impl<'a> Bounds<'a> {
@@ -347,9 +229,21 @@ impl<'a> Bounds<'a> {
                         .filter(|b| b.get("type") != Some(&Value::from("null")))
                         .cloned()
                         .collect();
-                    match rest.as_slice() {
-                        [single] => single.clone(),
-                        _ => serde_json::json!({"anyOf": rest}),
+                    if let [single] = rest.as_slice() {
+                        // A constraint beside `anyOf` (`format` on an optional
+                        // date-time) binds the one non-null branch.
+                        let mut single = single.clone();
+                        for key in constraints() {
+                            if let (Some(value), Some(branch)) =
+                                (schema.get(key), single.as_object_mut())
+                            {
+                                branch.insert(key.to_owned(), value.clone());
+                            }
+                        }
+                        single
+                    } else {
+                        unhandled(schema, &[], at)?;
+                        serde_json::json!({"anyOf": rest})
                     }
                 }
                 _ => schema.clone(),
@@ -360,6 +254,14 @@ impl<'a> Bounds<'a> {
         }
         let text = type_text(ty);
         if let Some(name) = self.generated.get(&text).cloned() {
+            if ["anyOf", "oneOf", "$ref"]
+                .iter()
+                .any(|key| schema.get(*key).is_some())
+            {
+                // The referenced or member types check their own values; a
+                // constraint written beside them has nothing to bind to.
+                unhandled(schema, &[], at)?;
+            }
             let resolved = self.resolve(schema);
             let is_union = ["anyOf", "oneOf"]
                 .iter()
@@ -485,109 +387,6 @@ impl<'a> Bounds<'a> {
                 "{at}: field type {text} has no bound type for its constraints"
             )),
             _ => Ok(None),
-        }
-    }
-
-    fn text(
-        &mut self,
-        schema: &Value,
-        at: &str,
-        owner: &str,
-    ) -> Result<Option<TokenStream>, String> {
-        unhandled(
-            schema,
-            &["pattern", "minLength", "maxLength", "const", "format"],
-            at,
-        )?;
-        let pattern = schema.get("pattern").and_then(Value::as_str);
-        let constant = schema.get("const").and_then(Value::as_str);
-        let datetime = match schema.get("format").and_then(Value::as_str) {
-            None => false,
-            Some("date-time") => true,
-            Some(other) => return Err(format!("{at}: text format {other} has no bound type")),
-        };
-        if schema.get("const").is_some() && constant.is_none() {
-            return Err(format!("{at}: a text constant must be a string"));
-        }
-        if pattern.is_none()
-            && constant.is_none()
-            && !datetime
-            && schema.get("minLength").is_none()
-            && schema.get("maxLength").is_none()
-        {
-            return Ok(None);
-        }
-        let named = NAMED_TEXT
-            .iter()
-            .find(|(source, _)| Some(*source) == pattern)
-            .map(|(_, name)| format_ident!("{name}"));
-        let rule = match (named, constant, datetime) {
-            (Some(named), None, false) => quote!(wire::#named),
-            (None, None, false) if pattern.is_none() => quote!(wire::AnyText),
-            _ => {
-                let key = format!("{pattern:?}|{constant:?}|{datetime}");
-                let name = format_ident!("{owner}Rule");
-                let mut checks = Vec::new();
-                if let Some(pattern) = pattern {
-                    let translated = jsonschema_regex::to_rust_regex(pattern)
-                        .map_err(|()| format!("{at}: pattern {pattern} cannot be translated"))?;
-                    let translated = translated.as_ref();
-                    fancy_regex::Regex::new(translated).map_err(|error| {
-                        format!("{at}: pattern {pattern} does not compile: {error}")
-                    })?;
-                    checks.push(quote! {{
-                        static PATTERN: wire::Pattern =
-                            wire::Pattern::new(#translated);
-                        PATTERN.matches(value)
-                    }});
-                }
-                if let Some(constant) = constant {
-                    checks.push(quote!(value == #constant));
-                }
-                if datetime {
-                    checks.push(quote!(crate::wire_datetime::is_rfc3339(value)));
-                }
-                let entry = self
-                    .rules
-                    .entry(key)
-                    .or_insert_with(|| (name, quote!(#(#checks)&&*)));
-                let name = &entry.0;
-                quote!(#name)
-            }
-        };
-        let minimum = usize_literal(schema.get("minLength"), 0, at)?;
-        let maximum = usize_literal(schema.get("maxLength"), usize::MAX, at)?;
-        Ok(Some(quote!(wire::Text<#rule, #minimum, #maximum>)))
-    }
-
-    /// The bounded decode type for one scalar member of an anonymous union.
-    pub(super) fn member(
-        &mut self,
-        union: &Value,
-        payload: &syn::Type,
-        owner: &str,
-    ) -> Result<Option<TokenStream>, String> {
-        let kind = match type_text(payload).as_str() {
-            "::std::string::String" => "string",
-            "bool" => "boolean",
-            "f64" => "number",
-            "u8" | "u16" | "u32" | "u64" | "i64" | "Integer" | "crate::integer::Integer" => {
-                "integer"
-            }
-            _ => return Ok(None),
-        };
-        let branches: Vec<&Value> = ["anyOf", "oneOf"]
-            .iter()
-            .filter_map(|key| union.get(*key).and_then(Value::as_array))
-            .flatten()
-            .filter(|branch| self.resolve(branch).get("type") == Some(&Value::from(kind)))
-            .collect();
-        match branches.as_slice() {
-            [branch] => {
-                let branch = (*branch).clone();
-                self.mirror(payload, &branch, &format!("{owner} {kind} member"), owner)
-            }
-            _ => Err(format!("{owner}: {kind} member is not one union branch")),
         }
     }
 

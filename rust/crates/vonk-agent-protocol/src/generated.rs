@@ -13995,6 +13995,9 @@ pub struct RecipeStartPayload {
     #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
     pub run_id: ::uuid::Uuid,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<RecipeStartPayloadStartDeadlineRule, 0, {usize::MAX}>>>"
+    )]
     #[serde(default)]
     pub start_deadline: ::std::option::Option<::std::string::String>,
 }
@@ -36379,6 +36382,9 @@ impl<'de> ::serde::Deserialize<'de> for RecipeStartPayload {
             #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, true>>")]
             pub run_id: ::uuid::Uuid,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<RecipeStartPayloadStartDeadlineRule, 0, {usize::MAX}>>>"
+            )]
             #[serde(default)]
             pub start_deadline: ::std::option::Option<::std::string::String>,
         }
@@ -42654,6 +42660,12 @@ impl From<&TelemetrySample> for HostResourceSample {
     }
 }
 use crate::wire_check as wire;
+pub(crate) struct RecipeStartPayloadStartDeadlineRule;
+impl wire::TextRule for RecipeStartPayloadStartDeadlineRule {
+    fn holds(value: &str) -> bool {
+        crate::wire_datetime::is_rfc3339(value)
+    }
+}
 pub(crate) struct ApplyGpuClockOperationTypeRule;
 impl wire::TextRule for ApplyGpuClockOperationTypeRule {
     fn holds(value: &str) -> bool {

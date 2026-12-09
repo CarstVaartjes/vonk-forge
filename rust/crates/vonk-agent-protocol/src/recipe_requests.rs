@@ -605,6 +605,28 @@ pub(super) mod recipe_start_tests {
     }
 
     #[test]
+    fn a_start_deadline_outside_rfc3339_is_refused_at_decode() {
+        for deadline in ["2026-09-01 12:00:00+00:00", "not-a-date"] {
+            let mut payload = start_payload(
+                2,
+                1,
+                Some("192.168.100.3"),
+                Some("192.168.100.2"),
+                Some("rank-launch"),
+            );
+            payload["start_deadline"] = Value::String(deadline.into());
+            assert!(
+                serde_json::from_value::<generated::RecipeStartPayload>(payload.clone()).is_err(),
+                "{deadline}"
+            );
+            assert!(
+                matches!(parsed_start(payload), Err(ProtocolError::Json(_))),
+                "{deadline}"
+            );
+        }
+    }
+
+    #[test]
     fn formatted_start_deadlines_preserve_lexical_bytes() {
         for deadline in [
             "2026-09-01T12:00:00.123000+00:00",

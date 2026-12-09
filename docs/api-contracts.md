@@ -293,8 +293,10 @@ few `extra="ignore"` records); each constrained field decodes through a bounded
 newtype in `wire_check.rs` (`Sha256Hex`, `OciDigest`, `NodeId`, strict UUID and
 IP spellings, integer and float bounds, text length and contract patterns, array
 lengths) chosen by the generator from the schema, and an omitted field takes its
-contract default. A constraint the generator cannot place fails rendering. Each
-refusal names the rule, never the value. Handwritten `validate()` code keeps
+contract default. A constraint written beside a nullable `anyOf` (the
+`format` of an optional date-time) binds the one non-null branch; any other
+constraint the generator cannot place, including one beside a union or a
+`$ref`, fails rendering. Each refusal names the rule, never the value. Handwritten `validate()` code keeps
 only cross-field, semantic, execution and signature invariants rather than
 repeating field rules or defining competing wire fields.
 Remaining adoption and connected checks are not yet complete; generated types
