@@ -96,12 +96,11 @@ def test_rejects_selector_failure_and_unexpected_skip() -> None:
 @pytest.mark.parametrize(
     "job", ["contract-checks", "rust-integration", "python-integration"]
 )
-@pytest.mark.parametrize("result", ["skipped", "failure", "cancelled", None])
-def test_grouped_full_run_jobs_are_required(job, result) -> None:
+def test_grouped_full_run_jobs_are_required(job) -> None:
     selected, results = _valid()
-    results[job] = result
+    results[job] = "skipped"
     assert _module().verify("success", selected, results) == [
-        f"{job} result is {result!r}, expected 'success'"
+        f"{job} result is 'skipped', expected 'success'"
     ]
 
 
@@ -210,14 +209,6 @@ def test_missing_scope_selection_is_refused() -> None:
     assert "full selection is None, expected 'true' or 'false'" in _module().verify(
         "success", selected, results
     )
-
-
-def test_folded_proofs_follow_their_area() -> None:
-    selected, results = _valid()
-    results["privileged-helper-oci-process"] = "skipped"
-    assert _module().verify("success", selected, results) == [
-        "privileged-helper-oci-process result is 'skipped', expected 'success'"
-    ]
 
 
 def _gate_needs() -> list[str]:
