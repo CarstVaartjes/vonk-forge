@@ -137,7 +137,7 @@ jobs:
           build: "true"
 
       - name: Build and verify the Controller protocol wheel
-        uses: ./.github/actions/prepare-control-wheel
+        run: scripts/build-control-wheel
 
       - name: Generate Python consumers for the standalone upgrade harness
         run: scripts/dev/generate-control-clients --python-only
