@@ -418,6 +418,26 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
   (`catalog.revision_contract`); read-only paths use
   `read_shared_catalog_document` and never mutate it.
 
+## Admin web layout (`control/web/src`)
+
+- Small shared components live in `components/ui/primitives.tsx`; display text
+  helpers (time, error and phase words) in `lib/formatting.ts`; GPU and sensor
+  readings in `lib/readings.ts`; routes in `lib/routes.ts`. A component or
+  helper with one importer and about 30 lines or fewer lives in that importer,
+  not in its own file.
+- A fixed-interval read uses `hooks/use-polling.ts` (one read in flight, aborted
+  on leave); observers with backoff or deadlines (`use-operation-observer`,
+  `use-fleet-stream`) keep their own loop.
+- Split large components by role, as `components/artifact-job/` does: a
+  `use-*.ts` hook for state and Controller calls, then the views.
+- `styles.css` holds the tokens, base elements and app shell, plus shared Fleet,
+  Library and Spark rules not carved out yet; a component's own rules sit in a
+  stylesheet it imports. The built CSS order follows import order
+  and `main.tsx` imports `styles.css` after the app, so moving a rule between
+  files can change which rule wins a tie. `pages/activity.css` was carved from
+  `styles.css` and is imported right after it in `main.tsx` to keep its place.
+  Prove a CSS move or merge renders the same (computed styles before and after).
+
 ## Recipe-library checks
 
 A recipe image is identified by its manifest digest: the Controller uses the
