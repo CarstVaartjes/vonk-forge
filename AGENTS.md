@@ -98,7 +98,8 @@ tests decide on data (exit status, requests sent, a typed result or the `--json`
 document), and a secret, terminal control, count, ordering or duplicated line in
 output stays tested. Artifact-job limits live only in `job_limits.py`. Startup
 schema reconciliation drops every table in the Controller's `public` schema that
-`Base.metadata` does not declare, so never keep another tool's table there. See
+`Base.metadata` does not declare (on stable after one minor release, on dev at
+once), so never keep another tool's table there. See
 [Fleet words, vonkctl tests and schema reconciliation](docs/agent-rules.md#fleet-words-vonkctl-tests-and-schema-reconciliation).
 
 Model names clients call are one namespace shared by local runs and external
@@ -327,7 +328,7 @@ text of this section:
 ## Current contracts only: no legacy compatibility
 
 The dev channel keeps one current contract with no compatibility; transitions
-happen by deploy order. Since 1.0.0 the stable channel answers the previous
+happen by deploy order. The stable channel answers the previous
 stable vonkctl and agent (N-1 minor) for one minor release: a breaking response
 shape ships only in a minor release, consumer first (the vonkctl that tolerates
 it is in a published stable release before the Controller change lands, and the
