@@ -13,7 +13,7 @@ fn reconciliation_removing_checkpoint_recovers_after_partial_or_complete_quarant
         let (installation, identity) = reconciliation_installation(&data_root, installation_id);
         let runtime = OciRuntime {
             runner: &NoProcess,
-            data_root: &data_root,
+            data_root: &DataRoot::new(StoreRoot::Agent, &data_root),
         };
         runtime.prepare_reconciliation(&identity).unwrap();
 
@@ -67,7 +67,7 @@ fn reconciliation_absence_is_idempotent_and_history_never_blocks_preparation() {
     let identity = reconciliation_identity(missing_id);
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: &data_root,
+        data_root: &DataRoot::new(StoreRoot::Agent, &data_root),
     };
     assert!(runtime.prepare_reconciliation(&identity).unwrap().complete);
     assert!(runtime.finalize_reconciliation(&identity).unwrap().complete);
@@ -76,7 +76,7 @@ fn reconciliation_absence_is_idempotent_and_history_never_blocks_preparation() {
         .unwrap();
     assert!(
         !reconciliation_checkpoint_path(
-            &data_root.join(INSTALLATION_RECONCILIATION_ROOT),
+            &data_root.join("installation-reconciliation"),
             &missing_id.to_string(),
         )
         .unwrap()
@@ -94,11 +94,11 @@ fn damaged_checkpoint_is_rebuilt_from_current_observation() {
     let (installation, identity) = reconciliation_installation(data.path(), id);
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: data.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
     };
     runtime.prepare_reconciliation(&identity).unwrap();
     let path = reconciliation_checkpoint_path(
-        &data.path().join(INSTALLATION_RECONCILIATION_ROOT),
+        &data.path().join("installation-reconciliation"),
         &id.to_string(),
     )
     .unwrap();
@@ -125,10 +125,10 @@ fn damaged_checkpoint_recovers_after_restart_and_does_not_poison_new_install() {
         let (installation, identity) = reconciliation_installation(&data, installation_id);
         let runtime = OciRuntime {
             runner: &NoProcess,
-            data_root: &data,
+            data_root: &DataRoot::new(StoreRoot::Agent, &data),
         };
         runtime.prepare_reconciliation(&identity).unwrap();
-        let root = data.join(INSTALLATION_RECONCILIATION_ROOT);
+        let root = data.join("installation-reconciliation");
         let checkpoint =
             reconciliation_checkpoint_path(&root, &installation_id.to_string()).unwrap();
         if moved {
@@ -141,7 +141,7 @@ fn damaged_checkpoint_recovers_after_restart_and_does_not_poison_new_install() {
         fs::write(&checkpoint, b"damaged").unwrap();
         let restarted = OciRuntime {
             runner: &NoProcess,
-            data_root: &data,
+            data_root: &DataRoot::new(StoreRoot::Agent, &data),
         };
         restarted.prepare_reconciliation(&identity).unwrap();
         assert!(

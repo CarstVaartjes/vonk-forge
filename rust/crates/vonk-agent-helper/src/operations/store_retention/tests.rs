@@ -60,8 +60,8 @@ fn executor() -> (tempfile::TempDir, OperationExecutor<Runner>) {
     let root = tempfile::tempdir().unwrap();
     let roots = ManagedRoots::under(&root.path().join("helper"))
         .with_agent_data(&root.path().join("agent"));
-    fs::create_dir_all(&roots.data).unwrap();
-    fs::create_dir_all(&roots.agent_data).unwrap();
+    fs::create_dir_all(&roots.data.root_itself()).unwrap();
+    fs::create_dir_all(&roots.agent_data.root_itself()).unwrap();
     let executor = OperationExecutor::new(roots, &[0; 32], Runner::default(), None).unwrap();
     (root, executor)
 }
@@ -80,40 +80,41 @@ fn unused_helper_records_leave_without_another_request_but_live_owners_stay() {
     // Catches the old image-only sweep: none of these growing stores left.
     let (_root, executor) = executor();
     let data = &executor.roots.data;
-    let identity = file(data, "runtime-identities/10001-10002/passwd");
+    let identity = file(data.root_itself(), "runtime-identities/10001-10002/passwd");
     let intent = file(
-        data,
+        data.root_itself(),
         &format!("installation-intent-fences/{INSTALLATION}.json"),
     );
     let generation = file(
-        data,
+        data.root_itself(),
         &format!("runtime-generation-fences/{INSTALLATION}-{RUNTIME}.json"),
     );
     let history = file(
-        data,
+        data.root_itself(),
         &format!("installation-reconciliation/{INSTALLATION}.json"),
     );
     let damaged = file(
-        data,
+        data.root_itself(),
         &format!("installation-intent-fences/{RUNTIME}.json/corrupt"),
     );
-    let exit = file(data, "job-exits/completed.json");
-    let replay = file(data, "helper/requests/expired-request");
+    let exit = file(data.root_itself(), "job-exits/completed.json");
+    let replay = file(data.root_itself(), "helper/requests/expired-request");
     // The retired forward capsule's state is unused scratch now.
-    let capsule = file(data, "package-upgrade/intent");
-    let capsule_status = file(data, "package-upgrade.status");
-    let scratch = file(data, "gpu-clock/.interrupted.tmp");
+    let capsule = file(data.root_itself(), "package-upgrade/intent");
+    let capsule_status = file(data.root_itself(), "package-upgrade.status");
+    let scratch = file(data.root_itself(), "gpu-clock/.interrupted.tmp");
     let checkpoint = file(
-        data,
+        data.root_itself(),
         &format!(
             "gpu-clock/{}",
             vonk_agent_protocol::gpu_clock::CHECKPOINT_FILE
         ),
     );
-    file(data, "gpu-clock/lock");
-    let observation = file(data, "gpu-clock-observation.json");
+    file(data.root_itself(), "gpu-clock/lock");
+    let observation = file(data.root_itself(), "gpu-clock-observation.json");
     let lock = executor.lock_installation_runtime(INSTALLATION).unwrap();
     let lock_path = data
+        .root_itself()
         .join("runtime-ownership")
         .join(format!("{INSTALLATION}.lock"));
     drop(lock);
@@ -136,9 +137,12 @@ fn unused_helper_records_leave_without_another_request_but_live_owners_stay() {
     assert!(!exit.exists() && !replay.exists() && !scratch.exists() && !damaged.exists());
     assert!(!capsule.exists() && !capsule_status.exists());
     // A failed inventory is unknown. Once it recovers, the same pass collects.
-    let compile_cache = file(data, "compile-cache-fallback/unused/data/kernel");
+    let compile_cache = file(
+        data.root_itself(),
+        "compile-cache-fallback/unused/data/kernel",
+    );
     fs::set_permissions(
-        data.join("compile-cache-fallback"),
+        data.root_itself().join("compile-cache-fallback"),
         fs::Permissions::from_mode(0o700),
     )
     .unwrap();
@@ -167,19 +171,25 @@ fn installation_and_run_claims_and_held_locks_prevent_collection_then_release() 
     // Catches deleting security/lock records by age without their live owner.
     let (_root, executor) = executor();
     let intent = file(
-        &executor.roots.data,
+        executor.roots.data.root_itself(),
         &format!("installation-intent-fences/{INSTALLATION}.json"),
     );
     let generation = file(
-        &executor.roots.data,
+        executor.roots.data.root_itself(),
         &format!("runtime-generation-fences/{INSTALLATION}-{RUNTIME}.json"),
     );
     let installation = executor
         .roots
         .agent_data
+        .root_itself()
         .join("installations")
         .join(INSTALLATION);
-    let run = executor.roots.agent_data.join("run-metadata").join(RUNTIME);
+    let run = executor
+        .roots
+        .agent_data
+        .root_itself()
+        .join("run-metadata")
+        .join(RUNTIME);
     fs::create_dir_all(&installation).unwrap();
     fs::create_dir_all(&run).unwrap();
     executor.sweep_unused_runtime_images_at(later());
@@ -204,13 +214,14 @@ fn grace_and_symlinks_are_respected_and_unused_job_fences_do_not_need_an_uninsta
     // its installation stays, and following a helper-store symlink outside it.
     let (root, executor) = executor();
     let generation = file(
-        &executor.roots.data,
+        executor.roots.data.root_itself(),
         &format!("runtime-generation-fences/{INSTALLATION}-{RUNTIME}.json"),
     );
     fs::create_dir_all(
         executor
             .roots
             .agent_data
+            .root_itself()
             .join("installations")
             .join(INSTALLATION),
     )
@@ -218,7 +229,7 @@ fn grace_and_symlinks_are_respected_and_unused_job_fences_do_not_need_an_uninsta
     let outside = file(root.path(), "outside/keep");
     std::os::unix::fs::symlink(
         outside.parent().unwrap(),
-        executor.roots.data.join("job-exits"),
+        executor.roots.data.root_itself().join("job-exits"),
     )
     .unwrap();
     executor.sweep_unused_runtime_images_at(SystemTime::now());
@@ -268,7 +279,15 @@ fn removal(
         vonk_agent_protocol::generated::AgentRetainedStore::Runs => "runs",
         vonk_agent_protocol::generated::AgentRetainedStore::Installations => "installations",
     };
-    let metadata = fs::metadata(executor.roots.agent_data.join(name).join(INSTALLATION)).unwrap();
+    let metadata = fs::metadata(
+        executor
+            .roots
+            .agent_data
+            .root_itself()
+            .join(name)
+            .join(INSTALLATION),
+    )
+    .unwrap();
     vonk_agent_protocol::generated::AgentStoreRemovalRequest {
         request_id: uuid::Uuid::new_v4(),
         store,
@@ -289,7 +308,12 @@ fn agent_store_removal_refuses_live_owners_replacements_and_symlinked_roots() {
             AgentRetainedStore::Runs => "runs",
             AgentRetainedStore::Installations => "installations",
         };
-        let scope = executor.roots.agent_data.join(name).join(INSTALLATION);
+        let scope = executor
+            .roots
+            .agent_data
+            .root_itself()
+            .join(name)
+            .join(INSTALLATION);
         file(&scope, "private/owned-by-runtime");
         let request = removal(&executor, store);
         let launch = executor.runtime_stores.read().unwrap();
@@ -328,7 +352,7 @@ fn agent_store_removal_refuses_live_owners_replacements_and_symlinked_roots() {
             executor.remove_agent_store(&replaced),
             Err(OperationError::UnsafePath)
         ));
-        let moved = executor.roots.agent_data.join("outside");
+        let moved = executor.roots.agent_data.root_itself().join("outside");
         fs::rename(scope.parent().unwrap(), &moved).unwrap();
         std::os::unix::fs::symlink(&moved, scope.parent().unwrap()).unwrap();
         assert!(matches!(
@@ -343,7 +367,7 @@ fn agent_store_removal_refuses_live_owners_replacements_and_symlinked_roots() {
         );
         fs::remove_file(scope.parent().unwrap()).unwrap();
         fs::rename(&moved, scope.parent().unwrap()).unwrap();
-        let outside = file(&executor.roots.agent_data, "sentinel");
+        let outside = file(executor.roots.agent_data.root_itself(), "sentinel");
         std::os::unix::fs::symlink(&outside, scope.join("escape")).unwrap();
         executor.remove_agent_store(&request).unwrap();
         executor.remove_agent_store(&request).unwrap();
@@ -357,7 +381,12 @@ fn interrupted_store_collection_does_not_poison_future_retention() {
     // Catches treating a poisoned launch-exclusion lock as permanently busy.
     use vonk_agent_protocol::generated::AgentRetainedStore;
     let (_root, executor) = executor();
-    let scope = executor.roots.agent_data.join("runs").join(INSTALLATION);
+    let scope = executor
+        .roots
+        .agent_data
+        .root_itself()
+        .join("runs")
+        .join(INSTALLATION);
     file(&scope, "private/retained");
     let request = removal(&executor, AgentRetainedStore::Runs);
     assert!(

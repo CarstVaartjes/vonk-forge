@@ -160,7 +160,7 @@ fn unprivileged_retention_child() {
     };
     let run = |now| {
         super::super::collector::sweep_with(
-            &agent,
+            &DataRoot::new(StoreRoot::Agent, &agent),
             now,
             Instant::now() + Duration::from_secs(10),
             Some(&verdict),
@@ -175,5 +175,5 @@ fn unprivileged_retention_child() {
     let progress = run(after_grace());
     assert_eq!(progress.entries, 2);
     assert!(!progress.pending);
-    assert!(super::super::retention_failure(&agent).is_none());
+    assert!(super::super::retention_failure(&DataRoot::new(StoreRoot::Agent, &agent)).is_none());
 }

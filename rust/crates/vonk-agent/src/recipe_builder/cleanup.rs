@@ -2,6 +2,7 @@
 
 use super::diagnostics::process_error_diagnostic;
 use super::*;
+use vonk_agent_protocol::store_retention::DataRoot;
 
 pub fn cleanup_build<R: ProcessRunner + ?Sized>(
     runner: &R,
@@ -125,29 +126,33 @@ fn observe_unit<R: ProcessRunner + ?Sized>(
 /// Retained exported bytes live separately in builds/ and survive this pass.
 pub fn cleanup_build_storage<R: ProcessRunner + ?Sized>(
     runner: &R,
-    data_root: &Path,
+    data_root: &DataRoot,
     runtime_root: &Path,
     request: &RecipeBuildCleanupRequest,
 ) -> Result<RecipeBuildCleanupEvidence, RecipeBuildError> {
     let deadline = Instant::now() + Duration::from_secs(60);
     cleanup_build_until(runner, request, deadline)?;
-    let metadata = fs::symlink_metadata(data_root).map_err(at("stat", data_root))?;
+    let root_itself = data_root.root_itself();
+    let metadata = fs::symlink_metadata(root_itself).map_err(at("stat", root_itself))?;
     if !metadata.is_dir()
         || metadata.file_type().is_symlink()
-        || fs::canonicalize(data_root).map_err(at("resolve", data_root))? != data_root
+        || fs::canonicalize(root_itself).map_err(at("resolve", root_itself))? != root_itself
     {
         return Err(RecipeBuildError::CleanupBlocked(format!(
             "the data root \"{}\" is not a canonical directory",
-            data_root.display()
+            root_itself.display()
         )));
     }
-    let root = data_root.join("build-staging");
+    let root = data_root.store(crate::stores::BUILD_STAGING);
     if let Ok(metadata) = fs::symlink_metadata(&root)
         && (!metadata.is_dir() || metadata.file_type().is_symlink())
     {
         fs::rename(
             &root,
-            data_root.join(format!(".build-staging-{}", Uuid::new_v4())),
+            data_root.scratch(
+                crate::stores::ISOLATED_BUILD_STAGING,
+                &Uuid::new_v4().to_string(),
+            ),
         )
         .map_err(at("move aside", &root))?;
         return Ok(RecipeBuildCleanupEvidence {});
@@ -464,7 +469,7 @@ impl RecipeBuildError {
 /// no stop/remove/repair. A failed listing never establishes absence.
 pub fn observe_build_cleanup<R: ProcessRunner + ?Sized>(
     runner: &R,
-    data_root: &Path,
+    data_root: &DataRoot,
     request: &RecipeBuildCleanupRequest,
     deadline: Instant,
 ) -> Result<bool, RecipeBuildError> {
@@ -480,15 +485,19 @@ pub fn observe_build_cleanup<R: ProcessRunner + ?Sized>(
             }
         }
     }
-    let entries = match fs::read_dir(data_root.join("build-staging")) {
+    let entries = match fs::read_dir(data_root.store(crate::stores::BUILD_STAGING)) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(true),
-        Err(error) => return Err(at("list", &data_root.join("build-staging"))(error)),
+        Err(error) => {
+            return Err(at("list", &data_root.store(crate::stores::BUILD_STAGING))(
+                error,
+            ));
+        }
     };
     let suffix = format!("-{}", request.build_id);
     for entry in entries {
         if entry
-            .map_err(at("list", data_root))?
+            .map_err(at("list", data_root.root_itself()))?
             .file_name()
             .to_str()
             .is_some_and(|name| name.ends_with(&suffix))

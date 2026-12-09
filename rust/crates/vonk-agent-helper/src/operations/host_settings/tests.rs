@@ -94,7 +94,7 @@ impl CommandRunner for Systemd {
 fn helper(systemd: &Systemd) -> (tempfile::TempDir, OperationExecutor<Systemd>) {
     let temp = tempfile::tempdir().unwrap();
     let roots = ManagedRoots::under(temp.path());
-    fs::create_dir_all(&roots.data).unwrap();
+    fs::create_dir_all(&roots.data.root_itself()).unwrap();
     let executor = OperationExecutor::new(roots, &[0; 32], systemd.clone(), None).unwrap();
     (temp, executor)
 }

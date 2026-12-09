@@ -11,16 +11,19 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use super::StoreRoot;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreName, StoreRoot::Agent};
+
+const INSTALLATION_CURSOR: StoreName = StoreName::declared(Agent, "installation-inventory-cursor");
+const RUN_CURSOR: StoreName = StoreName::declared(Agent, "run-inventory-cursor");
 /// The installation directories below `data_root`, by id, as inventory
 /// reports them (a rotating page at most the wire limit); `None` when they cannot
 /// be listed.
-pub fn installation_names(data_root: &Path) -> Option<Vec<uuid::Uuid>> {
+pub fn installation_names(data_root: &DataRoot) -> Option<Vec<uuid::Uuid>> {
     let mut names = BTreeSet::new();
-    scope_names(&data_root.join("installations"), &mut names)?;
+    scope_names(&data_root.store(crate::stores::INSTALLATIONS), &mut names)?;
     rotating_page(
         data_root,
-        "installation-inventory-cursor",
+        INSTALLATION_CURSOR,
         names,
         vonk_agent_protocol::MAX_REPORTED_INSTALLATIONS,
     )
@@ -29,14 +32,14 @@ pub fn installation_names(data_root: &Path) -> Option<Vec<uuid::Uuid>> {
 /// The run scopes below `data_root` (`runs/` and `run-metadata/`), by id, as
 /// inventory reports them (a rotating page at most the wire limit); `None` when
 /// they cannot be listed.
-pub fn run_scope_names(data_root: &Path) -> Option<Vec<uuid::Uuid>> {
+pub fn run_scope_names(data_root: &DataRoot) -> Option<Vec<uuid::Uuid>> {
     let mut names = BTreeSet::new();
-    for store in ["runs", "run-metadata"] {
-        scope_names(&StoreRoot::Agent.path(data_root, store)?, &mut names)?;
+    for store in [crate::stores::RUNS, crate::stores::RUN_METADATA] {
+        scope_names(&data_root.store(store), &mut names)?;
     }
     rotating_page(
         data_root,
-        "run-inventory-cursor",
+        RUN_CURSOR,
         names,
         vonk_agent_protocol::MAX_REPORTED_RUNS,
     )
@@ -49,12 +52,12 @@ pub fn run_scope_names(data_root: &Path) -> Option<Vec<uuid::Uuid>> {
     reason = "the call takes ownership at this boundary; the caller's value is consumed"
 )]
 fn rotating_page(
-    data_root: &Path,
-    cursor_file: &str,
+    data_root: &DataRoot,
+    cursor_file: StoreName,
     names: BTreeSet<uuid::Uuid>,
     limit: usize,
 ) -> Option<Vec<uuid::Uuid>> {
-    let cursor_path = StoreRoot::Agent.path(data_root, cursor_file)?;
+    let cursor_path = data_root.store(cursor_file);
     let cursor = fs::read_to_string(&cursor_path)
         .ok()
         .and_then(|value| uuid::Uuid::parse_str(&value).ok());
@@ -68,11 +71,8 @@ fn rotating_page(
         .filter(|id| cursor.is_some_and(|cursor| *id <= cursor));
     let page: Vec<_> = after.chain(wrapped).take(limit).collect();
     if let Some(last) = page.last()
-        && let Err(error) = crate::identity::atomic_private_write(
-            cursor_path.parent()?,
-            cursor_file,
-            last.to_string().as_bytes(),
-        )
+        && let Err(error) =
+            crate::identity::atomic_private_write(&cursor_path, last.to_string().as_bytes())
     {
         eprintln!("vonk-agent: inventory rotation could not be saved: {error}");
         return None;
@@ -137,7 +137,7 @@ pub(super) fn changed_unreadable(
 /// installations cannot be listed. Unreadable subtrees are skipped and logged
 /// once per installation; one whose directory cannot be read is left out.
 pub fn installation_sizes(
-    data_root: &Path,
+    data_root: &DataRoot,
     installations: &[uuid::Uuid],
 ) -> Option<Vec<vonk_agent_protocol::generated::InstallationBytes>> {
     let listed: BTreeSet<&uuid::Uuid> = installations.iter().collect();
@@ -178,14 +178,14 @@ pub fn installation_sizes(
 
 /// A complete object scan. A failed entry read is unknown, never absence.
 pub fn model_objects(
-    data_root: &Path,
+    data_root: &DataRoot,
 ) -> Option<Vec<vonk_agent_protocol::generated::ModelStoreObject>> {
     const EVIDENCE_BYTES: usize = (crate::inventory::INVENTORY_OUTPUT_BYTES / 2) as usize;
     let owner = rustix::process::geteuid().as_raw();
-    if !owned_directory(data_root, owner) {
+    if !owned_directory(data_root.root_itself(), owner) {
         return None;
     }
-    let root = data_root.join("distribution/models");
+    let root = data_root.store(crate::stores::DISTRIBUTION).join("models");
     let entries = match fs::read_dir(&root) {
         Ok(entries) if owned_directory(&root, owner) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
@@ -228,11 +228,11 @@ pub fn model_objects(
 
 /// Neither the installation nor its quarantine is on disk: its cleanup is
 /// complete (an unreadable look keeps its records).
-pub(super) fn installation_gone(data_root: &Path, id: &str) -> bool {
+pub(super) fn installation_gone(data_root: &DataRoot, id: &str) -> bool {
     [
-        data_root.join("installations").join(id),
+        data_root.store(crate::stores::INSTALLATIONS).join(id),
         data_root
-            .join("installation-reconciliation")
+            .store(crate::stores::INSTALLATION_RECONCILIATION)
             .join(format!("{id}.partial")),
     ]
     .iter()
@@ -268,9 +268,9 @@ pub(super) fn changed(metadata: &fs::Metadata) -> SystemTime {
 /// The model object digests readable installation plans name. A malformed
 /// neighbour is not an owner of arbitrary objects. Permission/enumeration
 /// failures remain unknown. The plan is the one the agent starts from.
-pub(super) fn installation_objects(installations: &Path) -> Option<BTreeSet<String>> {
+pub(super) fn installation_objects(data_root: &DataRoot) -> Option<BTreeSet<String>> {
     let mut named = BTreeSet::new();
-    let entries = match fs::read_dir(installations) {
+    let entries = match fs::read_dir(data_root.store(crate::stores::INSTALLATIONS)) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(named),
         Err(error) => {
@@ -278,7 +278,6 @@ pub(super) fn installation_objects(installations: &Path) -> Option<BTreeSet<Stri
             return None;
         }
     };
-    let data_root = installations.parent()?;
     for entry in entries {
         let name = match entry {
             Ok(entry) => entry.file_name().to_string_lossy().into_owned(),
@@ -311,13 +310,13 @@ pub(super) fn installation_objects(installations: &Path) -> Option<BTreeSet<Stri
 /// Runtime evidence is independent of stored lifecycle/plan parsing. One
 /// uninspectable installation protects itself, never its unrelated neighbours.
 pub(super) fn runtime_installations(
-    data_root: &Path,
+    data_root: &DataRoot,
     deadline: Instant,
     tick: &dyn Fn(),
     in_use: &dyn Fn(&str) -> Result<bool, String>,
 ) -> Option<BTreeSet<String>> {
     let mut names = BTreeSet::new();
-    scope_names(&data_root.join("installations"), &mut names)?;
+    scope_names(&data_root.store(crate::stores::INSTALLATIONS), &mut names)?;
     let mut started = BTreeSet::new();
     for id in names {
         let id = id.to_string();
@@ -343,7 +342,7 @@ pub(super) fn runtime_installations(
     Some(started)
 }
 
-pub(super) fn unreadable_installation(data_root: &Path, id: &str) -> bool {
+pub(super) fn unreadable_installation(data_root: &DataRoot, id: &str) -> bool {
     match crate::oci::read_persisted_plan(data_root, id) {
         Err(error @ (crate::oci::OciError::Json(_) | crate::oci::OciError::Artifact)) => {
             report_unreadable_installation(data_root, id, &error);
@@ -356,7 +355,7 @@ pub(super) fn unreadable_installation(data_root: &Path, id: &str) -> bool {
 /// One Spark journal evidence item per installation/cause per process, shared
 /// by reference scanning and relinking. No raw document content is logged.
 pub(crate) fn report_unreadable_installation(
-    data_root: &Path,
+    data_root: &DataRoot,
     id: &str,
     error: &crate::oci::OciError,
 ) {
@@ -365,7 +364,11 @@ pub(crate) fn report_unreadable_installation(
     let mut seen = SEEN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if seen.insert((data_root.to_path_buf(), id.to_owned(), category.to_owned())) {
+    if seen.insert((
+        data_root.root_itself().to_path_buf(),
+        id.to_owned(),
+        category.to_owned(),
+    )) {
         eprintln!(
             "vonk-agent: installation {id} metadata unreadable ({category}); retention checks runtime ownership independently; invalid plans cannot protect unrelated model objects; logged once per cause"
         );

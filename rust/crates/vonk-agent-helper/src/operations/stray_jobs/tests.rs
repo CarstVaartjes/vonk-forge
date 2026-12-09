@@ -43,7 +43,12 @@ fn a_returning_helper_removes_exited_jobs_and_never_a_serving_run() {
     ]);
     let (_temp, executor) = executor(&host);
     // The exited job's completion was recorded before the helper went away.
-    let completion = executor.roots.agent_data.join("runs").join(JOB_B);
+    let completion = executor
+        .roots
+        .agent_data
+        .root_itself()
+        .join("runs")
+        .join(JOB_B);
     fs::create_dir_all(&completion).unwrap();
     fs::write(completion.join("job-exit.json"), b"{}").unwrap();
 

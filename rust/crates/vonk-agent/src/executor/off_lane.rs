@@ -12,6 +12,7 @@
 //! the observation pass probes a build's journaled claim like any other.
 
 use std::{cell::RefCell, collections::BTreeSet, path::PathBuf, pin::Pin, sync::Mutex, task::Poll};
+use vonk_agent_protocol::store_retention::DataRoot;
 
 use futures_util::{Stream, future::LocalBoxFuture, stream::FuturesUnordered};
 
@@ -211,10 +212,10 @@ fn executing() -> std::sync::MutexGuard<'static, BTreeSet<(PathBuf, uuid::Uuid)>
 static BUILDS_BESIDE: Mutex<BTreeSet<(PathBuf, uuid::Uuid)>> = Mutex::new(BTreeSet::new());
 
 /// The build identities running beside the lane over `data_root`.
-pub fn builds_beside(data_root: &Path) -> BTreeSet<uuid::Uuid> {
+pub fn builds_beside(data_root: &DataRoot) -> BTreeSet<uuid::Uuid> {
     builds()
         .iter()
-        .filter(|(root, _)| root == data_root)
+        .filter(|(root, _)| root == data_root.root_itself())
         .map(|(_, build_id)| *build_id)
         .collect()
 }

@@ -1,4 +1,5 @@
 #![cfg(test)]
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 #[tokio::test(start_paused = true)]
 async fn refused_control_reports_and_resumes_without_certificate_change() {
     // Wrong implementation: one control 403 permanently suppresses claims
@@ -251,7 +252,7 @@ async fn only_a_done_recipe_stop_arms_the_post_stop_schedule() {
             stops: stops.clone(),
             memory: Arc::new(vonk_agent::memory_readings::Ledger::open(
                 std::path::Path::new("/nonexistent"),
-                data.path(),
+                &DataRoot::new(StoreRoot::Agent, data.path()),
                 4096,
             )),
             gpu_memory: || Some(0),
@@ -279,7 +280,7 @@ async fn only_a_done_recipe_stop_arms_the_post_stop_schedule() {
     std::fs::write(proc.join("meminfo"), "SecPageTables: 100 kB\n").unwrap();
     let memory = Arc::new(vonk_agent::memory_readings::Ledger::open(
         host.path(),
-        data.path(),
+        &DataRoot::new(StoreRoot::Agent, data.path()),
         4096,
     ));
     let mut stop = template.clone();

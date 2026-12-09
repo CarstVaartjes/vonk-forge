@@ -13,6 +13,7 @@ use vonk_agent::{
     recipe_builder::cleanup_build,
 };
 use vonk_agent_protocol::RecipeBuildCleanupRequest;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 struct Units {
     active: RefCell<BTreeSet<String>>,
@@ -146,7 +147,7 @@ fn storage_cleanup_is_exact_and_retains_completed_exports_for_upload_recovery() 
     };
     vonk_agent::recipe_builder::cleanup_build_storage(
         &runner,
-        data.path(),
+        &DataRoot::new(StoreRoot::Agent, data.path()),
         runtime.path(),
         &request,
     )
@@ -162,7 +163,7 @@ fn storage_cleanup_is_exact_and_retains_completed_exports_for_upload_recovery() 
     );
     vonk_agent::recipe_builder::cleanup_build_storage(
         &runner,
-        data.path(),
+        &DataRoot::new(StoreRoot::Agent, data.path()),
         runtime.path(),
         &request,
     )

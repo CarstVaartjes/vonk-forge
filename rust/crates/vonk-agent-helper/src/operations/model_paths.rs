@@ -120,7 +120,7 @@ pub(super) fn canonical_model_root(
     agent_data_owner_uid: Option<u32>,
 ) -> Result<PathBuf, OperationError> {
     let agent_data = &roots.agent_data;
-    let installations = agent_data.join("installations");
+    let installations = agent_data.store(crate::stores::INSTALLATIONS);
     let model_root = models
         .first()
         .and_then(|path| runtime_model_root(path, roots))
@@ -133,7 +133,7 @@ pub(super) fn canonical_model_root(
     }
     let installation = model_root.parent().ok_or(OperationError::UnsafePath)?;
     for path in [
-        agent_data.as_path(),
+        agent_data.root_itself(),
         installations.as_path(),
         installation,
         model_root.as_path(),
@@ -141,6 +141,7 @@ pub(super) fn canonical_model_root(
         require_safe_directory(path, agent_data_owner_uid)?;
     }
     let canonical_agent_data = agent_data
+        .root_itself()
         .canonicalize()
         .map_err(|_| OperationError::UnsafePath)?;
     let canonical_installations = installations
@@ -162,7 +163,7 @@ pub(super) fn canonical_model_root(
 }
 
 pub(super) fn runtime_model_root(source: &Path, roots: &ManagedRoots) -> Option<PathBuf> {
-    let installations = roots.agent_data.join("installations");
+    let installations = roots.agent_data.store(crate::stores::INSTALLATIONS);
     let relative = source.strip_prefix(&installations).ok()?;
     let mut components = relative.components();
     let installation = match components.next()? {

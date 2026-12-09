@@ -1,4 +1,5 @@
 use super::*;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[test]
 fn build_exports_a_docker_load_archive_from_the_rootless_builder() {
@@ -31,7 +32,7 @@ fn build_exports_a_docker_load_archive_from_the_rootless_builder() {
         vonk_agent_protocol::parse_strict(&fs::read(&retained_request).unwrap()).unwrap();
     let evidence = RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -368,7 +369,7 @@ fn import_build_and_export_share_the_recipe_deadline() {
 
     RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -412,7 +413,7 @@ fn build_rejects_a_docker_archive_larger_than_declared_output_limit() {
 
     let _error = RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -455,7 +456,7 @@ fn build_fails_closed_when_declared_base_archive_is_absent() {
 
     let _error = RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -499,7 +500,7 @@ fn build_rejects_substituted_base_before_offline_build() {
 
     let _error = RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -539,7 +540,7 @@ fn base_import_is_bounded_before_offline_build() {
 
     let _error = RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -603,7 +604,7 @@ fn export_failure_and_lost_upload_receipt_reuse_completed_image_and_admit_fresh_
     };
     let builder = RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     };
@@ -653,7 +654,7 @@ fn incomplete_export_directory_and_damaged_receipt_repair_in_the_normal_build_pa
     };
     let builder = RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     };
@@ -698,7 +699,7 @@ fn admitted_add_and_unused_compose_metadata_reach_the_authorized_sandbox() {
     };
     let builder = RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     };

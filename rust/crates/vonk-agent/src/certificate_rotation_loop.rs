@@ -10,7 +10,7 @@ use vonk_agent::{
 };
 
 pub(super) async fn run_rotation_lane(config: AgentConfig, client: AgentHttpClient) {
-    let root = config.data_dir.join("credentials");
+    let root = config.data_dir.store(vonk_agent::stores::CREDENTIALS);
     let mut window = RenewalWindow::default();
     reconcile(
         || {
@@ -34,8 +34,11 @@ pub(super) async fn run_rotation_lane(config: AgentConfig, client: AgentHttpClie
             std::fs::read(paths.certificate).ok()
         },
         || {
-            certificate_near_expiry(&config.data_dir.join("credentials"), chrono::Utc::now())
-                .unwrap_or(true)
+            certificate_near_expiry(
+                &config.data_dir.store(vonk_agent::stores::CREDENTIALS),
+                chrono::Utc::now(),
+            )
+            .unwrap_or(true)
         },
         renewal_retry_delay,
         systemd_notify::renewal_status,

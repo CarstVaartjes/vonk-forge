@@ -106,7 +106,7 @@ fn signed_cleanup_fences_never_executed_start_and_newer_intent_launches_after_re
     let temp = tempfile::tempdir().unwrap();
     let roots = ManagedRoots::under(&temp.path().join("helper"))
         .with_agent_data(&temp.path().join("agent"));
-    fs::create_dir_all(&roots.data).unwrap();
+    fs::create_dir_all(&roots.data.root_itself()).unwrap();
     fs::create_dir_all(&roots.runtime_requests).unwrap();
     let mut plan = recipe_start_plan_for_authority(1);
     plan.gpu_clock = Some(vonk_agent_protocol::generated::GpuClockIntent {
@@ -122,6 +122,7 @@ fn signed_cleanup_fences_never_executed_start_and_newer_intent_launches_after_re
         .to_owned();
     let installation = roots
         .agent_data
+        .root_itself()
         .join("installations")
         .join(plan.installation_id.to_string());
     let cache = installation.join("runtime-cache");
@@ -137,9 +138,14 @@ fn signed_cleanup_fences_never_executed_start_and_newer_intent_launches_after_re
         fs::write(&path, b"accepted model").unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
     }
-    let run = roots.agent_data.join("runs").join(plan.run_id.to_string());
+    let run = roots
+        .agent_data
+        .root_itself()
+        .join("runs")
+        .join(plan.run_id.to_string());
     let metadata = roots
         .agent_data
+        .root_itself()
         .join("run-metadata")
         .join(plan.run_id.to_string());
     fs::create_dir_all(run.join("outputs")).unwrap();
@@ -197,7 +203,13 @@ fn signed_cleanup_fences_never_executed_start_and_newer_intent_launches_after_re
         &signer,
     ));
     let delayed = signed(make_operation(&request, Some(nonce.clone()), 1), &signer);
-    assert!(roots.data.join(RUNTIME_GENERATION_FENCE_DIRECTORY).exists());
+    assert!(
+        roots
+            .data
+            .root_itself()
+            .join(RUNTIME_GENERATION_FENCE_DIRECTORY)
+            .exists()
+    );
     let cleanup = HostRuntimeRequest {
         inspect_target: None,
         action: HostRuntimeAction::InstallationCleanup,
@@ -254,6 +266,7 @@ fn signed_cleanup_fences_never_executed_start_and_newer_intent_launches_after_re
         &fs::read(
             roots
                 .data
+                .root_itself()
                 .join("gpu-clock")
                 .join(vonk_agent_protocol::gpu_clock::CHECKPOINT_FILE),
         )
@@ -276,6 +289,7 @@ fn signed_cleanup_fences_never_executed_start_and_newer_intent_launches_after_re
     fs::write(
         roots
             .data
+            .root_itself()
             .join("installation-intent-fences")
             .join(format!("{}.json", plan.installation_id)),
         b"damaged",
@@ -308,9 +322,14 @@ fn signed_cleanup_fences_never_executed_start_and_newer_intent_launches_after_re
             .count(),
         2
     );
-    let run_fence = roots.data.join(RUNTIME_GENERATION_FENCE_DIRECTORY).join(
-        runtime_generation_fence_filename(plan.installation_id, plan.run_id),
-    );
+    let run_fence = roots
+        .data
+        .root_itself()
+        .join(RUNTIME_GENERATION_FENCE_DIRECTORY)
+        .join(runtime_generation_fence_filename(
+            plan.installation_id,
+            plan.run_id,
+        ));
     let mut generation = 2;
     for damage in [Some(b"broken fence".as_slice()), None] {
         if let Some(bytes) = damage {

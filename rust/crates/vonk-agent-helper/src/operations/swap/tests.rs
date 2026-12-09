@@ -132,7 +132,7 @@ impl CommandRunner for Kernel {
 }
 
 fn helper(root: &Path, kernel: &Kernel) -> OperationExecutor<Kernel> {
-    kernel.state().directory = root.join(DIRECTORY);
+    kernel.state().directory = root.join(DIRECTORY.name());
     OperationExecutor::new(ManagedRoots::under(root), &[0; 32], kernel.clone(), None).unwrap()
 }
 
@@ -149,7 +149,7 @@ fn checkpoint(root: &Path) -> SwapCheckpoint {
 }
 
 fn managed_files(root: &Path) -> Vec<String> {
-    let mut names: Vec<_> = fs::read_dir(root.join(DIRECTORY))
+    let mut names: Vec<_> = fs::read_dir(root.join(DIRECTORY.name()))
         .unwrap()
         .flatten()
         .filter_map(|entry| entry.file_name().into_string().ok())
@@ -323,7 +323,7 @@ fn a_reboot_or_crash_leftover_is_removed_and_the_file_recreated() {
         state.boot = "boot-2".to_owned();
     }
     fs::write(
-        temp.path().join(DIRECTORY).join(format!(
+        temp.path().join(DIRECTORY.name()).join(format!(
             "{TEMPORARY_PREFIX}{}{TEMPORARY_SUFFIX}",
             uuid::Uuid::new_v4()
         )),
@@ -482,7 +482,7 @@ fn a_crash_left_checkpoint_temporary_is_removed_on_the_next_pass() {
     let kernel = Kernel::new();
     let helper = helper(temp.path(), &kernel);
     helper.reconcile_swap_at(None, false, 1000).unwrap();
-    let leftover = temp.path().join(DIRECTORY).join(format!(
+    let leftover = temp.path().join(DIRECTORY.name()).join(format!(
         "{TEMPORARY_PREFIX}{}{TEMPORARY_SUFFIX}",
         uuid::Uuid::new_v4()
     ));

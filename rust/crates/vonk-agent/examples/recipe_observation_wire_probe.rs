@@ -5,6 +5,7 @@
 use std::fs;
 use std::io::{self, BufRead};
 use std::time::{Duration, Instant};
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -72,7 +73,7 @@ fn persist_binding(
     let runner = NoProcess;
     let runtime = OciRuntime {
         runner: &runner,
-        data_root: &input.data_root,
+        data_root: &DataRoot::new(StoreRoot::Agent, input.data_root),
     };
     let start_plan = if matches!(
         input.request.phase,

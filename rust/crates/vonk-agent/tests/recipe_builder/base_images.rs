@@ -1,4 +1,5 @@
 use super::*;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[test]
 fn fresh_node_produces_verified_exact_digest_oci_archive_before_offline_build() {
@@ -22,7 +23,7 @@ fn fresh_node_produces_verified_exact_digest_oci_archive_before_offline_build() 
 
     RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -178,7 +179,7 @@ fn failed_base_image_import_uses_accounted_tmpdir_and_safe_diagnostics() {
 
         let error = RecipeBuilder {
             runner: &runner,
-            data_root: root.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
             runtime_root: runtime.path(),
             egress_binary: Path::new("/bin/true"),
         }
@@ -229,7 +230,7 @@ fn fresh_node_retries_a_failed_manifest_transfer() {
 
     RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -267,7 +268,7 @@ fn fresh_node_reports_manifest_stage_after_bounded_retries() {
 
     let _error = RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -303,7 +304,7 @@ fn repeated_identical_base_image_layer_is_materialized_once() {
 
     RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -363,7 +364,7 @@ fn conflicting_repeated_base_image_layer_is_rejected_before_blob_fetch() {
 
     let _error = RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -402,7 +403,7 @@ fn base_image_producer_rejects_declared_archive_above_bound_before_blob_fetch() 
 
     let _error = RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -471,7 +472,7 @@ fn interrupted_multilayer_transfer_reuses_verified_blob_progress_on_the_next_req
     };
     let builder = RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     };
@@ -533,7 +534,7 @@ fn supersession_during_base_fetch_ends_before_import_and_fresh_work_is_admitted(
     assert!(
         RecipeBuilder {
             runner: &runner,
-            data_root: root.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
             runtime_root: runtime.path(),
             egress_binary: Path::new("/bin/true")
         }
@@ -591,7 +592,7 @@ fn base_image_lock_contention_waits_and_build_succeeds() {
     };
     RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -678,7 +679,7 @@ fn another_reference_to_the_same_manifest_builds_offline_without_replacing_cache
     };
     RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -714,7 +715,7 @@ fn ingress_rejects_same_size_layer_substitution_before_cache_publication() {
     };
     let error = RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }

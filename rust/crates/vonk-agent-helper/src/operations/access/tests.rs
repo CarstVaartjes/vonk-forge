@@ -101,7 +101,12 @@ fn repeated_model_and_input_prepare_reuses_kernel_acls() {
     let model = artifact_path(&roots, 'a');
     fs::write(&model, b"model").unwrap();
     fs::set_permissions(&model, fs::Permissions::from_mode(0o600)).unwrap();
-    let inputs = roots.agent_data.join("runs").join(RUN_ID).join("inputs");
+    let inputs = roots
+        .agent_data
+        .root_itself()
+        .join("runs")
+        .join(RUN_ID)
+        .join("inputs");
     fs::set_permissions(&inputs, fs::Permissions::from_mode(0o700)).unwrap();
     let data = inputs.join("data.bin");
     let manifest = inputs.join("manifest.json");
@@ -172,6 +177,7 @@ fn runtime_tmp_reset_rejects_fifo_without_waiting_for_a_writer() {
     let (_temp, roots) = runtime_fixture();
     let marker = roots
         .agent_data
+        .root_itself()
         .join("run-metadata")
         .join(RUN_ID)
         .join("tmp-reset-required");
@@ -185,6 +191,7 @@ fn runtime_tmp_reset_rejects_fifo_without_waiting_for_a_writer() {
     .unwrap();
     let temporary = roots
         .agent_data
+        .root_itself()
         .join("runs")
         .join(RUN_ID)
         .join("outputs/tmp");
@@ -198,7 +205,7 @@ fn runtime_tmp_reset_rejects_fifo_without_waiting_for_a_writer() {
             "--exact",
             "operations::access::tests::runtime_tmp_reset_rejects_fifo_without_waiting_for_a_writer",
         ])
-        .env(CHILD_ROOT, &roots.agent_data)
+        .env(CHILD_ROOT, &roots.agent_data.root_itself())
         .spawn()
         .unwrap();
     let status = child.wait_timeout(Duration::from_secs(5)).unwrap();

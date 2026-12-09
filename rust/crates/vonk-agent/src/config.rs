@@ -4,9 +4,10 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use thiserror::Error;
 use url::Url;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 pub const DEFAULT_CONFIG_PATH: &str = "/etc/vonk-forge-agent/agent.toml";
 /// Controller poll and retry backoff bounds; fixed for every Spark.
@@ -32,10 +33,15 @@ pub struct AgentConfig {
     pub controller_url: Url,
     pub ca_path: PathBuf,
     pub ca_sha256: String,
-    pub data_dir: PathBuf,
+    #[serde(deserialize_with = "agent_data_root")]
+    pub data_dir: DataRoot,
     pub node_id: String,
     pub fabric_address: Option<std::net::IpAddr>,
     pub fabric_bandwidth_mbps: Option<u64>,
+}
+
+fn agent_data_root<'de, D: Deserializer<'de>>(deserializer: D) -> Result<DataRoot, D::Error> {
+    PathBuf::deserialize(deserializer).map(|path| DataRoot::new(StoreRoot::Agent, path))
 }
 
 impl AgentConfig {
@@ -66,7 +72,10 @@ impl AgentConfig {
     fn validate(&self) -> Result<(), ConfigError> {
         validate_origin(&self.enrollment_url, "enrollment_url")?;
         validate_origin(&self.controller_url, "controller_url")?;
-        for (path, name) in [(&self.ca_path, "ca_path"), (&self.data_dir, "data_dir")] {
+        for (path, name) in [
+            (self.ca_path.as_path(), "ca_path"),
+            (self.data_dir.root_itself(), "data_dir"),
+        ] {
             if !canonical_absolute(path) {
                 return Err(ConfigError::Unsafe(name));
             }

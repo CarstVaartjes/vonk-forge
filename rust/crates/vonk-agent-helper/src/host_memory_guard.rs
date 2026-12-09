@@ -16,6 +16,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use vonk_agent_protocol::store_retention::DataRoot;
 
 use crate::operations::{CommandRunner, ProcessCommandRunner};
 use vonk_agent_protocol::failure_evidence::{
@@ -138,10 +139,10 @@ fn evidence(
     }
 }
 
-fn evidence_path(data_root: &Path, id: &str) -> Option<PathBuf> {
+fn evidence_path(data_root: &DataRoot, id: &str) -> Option<PathBuf> {
     valid_id(id).then(|| {
         data_root
-            .join("host-memory-evidence")
+            .store(crate::stores::HOST_MEMORY_EVIDENCE)
             .join(format!("{id}.json"))
     })
 }
@@ -152,7 +153,7 @@ fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
-pub fn load_evidence(data_root: &Path, id: &str) -> Option<FailureDiagnostics> {
+pub fn load_evidence(data_root: &DataRoot, id: &str) -> Option<FailureDiagnostics> {
     let path = evidence_path(data_root, id)?;
     let mut bytes = Vec::new();
     File::open(path)
@@ -172,7 +173,7 @@ pub fn load_evidence(data_root: &Path, id: &str) -> Option<FailureDiagnostics> {
     clippy::expect_used,
     reason = "the evidence path is always built beneath a directory"
 )]
-fn publish(data_root: &Path, id: &str, value: &FailureDiagnostics) -> std::io::Result<()> {
+fn publish(data_root: &DataRoot, id: &str, value: &FailureDiagnostics) -> std::io::Result<()> {
     let path = evidence_path(data_root, id)
         .ok_or_else(|| std::io::Error::other("invalid container identity"))?;
     fs::create_dir_all(path.parent().expect("evidence parent"))?;
@@ -237,11 +238,11 @@ fn managed_container_ids(runner: &impl CommandRunner, all: bool) -> Result<Vec<S
     Ok(ids)
 }
 
-fn collect_absent_receipts(runner: &impl CommandRunner, data_root: &Path) {
+fn collect_absent_receipts(runner: &impl CommandRunner, data_root: &DataRoot) {
     let Ok(ids) = managed_container_ids(runner, true) else {
         return;
     }; // unavailable is never absent
-    if let Ok(entries) = fs::read_dir(data_root.join("host-memory-evidence")) {
+    if let Ok(entries) = fs::read_dir(data_root.store(crate::stores::HOST_MEMORY_EVIDENCE)) {
         for entry in entries.flatten() {
             let path = entry.path();
             if path
@@ -346,7 +347,7 @@ fn kill_now(
 // acquired: a fresh authorized attempt remains admissible.
 fn stop_managed(
     runner: &impl CommandRunner,
-    data_root: &Path,
+    data_root: &DataRoot,
     cgroup: Option<&Path>,
     id: &str,
     value: &FailureDiagnostics,
@@ -380,7 +381,7 @@ fn identity_checked(runner: &impl CommandRunner, id: &str) -> Result<(), String>
 // Separate command lane: Docker delays never delay /proc sampling or kills.
 struct Lane<R> {
     runner: R,
-    data_root: PathBuf,
+    data_root: DataRoot,
     cgroups: PathBuf,
     known: Known,
     shared: Arc<Mutex<Known>>,
@@ -525,7 +526,7 @@ fn kernel_events(xids: XidLog) -> Receiver<Instant> {
     receive
 }
 
-pub fn spawn(data_root: PathBuf, xids: XidLog) {
+pub fn spawn(data_root: DataRoot, xids: XidLog) {
     let kernel = kernel_events(xids);
     let active = Arc::new(Mutex::new(Known::new()));
     let (send, receive) = mpsc::sync_channel::<Trip>(1);

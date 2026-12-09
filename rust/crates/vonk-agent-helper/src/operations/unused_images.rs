@@ -36,7 +36,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
     pub(super) fn sweep_unused_runtime_images_at(&self, now: std::time::SystemTime) {
         self.collect_helper_stores(now);
         let disk = || {
-            let stat = rustix::fs::statvfs(&self.roots.agent_data).ok()?;
+            let stat = rustix::fs::statvfs(self.roots.agent_data.root_itself()).ok()?;
             stat.f_bavail.checked_mul(stat.f_frsize)
         };
         self.sweep_runtime_images_unused_for(UNUSED_IMAGE_GRACE, &disk);
@@ -366,7 +366,11 @@ impl<R: CommandRunner> OperationExecutor<R> {
                     .bits()
                     .cast_signed(),
             )
-            .open(self.roots.agent_data.join("store-retention.json"))
+            .open(
+                self.roots
+                    .agent_data
+                    .store(crate::stores::AGENT_STORE_RETENTION),
+            )
             .ok()?;
         let metadata = file.metadata().ok()?;
         if !metadata.is_file() || metadata.len() > 1024 * 1024 {
@@ -456,11 +460,12 @@ impl<R: CommandRunner> OperationExecutor<R> {
     /// a directory that cannot be listed or read makes the answer unknown.
     fn installation_image_addresses(&self) -> std::io::Result<HashSet<String>> {
         let mut named = HashSet::new();
-        let installations = match fs::read_dir(self.roots.agent_data.join("installations")) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(named),
-            Err(error) => return Err(error),
-        };
+        let installations =
+            match fs::read_dir(self.roots.agent_data.store(crate::stores::INSTALLATIONS)) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(named),
+                Err(error) => return Err(error),
+            };
         for entry in installations {
             let entry = entry?;
             if !entry.file_type()?.is_dir()
@@ -483,7 +488,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         let spec = self
             .roots
             .agent_data
-            .join("installations")
+            .store(crate::stores::INSTALLATIONS)
             .join(installation_id)
             .join("spec.json");
         let Ok(Some(plan)) = read_plan(&spec) else {

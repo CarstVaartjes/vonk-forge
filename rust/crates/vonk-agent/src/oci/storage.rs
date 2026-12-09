@@ -1,6 +1,7 @@
 //! Storage for the oci boundary.
 
 use super::*;
+use vonk_agent_protocol::store_retention::DataRoot;
 
 pub(super) fn sync_parent(parent: &Path) -> Result<(), OciError> {
     File::open(parent)?.sync_all()?;
@@ -35,10 +36,14 @@ pub(crate) struct TreeSize {
 /// and reported, and symlinks are counted by their own length, never followed.
 /// Only an unreadable installation directory itself is an error.
 pub(crate) fn installation_tree_bytes(
-    data_root: &Path,
+    data_root: &DataRoot,
     installation_id: &str,
 ) -> Result<TreeSize, OciError> {
-    tree_bytes(&managed_path(data_root, "installations", installation_id)?)
+    tree_bytes(&managed_path(
+        data_root,
+        crate::stores::INSTALLATIONS,
+        installation_id,
+    )?)
 }
 
 fn tree_bytes(root: &Path) -> Result<TreeSize, OciError> {

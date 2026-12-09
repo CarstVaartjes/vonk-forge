@@ -20,7 +20,7 @@ fn after(hours: i64) -> chrono::DateTime<chrono::Utc> {
 
 /// The agent's claim directory, readable and empty.
 fn claims(executor: &OperationExecutor<Host>) -> PathBuf {
-    let root = executor.roots.agent_data.join("run-metadata");
+    let root = executor.roots.agent_data.root_itself().join("run-metadata");
     fs::create_dir_all(&root).unwrap();
     root
 }
@@ -52,7 +52,15 @@ fn an_ended_runs_exited_container_goes_after_its_grace_with_its_output_journaled
     // The Controller named the run ended; the agent retired its claim and
     // left the run's metadata as history.
     claims(&executor);
-    fs::create_dir_all(executor.roots.agent_data.join("run-metadata").join(ENDED)).unwrap();
+    fs::create_dir_all(
+        executor
+            .roots
+            .agent_data
+            .root_itself()
+            .join("run-metadata")
+            .join(ENDED),
+    )
+    .unwrap();
 
     executor.sweep_exited_serving_at(after(23));
     assert!(host.present(ENDED), "removed within its grace");
@@ -100,8 +108,12 @@ fn unreadable_claims_or_listing_remove_nothing() {
     let host = Host::with(&[job(ENDED, ENDED, "exited")]);
     let (_temp, executor) = host_executor(&host);
     // A malformed/symlinked claims directory is unknown, never absence.
-    fs::create_dir_all(&executor.roots.agent_data).unwrap();
-    symlink(_temp.path(), executor.roots.agent_data.join("run-metadata")).unwrap();
+    fs::create_dir_all(&executor.roots.agent_data.root_itself()).unwrap();
+    symlink(
+        _temp.path(),
+        executor.roots.agent_data.root_itself().join("run-metadata"),
+    )
+    .unwrap();
     executor.sweep_exited_serving_at(after(24 * 14));
     assert!(host.present(ENDED));
 
@@ -195,7 +207,14 @@ fn a_missing_claims_directory_does_not_own_an_orphan_exited_container() {
     // Catches retaining containers forever after local records disappear.
     let host = Host::with(&[job(ENDED, ENDED, "exited"), job(LIVE, LIVE, "running")]);
     let (_temp, executor) = host_executor(&host);
-    assert!(!executor.roots.agent_data.join("run-metadata").exists());
+    assert!(
+        !executor
+            .roots
+            .agent_data
+            .root_itself()
+            .join("run-metadata")
+            .exists()
+    );
     executor.sweep_exited_serving_at(after(25));
     assert!(!host.present(ENDED));
     assert!(host.present(LIVE));

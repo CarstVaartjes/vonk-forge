@@ -165,9 +165,10 @@ fn start_fixture(plan: &mut RecipeStartPayload) -> (TempDir, ManagedRoots) {
     let temp = tempfile::tempdir().unwrap();
     let roots = ManagedRoots::under(&temp.path().join("helper"))
         .with_agent_data(&temp.path().join("agent"));
-    fs::create_dir_all(&roots.data).unwrap();
+    fs::create_dir_all(&roots.data.root_itself()).unwrap();
     let installation = roots
         .agent_data
+        .root_itself()
         .join("installations")
         .join(plan.installation_id.to_string());
     let cache = installation.join("runtime-cache");
@@ -183,9 +184,14 @@ fn start_fixture(plan: &mut RecipeStartPayload) -> (TempDir, ManagedRoots) {
         fs::write(&path, b"accepted model").unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
     }
-    let run = roots.agent_data.join("runs").join(plan.run_id.to_string());
+    let run = roots
+        .agent_data
+        .root_itself()
+        .join("runs")
+        .join(plan.run_id.to_string());
     let metadata = roots
         .agent_data
+        .root_itself()
         .join("run-metadata")
         .join(plan.run_id.to_string());
     fs::create_dir_all(run.join("outputs")).unwrap();
@@ -211,7 +217,7 @@ fn launch_answered(
     let (_temp, roots) = start_fixture(&mut plan);
     if broken_cache {
         fs::write(
-            roots.data.join("compile-cache"),
+            roots.data.root_itself().join("compile-cache"),
             b"injected corrupt directory",
         )
         .unwrap();

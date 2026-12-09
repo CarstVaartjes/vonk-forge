@@ -2,6 +2,7 @@
 //! grace (run scopes, build staging, ownership locks, base images).
 
 use std::{fs, os::unix::fs::DirBuilderExt, path::Path, time::Instant};
+use vonk_agent_protocol::store_retention::DataRoot;
 
 use vonk_host_util::HeldLock;
 
@@ -13,8 +14,8 @@ impl Pass<'_> {
     /// Retained lifecycle records need a disposable run directory so the normal
     /// runtime observer can ask the helper and Controller about their owner.
     /// A crash between scope cleanup steps can leave only the metadata behind.
-    pub(super) fn restore_run_scopes(&mut self, metadata_root: &Path, data_root: &Path) {
-        let runs = data_root.join("runs");
+    pub(super) fn restore_run_scopes(&mut self, metadata_root: &Path, data_root: &DataRoot) {
+        let runs = data_root.store(crate::stores::RUNS);
         for (name, metadata) in self.list(metadata_root).into_iter().flatten() {
             if Instant::now() >= self.deadline {
                 self.swept.pending = true;
@@ -116,7 +117,7 @@ impl Pass<'_> {
 
     /// The lock file of an installation that is gone leaves once unchanged for
     /// the grace. It is removed while held, so no claim locks it meanwhile.
-    pub(super) fn ownership_locks(&mut self, root: &Path, data_root: &Path) {
+    pub(super) fn ownership_locks(&mut self, root: &Path, data_root: &DataRoot) {
         for (name, metadata) in self.list(root).into_iter().flatten() {
             let Some(id) = name
                 .strip_suffix(".lock")

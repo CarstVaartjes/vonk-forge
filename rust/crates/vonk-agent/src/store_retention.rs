@@ -29,10 +29,10 @@
 
 use std::{
     collections::BTreeSet,
-    path::Path,
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime},
 };
+use vonk_agent_protocol::store_retention::DataRoot;
 
 mod collector;
 mod policy;
@@ -73,8 +73,9 @@ pub struct Swept {
     pub pending: bool,
 }
 
-/// `(free, total)` bytes of the filesystem holding `path`, as inventory reports.
-pub fn disk_usage(path: &Path) -> Option<(u64, u64)> {
+/// `(free, total)` bytes of the filesystem holding `data_root`, as inventory reports.
+pub fn disk_usage(data_root: &DataRoot) -> Option<(u64, u64)> {
+    let path = data_root.root_itself();
     #[cfg(test)]
     if let Some(usage) = fake_disk::usage(path) {
         return Some(usage);
@@ -153,7 +154,7 @@ struct Pass<'a> {
     tick: &'a dyn Fn(),
     owner: u32,
     swept: Swept,
-    data_root: &'a Path,
+    data_root: &'a DataRoot,
     remover: &'a dyn Fn(
         &vonk_agent_protocol::generated::AgentStoreRemovalRequest,
     ) -> std::io::Result<()>,
@@ -164,6 +165,3 @@ struct Pass<'a> {
 pub(crate) mod fake_disk;
 #[cfg(test)]
 pub(crate) mod tests;
-
-#[cfg(test)]
-mod source_guard;

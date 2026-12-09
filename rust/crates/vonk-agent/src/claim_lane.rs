@@ -261,7 +261,7 @@ pub(super) async fn claim_lane<'a>(
         let guarded = CustodyExecutor {
             executor: &executor,
             available: self_test::verify_runtime_directories(
-                &config.data_dir,
+                config.data_dir.root_itself(),
                 Path::new("/run/vonk-forge-agent"),
             )
             .is_ok(),

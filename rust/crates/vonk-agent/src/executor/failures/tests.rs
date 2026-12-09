@@ -2,6 +2,7 @@
 
 use super::super::test_support::*;
 use super::*;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[test]
 fn host_memory_safety_stop_is_a_typed_capacity_failure() {
@@ -78,7 +79,7 @@ async fn corrupt_exact_lifecycle_is_skipped_without_reporting_false_absence() {
         helper_socket: Path::new(crate::host_runtime::HELPER_SOCKET),
         runtime: OciRuntime {
             runner: &runner,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: runtime.path(),
     };

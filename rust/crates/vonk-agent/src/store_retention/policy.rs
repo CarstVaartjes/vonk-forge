@@ -9,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
     time::SystemTime,
 };
+use vonk_agent_protocol::store_retention::{DataRoot, StoreName, StoreRoot};
 
 use super::{
     GRACE, LOW_FREE_PERCENT, Pass, RESERVE_FLOOR_BYTES, RESERVE_PERCENT, VERDICT_MAX_AGE,
@@ -21,11 +22,12 @@ use super::{
 /// run scope leaves in its directory; its age is the grace.
 pub(super) const UNTRACKED_MARK: &str = "untracked-since";
 
-pub(super) const FAILURE_FILE: &str = "store-retention-failure.json";
+pub(super) const FAILURE_FILE: StoreName =
+    StoreName::declared(StoreRoot::Agent, "store-retention-failure.json");
 
 /// Durable evidence, also consumed by collect-inventory subprocesses.
 pub fn retention_failure(
-    data_root: &Path,
+    data_root: &DataRoot,
 ) -> Option<vonk_agent_protocol::generated::StoreRetentionFailure> {
     use std::io::Read;
     let file = fs::OpenOptions::new()
@@ -35,7 +37,7 @@ pub fn retention_failure(
                 .bits()
                 .cast_signed(),
         )
-        .open(data_root.join(FAILURE_FILE))
+        .open(data_root.store(FAILURE_FILE))
         .ok()?;
     if !file.metadata().ok()?.is_file() {
         return None;
@@ -49,7 +51,7 @@ pub fn retention_failure(
 }
 
 pub(super) fn record_failure(
-    data_root: &Path,
+    data_root: &DataRoot,
     failure: Option<&vonk_agent_protocol::generated::StoreRetentionFailure>,
 ) {
     let previous = retention_failure(data_root);
@@ -65,14 +67,14 @@ pub(super) fn record_failure(
             let result = vonk_agent_protocol::canonical_generated_json(failure)
                 .map_err(std::io::Error::other)
                 .and_then(|body| {
-                    crate::identity::atomic_private_write(data_root, FAILURE_FILE, &body)
+                    crate::identity::atomic_private_write(&data_root.store(FAILURE_FILE), &body)
                 });
             if let Err(error) = result {
                 eprintln!("vonk-agent: store retention evidence could not be saved: {error}");
             }
         }
         None => {
-            if let Err(error) = fs::remove_file(data_root.join(FAILURE_FILE)) {
+            if let Err(error) = fs::remove_file(data_root.store(FAILURE_FILE)) {
                 eprintln!("vonk-agent: store retention evidence could not be cleared: {error}");
             } else {
                 eprintln!("vonk-agent: store retention recovered");
@@ -89,12 +91,12 @@ pub(super) fn record_failure(
 /// receives a full grace after its final installation lets it go. Reusing an
 /// unlinked object also refreshes its timestamp in the distribution client.
 pub(super) fn unused_model_objects(
-    data_root: &Path,
+    data_root: &DataRoot,
     owner: u32,
     keep: &BTreeSet<String>,
 ) -> Option<Vec<(SystemTime, PathBuf, fs::Metadata)>> {
-    let named = installation_objects(&data_root.join("installations"))?;
-    let objects = data_root.join("distribution/models");
+    let named = installation_objects(data_root)?;
+    let objects = data_root.store(crate::stores::DISTRIBUTION).join("models");
     let mut unused: Vec<_> = list_owned(&objects, owner)
         .into_iter()
         .flatten()
@@ -113,9 +115,9 @@ pub(super) fn unused_model_objects(
 /// The bytes of the model objects no installation links or names, which the
 /// agent removes when space is needed, as inventory reports them; `None`
 /// when reference enumeration, permissions or the data root cannot be read.
-pub fn unused_model_bytes(data_root: &Path) -> Option<u64> {
+pub fn unused_model_bytes(data_root: &DataRoot) -> Option<u64> {
     let owner = rustix::process::geteuid().as_raw();
-    if !owned_directory(data_root, owner) {
+    if !owned_directory(data_root.root_itself(), owner) {
         return None;
     }
     let keep = retention_projection(data_root)
@@ -133,13 +135,13 @@ pub fn unused_model_bytes(data_root: &Path) -> Option<u64> {
 /// `required` bytes are free or none is left. Returns the bytes removed. The
 /// claim then checks its space as before; a later claim that needs a removed
 /// object fetches it again.
-pub fn make_room(data_root: &Path, required: u64, keep: &BTreeSet<String>) -> u64 {
+pub fn make_room(data_root: &DataRoot, required: u64, keep: &BTreeSet<String>) -> u64 {
     let free = || disk_usage(data_root).map(|(free, _)| free);
     if free().is_none_or(|free| free >= required) {
         return 0;
     }
     let owner = rustix::process::geteuid().as_raw();
-    if !owned_directory(data_root, owner) {
+    if !owned_directory(data_root.root_itself(), owner) {
         return 0;
     }
     let mut keep = keep.clone();
@@ -261,7 +263,7 @@ impl Pass<'_> {
 
 /// Only a fresh projection authorizes explicit identity-selected removals.
 pub fn read_retention(
-    data_root: &Path,
+    data_root: &DataRoot,
 ) -> Option<vonk_agent_protocol::generated::StoreRetentionRequest> {
     let request = retention_projection(data_root)?;
     let now = SystemTime::now()
@@ -277,7 +279,7 @@ pub fn read_retention(
 /// Retain readable protection even after a projection expires. Missing optional
 /// Controller evidence cannot veto reclamation of locally unreferenced cache.
 pub(super) fn retention_projection(
-    data_root: &Path,
+    data_root: &DataRoot,
 ) -> Option<vonk_agent_protocol::generated::StoreRetentionRequest> {
     use std::io::Read;
     let file = fs::OpenOptions::new()
@@ -287,7 +289,7 @@ pub(super) fn retention_projection(
                 .bits()
                 .cast_signed(),
         )
-        .open(data_root.join("store-retention.json"))
+        .open(data_root.store(crate::stores::STORE_RETENTION))
         .ok()?;
     let metadata = file.metadata().ok()?;
     if !metadata.is_file() || metadata.len() > 1024 * 1024 {

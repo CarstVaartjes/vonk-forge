@@ -2,6 +2,7 @@
 use super::*;
 use crate::process::ProcessOutput;
 use std::cell::RefCell;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[derive(Default)]
 struct Runner {
@@ -63,7 +64,7 @@ fn offline_build_and_run_use_current_recipe_service_policy_and_zero_added_caps()
     let runner = Runner::default();
     let preflight = RuntimePreflight {
         runner: &runner,
-        data_root: data.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         runtime_root: runtime.path(),
         probe_binary: &probe,
     };
@@ -113,7 +114,7 @@ fn changed_host_reexecutes_cached_probe_and_refreshes_dynamic_facts() {
     let runner = Runner::default();
     let preflight = RuntimePreflight {
         runner: &runner,
-        data_root: data.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         runtime_root: runtime.path(),
         probe_binary: &probe,
     };
@@ -184,7 +185,7 @@ fn proc_namespace_and_temporary_storage_failures_have_concrete_findings() {
         };
         let result = RuntimePreflight {
             runner: &runner,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
             runtime_root: runtime.path(),
             probe_binary: &probe,
         }
@@ -198,7 +199,7 @@ fn proc_namespace_and_temporary_storage_failures_have_concrete_findings() {
         let repaired = Runner::default();
         let fresh = RuntimePreflight {
             runner: &repaired,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
             runtime_root: runtime.path(),
             probe_binary: &probe,
         }
@@ -221,7 +222,7 @@ fn excessive_runroot_and_unverified_fabric_do_not_become_success() {
     req.fabric_minimum_mbps = 300_000;
     let result = RuntimePreflight {
         runner: &runner,
-        data_root: data.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         runtime_root: &runtime,
         probe_binary: Path::new("/unneeded"),
     }
@@ -236,7 +237,7 @@ fn excessive_runroot_and_unverified_fabric_do_not_become_success() {
     req.source_build = false;
     let result = RuntimePreflight {
         runner: &runner,
-        data_root: data.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         runtime_root: &runtime,
         probe_binary: Path::new("/unneeded"),
     }
@@ -251,7 +252,7 @@ fn excessive_runroot_and_unverified_fabric_do_not_become_success() {
     req.source_build = true;
     let fresh = RuntimePreflight {
         runner: &runner,
-        data_root: data.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         runtime_root: short_runtime.path(),
         probe_binary: &binary,
     }

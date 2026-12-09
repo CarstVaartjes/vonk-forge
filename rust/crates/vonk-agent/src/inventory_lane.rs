@@ -93,7 +93,7 @@ pub(super) async fn run_inventory_lane(
                 let mut arguments = vec![
                     "collect-inventory".to_owned(),
                     "--store-path".to_owned(),
-                    config.data_dir.to_string_lossy().into_owned(),
+                    config.data_dir.root_itself().to_string_lossy().into_owned(),
                 ];
                 if let Some(address) = config.fabric_address {
                     arguments.extend(["--fabric-address".to_owned(), address.to_string()]);

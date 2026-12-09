@@ -6,11 +6,13 @@ use std::{
     time::SystemTime,
 };
 use vonk_agent_protocol::generated::CompileCacheModels;
-use vonk_agent_protocol::store_retention::{GRACE, MODEL_STORE, STORAGE_POLICY};
+use vonk_agent_protocol::store_retention::{
+    GRACE, STORAGE_POLICY, StoreName, StoreRoot::Helper, model_store,
+};
 
 pub(super) const GPU_QUERY: &str = "--query-gpu=compute_cap,driver_version";
-const STORE: &str = "compile-cache";
-const FALLBACK_STORE: &str = "compile-cache-fallback";
+const STORE: StoreName = StoreName::declared(Helper, "compile-cache");
+const FALLBACK_STORE: StoreName = StoreName::declared(Helper, "compile-cache-fallback");
 /// Beside a key's `data`, out of the container's reach.
 const MODELS_FILE: &str = "models.json";
 
@@ -22,7 +24,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         run: &mut ValidatedDockerRun,
     ) -> Result<(), OperationError> {
         let persistent = self.compile_cache_identity(run).and_then(|key| {
-            let root = self.roots.data.join(STORE);
+            let root = self.roots.data.store(STORE);
             cache_directory(&root)?;
             let entry = root.join(key);
             cache_directory(&entry)?;
@@ -40,7 +42,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 );
                 // Keep privileged scratch with its privileged collector. An
                 // agent-owned run tree cannot chmod/remove helper-owned dirs.
-                let root = self.roots.data.join(FALLBACK_STORE);
+                let root = self.roots.data.store(FALLBACK_STORE);
                 cache_directory(&root)?;
                 let entry = root.join(format!("{}-{}", run.run_id, uuid::Uuid::new_v4()));
                 cache_directory(&entry)?;
@@ -265,9 +267,15 @@ impl<R: CommandRunner> OperationExecutor<R> {
         // Keyed caches are derived engine state that can take hours to rebuild:
         // like model files they stay until space runs short, least recently
         // used first. Per-run fallback scratch has no later run to reuse it.
-        self.collect_compile_cache_store(&self.roots.data.join(STORE), now, deadline, mounts, true);
         self.collect_compile_cache_store(
-            &self.roots.data.join(FALLBACK_STORE),
+            &self.roots.data.store(STORE),
+            now,
+            deadline,
+            mounts,
+            true,
+        );
+        self.collect_compile_cache_store(
+            &self.roots.data.store(FALLBACK_STORE),
             now,
             deadline,
             mounts,
@@ -299,7 +307,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 })
         });
         let mut space_warned = false;
-        let links = ModelLinks::new(self.roots.agent_data.join(MODEL_STORE));
+        let links = ModelLinks::new(model_store(&self.roots.agent_data));
         for entry in entries {
             if Instant::now() >= deadline {
                 break;
@@ -324,7 +332,10 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 .modified()
                 .ok()
                 .and_then(|time| now.duration_since(time).ok());
-            let space = match self.runner.filesystem_space(&self.roots.agent_data) {
+            let space = match self
+                .runner
+                .filesystem_space(self.roots.agent_data.root_itself())
+            {
                 Ok(space) => Some(space),
                 Err(error) => {
                     if !space_warned {

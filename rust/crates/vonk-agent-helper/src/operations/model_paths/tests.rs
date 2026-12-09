@@ -122,6 +122,7 @@ fn runtime_rejects_noncanonical_or_unsafe_artifact_mounts() {
         (
             roots
                 .agent_data
+                .root_itself()
                 .join("installations")
                 .join("installation-1")
                 .join("models")
@@ -200,6 +201,7 @@ fn runtime_accepts_installation_model_root_and_rejects_legacy_model_root() {
 
     let legacy_model = roots
         .data
+        .root_itself()
         .join("models")
         .join("sha256")
         .join("b".repeat(64));
@@ -259,10 +261,12 @@ fn runtime_rejects_symlinked_model_ancestors_and_canonical_escapes() {
         let (_temp, roots) = runtime_fixture_with_separate_agent_data();
         let installation = roots
             .agent_data
+            .root_itself()
             .join("installations")
             .join("installation-1");
         let sibling = roots
             .agent_data
+            .root_itself()
             .join("installations")
             .join("installation-2");
         fs::create_dir_all(sibling.join("models").join("sha256")).unwrap();
@@ -343,13 +347,15 @@ fn runtime_rejects_unsafe_model_ownership_and_modes() {
     fs::create_dir_all(&model).unwrap();
     let arguments = runtime_arguments(&roots, &[(model.clone(), "/models/model", true)]);
 
-    let owner = fs::symlink_metadata(&roots.agent_data).unwrap().uid();
+    let owner = fs::symlink_metadata(&roots.agent_data.root_itself())
+        .unwrap()
+        .uid();
     assert!(validate_docker_run(&arguments, &roots, Some(owner ^ 1)).is_err());
     validate_docker_run(&arguments, &roots, Some(owner)).unwrap();
 
     for path in [
-        roots.agent_data.clone(),
-        roots.agent_data.join("installations"),
+        roots.agent_data.root_itself().to_path_buf(),
+        roots.agent_data.root_itself().join("installations"),
         runtime_models(&roots),
         runtime_models(&roots).join("primary"),
         model,

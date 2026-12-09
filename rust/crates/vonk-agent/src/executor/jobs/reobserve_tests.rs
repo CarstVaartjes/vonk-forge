@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use vonk_agent_protocol::generated::{
     HostHelperProcessLogs, HostHelperResponse, HostHelperResponseStatus,
 };
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 /// What the helper answers to one job re-observation.
 #[derive(Clone, Copy)]
@@ -239,7 +240,7 @@ async fn settle_dispatch_error(
         helper_socket: &peers.socket,
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: peers.runtime_root.path(),
     };
@@ -384,7 +385,7 @@ async fn an_unreadable_retained_exit_reports_the_exit_the_container_recorded() {
         helper_socket: &peers.socket,
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: peers.runtime_root.path(),
     };
@@ -429,7 +430,7 @@ async fn claim_without_record(
         helper_socket: &peers.socket,
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: peers.runtime_root.path(),
     };
@@ -493,7 +494,7 @@ async fn a_job_whose_reobservation_was_unread_runs_nothing() {
         helper_socket: &runtime_root.path().join("no-helper.sock"),
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: runtime_root.path(),
     };
@@ -531,6 +532,7 @@ struct Restarted {
     helper_down: bool,
     peers: Peers,
     data: tempfile::TempDir,
+    root: DataRoot,
     client: AgentHttpClient,
     store: StateStore,
     claim: AgentClaim,
@@ -550,6 +552,7 @@ impl Restarted {
         Self {
             helper_down: false,
             peers,
+            root: DataRoot::new(StoreRoot::Agent, data.path()),
             data,
             client,
             store,
@@ -568,7 +571,7 @@ impl Restarted {
             },
             runtime: OciRuntime {
                 runner: &NoProcess,
-                data_root: self.data.path(),
+                data_root: &self.root,
             },
             runtime_root: self.peers.runtime_root.path(),
         };
@@ -580,7 +583,7 @@ impl Restarted {
     fn runtime(&self) -> OciRuntime<'_, NoProcess> {
         OciRuntime {
             runner: &NoProcess,
-            data_root: self.data.path(),
+            data_root: &self.root,
         }
     }
 

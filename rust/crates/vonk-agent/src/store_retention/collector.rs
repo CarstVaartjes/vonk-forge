@@ -8,6 +8,7 @@ use std::{
     path::Path,
     time::{Instant, SystemTime},
 };
+use vonk_agent_protocol::store_retention::DataRoot;
 
 use Collector::{
     BaseImages, Bookkeeping, BuildStaging, Claim, ControllerOrder, Ended, ModelObjects, Ownership,
@@ -29,7 +30,7 @@ use super::{
 /// watchdog). `runner` reaches the agent's user manager, where build units
 /// and the Podman scopes they leave are observed and stopped.
 pub fn sweep(
-    data_root: &Path,
+    data_root: &DataRoot,
     now: SystemTime,
     deadline: Instant,
     untracked: Option<&Untracked>,
@@ -58,7 +59,7 @@ pub fn sweep(
     reason = "the arguments are one operation's fixed inputs"
 )]
 pub(super) fn sweep_with(
-    data_root: &Path,
+    data_root: &DataRoot,
     now: SystemTime,
     deadline: Instant,
     untracked: Option<&Untracked>,
@@ -80,7 +81,7 @@ pub(super) fn sweep_with(
         remover,
         failure: None,
     };
-    if !owned_directory(data_root, pass.owner) {
+    if !owned_directory(data_root.root_itself(), pass.owner) {
         return pass.swept;
     }
     let started = runtime_installations(data_root, deadline, tick, in_use);
@@ -89,7 +90,7 @@ pub(super) fn sweep_with(
             continue;
         }
         if let Some((prefix, suffix)) = name.split_once('*') {
-            pass.ended(data_root, &|name, _| {
+            pass.ended(data_root.root_itself(), &|name, _| {
                 name.starts_with(prefix) && name.ends_with(suffix)
             });
             continue;
@@ -157,7 +158,7 @@ pub(super) fn sweep_with(
                                 && matches!(
                                     crate::oci::read_run_lifecycle(
                                         &data_root
-                                            .join("run-metadata")
+                                            .store(crate::stores::RUN_METADATA)
                                             .join(name)
                                             .join("lifecycle.json")
                                     ),
@@ -190,10 +191,10 @@ pub(super) fn sweep_with(
     // A fresh Controller scan protects not-yet-installed profile/operation
     // content too. Missing evidence is unknown, never an empty reference set.
     if let Some(retention) = untracked.and_then(|verdict| verdict.retention.as_ref()) {
-        let path = data_root.join("store-retention.json");
+        let path = data_root.store(crate::stores::STORE_RETENTION);
         // Transfer scratch already has a 24-hour collector, including after a
         // process dies before this projection's atomic rename.
-        let scratch = data_root.join("distribution");
+        let scratch = data_root.store(crate::stores::DISTRIBUTION);
         let temporary = scratch.join(format!("retention-{}.partial", uuid::Uuid::new_v4()));
         let publish = || -> std::io::Result<()> {
             use std::io::Write;
@@ -297,16 +298,19 @@ impl Pass<'_> {
         // Runtime/helper writers own descendants of these scopes. Always use
         // the helper, rather than partially deleting (including the grace
         // marker) before discovering a foreign-owned directory.
-        let scope = path.strip_prefix(self.data_root).ok().and_then(|relative| {
-            let mut components = relative.iter();
-            let store = components
-                .next()?
-                .to_str()?
-                .parse::<AgentRetainedStore>()
-                .ok()?;
-            let scope_id = uuid::Uuid::parse_str(components.next()?.to_str()?).ok()?;
-            components.next().is_none().then_some((store, scope_id))
-        });
+        let scope = path
+            .strip_prefix(self.data_root.root_itself())
+            .ok()
+            .and_then(|relative| {
+                let mut components = relative.iter();
+                let store = components
+                    .next()?
+                    .to_str()?
+                    .parse::<AgentRetainedStore>()
+                    .ok()?;
+                let scope_id = uuid::Uuid::parse_str(components.next()?.to_str()?).ok()?;
+                components.next().is_none().then_some((store, scope_id))
+            });
         let result = if let Some((store, scope_id)) = scope.filter(|_| metadata.is_dir()) {
             (self.remover)(&AgentStoreRemovalRequest {
                 request_id: uuid::Uuid::new_v4(),
@@ -331,7 +335,7 @@ impl Pass<'_> {
                 if self.failure.is_none() {
                     self.failure = Some(vonk_agent_protocol::generated::StoreRetentionFailure {
                         path: path
-                            .strip_prefix(self.data_root)
+                            .strip_prefix(self.data_root.root_itself())
                             .unwrap_or(path)
                             .display()
                             .to_string(),

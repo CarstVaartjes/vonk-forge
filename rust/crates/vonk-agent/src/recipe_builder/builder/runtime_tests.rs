@@ -9,7 +9,7 @@ fn fresh_rootless_podman_can_switch_from_agent_to_build_runtime() {
     // user service's different XDG_RUNTIME_DIR. An explicit --tmpdir
     // skips Podman's creation of the default rootless pause directory.
     let root = tempfile::tempdir().unwrap();
-    let runtime = owned_directory(root.path(), "r").unwrap();
+    let runtime = owned_directory(&root.path().join("r")).unwrap();
     let runroot = build_runroot(&runtime, Uuid::new_v4()).unwrap();
     let storage = root.path().join("storage");
     let config = root.path().join("storage.conf");

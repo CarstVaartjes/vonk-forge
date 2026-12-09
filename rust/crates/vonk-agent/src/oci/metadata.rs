@@ -1,9 +1,10 @@
 //! Metadata for the oci boundary.
 
 use super::*;
+use vonk_agent_protocol::store_retention::DataRoot;
 
 pub(super) fn write_installation_metadata(
-    data_root: &Path,
+    data_root: &DataRoot,
     installation: &Path,
     plan: &CompiledExecutionPlan,
 ) -> Result<(), OciError> {
@@ -129,14 +130,17 @@ pub(super) fn metadata_matches_receipt(
 /// may be a hard link of.
 pub(super) type SharedInode = (u64, u64);
 
-pub(super) fn store_object_path(data_root: &Path, sha256: &str) -> PathBuf {
-    data_root.join("distribution").join("models").join(sha256)
+pub(super) fn store_object_path(data_root: &DataRoot, sha256: &str) -> PathBuf {
+    data_root
+        .store(crate::stores::DISTRIBUTION)
+        .join("models")
+        .join(sha256)
 }
 
 /// The inode of the store object named `sha256`, when the agent owns a regular
 /// file there. An installation's model file with more than one link is trusted
 /// only when it is exactly this inode; a private copy keeps a single link.
-pub(super) fn shared_store_inode(data_root: &Path, sha256: &str) -> Option<SharedInode> {
+pub(super) fn shared_store_inode(data_root: &DataRoot, sha256: &str) -> Option<SharedInode> {
     if !lower_hex(sha256, 64) {
         return None;
     }
@@ -279,11 +283,12 @@ pub(super) fn sort_metadata_entries(entries: &mut [InstallationMetadataEntry]) {
 }
 
 pub(super) fn materialized_model_bytes(
-    data_root: &Path,
+    data_root: &DataRoot,
     installation_id: &str,
     spec: &CompiledExecutionPlan,
 ) -> Result<u64, OciError> {
-    let models = managed_path(data_root, "installations", installation_id)?.join("models");
+    let models =
+        managed_path(data_root, crate::stores::INSTALLATIONS, installation_id)?.join("models");
     let metadata = match fs::symlink_metadata(&models) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
@@ -312,7 +317,7 @@ pub(super) fn materialized_model_bytes(
 /// Bytes of the plan's model files the shared store already holds in full, so
 /// an installation links them instead of writing them. An estimate for the
 /// capacity check only; the install itself verifies every object it uses.
-pub(super) fn linkable_model_bytes(data_root: &Path, plan: &CompiledExecutionPlan) -> u64 {
+pub(super) fn linkable_model_bytes(data_root: &DataRoot, plan: &CompiledExecutionPlan) -> u64 {
     unique_plan_artifacts(plan)
         .into_iter()
         .filter(|artifact| {
@@ -331,11 +336,12 @@ pub(super) fn linkable_model_bytes(data_root: &Path, plan: &CompiledExecutionPla
 /// resumable `.partial` checkpoints, which a resumed install does not write
 /// again. An estimate for the capacity check only.
 pub(super) fn resumable_partial_bytes(
-    data_root: &Path,
+    data_root: &DataRoot,
     installation_id: &str,
     plan: &CompiledExecutionPlan,
 ) -> u64 {
-    let Ok(installation) = managed_path(data_root, "installations", installation_id) else {
+    let Ok(installation) = managed_path(data_root, crate::stores::INSTALLATIONS, installation_id)
+    else {
         return 0;
     };
     unique_plan_artifacts(plan)

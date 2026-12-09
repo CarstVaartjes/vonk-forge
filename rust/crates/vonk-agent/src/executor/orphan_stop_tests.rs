@@ -5,9 +5,11 @@
 use super::test_support::*;
 use super::*;
 use std::os::unix::fs::PermissionsExt;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 struct World {
     data: tempfile::TempDir,
+    root: DataRoot,
     runtime: tempfile::TempDir,
     host: FakeHost,
     controller: FakeController,
@@ -21,6 +23,7 @@ fn world() -> World {
         runtime.path().join("runtime-requests"),
     );
     World {
+        root: DataRoot::new(StoreRoot::Agent, data.path()),
         data,
         runtime,
         host,
@@ -35,7 +38,7 @@ impl World {
             helper_socket: &self.host.socket,
             runtime: OciRuntime {
                 runner,
-                data_root: self.data.path(),
+                data_root: &self.root,
             },
             runtime_root: self.runtime.path(),
         }
@@ -78,7 +81,7 @@ impl World {
         let run = Uuid::new_v4();
         OciRuntime {
             runner: &NoProcess,
-            data_root: self.data.path(),
+            data_root: &self.root,
         }
         .prepare_start_with_inspection_identity(
             &plan,

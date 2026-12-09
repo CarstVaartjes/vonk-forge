@@ -97,7 +97,7 @@ pub(in crate::operations) fn helper_reconciliation_fixture() -> (
     let data = temp.path().join("controller-data");
     let agent_data = temp.path().join("spark-agent-data");
     let roots = ManagedRoots::under(&data).with_agent_data(&agent_data);
-    fs::create_dir_all(&roots.data).unwrap();
+    fs::create_dir_all(&roots.data.root_itself()).unwrap();
     let installation_id = uuid::Uuid::new_v4();
     let installation = agent_data
         .join("installations")
@@ -510,14 +510,35 @@ pub(in crate::operations) fn initialize_runtime_fixture(roots: &ManagedRoots) {
     fs::create_dir_all(
         roots
             .agent_data
+            .root_itself()
             .join("installations")
             .join("installation-1")
             .join("runtime-cache"),
     )
     .unwrap();
-    fs::create_dir_all(roots.agent_data.join("runs").join(RUN_ID).join("outputs")).unwrap();
-    fs::create_dir_all(roots.agent_data.join("runs").join(RUN_ID).join("inputs")).unwrap();
-    let metadata = roots.agent_data.join("run-metadata").join(RUN_ID);
+    fs::create_dir_all(
+        roots
+            .agent_data
+            .root_itself()
+            .join("runs")
+            .join(RUN_ID)
+            .join("outputs"),
+    )
+    .unwrap();
+    fs::create_dir_all(
+        roots
+            .agent_data
+            .root_itself()
+            .join("runs")
+            .join(RUN_ID)
+            .join("inputs"),
+    )
+    .unwrap();
+    let metadata = roots
+        .agent_data
+        .root_itself()
+        .join("run-metadata")
+        .join(RUN_ID);
     fs::create_dir_all(&metadata).unwrap();
     fs::write(metadata.join("runtime.json"), b"{}").unwrap();
 }
@@ -531,6 +552,7 @@ pub(in crate::operations) fn artifact_path(roots: &ManagedRoots, key: char) -> P
 pub(in crate::operations) fn runtime_models(roots: &ManagedRoots) -> PathBuf {
     roots
         .agent_data
+        .root_itself()
         .join("installations")
         .join("installation-1")
         .join("models")
@@ -600,6 +622,7 @@ pub(in crate::operations) fn runtime_arguments(
             "type=bind,src={},dst=/outputs",
             roots
                 .agent_data
+                .root_itself()
                 .join("runs")
                 .join(RUN_ID)
                 .join("outputs")
@@ -610,6 +633,7 @@ pub(in crate::operations) fn runtime_arguments(
             "type=bind,src={},dst=/outputs/cache",
             roots
                 .agent_data
+                .root_itself()
                 .join("installations")
                 .join("installation-1")
                 .join("runtime-cache")
@@ -620,6 +644,7 @@ pub(in crate::operations) fn runtime_arguments(
             "type=bind,src={},dst=/run/vonk/runtime.json,readonly",
             roots
                 .agent_data
+                .root_itself()
                 .join("run-metadata")
                 .join(RUN_ID)
                 .join("runtime.json")
@@ -659,6 +684,7 @@ pub(in crate::operations) fn job_runtime_arguments(
                 "type=bind,src={},dst=/inputs,readonly",
                 roots
                     .agent_data
+                    .root_itself()
                     .join("runs")
                     .join(RUN_ID)
                     .join("inputs")

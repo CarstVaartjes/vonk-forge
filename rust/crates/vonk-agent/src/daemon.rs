@@ -1,9 +1,10 @@
 //! The daemon session: start-up, the control lane and its store retention pass.
 
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     time::{Duration, Instant, SystemTime},
 };
+use vonk_agent_protocol::store_retention::DataRoot;
 
 use vonk_agent::{
     client::AgentHttpClient,
@@ -57,7 +58,7 @@ pub(super) async fn run_agent(config: &AgentConfig) -> Result<(), Box<dyn std::e
             "STATUS=Degraded: state database disk reserve is unavailable; attempting recovery",
         );
     }
-    let state_path = config.data_dir.join("state.sqlite");
+    let state_path = config.data_dir.store(vonk_agent::stores::STATE_DATABASE);
     let state =
         match StateStore::open_recovered(&state_path, &config.node_id).and_then(|mut state| {
             state.drop_claimless_rows()?;
@@ -169,7 +170,7 @@ async fn run_control_lane(
 // gate stop/reconciliation claims; admission remains with the Controller.
 /// One bounded store retention pass; returns when the next one is due.
 pub(super) async fn collect_stores(
-    data_root: PathBuf,
+    data_root: DataRoot,
     untracked: Option<vonk_agent::store_retention::Untracked>,
 ) -> Instant {
     const PASS: Duration = Duration::from_secs(60);

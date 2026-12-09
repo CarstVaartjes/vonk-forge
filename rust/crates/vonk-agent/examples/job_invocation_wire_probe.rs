@@ -15,6 +15,7 @@ use vonk_agent::{
     oci::OciRuntime,
     process::{ProcessError, ProcessOutput, ProcessRunner, Program},
 };
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 use vonk_agent_protocol::{AgentClaim, RecipeOperationRequest};
 
 struct NoProcess;
@@ -47,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all(data.path().join("runs").join(&run_id).join("inputs"))?;
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: data.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
     };
     for file in &request.inputs {
         let bytes: Vec<u8> = serde_json::from_value(doc["input_contents"][&file.name].clone())?;

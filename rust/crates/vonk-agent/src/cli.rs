@@ -91,7 +91,10 @@ pub(super) async fn agent_main() -> Result<(), Box<dyn std::error::Error>> {
             let inventory = InventoryCollector {
                 runner: &SystemProcessRunner,
                 meminfo_path: Path::new("/proc/meminfo"),
-                store_path: &store_path,
+                store_path: &vonk_agent_protocol::store_retention::DataRoot::new(
+                    vonk_agent_protocol::store_retention::StoreRoot::Agent,
+                    store_path,
+                ),
                 egress_binary_path: Path::new("/usr/lib/vonk-forge/vonk-build-egress"),
                 fabric_address,
                 fabric_bandwidth_mbps,

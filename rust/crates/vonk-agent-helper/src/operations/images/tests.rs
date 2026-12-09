@@ -300,7 +300,7 @@ fn tag_only_content_is_a_miss_then_exact_signed_pull_repairs_it() {
 fn runtime_image_receipt_binds_manifest_config_and_local_reference() {
     let temp = tempfile::tempdir().unwrap();
     let roots = ManagedRoots::under(temp.path());
-    fs::create_dir_all(&roots.data).unwrap();
+    fs::create_dir_all(&roots.data.root_itself()).unwrap();
     let address = "a".repeat(64);
     let manifest = format!("sha256:{address}");
     let config = format!("sha256:{}", "c".repeat(64));

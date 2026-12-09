@@ -2,6 +2,7 @@
 
 use super::super::test_support::*;
 use super::*;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[tokio::test]
 async fn damaged_history_never_prevents_exact_stop_from_reaching_current_authority() {
@@ -91,7 +92,7 @@ async fn damaged_history_never_prevents_exact_stop_from_reaching_current_authori
         helper_socket: Path::new(crate::host_runtime::HELPER_SOCKET),
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: runtime_root.path(),
     };

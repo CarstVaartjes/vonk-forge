@@ -23,7 +23,7 @@ impl Drop for Cleanup {
 /// Closure must use the helper's normal sanitized Docker execution boundary.
 /// Stable exit evidence: 0 success; 30 import; 31 sandbox run; 32 cleanup.
 pub fn run(
-    root: &Path,
+    data_root: &vonk_agent_protocol::store_retention::DataRoot,
     probe_binary: &Path,
     mut docker: impl FnMut(&[String], Duration) -> io::Result<(bool, Vec<u8>)>,
 ) -> io::Result<i32> {
@@ -37,6 +37,8 @@ pub fn run(
     {
         return Err(io::Error::other("unsafe installed runtime probe"));
     }
+    // Undeclared in store_retention::STORES: the run's Cleanup removes it.
+    let root = data_root.root_itself();
     let parent = fs::symlink_metadata(root)?;
     if !parent.is_dir()
         || parent.file_type().is_symlink()

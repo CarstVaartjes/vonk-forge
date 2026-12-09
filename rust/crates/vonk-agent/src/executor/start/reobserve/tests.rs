@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use vonk_agent_protocol::generated::{
     HostHelperProcessLogs, HostHelperResponse, HostHelperResponseStatus,
 };
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 const RUN_ID: &str = "00000000-0000-4000-8000-0000000000aa";
 /// The generation of the start that is read again.
@@ -233,7 +234,7 @@ async fn settle_failed(seen: Seen, failed: Failed) -> Settled {
         helper_socket: &socket,
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
         runtime_root: runtime_root.path(),
     };

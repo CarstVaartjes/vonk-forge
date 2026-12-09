@@ -11,9 +11,9 @@
 use super::*;
 use vonk_agent_protocol::generated::{SwapApplyState, SwapCheckpoint, SwapIntent, SwapWaitReason};
 use vonk_agent_protocol::store_retention::{
-    HELPER_DATA_ROOT, HOST_SETTING_ATTEMPT_SECONDS as ATTEMPT_SECONDS,
+    DataRoot, HELPER_DATA_ROOT, HOST_SETTING_ATTEMPT_SECONDS as ATTEMPT_SECONDS,
     HOST_SETTING_RECEIPT_BYTES as RECORD_BYTES, HOST_SETTING_RETRY_SECONDS as RETRY_SECONDS,
-    STORAGE_POLICY,
+    STORAGE_POLICY, StoreName, StorePattern, StoreRoot::Helper,
 };
 use vonk_agent_protocol::swap::{
     GIB, OBSERVATION_FILE, default_intent, desired_bytes, policy, tolerance_bytes, valid_intent,
@@ -24,7 +24,9 @@ pub(super) const MKSWAP: &str = "/usr/sbin/mkswap";
 pub(super) const SWAPON: &str = "/usr/sbin/swapon";
 pub(super) const SWAPOFF: &str = "/usr/sbin/swapoff";
 /// Root-private directory of the managed swap file, its checkpoint and lock.
-const DIRECTORY: &str = "swap";
+const DIRECTORY: StoreName = StoreName::declared(Helper, "swap");
+const OBSERVATION: StoreName = StoreName::declared(Helper, OBSERVATION_FILE);
+const OBSERVATION_SCRATCH: StorePattern = StorePattern::declared(Helper, ".swap-observation-*.tmp");
 const CHECKPOINT_FILE: &str = "swap.json";
 const PROC_SWAPS: &str = "/proc/swaps";
 const PROC_MEMINFO: &str = "/proc/meminfo";
@@ -92,7 +94,9 @@ fn header_bytes() -> u64 {
 
 /// The directory the process boundary accepts swap files in.
 pub(super) fn swap_directory() -> PathBuf {
-    Path::new(HELPER_DATA_ROOT).join(DIRECTORY)
+    DataRoot::new(Helper, HELPER_DATA_ROOT)
+        .store(DIRECTORY)
+        .into()
 }
 
 /// A managed swap file path: exactly `<directory>/<managed name>`. The process
@@ -166,7 +170,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         if desired.is_some_and(|intent| !valid_intent(intent)) {
             return Err(OperationError::InvalidOperation);
         }
-        let root = self.roots.data.join(DIRECTORY);
+        let root = self.roots.data.store(DIRECTORY);
         ensure_runtime_directory(&root)?;
         require_exact_directory(&root, Some(rustix::process::geteuid().as_raw()), 0o700)?;
         let lock = OpenOptions::new()
@@ -538,11 +542,11 @@ impl<R: CommandRunner> OperationExecutor<R> {
         fs::rename(&temporary, path)?;
         sync_directory(root)?;
         // The same record, public: the agent reports it; it carries no authority.
-        let observation = self.roots.data.join(OBSERVATION_FILE);
+        let observation = self.roots.data.store(OBSERVATION);
         let temporary = self
             .roots
             .data
-            .join(format!(".swap-observation-{}.tmp", uuid::Uuid::new_v4()));
+            .scratch(OBSERVATION_SCRATCH, &uuid::Uuid::new_v4().to_string());
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -552,7 +556,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         file.set_permissions(fs::Permissions::from_mode(0o644))?;
         file.sync_all()?;
         fs::rename(temporary, observation)?;
-        sync_directory(&self.roots.data)
+        sync_directory(self.roots.data.root_itself())
     }
 }
 

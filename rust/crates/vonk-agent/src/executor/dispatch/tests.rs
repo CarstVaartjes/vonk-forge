@@ -2,6 +2,7 @@
 use super::*;
 use crate::executor::test_support::{NoProcess, claim};
 use uuid::Uuid;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[tokio::test]
 async fn an_invalid_compiled_plan_is_refused_at_dispatch_with_its_rule_text() {
@@ -17,7 +18,7 @@ async fn an_invalid_compiled_plan_is_refused_at_dispatch_with_its_rule_text() {
         runtime_root: runtime.path(),
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
     };
     let mut plan: serde_json::Value = serde_json::from_str(include_str!(
@@ -239,7 +240,7 @@ async fn superseded_distribution_yields_without_network_or_host_effects() {
         runtime_root: runtime.path(),
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: data.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
         },
     };
     let mut obsolete = claim();
