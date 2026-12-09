@@ -350,6 +350,22 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
   `DECIDED_BY` in `control_client/shown_words.py` (the guard in
   `tests/test_generated_contracts.py` says so). This is forward tolerance, not
   a legacy shim; see [error reporting](docs/error-reporting.md).
+- vonkctl reads Controller answers through the generated Python models; it
+  never validates against the OpenAPI at runtime. A read names its answer's
+  model with `parse=` (`client.request(..., parse=Model.from_dict)`, also on
+  `_poll_path`/`_submit_idempotent_request` beside an identity `validate=`),
+  so a refused answer is re-read, can name a contract mismatch and is never
+  printed. `parse=` is the one way to type a whole answer (a command never
+  checks one after the exchange); `typed` is only for a part of one (an
+  embedded definition or grant). Every published `--json` kind and every read whose fields
+  the CLI subscripts names its model. JSON
+  requests and the typed accessors share one exchange loop
+  (`ControlClient._exchange`: retries, deadline, error mapping); artifact
+  transfers call the opener directly and share only its HTTP error parser.
+  Strict conformance of Controller answers and of the requests the CLI sends is
+  proven in CI with `control/tests/control_schema_oracle.py`. The Controller
+  validates every request body; the CLI keeps local checks only for its own
+  inputs' shape and its security edges.
 - A fact another repository decides by (the recipe sweep reads `vonkctl --json`) is a
   typed field with a producer-run vector in `schemas/vonkctl/vectors/`, never
   narrated log text: for example each Spark's rank exits, `fleet` `nodes[].run_exits`

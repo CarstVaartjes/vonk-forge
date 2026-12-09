@@ -424,6 +424,7 @@ class HTTPTransport:
         query: dict[str, str] | None = None,
         timeout_seconds: float | None = None,
         retry: bool = True,
+        parse: object = None,
     ) -> dict[str, object]:
         _validate_request(path, method, payload)
         headers = dict(extra_headers or {})

@@ -18,7 +18,6 @@ from cluster_profiles.control_client.errors import (
     ControlUnauthorized,
     ControlUnavailable,
 )
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.controller_cli.common import (
     ControllerClient,
     _known_http_refusal_status,
@@ -34,6 +33,13 @@ from cluster_profiles.controller_cli.submission import (
     _accepted_submission,
     _submit_idempotent_request,
 )
+from cluster_profiles.generated_control.models.operations_response import (
+    OperationsResponse,
+)
+from cluster_profiles.generated_control.models.run_switch_operation import (
+    RunSwitchOperation,
+)
+from cluster_profiles.generated_control.models.run_switch_plan import RunSwitchPlan
 
 
 def _run_switch_request_operation(
@@ -43,13 +49,11 @@ def _run_switch_request_operation(
     installation_id: str,
 ) -> dict[str, object] | None:
     """Resolve one accepted Run/Switch request before considering a resubmit."""
-    page = validate_control_document(
-        "OperationsResponse",
-        send_request(
-            "GET",
-            "/api/operations",
-            query={"request_id": request_key, "limit": 100},
-        ),
+    page = send_request(
+        "GET",
+        "/api/operations",
+        query={"request_id": request_key, "limit": 100},
+        parse=OperationsResponse.from_dict,
     )
     operations = page.get("operations")
     total = page.get("total")
@@ -98,9 +102,10 @@ def _run_switch_request_operation(
     if not isinstance(owner_id, str) or len(parents) != 1:
         raise ControlMalformedResponse("request ownership projection is incomplete")
     operation_id = owner_id
-    observed = validate_control_document(
-        "RunSwitchOperation",
-        send_request("GET", f"/api/run-switch/operations/{_quoted(operation_id)}"),
+    observed = send_request(
+        "GET",
+        f"/api/run-switch/operations/{_quoted(operation_id)}",
+        parse=RunSwitchOperation.from_dict,
     )
     _validate_installation_reconcile_operation(
         observed,
@@ -198,11 +203,12 @@ def _recipe_installation_reconcile(
             fetch_initial=True,
             attempts=3,
             terminal=lambda _: True,
-            fetch=lambda remaining: validate_control_document(
-                "RunSwitchPlan",
-                client.request(
-                    "POST", preview_path, timeout_seconds=remaining, retry=False
-                ),
+            fetch=lambda remaining: client.request(
+                "POST",
+                preview_path,
+                timeout_seconds=remaining,
+                retry=False,
+                parse=RunSwitchPlan.from_dict,
             ),
         )
     if not getattr(args, "yes", False):

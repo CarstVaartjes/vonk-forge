@@ -6,7 +6,7 @@ import argparse
 import re
 import time
 from collections.abc import Callable, Mapping
-from typing import cast
+from typing import Any, cast
 
 from cluster_profiles.cli_files import PrivateOutput, _delivery_io
 from cluster_profiles.cli_json_contract import CliErrorType, failure_document
@@ -19,6 +19,7 @@ from cluster_profiles.cli_states_generated import (
     PROFILE_NOT_ISSUED,
     STOP_UNCONFIRMED,
 )
+from cluster_profiles.control_client.common import typed
 from cluster_profiles.control_client.errors import (
     ControlClientError,
     ControlForbidden,
@@ -26,7 +27,6 @@ from cluster_profiles.control_client.errors import (
     ControlNotFound,
     ControlUnauthorized,
 )
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.controller_cli.common import (
     MAX_PAGE_LIMIT,
     ControllerClient,
@@ -51,8 +51,39 @@ from cluster_profiles.controller_cli.selection import (
     _selection_remaining,
 )
 from cluster_profiles.controller_cli.submission import _submit_idempotent_request
+from cluster_profiles.generated_control.models.enrollment_grant_response import (
+    EnrollmentGrantResponse,
+)
+from cluster_profiles.generated_control.models.enrollment_grant_status import (
+    EnrollmentGrantStatus,
+)
+from cluster_profiles.generated_control.models.fleet_action_response import (
+    FleetActionResponse,
+)
+from cluster_profiles.generated_control.models.fleet_profile_view import (
+    FleetProfileView,
+)
+from cluster_profiles.generated_control.models.fleet_snapshot import FleetSnapshot
+from cluster_profiles.generated_control.models.job_detail_response import (
+    JobDetailResponse,
+)
+from cluster_profiles.generated_control.models.job_operator_receipt import (
+    JobOperatorReceipt,
+)
 from cluster_profiles.generated_control.models.job_resume_request import (
     JobResumeRequest,
+)
+from cluster_profiles.generated_control.models.job_resume_response import (
+    JobResumeResponse,
+)
+from cluster_profiles.generated_control.models.model_library_response import (
+    ModelLibraryResponse,
+)
+from cluster_profiles.generated_control.models.recipe_library_response import (
+    RecipeLibraryResponse,
+)
+from cluster_profiles.generated_control.models.unavailable_fleet_profile_view import (
+    UnavailableFleetProfileView,
 )
 
 
@@ -60,17 +91,42 @@ def _overview(
     client: ControllerClient, noun: str, args: argparse.Namespace
 ) -> dict[str, object]:
     query = None
+    parse: Callable[[Mapping[str, Any]], object]
     if noun == "fleet":
         path = "/api/fleet"
+        parse = FleetSnapshot.from_dict
     elif noun in {"model", "recipe"}:
         path = f"/api/{noun}/library"
         # The library API's largest page, so the bare listing shows every cached entry.
         query = _query(cached=True, limit=MAX_PAGE_LIMIT)
+        parse = (
+            ModelLibraryResponse.from_dict
+            if noun == "model"
+            else RecipeLibraryResponse.from_dict
+        )
     else:
         path = f"/api/profile/{_profile_number(args)}"
+        parse = profile_read
     return _poll_path(
-        client, path, {}, args, query=query, fetch_initial=True, terminal=lambda _: True
+        client,
+        path,
+        {},
+        args,
+        query=query,
+        fetch_initial=True,
+        terminal=lambda _: True,
+        parse=parse,
     )
+
+
+def profile_read(
+    document: Mapping[str, Any],
+) -> FleetProfileView | UnavailableFleetProfileView:
+    """A saved profile, or the reason it cannot be shown."""
+    try:
+        return FleetProfileView.from_dict(document)
+    except AttributeError, KeyError, TypeError, ValueError:
+        return UnavailableFleetProfileView.from_dict(document)
 
 
 def _fleet_selector(args: argparse.Namespace) -> str:
@@ -90,11 +146,9 @@ def _deliver_enrollment(
     target: dict[str, object]
     if args.fleet_action == "enroll":
         payload.update(name=args.name)
-        validate_control_document("FleetEnrollRequest", payload)
         path = "/api/fleet/enroll"
         target = {"display_name": args.name}
     else:
-        validate_control_document("FleetReenrollRequest", payload)
 
         def node_identity(observed: object) -> None:
             node_id = observed.get("id") if isinstance(observed, Mapping) else None
@@ -146,12 +200,11 @@ def _deliver_enrollment(
             destination.retain_on_failure = True
             try:
                 submission_started = True
-                response = validate_control_document(
-                    "FleetActionResponse", client.request("POST", path, payload)
+                response = client.request(
+                    "POST", path, payload, parse=FleetActionResponse.from_dict
                 )
-                grant = validate_control_document(
-                    "EnrollmentGrantResponse", response.get("grant")
-                )
+                typed(EnrollmentGrantResponse.from_dict, response.get("grant"))
+                grant = cast(dict[str, object], response["grant"])
                 if grant["id"] != identity:
                     raise ValueError("issued grant identity does not match the request")
                 issued = True
@@ -200,10 +253,6 @@ def _deliver_enrollment(
                         receipt["reconciliation"] = "issuance refused"
                 else:
                     try:
-
-                        def grant_status(observed: object) -> None:
-                            validate_control_document("EnrollmentGrantStatus", observed)
-
                         observed = _poll_path(
                             client,
                             status_path,
@@ -211,7 +260,7 @@ def _deliver_enrollment(
                             args,
                             fetch_initial=True,
                             terminal=lambda _: True,
-                            validate=grant_status,
+                            parse=EnrollmentGrantStatus.from_dict,
                             attempts=3,
                             deadline=time.monotonic() + 5,
                         )
@@ -220,11 +269,11 @@ def _deliver_enrollment(
                         else:
                             receipt["grant_status"] = observed
                         if issued and observed.get("state") == ENROLLMENT_PENDING:
-                            receipt["grant_status"] = validate_control_document(
-                                "EnrollmentGrantStatus",
-                                client.request(
-                                    "POST", status_path + "/revoke", timeout_seconds=5
-                                ),
+                            receipt["grant_status"] = client.request(
+                                "POST",
+                                status_path + "/revoke",
+                                timeout_seconds=5,
+                                parse=EnrollmentGrantStatus.from_dict,
                             )
                     except (
                         ControlClientError,
@@ -412,12 +461,11 @@ def _fleet(
         def resume_observation(observed: object) -> None:
             resume_identity(observed)
 
-        def receipt_identity(observed: object) -> str:
-            document = validate_control_document("JobOperatorReceipt", observed)
+        def receipt_identity(observed: Mapping[str, object]) -> str:
             if (
-                document.get("job_id") != job_id
-                or document.get("request_id") != key
-                or document.get("action") != request_body.disposition
+                observed.get("job_id") != job_id
+                or observed.get("request_id") != key
+                or observed.get("action") != request_body.disposition
             ):
                 raise ControlMalformedResponse(
                     "resume receipt identifies another request"
@@ -435,6 +483,8 @@ def _fleet(
             action=action,
             validate=resume_identity,
             lookup_validate=receipt_identity,
+            parse=JobResumeResponse.from_dict,
+            lookup_parse=JobOperatorReceipt.from_dict,
             reconnect=f"vonkctl fleet resume {job_id} --yes --request-key {key}",
             deadline=deadline,
             extra_headers={"X-Request-ID": key},
@@ -449,6 +499,7 @@ def _fleet(
             accepted,
             args,
             validate=resume_observation,
+            parse=JobDetailResponse.from_dict,
             fetch_initial=not accepted,
             terminal=lambda _: True,
             deadline=deadline,

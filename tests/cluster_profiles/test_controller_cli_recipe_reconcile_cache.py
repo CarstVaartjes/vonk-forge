@@ -13,7 +13,6 @@ from controller_cli_support import FakeClient, _model_detail, _removal_review, r
 
 from cluster_profiles import cli
 from cluster_profiles.cli_render.dispatch import render_payload
-from cluster_profiles.control_client import schema as schema_module
 from cluster_profiles.control_client.errors import (
     ControlConflict,
     ControlHTTPError,
@@ -21,7 +20,6 @@ from cluster_profiles.control_client.errors import (
     ControlTransportError,
     ControlUnavailable,
 )
-from cluster_profiles.controller_cli import installation as installation_module
 from cluster_profiles.controller_cli import observation as observation_module
 from cluster_profiles.generated_control.models.job_operator_receipt import (
     JobOperatorReceipt,
@@ -144,18 +142,6 @@ def _operation_owner_page(request_key: str) -> dict[str, object]:
     }
 
 
-def _allow_minimal_reconciliation_plan(monkeypatch) -> None:
-    original = schema_module.validate_control_document
-
-    def validate(contract: str, value: object) -> dict[str, object]:
-        if contract == "RunSwitchPlan":
-            assert isinstance(value, dict)
-            return value
-        return original(contract, value)
-
-    monkeypatch.setattr(installation_module, "validate_control_document", validate)
-
-
 def test_recipe_installation_reconcile_review_uses_typed_preview_route(
     monkeypatch,
 ) -> None:
@@ -164,7 +150,6 @@ def test_recipe_installation_reconcile_review_uses_typed_preview_route(
     plan = _reconciliation_plan(installation_id)
     client = FakeClient({("POST", path): plan})
 
-    _allow_minimal_reconciliation_plan(monkeypatch)
     status, result = run(
         (
             "recipe",
@@ -306,6 +291,7 @@ def test_recipe_installation_reconcile_bounds_request_lookup_under_submission_de
             query=None,
             timeout_seconds=None,
             retry=True,
+            parse=None,
         ):
             self.timeouts.append(timeout_seconds)
             if len(self.timeouts) == 1:
@@ -806,13 +792,23 @@ def test_fleet_loginfo_line_count_is_bounded_without_enumerating_choices() -> No
 
 
 def test_model_and_recipe_library_use_final_singular_routes_and_facets() -> None:
-    model = FakeClient({("GET", "/api/model/library"): {"models": []}})
+    empty = {
+        "facets": {
+            facet: []
+            for facet in ("family", "line", "quantization", "usage", "version")
+        },
+        "freshness_policy": {},
+        "generated_at": "2026-12-09T00:00:00Z",
+        "models": [],
+        "next_cursor": None,
+    }
+    model = FakeClient({("GET", "/api/model/library"): empty})
     status, payload = run(
         ("model", "library", "--usage", "code", "--family", "Qwen", "--json"),
         model,
     )
     assert status == 0
-    assert payload == {"models": []}
+    assert payload == empty
     assert model.calls == [
         (
             "GET",

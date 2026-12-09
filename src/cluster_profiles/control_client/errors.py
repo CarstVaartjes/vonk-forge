@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Mapping
 from email.message import Message
 from typing import Any, Protocol, Self, TypedDict
-
-from jsonschema import Draft202012Validator, validators
 
 from cluster_profiles.error_reporting import (
     ClientCode,
@@ -60,19 +57,6 @@ _SENSITIVE_ASSIGNMENT = re.compile(
 
 
 _URL_CREDENTIALS = re.compile(r"(?i)(https?://)[^/@\s]+@")
-
-
-_CONTROL_TYPE_CHECKER = Draft202012Validator.TYPE_CHECKER.redefine(
-    "integer", lambda _checker, value: type(value) is int
-).redefine(
-    "number",
-    lambda _checker, value: type(value) in (int, float) and math.isfinite(value),
-)
-
-
-_ControlValidator = validators.extend(
-    Draft202012Validator, type_checker=_CONTROL_TYPE_CHECKER
-)
 
 
 class _OpenedResponse(Protocol):
@@ -246,9 +230,9 @@ class ControlMalformedResponse(ControlClientError):
 
 
 class ControlSchemaRejected(ControlMalformedResponse):
-    """A well-formed answer that this client's bundled contract rejects.
+    """A well-formed answer that this client's generated model cannot read.
 
-    Raised only where a decoded document fails the bundled schema. Transfer,
+    Raised only where a decoded document fails its typed parse. Transfer,
     framing, media type and JSON faults stay plain ``ControlMalformedResponse``.
     """
 

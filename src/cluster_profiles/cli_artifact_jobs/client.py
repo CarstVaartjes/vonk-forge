@@ -6,7 +6,7 @@ import math
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from cluster_profiles.control_client.errors import (
     ControlClientError,
@@ -34,6 +34,7 @@ class ArtifactJobClient(Protocol):
         extra_headers: Mapping[str, str] | None = None,
         query: Mapping[str, object] | None = None,
         timeout_seconds: float | None = None,
+        parse: Callable[[Mapping[str, Any]], object] | None = None,
     ) -> dict[str, object]: ...
 
     def upload_file(

@@ -42,9 +42,19 @@ Controller responses carry `X-Request-ID` on every response and
 the typed JSON problem fields. This keeps early middleware failures
 correlatable even when their response body has no detail field.
 
-A well-formed success (2xx) response that the CLI's bundled OpenAPI rejects
-(`ControlSchemaRejected`) is `controller.protocol_invalid` and is re-read while
-it may be transient. Before re-reading, the client reads the stable
+A well-formed success (2xx) response that the CLI's generated model cannot read
+(`ControlSchemaRejected`: a missing required field, or a new word in a set it
+decides by) is `controller.protocol_invalid` and is re-read while it may be
+transient. vonkctl does not validate responses against the OpenAPI at runtime;
+strict conformance is proven in CI (`control/tests/control_schema_oracle.py`).
+A read names its answer's generated model (`request(..., parse=...)`, also
+passed through `_poll_path` and `_submit_idempotent_request`): the answer is
+parsed inside the exchange, so a refusal is re-read like any protocol fault and
+is never printed. `parse=` is the one way to type a whole answer; a command
+never checks a whole answer after the exchange (one that needs the model object
+builds it from the answer `parse=` already read). `typed` is only for a part of
+an answer (an embedded definition or grant). Every published `--json` kind is
+read this way. Before re-reading, the client reads the stable
 `/api/cli/contract`: when its `api.control_contract_sha256` differs from the
 contract stamped into this vonkctl's `build-identity.json`, the failure is
 `client.contract_mismatch`, final (`decision: exit`, no re-read), with
@@ -54,11 +64,13 @@ client. Transfer, framing, media type and JSON faults never ask: they stay
 re-readable. A received refusal (4xx/5xx) keeps its own disposition whatever
 its body says, so a 503 with a reason this CLI does not know still waits. An
 unstamped or damaged stamp is unknown and keeps `controller.protocol_invalid`.
+The contract read runs inside every exchange that parses an answer and, for a
+part of an answer a command parses with `typed`, at the CLI boundary
+(`ControlClient.contract_mismatch_or`).
 
 A new word in a closed set that vonkctl only shows (a reason, attention,
-wait-owner or recovery-action code) is not a rejection: the OpenAPI vonkctl
-ships, and the Python client generated from it, read those sets as any
-non-empty word, so an older vonkctl shows a newer Controller's word as sent.
+wait-owner or recovery-action code) is not a rejection: the Python client
+vonkctl generates from its OpenAPI copy reads those sets as any non-empty word, so an older vonkctl shows a newer Controller's word as sent.
 The sets it decides by (`DECIDED_BY` in
 `src/cluster_profiles/control_client/shown_words.py`: lifecycle, run, endpoint
 and enrollment states, dispositions, the job contract state and the profile

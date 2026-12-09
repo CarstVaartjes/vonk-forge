@@ -11,11 +11,11 @@ from typing import cast
 from cluster_profiles.cli_files import read_json_document, write_private_document
 from cluster_profiles.cli_outcome import ObservationStatus
 from cluster_profiles.cli_select import SelectorError
+from cluster_profiles.control_client.common import typed
 from cluster_profiles.control_client.errors import (
     ControlClientError,
     ControlMalformedResponse,
 )
-from cluster_profiles.control_client.schema import validate_control_document
 from cluster_profiles.controller_cli.common import (
     ControllerClient,
     _known_http_refusal_status,
@@ -37,6 +37,10 @@ from cluster_profiles.controller_cli.selection import (
 from cluster_profiles.generated_control.models.fleet_profile_definition import (
     FleetProfileDefinition,
 )
+from cluster_profiles.generated_control.models.fleet_profile_definition_view import (
+    FleetProfileDefinitionView,
+)
+from cluster_profiles.generated_control.models.gpu_clock_policy import GpuClockPolicy
 
 
 def _spark_id_list(value: object) -> list[str]:
@@ -93,15 +97,14 @@ def _read_saved_definition(
 ):
     """The saved definition view (revision and definition), readable or retried."""
 
-    def readable_definition(observed: object) -> None:
+    def readable_definition(observed: Mapping[str, object]) -> None:
         try:
-            document = validate_control_document("FleetProfileDefinitionView", observed)
-            definition = validate_control_document(
-                "FleetProfileDefinition", document["definition"]
-            )
+            definition = observed.get("definition")
+            if definition is None:
+                raise ControlMalformedResponse("saved profile has no definition")
             if check is not None:
-                check(FleetProfileDefinition.from_dict(definition))
-        except ControlClientError, KeyError, TypeError, ValueError:
+                check(typed(FleetProfileDefinition.from_dict, definition))
+        except ControlClientError, TypeError, ValueError:
             raise ControlMalformedResponse(
                 "saved profile definition is unavailable"
             ) from None
@@ -114,6 +117,7 @@ def _read_saved_definition(
         fetch_initial=True,
         terminal=lambda _: True,
         validate=readable_definition,
+        parse=FleetProfileDefinitionView.from_dict,
         deadline=deadline,
     )
 
@@ -130,9 +134,7 @@ def _profile_save(
         if args.expected_revision is not None
         else current_revision
     )
-    body = validate_control_document(
-        "FleetProfileInput", {**definition, "expected_revision": expected}
-    )
+    body = {**definition, "expected_revision": expected}
 
     deadline = time.monotonic() + _bounded_timeout(args)
     try:
@@ -149,9 +151,6 @@ def _profile_save(
             # An intact owner answer is surfaced, including revision consent.
             raise
 
-        def definition_view(observed: object) -> None:
-            validate_control_document("FleetProfileDefinitionView", observed)
-
         # There is no keyed PUT receipt route. Preserve the exact accepted
         # snapshot for observation; never overwrite a newer edit to reconcile.
         observed = _poll_path(
@@ -160,7 +159,7 @@ def _profile_save(
             {},
             args,
             fetch_initial=True,
-            validate=definition_view,
+            parse=FleetProfileDefinitionView.from_dict,
             terminal=lambda _: False,
             deadline=deadline,
             attempts=3,
@@ -182,9 +181,9 @@ def _profile_authoring(
         time.monotonic() + args.timeout_seconds if action in {"add", "remove"} else None
     )
     if action == "import":
-        definition = validate_control_document(
-            "FleetProfileDefinition", read_json_document(args.file)
-        )
+        definition = read_json_document(args.file)
+        if not isinstance(definition, dict):
+            raise ValueError("profile definition must be a JSON object")
         return _profile_save(
             args, client, definition, current_revision=args.expected_revision
         )
@@ -231,9 +230,8 @@ def _profile_authoring(
     if args.observation.status != "complete":
         return current
     current_revision = cast(int, current["revision"])
-    definition = copy.deepcopy(
-        validate_control_document("FleetProfileDefinition", current["definition"])
-    )
+    # The read refused a view without a definition.
+    definition = copy.deepcopy(cast(dict[str, object], current["definition"]))
     if action == "export":
         if args.output is not None:
             write_private_document(args.output, definition)
@@ -274,6 +272,16 @@ def _profile_authoring(
                     part.isascii() and part.isdigit() for part in parts
                 ):
                     raise ValueError("--gpu-clock requires MIN,MAX in whole MHz")
+                hard_max = cast(
+                    int, GpuClockPolicy().hard_max_mhz
+                )  # the policy constant
+                if int(parts[1]) > hard_max:
+                    # The hardware-safety edge is refused here as well as by
+                    # the Controller and the agent: never send it.
+                    raise ValueError(
+                        f"GPU maximum exceeds {hard_max} MHz hardware-safety edge: "
+                        "sustained load above the cap has hard-powered Sparks off"
+                    )
                 target["gpu_clock"] = {
                     "min_mhz": int(parts[0]),
                     "max_mhz": int(parts[1]),

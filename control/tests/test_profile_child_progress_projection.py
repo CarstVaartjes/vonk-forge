@@ -11,7 +11,6 @@ import pytest
 from sqlalchemy import select
 
 from cluster_profiles.cli_render.dispatch import render_payload
-from cluster_profiles.control_client.schema import validate_control_document
 from vonk_agent_protocol.agent_operations import AgentOperation as OperationKind
 from vonk_agent_protocol.agent_words import ProfileDocumentState
 from vonk_agent_protocol.claims import AgentRuntimeIdentity
@@ -70,6 +69,7 @@ from vonk_control.run_switch_operations.service import RunSwitchOperationService
 from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.waits.contract import QueueWait
 
+from .control_schema_oracle import validate_control_document
 from .node_contacts import contact_row
 from .preflight_fixtures import record_passing_preflight
 from .recipe_operations_support import NOW, installed_recipe, setup_services

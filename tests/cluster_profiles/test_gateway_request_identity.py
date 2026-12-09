@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import contextlib
 
-import httpx2
 import pytest
 
 from cluster_profiles import cli
-from cluster_profiles.control_client.schema import _validate_generated_request
 from cluster_profiles.controller_cli.dispatch import run_controller
 from cluster_profiles.generated_control.models.gateway_key_created import (
     GatewayKeyCreated,
 )
+from control.tests.control_schema_oracle import validate_request
 from tests.cluster_profiles.controller_cli_support import FakeClient
 
 FIRST = "10000000-0000-4000-8000-000000000001"
@@ -41,12 +40,9 @@ def test_key_mutation_reconnects_to_exact_receipt_and_new_request_changes_key(
             query=None,
             timeout_seconds=None,
             retry=True,
+            parse=None,
         ):
-            _validate_generated_request(
-                httpx2.Request(
-                    method, f"https://control.example{path}", json=payload, params=query
-                )
-            )
+            validate_request(path, method, payload)
             document = query if query is not None else payload
             assert document is not None
             identity = document["request_id"]
