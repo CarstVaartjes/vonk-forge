@@ -383,7 +383,7 @@ fn a_base_image_no_build_opened_for_the_grace_leaves_unless_a_build_holds_it() {
 
     assert_eq!(run(root.path(), within_grace(), &|| SHORT).entries, 0);
     // A build holding the lock is using the image now.
-    let held = crate::held_lock::HeldLock::try_exclusive(fs::File::open(&lock).unwrap()).unwrap();
+    let held = vonk_host_util::HeldLock::try_exclusive(fs::File::open(&lock).unwrap()).unwrap();
     assert_eq!(run(root.path(), after_grace(), &|| ROOMY).entries, 0);
     assert!(image.exists());
     drop(held);
@@ -728,7 +728,7 @@ fn a_removed_installations_cleanup_history_and_lock_leave_after_the_grace() {
     // A claim holds this one's lock: it is reconciling it now.
     let held_lock = file(&locks.join(format!("{HELD}.lock")), b"");
     let held =
-        crate::held_lock::HeldLock::try_exclusive(fs::File::open(&held_lock).unwrap()).unwrap();
+        vonk_host_util::HeldLock::try_exclusive(fs::File::open(&held_lock).unwrap()).unwrap();
 
     assert_eq!(run(root.path(), within_grace(), &|| ROOMY).entries, 0);
     run(root.path(), after_grace(), &|| ROOMY);

@@ -199,16 +199,7 @@ pub(super) async fn sync_parent(parent: &Path) -> Result<(), ClientError> {
     Ok(())
 }
 
-pub(super) fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-}
-
-pub(super) fn valid_oci_digest(value: &str) -> bool {
-    value.strip_prefix("sha256:").is_some_and(valid_sha256)
-}
+pub(super) use vonk_agent_protocol::{valid_oci_digest, valid_sha256};
 
 pub(super) async fn isolate_managed_entry(path: &Path) -> Result<(), ClientError> {
     let isolated = path.with_extension(format!("{}.damaged", uuid::Uuid::new_v4()));

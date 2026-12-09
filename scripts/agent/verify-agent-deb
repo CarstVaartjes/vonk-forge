@@ -20,7 +20,6 @@ MAX_DEB_BYTES = 512 * 1024 * 1024
 MAX_MEMBER_BYTES = 512 * 1024 * 1024
 REQUIRED_ELF = {
     "usr/lib/vonk-forge/vonk-agent",
-    "usr/lib/vonk-forge/vonk-monitor",
     "usr/lib/vonk-forge/vonk-agent-helper",
     "usr/lib/vonk-forge/vonk-build-egress",
     "usr/lib/vonk-forge/vonk-runtime-probe",
@@ -293,7 +292,7 @@ def _verify_payload(payload: Path, control: Path, architecture: str) -> None:
         raise VerificationError("agent unit is not unprivileged")
     monitor_unit = units["vonk-forge-monitor.service"]
     if (
-        "ExecStart=/usr/lib/vonk-forge/vonk-monitor --config /etc/vonk-forge-agent/agent.toml"
+        "ExecStart=/usr/lib/vonk-forge/vonk-agent --config /etc/vonk-forge-agent/agent.toml monitor"
         not in monitor_unit.splitlines()
         or "User=vonk-agent" not in monitor_unit
         or "NoNewPrivileges=yes" not in monitor_unit

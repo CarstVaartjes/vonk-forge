@@ -1,9 +1,9 @@
 //! Typed counterpart of the canonical Pydantic operation progress graph.
-use crate::ProtocolError;
 pub use crate::generated::{
     NetworkFetch, OperationCheckpoint, OperationMemberProgress, OperationProgress,
     OperationProgressActivity as ProgressActivity,
 };
+use crate::{ProtocolError, valid_sha256};
 use chrono::DateTime;
 use std::collections::BTreeSet;
 
@@ -127,13 +127,6 @@ impl OperationProgress {
         }
         Ok(())
     }
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 #[cfg(test)]

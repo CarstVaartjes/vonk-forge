@@ -94,11 +94,13 @@ mod results;
 mod validation;
 
 use build_validation::{link_local, valid_build_options, valid_fabric_address, valid_public_host};
-pub use canonical::{canonical_generated_json, canonical_json, hex_sha256, parse_strict};
+pub use canonical::{
+    canonical_generated_json, canonical_json, hex_sha256, lower_hex, parse_strict, valid_node_id,
+    valid_oci_digest, valid_sha256,
+};
 use canonical::{
-    empty_result, lower_hex, valid_build_environment_name, valid_build_metadata_name,
-    valid_bundle_path, valid_name, valid_node_id, valid_oci_digest, valid_pinned_image,
-    valid_reconciliation_identity, valid_role, valid_scalar,
+    empty_result, valid_build_environment_name, valid_build_metadata_name, valid_bundle_path,
+    valid_name, valid_pinned_image, valid_reconciliation_identity, valid_role, valid_scalar,
 };
 pub use host_runtime::{
     HOST_HELPER_AUTHORITY, HOST_RUNTIME_REQUEST_ENVELOPE_BYTES, HOST_RUNTIME_REQUEST_ROOT,

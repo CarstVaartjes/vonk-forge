@@ -40,6 +40,11 @@ RECEIPT = STATE / "package-activation.receipt.json"
 AGENT_DATA = Path("/var/lib/vonk-forge-agent")
 CONFIG = Path("/etc/vonk-forge-agent")
 AGENT = "vonk-forge-agent.service"
+MONITOR = "vonk-forge-monitor.service"
+# The monitor's RestartSec plus two of its two-second ticks: a monitor that
+# exits after loading its configuration or its first sample is restarted with
+# a new MainPID inside this window.
+MONITOR_STABLE_SECONDS = 9
 HELPER = "vonk-forge-package-helper.service"
 SOCKET = "vonk-forge-package-helper.socket"
 WATCHDOG = "vonk-forge-package-rollback.service"
@@ -107,12 +112,16 @@ def installed() -> str:
     ).stdout
 
 
-def running_digest(unit: str) -> str | None:
-    pid = run(
+def main_pid(unit: str) -> str:
+    return run(
         "/usr/bin/systemctl", "show", "--property=MainPID", "--value", unit
-    ).stdout
+    ).stdout.strip()
+
+
+def running_digest(unit: str) -> str | None:
+    pid = main_pid(unit)
     try:
-        return sha(Path(f"/proc/{pid.strip()}/exe")) if pid.strip() != "0" else None
+        return sha(Path(f"/proc/{pid}/exe")) if pid != "0" else None
     except (FileNotFoundError, ProcessLookupError, PermissionError):
         # The supervised process can restart between the PID and exe reads.
         return None
@@ -278,13 +287,20 @@ class Lane:
     def activates(self, label: str, candidate: Package, seconds: float) -> None:
         nonce, _, operation = self.install(candidate, deadline=600)
         reply = self.send(operation)
+        # The monitor runs the candidate agent binary (`vonk-agent monitor`).
+        # From a promoted package that still ships `vonk-monitor`, this proves
+        # the unit follows the upgrade to the new executable.
         wait(
             lambda: (
-                candidate.runs() and running_digest(HELPER) == candidate.helper_sha256
+                candidate.runs()
+                and running_digest(HELPER) == candidate.helper_sha256
+                and running_digest(MONITOR) == candidate.agent_sha256
             ),
-            f"{label}: candidate helper and agent did not restart",
+            f"{label}: candidate helper, agent and monitor did not restart",
             seconds,
         )
+        monitor = main_pid(MONITOR)
+        activated = time.monotonic()
         confirmed = self.send(
             {
                 "type": "confirm-package-activation",
@@ -295,6 +311,11 @@ class Lane:
         assert confirmed, confirmed
         assert confirmed["status"] == "package-activation-confirmed", confirmed
         assert receipt(nonce, "acknowledged"), f"{label}: not acknowledged"
+        # Restart=always with no start limit would hide a crash loop behind a
+        # fresh MainPID; the same process must outlive a restart cycle.
+        while time.monotonic() - activated < MONITOR_STABLE_SECONDS:
+            assert main_pid(MONITOR) == monitor, f"{label}: candidate monitor restarted"
+            time.sleep(0.5)
         self.evidence.append(
             {
                 "case": label,

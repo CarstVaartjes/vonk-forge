@@ -25,7 +25,8 @@ pub fn hex_sha256(value: &[u8]) -> String {
     clippy::string_slice,
     reason = "the index comes from a search or prefix check on this same string, so it sits on a character boundary"
 )]
-pub(super) fn valid_node_id(value: &str) -> bool {
+/// A Spark node id: `spk_` and 32 lowercase hex digits.
+pub fn valid_node_id(value: &str) -> bool {
     value.len() == 36
         && value.starts_with("spk_")
         && value[4..]
@@ -42,14 +43,21 @@ pub(super) fn empty_result(result: &generated::AgentResultResult) -> bool {
     passthrough::WireDocument::of(result).is_ok_and(|document| document.is_object_of_nulls())
 }
 
-pub(super) fn lower_hex(value: &str, length: usize) -> bool {
+/// Exactly `length` lowercase hex digits.
+pub fn lower_hex(value: &str, length: usize) -> bool {
     value.len() == length
         && value
             .bytes()
             .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
-pub(super) fn valid_oci_digest(value: &str) -> bool {
+/// A bare SHA-256 digest: 64 lowercase hex digits.
+pub fn valid_sha256(value: &str) -> bool {
+    lower_hex(value, 64)
+}
+
+/// An OCI digest: `sha256:` and a bare SHA-256 digest.
+pub fn valid_oci_digest(value: &str) -> bool {
     value
         .strip_prefix("sha256:")
         .is_some_and(|digest| lower_hex(digest, 64))

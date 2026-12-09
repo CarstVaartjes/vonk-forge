@@ -9,7 +9,7 @@ use vonk_agent_protocol::{PackageActivationReceipt, parse_strict};
 use super::custody::{publish_managed, safe};
 use super::recovery::retry_process_proof;
 use super::{STATE, Transaction};
-use crate::held_lock::HeldLock;
+use vonk_host_util::HeldLock;
 
 pub struct Store {
     pub(super) root: PathBuf,

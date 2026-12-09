@@ -1,12 +1,15 @@
+//! `vonk-agent monitor`: the best-effort Spark monitor that
+//! `vonk-forge-monitor.service` runs in its own sandbox. It samples the host
+//! and uploads telemetry; the control agent never does, so a monitor fault
+//! cannot stop command polling.
 use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
 
-use clap::Parser;
 use vonk_agent::{
     client::AgentHttpClient,
-    config::{AgentConfig, DEFAULT_CONFIG_PATH},
+    config::AgentConfig,
     process::SystemProcessRunner,
     telemetry::{
         SystemFileSystemProvider, TelemetryCollector, TelemetryPaths,
@@ -17,20 +20,7 @@ use vonk_agent::{
 
 const INTERVAL: Duration = Duration::from_secs(2);
 
-#[derive(Parser)]
-#[command(name = "vonk-monitor", about = "Vonk Forge best-effort Spark monitor")]
-struct Cli {
-    #[arg(long, default_value = DEFAULT_CONFIG_PATH)]
-    config: PathBuf,
-}
-
-#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let cli = Cli::parse();
-    run(&cli.config).await
-}
-
-async fn run(config_path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+pub(super) async fn run(config_path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let mut next_tick = tokio::time::Instant::now();
     let mut sampling = None;
     loop {
@@ -176,5 +166,4 @@ fn telemetry_paths(config: &AgentConfig) -> TelemetryPaths {
 }
 
 #[cfg(test)]
-#[path = "main_tests.rs"]
 mod tests;
