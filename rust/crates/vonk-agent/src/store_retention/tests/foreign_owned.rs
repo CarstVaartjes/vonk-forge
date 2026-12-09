@@ -159,7 +159,7 @@ fn unprivileged_retention_child() {
         crate::host_runtime::remove_agent_store_at(&root.join("helper.sock"), request)
     };
     let run = |now| {
-        super::super::sweep_with(
+        super::super::collector::sweep_with(
             &agent,
             now,
             Instant::now() + Duration::from_secs(10),

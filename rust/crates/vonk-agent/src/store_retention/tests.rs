@@ -43,7 +43,7 @@ fn sweep(
     disk: &dyn Fn() -> Option<(u64, u64)>,
     tick: &dyn Fn(),
 ) -> Swept {
-    super::sweep_with(
+    super::collector::sweep_with(
         root,
         now,
         deadline,
@@ -242,7 +242,7 @@ fn the_last_installation_link_records_last_use_and_restarts_the_model_grace() {
         &root.path().join("distribution/models").join(OBJECT),
         b"weights",
     );
-    let downloaded = super::changed(&fs::metadata(&object).unwrap());
+    let downloaded = super::scanner::changed(&fs::metadata(&object).unwrap());
     let installations = root.path().join("installations");
     let first = installations.join(INSTALLATION).join("models/sel");
     let second = installations.join(ORPHAN).join("models/sel");
@@ -865,12 +865,12 @@ fn inventory_measures_what_it_can_read_of_an_installation() {
 fn an_unreadable_condition_is_reported_once_per_change() {
     let id: uuid::Uuid = INSTALLATION.parse().unwrap();
     let mut reported = std::collections::BTreeMap::new();
-    assert!(super::changed_unreadable(&mut reported, id, 1));
-    assert!(!super::changed_unreadable(&mut reported, id, 1));
-    assert!(super::changed_unreadable(&mut reported, id, 2));
-    assert!(!super::changed_unreadable(&mut reported, id, 0));
+    assert!(super::scanner::changed_unreadable(&mut reported, id, 1));
+    assert!(!super::scanner::changed_unreadable(&mut reported, id, 1));
+    assert!(super::scanner::changed_unreadable(&mut reported, id, 2));
+    assert!(!super::scanner::changed_unreadable(&mut reported, id, 0));
     // Healed, then broken again, is news again.
-    assert!(super::changed_unreadable(&mut reported, id, 2));
+    assert!(super::scanner::changed_unreadable(&mut reported, id, 2));
 }
 
 #[test]
@@ -1596,7 +1596,7 @@ fn corrupt_idle_installations_expire_but_live_and_unknown_neighbours_survive() {
         }
     };
     let pass = |now, probe: &dyn Fn(&str) -> Result<bool, String>| {
-        super::sweep_with(
+        super::collector::sweep_with(
             root.path(),
             now,
             Instant::now() + Duration::from_secs(60),
@@ -1651,7 +1651,7 @@ fn retention_failure_is_durable_deduplicated_and_clears_after_recovery() {
     let root = tempfile::tempdir().unwrap();
     let directory = root.path().join("runs").join(INSTALLATION);
     fs::create_dir_all(&directory).unwrap();
-    fs::write(directory.join(super::UNTRACKED_MARK), b"").unwrap();
+    fs::write(directory.join(super::policy::UNTRACKED_MARK), b"").unwrap();
     let verdict = verdict(&[], Some(&[INSTALLATION]));
     let refused = |_: &vonk_agent_protocol::generated::AgentStoreRemovalRequest| {
         Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
@@ -1659,7 +1659,7 @@ fn retention_failure_is_durable_deduplicated_and_clears_after_recovery() {
     let collect = |remove: &dyn Fn(
         &vonk_agent_protocol::generated::AgentStoreRemovalRequest,
     ) -> std::io::Result<()>| {
-        super::sweep_with(
+        super::collector::sweep_with(
             root.path(),
             after_grace(),
             Instant::now() + Duration::from_secs(10),
@@ -1675,12 +1675,12 @@ fn retention_failure_is_durable_deduplicated_and_clears_after_recovery() {
     let first = super::retention_failure(root.path()).unwrap();
     assert_eq!(first.path, format!("runs/{INSTALLATION}"));
     assert_eq!(first.retry_after_seconds, 60);
-    let evidence = root.path().join(super::FAILURE_FILE);
+    let evidence = root.path().join(super::policy::FAILURE_FILE);
     let original = fs::metadata(&evidence).unwrap();
     assert_eq!(collect(&refused).entries, 0);
     assert_eq!(super::retention_failure(root.path()), Some(first));
     assert_eq!(fs::metadata(&evidence).unwrap().ino(), original.ino());
-    assert!(directory.join(super::UNTRACKED_MARK).exists());
+    assert!(directory.join(super::policy::UNTRACKED_MARK).exists());
     assert_eq!(collect(&|_| fs::remove_dir_all(&directory)).entries, 1);
     assert!(super::retention_failure(root.path()).is_none());
     assert!(!evidence.exists());
