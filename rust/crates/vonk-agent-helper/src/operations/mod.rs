@@ -16,6 +16,8 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 
 use std::path::{Component, Path, PathBuf};
 
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
+
 use std::process::{Command, Stdio};
 
 use std::sync::Mutex;
@@ -77,10 +79,6 @@ const MAX_COMPILED_MODEL_FILES: usize = 4096;
 const MAX_COMPILED_MODEL_PATH_CHARS: usize = 512;
 
 const MAX_COMPILED_MODEL_BYTES: u64 = 1024 * 1024 * 1024 * 1024;
-
-const INSTALLATION_RECONCILIATION_DIRECTORY: &str = "installation-reconciliation";
-
-const RUNTIME_GENERATION_FENCE_DIRECTORY: &str = "runtime-generation-fences";
 
 const MAX_INSTALLATION_RECONCILIATION_IDENTITY_BYTES: u64 = 16 * 1024;
 
@@ -192,12 +190,12 @@ pub enum OperationError {
 
 #[derive(Debug, Clone)]
 pub struct ManagedRoots {
-    pub data: PathBuf,
+    pub data: DataRoot,
     pub incoming: PathBuf,
     pub package_custody: PathBuf,
     pub runtime_requests: PathBuf,
     pub runtime_image_receipts: PathBuf,
-    pub agent_data: PathBuf,
+    pub agent_data: DataRoot,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

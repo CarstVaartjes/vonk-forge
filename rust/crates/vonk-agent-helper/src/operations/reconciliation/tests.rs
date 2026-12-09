@@ -8,7 +8,11 @@ fn installation_cleanup_removes_only_private_runtime_cache_and_is_retryable() {
     let temp = tempfile::tempdir().unwrap();
     let roots = ManagedRoots::under(&temp.path().join("agent-data"));
     let installation_id = "10000000-0000-4000-8000-000000000001";
-    let installation = roots.agent_data.join("installations").join(installation_id);
+    let installation = roots
+        .agent_data
+        .root_itself()
+        .join("installations")
+        .join(installation_id);
     let cache = installation.join("runtime-cache");
     let private = cache.join("home/private/nested");
     let models = installation.join("models/primary");
@@ -84,15 +88,22 @@ fn installation_cleanup_treats_each_missing_private_cache_level_as_complete() {
         OperationExecutor::new(roots.clone(), &[0; 32], MissingContainerRunner, None).unwrap()
     };
 
-    fs::create_dir_all(&roots.agent_data).unwrap();
+    fs::create_dir_all(roots.agent_data.root_itself()).unwrap();
     executor(&roots)
         .runtime_installation_cleanup(installation_id)
         .unwrap();
-    fs::create_dir(roots.agent_data.join("installations")).unwrap();
+    fs::create_dir(roots.agent_data.root_itself().join("installations")).unwrap();
     executor(&roots)
         .runtime_installation_cleanup(installation_id)
         .unwrap();
-    fs::create_dir(roots.agent_data.join("installations").join(installation_id)).unwrap();
+    fs::create_dir(
+        roots
+            .agent_data
+            .root_itself()
+            .join("installations")
+            .join(installation_id),
+    )
+    .unwrap();
     executor(&roots)
         .runtime_installation_cleanup(installation_id)
         .unwrap();
@@ -114,6 +125,7 @@ fn reconciliation_clears_only_private_cache_and_replays_after_agent_removal() {
     assert_eq!(fs::read(&shared_cache).unwrap(), b"shared model cache");
     let receipt_path = roots
         .data
+        .root_itself()
         .join(INSTALLATION_RECONCILIATION_DIRECTORY)
         .join(format!("{}.json", identity.installation_id));
     assert!(receipt_path.is_file());
@@ -142,6 +154,7 @@ fn reconciliation_clears_only_private_cache_and_replays_after_agent_removal() {
     // deleted marker or malformed plan.
     let installation = roots
         .agent_data
+        .root_itself()
         .join("installations")
         .join(identity.installation_id.to_string());
     fs::remove_dir_all(&installation).unwrap();
@@ -169,10 +182,12 @@ fn reconciliation_reobserves_an_empty_replacement_without_deleting_it() {
 
     let installation = roots
         .agent_data
+        .root_itself()
         .join("installations")
         .join(identity.installation_id.to_string());
     let original = roots
         .agent_data
+        .root_itself()
         .join("installations")
         .join(format!("{}.original", identity.installation_id));
     let spec = fs::read(installation.join("spec.json")).unwrap();
@@ -206,11 +221,13 @@ fn reconciliation_of_an_absent_installation_is_complete_without_history() {
     let (_temp, roots, identity, _runtime_cache, _shared_cache) = helper_reconciliation_fixture();
     let installation = roots
         .agent_data
+        .root_itself()
         .join("installations")
         .join(identity.installation_id.to_string());
     fs::remove_dir_all(&installation).unwrap();
     let receipt_path = roots
         .data
+        .root_itself()
         .join(INSTALLATION_RECONCILIATION_DIRECTORY)
         .join(format!("{}.json", identity.installation_id));
     let executor = OperationExecutor::new(
@@ -264,6 +281,7 @@ fn reconciliation_refuses_active_unknown_failed_or_truncated_runtime_inventory()
         };
         let receipt_path = roots
             .data
+            .root_itself()
             .join(INSTALLATION_RECONCILIATION_DIRECTORY)
             .join(format!("{}.json", identity.installation_id));
         let executor = OperationExecutor::new(
@@ -348,6 +366,7 @@ fn reconciliation_lock_defers_cleanup_and_completed_history_admits_fresh_work() 
         .unwrap();
     let cache = roots
         .agent_data
+        .root_itself()
         .join("installations")
         .join(&installation_id)
         .join("runtime-cache");
@@ -365,9 +384,9 @@ fn installation_cleanup_rejects_symlinked_installation_path_components() {
         let outside = temp.path().join("outside");
         fs::create_dir_all(&outside).unwrap();
         fs::write(outside.join("sentinel"), b"outside").unwrap();
-        fs::create_dir_all(&roots.agent_data).unwrap();
+        fs::create_dir_all(roots.agent_data.root_itself()).unwrap();
 
-        let installations = roots.agent_data.join("installations");
+        let installations = roots.agent_data.root_itself().join("installations");
         if linked_component == "installations" {
             symlink(&outside, &installations).unwrap();
         } else {
@@ -410,6 +429,7 @@ fn damaged_cleanup_receipt_is_a_miss_and_new_cleanup_repairs_it() {
     executor.runtime_reconcile_installation(&identity).unwrap();
     let receipt = roots
         .data
+        .root_itself()
         .join(INSTALLATION_RECONCILIATION_DIRECTORY)
         .join(format!("{}.json", identity.installation_id));
     fs::write(&receipt, b"damaged").unwrap();
@@ -443,6 +463,7 @@ fn uncertain_replacement_is_preserved_and_does_not_gate_fresh_work() {
     executor.runtime_reconcile_installation(&identity).unwrap();
     let installation = roots
         .agent_data
+        .root_itself()
         .join("installations")
         .join(identity.installation_id.to_string());
     let original = installation.with_extension("original");

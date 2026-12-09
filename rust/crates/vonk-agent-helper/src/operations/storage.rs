@@ -3,7 +3,8 @@
 use super::*;
 
 pub(super) fn valid_runtime_cache_mount(source: &Path, roots: &ManagedRoots) -> bool {
-    let Ok(relative) = source.strip_prefix(roots.agent_data.join("installations")) else {
+    let Ok(relative) = source.strip_prefix(roots.agent_data.store(crate::stores::INSTALLATIONS))
+    else {
         return false;
     };
     let components = relative.components().collect::<Vec<_>>();
@@ -319,13 +320,14 @@ pub(super) fn write_helper_reconciliation_receipt(
 
 impl ManagedRoots {
     pub fn under(data: &Path) -> Self {
+        let data = DataRoot::new(StoreRoot::Helper, data);
         Self {
-            data: data.to_path_buf(),
-            incoming: data.join("incoming"),
-            package_custody: data.join("helper/package-candidates"),
-            runtime_requests: data.join("runtime-requests"),
-            runtime_image_receipts: data.join("runtime-images"),
-            agent_data: data.to_path_buf(),
+            incoming: data.store(crate::stores::INCOMING).into(),
+            package_custody: data.store(crate::stores::PACKAGE_CANDIDATES).into(),
+            runtime_requests: data.store(crate::stores::RUNTIME_REQUESTS).into(),
+            runtime_image_receipts: data.store(crate::stores::RUNTIME_IMAGES).into(),
+            agent_data: DataRoot::new(StoreRoot::Agent, data.root_itself()),
+            data,
         }
     }
 
@@ -335,7 +337,7 @@ impl ManagedRoots {
     }
 
     pub fn with_agent_data(mut self, root: &Path) -> Self {
-        self.agent_data = root.to_path_buf();
+        self.agent_data = DataRoot::new(StoreRoot::Agent, root);
         self
     }
 

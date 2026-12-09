@@ -19,7 +19,12 @@ fn damaged_model_projections_rebuild_without_following_foreign_targets() {
             fs::set_permissions(source, fs::Permissions::from_mode(0o600)).unwrap();
         }
         let installation_id = "cb555393-764b-4eb6-8f15-b416d289428f";
-        let paths = materialize_compiled_models(data.path(), &plan, installation_id).unwrap();
+        let paths = materialize_compiled_models(
+            &DataRoot::new(StoreRoot::Agent, data.path()),
+            &plan,
+            installation_id,
+        )
+        .unwrap();
         let foreign = data.path().join("foreign");
         fs::create_dir(&foreign).unwrap();
         fs::write(foreign.join("config.json"), b"foreign bytes").unwrap();
@@ -31,14 +36,24 @@ fn damaged_model_projections_rebuild_without_following_foreign_targets() {
             fs::remove_file(&paths[0]).unwrap();
             symlink(foreign.join("config.json"), &paths[0]).unwrap();
         }
-        materialize_compiled_models(data.path(), &plan, installation_id).unwrap();
+        materialize_compiled_models(
+            &DataRoot::new(StoreRoot::Agent, data.path()),
+            &plan,
+            installation_id,
+        )
+        .unwrap();
         assert_eq!(fs::read(&paths[0]).unwrap(), b"primary");
         assert_eq!(
             fs::read(foreign.join("config.json")).unwrap(),
             b"foreign bytes"
         );
         let inode = fs::metadata(&paths[0]).unwrap().ino();
-        materialize_compiled_models(data.path(), &plan, installation_id).unwrap();
+        materialize_compiled_models(
+            &DataRoot::new(StoreRoot::Agent, data.path()),
+            &plan,
+            installation_id,
+        )
+        .unwrap();
         assert_eq!(fs::metadata(&paths[0]).unwrap().ino(), inode);
     }
 }

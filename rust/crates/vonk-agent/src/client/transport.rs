@@ -40,7 +40,7 @@ impl AgentHttpClient {
     }
 
     pub fn from_config(config: &AgentConfig) -> Result<Self, ClientError> {
-        let paths = active_identity_paths(&config.data_dir.join("credentials"))
+        let paths = active_identity_paths(&config.data_dir.store(crate::stores::CREDENTIALS))
             .map_err(|_| ClientError::Identity)?;
         Self::from_identity_paths(config, &paths)
     }
@@ -97,7 +97,7 @@ impl AgentHttpClient {
         reason = "async to keep one awaitable signature across the trait and its callers"
     )]
     pub async fn observe_active_identity(&self, config: &AgentConfig) -> Result<(), ClientError> {
-        let paths = active_identity_paths(&config.data_dir.join("credentials"))
+        let paths = active_identity_paths(&config.data_dir.store(crate::stores::CREDENTIALS))
             .map_err(|_| ClientError::Identity)?;
         let (replacement, content) = Self::build_client(config, &paths)?;
         if self.observed_transport_content().as_ref() == Some(&content) {

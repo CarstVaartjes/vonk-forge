@@ -528,7 +528,7 @@ fn exact_stop_repairs_unsafe_generation_custody_without_touching_its_target() {
         OperationExecutor::new(roots.clone(), &[0; 32], MissingContainerRunner, None).unwrap();
     let identity = runtime_effect_identity(1);
     let root = executor.runtime_generation_fence_root().unwrap();
-    let outside = roots.data.join("unrelated-fence-bytes");
+    let outside = roots.data.root_itself().join("unrelated-fence-bytes");
     fs::write(&outside, b"unproven retained content").unwrap();
     let fence = root.join(runtime_generation_fence_filename(
         identity.installation_id,

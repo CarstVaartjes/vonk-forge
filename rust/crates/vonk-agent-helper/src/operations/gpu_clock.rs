@@ -13,8 +13,9 @@ pub(super) const OBSERVATION_QUERY: &str =
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 use vonk_agent_protocol::store_retention::{
     HOST_SETTING_ATTEMPT_SECONDS as ATTEMPT_SECONDS, HOST_SETTING_RECEIPT_BYTES as RECORD_BYTES,
-    HOST_SETTING_RETRY_SECONDS as RETRY_SECONDS,
+    HOST_SETTING_RETRY_SECONDS as RETRY_SECONDS, StorePattern, StoreRoot::Helper,
 };
+const OBSERVATION_SCRATCH: StorePattern = StorePattern::declared(Helper, ".gpu-clock-*.tmp");
 
 // One command definition serves the producer and the privileged process boundary.
 fn lock_arguments(range: &GpuClockRange) -> Option<[String; 2]> {
@@ -70,7 +71,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         if desired.is_some_and(|intent| !valid_range(&intent.range)) {
             return Err(OperationError::InvalidOperation);
         }
-        let root = self.roots.data.join("gpu-clock");
+        let root = self.roots.data.store(crate::stores::GPU_CLOCK);
         ensure_runtime_directory(&root)?;
         require_exact_directory(&root, Some(rustix::process::geteuid().as_raw()), 0o700)?;
         let lock = OpenOptions::new()
@@ -312,11 +313,11 @@ impl<R: CommandRunner> OperationExecutor<R> {
         // authoritative checkpoint private; the agent reads only this receipt.
         fs::rename(&temporary, path)?;
         sync_directory(root)?;
-        let observation = self.roots.data.join("gpu-clock-observation.json");
+        let observation = self.roots.data.store(crate::stores::GPU_CLOCK_OBSERVATION);
         let temporary = self
             .roots
             .data
-            .join(format!(".gpu-clock-{}.tmp", uuid::Uuid::new_v4()));
+            .scratch(OBSERVATION_SCRATCH, &uuid::Uuid::new_v4().to_string());
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -328,7 +329,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         file.set_permissions(fs::Permissions::from_mode(0o644))?;
         file.sync_all()?;
         fs::rename(temporary, observation)?;
-        sync_directory(&self.roots.data)
+        sync_directory(self.roots.data.root_itself())
     }
 }
 

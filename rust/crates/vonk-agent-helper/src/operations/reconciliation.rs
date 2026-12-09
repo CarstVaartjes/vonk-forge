@@ -31,10 +31,10 @@ impl<R: CommandRunner> OperationExecutor<R> {
                     .bits()
                     .cast_signed(),
             )
-            .open(&self.roots.agent_data)?;
+            .open(self.roots.agent_data.root_itself())?;
         let installations = match rustix::fs::openat(
             &agent_data,
-            "installations",
+            crate::stores::INSTALLATIONS.name(),
             directory_flags,
             rustix::fs::Mode::empty(),
         ) {
@@ -131,7 +131,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         let installation = self
             .roots
             .agent_data
-            .join("installations")
+            .store(crate::stores::INSTALLATIONS)
             .join(&installation_id);
         if matches!(fs::symlink_metadata(&installation),
             Err(ref error) if error.kind() == std::io::ErrorKind::NotFound)
@@ -175,9 +175,12 @@ impl<R: CommandRunner> OperationExecutor<R> {
         identity: &RecipeReconciliationIdentity,
     ) -> Result<(u64, u64), OperationError> {
         let installation_id = identity.installation_id.to_string();
-        let installations = self.roots.agent_data.join("installations");
+        let installations = self.roots.agent_data.store(crate::stores::INSTALLATIONS);
         let installation = installations.join(&installation_id);
-        require_safe_directory(&self.roots.agent_data, self.runtime_request_owner_uid)?;
+        require_safe_directory(
+            self.roots.agent_data.root_itself(),
+            self.runtime_request_owner_uid,
+        )?;
         require_safe_directory(&installations, self.runtime_request_owner_uid)?;
         let (installation_owner, installation_group) =
             require_exact_directory(&installation, self.runtime_request_owner_uid, 0o700)?;
@@ -191,6 +194,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         let canonical_agent_data = self
             .roots
             .agent_data
+            .root_itself()
             .canonicalize()
             .map_err(|_| OperationError::UnsafePath)?;
         let canonical_installations = installations
@@ -211,10 +215,13 @@ impl<R: CommandRunner> OperationExecutor<R> {
 
 impl<R: CommandRunner> OperationExecutor<R> {
     pub(super) fn installation_reconciliation_root(&self) -> Result<PathBuf, OperationError> {
-        let root = self.roots.data.join(INSTALLATION_RECONCILIATION_DIRECTORY);
+        let root = self
+            .roots
+            .data
+            .store(crate::stores::INSTALLATION_RECONCILIATION);
         ensure_runtime_directory(&root)?;
         require_exact_directory(&root, Some(rustix::process::geteuid().as_raw()), 0o700)?;
-        Ok(root)
+        Ok(root.into())
     }
 }
 
@@ -226,7 +233,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         if !valid_artifact_id(installation_id) {
             return Err(OperationError::InvalidOperation);
         }
-        let root = self.roots.data.join("runtime-ownership");
+        let root = self.roots.data.store(crate::stores::RUNTIME_OWNERSHIP);
         ensure_runtime_directory(&root)?;
         require_exact_directory(&root, Some(rustix::process::geteuid().as_raw()), 0o700)?;
         let lock_path = root.join(format!("{installation_id}.lock"));
@@ -269,7 +276,10 @@ impl<R: CommandRunner> OperationExecutor<R> {
         // Cleanup history is disposable, not standing authority over a later
         // signed START. Generation fencing and current launch validation own
         // stale-effect rejection. Retire the old checkpoint without gating it.
-        let root = self.roots.data.join(INSTALLATION_RECONCILIATION_DIRECTORY);
+        let root = self
+            .roots
+            .data
+            .store(crate::stores::INSTALLATION_RECONCILIATION);
         let path = root.join(format!("{installation_id}.json"));
         #[expect(
             clippy::let_underscore_must_use,
@@ -304,7 +314,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         let cache = self
             .roots
             .agent_data
-            .join("installations")
+            .store(crate::stores::INSTALLATIONS)
             .join(installation_id)
             .join("runtime-cache");
         // Labels identify accepted effects. The bind source independently

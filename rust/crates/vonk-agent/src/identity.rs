@@ -107,7 +107,7 @@ pub fn persist_identity(root: &Path, material: &IdentityMaterial) -> Result<(), 
         ("chain.pem", material.chain_pem.as_slice()),
         ("identity.json", metadata.as_slice()),
     ] {
-        atomic_private_write(root, name, value)?;
+        atomic_private_write(&root.join(name), value)?;
     }
     File::open(root)?.sync_all()?;
     Ok(())
@@ -143,8 +143,8 @@ pub fn persist_paired_identity(
 
 pub fn persist_pending(root: &Path, pending: &PendingIdentity) -> Result<(), IdentityError> {
     ensure_private_directory(root)?;
-    atomic_private_write(root, "pending-key.pem", &pending.private_key_pem)?;
-    atomic_private_write(root, "pending-csr.pem", &pending.csr_pem)?;
+    atomic_private_write(&root.join("pending-key.pem"), &pending.private_key_pem)?;
+    atomic_private_write(&root.join("pending-csr.pem"), &pending.csr_pem)?;
     File::open(root)?.sync_all()?;
     Ok(())
 }
@@ -344,8 +344,7 @@ pub fn stage_identity(root: &Path, material: &IdentityMaterial) -> Result<(), Id
         File::open(root)?.sync_all()?;
     }
     atomic_private_write(
-        root,
-        "staged.json",
+        &root.join("staged.json"),
         &serde_json::to_vec(&GenerationPointer {
             generation: material.generation,
         })?,
@@ -415,8 +414,7 @@ pub fn publish_staged(root: &Path, generation: u64) -> Result<(), IdentityError>
     }
     generation_paths(root, generation)?;
     atomic_private_write(
-        root,
-        "active.json",
+        &root.join("active.json"),
         &serde_json::to_vec(&GenerationPointer { generation })?,
     )?;
     match fs::remove_file(root.join("staged.json")) {
@@ -587,7 +585,7 @@ fn archive_pointer(root: &Path, name: &str, archive: &str) -> Result<(), Identit
     if pointer.generation == 0 {
         return Err(std::io::Error::other("identity generation pointer is invalid").into());
     }
-    atomic_private_write(root, archive, &raw)?;
+    atomic_private_write(&root.join(archive), &raw)?;
     fs::remove_file(path)?;
     File::open(root)?.sync_all()?;
     Ok(())
@@ -631,12 +629,9 @@ fn ensure_private_directory(root: &Path) -> Result<(), std::io::Error> {
     fs::set_permissions(root, fs::Permissions::from_mode(0o700))
 }
 
-pub(crate) fn atomic_private_write(
-    root: &Path,
-    name: &str,
-    value: &[u8],
-) -> Result<(), std::io::Error> {
-    let temporary = temporary_path(root, name);
+/// Write `path` whole or not at all, through a sibling `.<name>.<pid>.tmp`.
+pub(crate) fn atomic_private_write(path: &Path, value: &[u8]) -> Result<(), std::io::Error> {
+    let temporary = temporary_path(path)?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -645,7 +640,7 @@ pub(crate) fn atomic_private_write(
     if let Err(error) = (|| {
         file.write_all(value)?;
         file.sync_all()?;
-        fs::rename(&temporary, root.join(name))?;
+        fs::rename(&temporary, path)?;
         Ok::<(), std::io::Error>(())
     })() {
         #[expect(
@@ -670,8 +665,11 @@ fn read_private(path: &Path) -> Result<Vec<u8>, std::io::Error> {
     fs::read(path)
 }
 
-fn temporary_path(root: &Path, name: &str) -> PathBuf {
-    root.join(format!(".{name}.{}.tmp", std::process::id()))
+fn temporary_path(path: &Path) -> Result<PathBuf, std::io::Error> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("a private write names a file"))?;
+    Ok(path.with_file_name(format!(".{}.{}.tmp", name.display(), std::process::id())))
 }
 
 #[cfg(test)]

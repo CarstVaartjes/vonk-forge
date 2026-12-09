@@ -10,6 +10,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
+use vonk_agent_protocol::store_retention::DataRoot;
 
 use rustix::fs::{
     AtFlags, Mode, OFlags, RenameFlags, ResolveFlags, mkdirat, openat2, renameat_with, unlinkat,
@@ -72,7 +73,9 @@ pub(crate) struct BaseImageStore {
 }
 
 impl BaseImageStore {
-    pub(crate) fn open(data_root: &Path) -> Result<Self, BaseImageError> {
+    pub(crate) fn open(data_root: &DataRoot) -> Result<Self, BaseImageError> {
+        // A directory handle on the root itself; below it only the declared store.
+        let data_root = data_root.root_itself();
         let before = fs::symlink_metadata(data_root).map_err(BaseImageError::Io)?;
         let canonical = fs::canonicalize(data_root).map_err(BaseImageError::Io)?;
         if !data_root.is_absolute()
@@ -95,7 +98,8 @@ impl BaseImageStore {
         if !after.is_dir() || before.dev() != after.dev() || before.ino() != after.ino() {
             return Err(BaseImageError::Invalid);
         }
-        let supply_root = open_or_create_directory(&data_root_file, "base-images")?;
+        let supply_root =
+            open_or_create_directory(&data_root_file, crate::stores::BASE_IMAGES.name())?;
         let sha256_root = open_or_create_directory(&supply_root, "sha256")?;
         Ok(Self {
             _data_root: data_root_file,

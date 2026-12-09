@@ -22,7 +22,10 @@ use vonk_agent::{
     process::{ProcessError, ProcessOutput, ProcessRunner, Program},
     workloads::CompiledExecutionPlan,
 };
-use vonk_agent_protocol::{RecipeReconciliationIdentity, canonical_json};
+use vonk_agent_protocol::{
+    RecipeReconciliationIdentity, canonical_json,
+    store_retention::{DataRoot, StoreRoot},
+};
 
 const CHILD_ROOT_ENV: &str = "VONK_RECONCILIATION_CHILD_ROOT";
 const CHILD_IDENTITY_ENV: &str = "VONK_RECONCILIATION_CHILD_IDENTITY";
@@ -36,7 +39,7 @@ impl ProcessRunner for NoProcess {
     }
 }
 
-fn runtime<'a>(data_root: &'a Path, runner: &'a NoProcess) -> OciRuntime<'a, NoProcess> {
+fn runtime<'a>(data_root: &'a DataRoot, runner: &'a NoProcess) -> OciRuntime<'a, NoProcess> {
     OciRuntime { runner, data_root }
 }
 
@@ -115,7 +118,8 @@ fn opaque_install_is_removed_while_shared_model_cache_survives_and_receipt_repla
     fs::create_dir_all(shared_model.parent().unwrap()).unwrap();
     fs::write(&shared_model, b"shared model bytes").unwrap();
 
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
     let prepared = runtime.prepare_reconciliation(&identity).unwrap();
     assert!(!prepared.complete);
 
@@ -167,7 +171,7 @@ fn prepared_checkpoint_survives_process_exit_and_resumes_in_a_new_process() {
     {
         let identity: RecipeReconciliationIdentity =
             serde_json::from_str(&encoded_identity.to_string_lossy()).unwrap();
-        let data_root = PathBuf::from(data_root);
+        let data_root = DataRoot::new(StoreRoot::Agent, PathBuf::from(data_root));
         let runner = NoProcess;
         let prepared = runtime(&data_root, &runner)
             .prepare_reconciliation(&identity)
@@ -226,7 +230,8 @@ fn prepared_checkpoint_survives_process_exit_and_resumes_in_a_new_process() {
     assert!(installation_path(data.path(), identity.installation_id).exists());
 
     let runner = NoProcess;
-    let restarted_runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let restarted_runtime = runtime(&data_root, &runner);
     let resumed = restarted_runtime.prepare_reconciliation(&identity).unwrap();
     assert!(!resumed.complete);
     let completed = restarted_runtime
@@ -242,7 +247,8 @@ fn current_request_supersedes_stored_checkpoint_identity() {
     let runner = NoProcess;
     let (identity, spec_bytes) = identity_and_spec(Uuid::new_v4());
     seed_installation(data.path(), &identity, &spec_bytes);
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
     assert!(!runtime.prepare_reconciliation(&identity).unwrap().complete);
 
     let mut changed_identity = identity.clone();
@@ -270,7 +276,8 @@ fn replaced_directory_is_preserved_until_current_request_reobserves_it() {
     let runner = NoProcess;
     let (identity, spec_bytes) = identity_and_spec(Uuid::new_v4());
     seed_installation(data.path(), &identity, &spec_bytes);
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
     runtime.prepare_reconciliation(&identity).unwrap();
 
     let original = installation_path(data.path(), identity.installation_id);
@@ -300,7 +307,8 @@ fn missing_installation_without_a_checkpoint_does_not_poison_a_later_prepare() {
     let data = tempdir().unwrap();
     let runner = NoProcess;
     let (identity, spec_bytes) = identity_and_spec(Uuid::new_v4());
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
 
     assert!(runtime.prepare_reconciliation(&identity).unwrap().complete);
     seed_installation(data.path(), &identity, &spec_bytes);
@@ -335,7 +343,8 @@ fn separate_process_lock_contention_is_retryable_after_the_owner_exits() {
     let runner = NoProcess;
     let (identity, spec_bytes) = identity_and_spec(Uuid::new_v4());
     seed_installation(data.path(), &identity, &spec_bytes);
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
     runtime.prepare_reconciliation(&identity).unwrap();
 
     let lock_path = data

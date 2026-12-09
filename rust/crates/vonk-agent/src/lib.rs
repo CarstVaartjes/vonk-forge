@@ -37,6 +37,7 @@ pub mod source_policy;
 pub mod stall_window;
 pub mod state;
 pub mod store_retention;
+pub mod stores;
 mod stream_governor;
 mod swap;
 pub mod systemd_notify;

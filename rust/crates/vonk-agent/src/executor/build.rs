@@ -25,7 +25,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
         request: vonk_agent_protocol::RecipeBuildCleanupRequest,
     ) -> ExecutionResult {
         let result = if let Some(runner) = self.runtime.runner.worker() {
-            let data_root = self.runtime.data_root.to_path_buf();
+            let data_root = self.runtime.data_root.clone();
             let runtime_root = self.runtime_root.to_path_buf();
             tokio::task::spawn_blocking(move || {
                 crate::recipe_builder::cleanup_build_storage(
@@ -103,7 +103,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             egress_binary: Path::new("/usr/lib/vonk-forge/vonk-build-egress"),
         };
         let cached = if let Some(runner) = self.runtime.runner.worker() {
-            let data_root = self.runtime.data_root.to_path_buf();
+            let data_root = self.runtime.data_root.clone();
             let runtime_root = self.runtime_root.to_path_buf();
             let request = request.clone();
             let cancellation = cancellation.clone();
@@ -214,7 +214,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             };
             self.report_phase(claim, ProgressPhase::Building).await;
             if let Some(runner) = self.runtime.runner.worker() {
-                let data_root = self.runtime.data_root.to_path_buf();
+                let data_root = self.runtime.data_root.clone();
                 let runtime_root = self.runtime_root.to_path_buf();
                 let request = request.clone();
                 let cancellation = cancellation.clone();

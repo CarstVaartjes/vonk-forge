@@ -258,7 +258,7 @@ pub(super) fn sanitized_process_logs(
 ) -> crate::failure_evidence::FailureProcessLogs {
     crate::failure_evidence::FailureProcessLogs {
         exit_code: output.exit_code.and_then(|code| u32::try_from(code).ok()),
-        stdout: crate::failure_evidence::log_tail(&output.stdout),
+        stdout: crate::failure_evidence::sanitize_stream(&output.stdout),
         // The tail is taken after Podman's echo of the failed step is bounded,
         // so the step's own error lines above it are what the tail keeps.
         stderr: crate::failure_evidence::podman_stderr_tail(&output.stderr),

@@ -11,7 +11,11 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         &self,
         request: &vonk_agent_protocol::RecipeJobRunRequest,
     ) -> Result<Option<vonk_agent_protocol::RecipeJobRunResult>, OciError> {
-        let scope = managed_path(self.data_root, "runs", &request.job_id.to_string())?;
+        let scope = managed_path(
+            self.data_root,
+            crate::stores::RUNS,
+            &request.job_id.to_string(),
+        )?;
         match fs::symlink_metadata(&scope) {
             Ok(metadata)
                 if metadata.is_dir()
@@ -50,7 +54,11 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         &self,
         request: &vonk_agent_protocol::RecipeJobRunRequest,
     ) -> Result<(), OciError> {
-        let scope = managed_path(self.data_root, "runs", &request.job_id.to_string())?;
+        let scope = managed_path(
+            self.data_root,
+            crate::stores::RUNS,
+            &request.job_id.to_string(),
+        )?;
         atomic_write(
             &scope,
             "job-request.json",
@@ -65,7 +73,11 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         receipt: &vonk_agent_protocol::RecipeJobRunResult,
     ) -> Result<(), OciError> {
         receipt.validate().map_err(|_| OciError::Artifact)?;
-        let scope = managed_path(self.data_root, "runs", &receipt.job_id.to_string())?;
+        let scope = managed_path(
+            self.data_root,
+            crate::stores::RUNS,
+            &receipt.job_id.to_string(),
+        )?;
         // Flush outputs before publishing the process exit account; a retry
         // observes this account and uploads rather than starting the process.
         let outputs = self.job_output_root(&receipt.job_id.to_string())?;
@@ -100,7 +112,7 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         {
             return Err(OciError::Artifact);
         }
-        let state = managed_path(self.data_root, "runs", run_id)?;
+        let state = managed_path(self.data_root, crate::stores::RUNS, run_id)?;
         fs::create_dir_all(&state)?;
         fs::set_permissions(&state, fs::Permissions::from_mode(0o700))?;
         let inputs = state.join("inputs");
@@ -127,7 +139,7 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         {
             return Err(OciError::Artifact);
         }
-        let inputs = managed_path(self.data_root, "runs", run_id)?.join("inputs");
+        let inputs = managed_path(self.data_root, crate::stores::RUNS, run_id)?.join("inputs");
         let manifest = inputs.join("manifest.json");
         let mut output = OpenOptions::new()
             .create_new(true)
@@ -142,7 +154,7 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
     }
 
     pub fn verify_job_inputs(&self, run_id: &str, names: &[String]) -> Result<(), OciError> {
-        let state = managed_path(self.data_root, "runs", run_id)?;
+        let state = managed_path(self.data_root, crate::stores::RUNS, run_id)?;
         fs::create_dir_all(&state)?;
         fs::set_permissions(&state, fs::Permissions::from_mode(0o700))?;
         let inputs = state.join("inputs");
@@ -173,7 +185,7 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
     }
 
     pub fn job_output_root(&self, run_id: &str) -> Result<PathBuf, OciError> {
-        let outputs = managed_path(self.data_root, "runs", run_id)?.join("outputs");
+        let outputs = managed_path(self.data_root, crate::stores::RUNS, run_id)?.join("outputs");
         let metadata = fs::symlink_metadata(&outputs)?;
         if !metadata.file_type().is_dir() || metadata.file_type().is_symlink() {
             return Err(OciError::Artifact);
@@ -186,8 +198,10 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
             return Err(OciError::Artifact);
         }
         for path in [
-            self.data_root.join("runs").join(job_id),
-            self.data_root.join("run-metadata").join(job_id),
+            self.data_root.store(crate::stores::RUNS).join(job_id),
+            self.data_root
+                .store(crate::stores::RUN_METADATA)
+                .join(job_id),
         ] {
             match fs::symlink_metadata(&path) {
                 Ok(metadata) => {
@@ -213,7 +227,7 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
     }
 
     pub fn job_output_state(&self, run_id: &str) -> Result<JobOutputState, OciError> {
-        let outputs = managed_path(self.data_root, "runs", run_id)?.join("outputs");
+        let outputs = managed_path(self.data_root, crate::stores::RUNS, run_id)?.join("outputs");
         let metadata = fs::symlink_metadata(&outputs)?;
         if !metadata.file_type().is_dir() || metadata.file_type().is_symlink() {
             return Err(OciError::Artifact);

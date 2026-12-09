@@ -35,7 +35,10 @@ fn damaged_independent_docker_history_does_not_block_target_cleanup() {
         }
     }
     let (_temp, roots, identity, runtime_cache, shared_cache) = helper_reconciliation_fixture();
-    let independent = roots.data.join("independent-container-effect");
+    let independent = roots
+        .data
+        .root_itself()
+        .join("independent-container-effect");
     fs::write(&independent, b"unproven independent effect").unwrap();
     let calls = Arc::new(Mutex::new(Vec::new()));
     let neighbor = Arc::new(Mutex::new(true));

@@ -4,6 +4,7 @@ use Collector::{
     Untracked, UntrackedRuns,
 };
 use StoreRoot::{Agent, Helper};
+use std::path::{Path, PathBuf};
 
 // The low-space line shared by the Controller, the agent and the helper.
 pub use crate::generated::STORAGE_POLICY;
@@ -71,24 +72,190 @@ pub enum StoreRoot {
 }
 
 impl StoreRoot {
-    /// Resolve a dynamic store name only through the ownership registry.
-    pub fn path(self, root: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
-        STORES
-            .iter()
-            .find(|store| store.3 == self && store.0.trim_end_matches('/') == name)
-            .map(|store| store.path(root))
+    const fn index(self) -> u8 {
+        match self {
+            Agent => 0,
+            Helper => 1,
+        }
     }
 }
 
 impl Store {
-    pub fn path(&self, root: &std::path::Path) -> std::path::PathBuf {
-        root.join(self.0.trim_end_matches('/'))
+    /// This entry's path below `root`, without its trailing slash so a store
+    /// root that is a link is not resolved.
+    pub fn path(&self, root: &DataRoot) -> StorePath {
+        root.below(self.3, self.0.trim_end_matches('/').to_owned())
     }
 }
 
-/// Where the agent keeps Spark model objects, one file per digest, below its
-/// data root.
-pub const MODEL_STORE: &str = "distribution/models";
+/// A process's data root. Nothing below it is reachable except a store
+/// [`STORES`] declares: there is no `join` and no `Deref` to a path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DataRoot {
+    owner: StoreRoot,
+    path: PathBuf,
+}
+
+/// A declared store's path; free to `join` below.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StorePath(PathBuf);
+
+/// The name of a declared exact store. Build it in a `const` so an
+/// undeclared name fails the build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoreName {
+    owner: StoreRoot,
+    name: &'static str,
+}
+
+/// A declared scratch pattern with one `*`, such as `.build-staging-*`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StorePattern {
+    owner: StoreRoot,
+    pattern: &'static str,
+}
+
+impl DataRoot {
+    pub fn new(owner: StoreRoot, path: impl Into<PathBuf>) -> Self {
+        Self {
+            owner,
+            path: path.into(),
+        }
+    }
+
+    pub fn owner(&self) -> StoreRoot {
+        self.owner
+    }
+
+    /// The root itself, for facts about it (free space, its listing, a
+    /// directory handle). Never a way below it.
+    pub fn root_itself(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn store(&self, name: StoreName) -> StorePath {
+        self.below(name.owner, name.name.to_owned())
+    }
+
+    /// One instance of a scratch pattern; `fill` replaces its `*`.
+    pub fn scratch(&self, pattern: StorePattern, fill: &str) -> StorePath {
+        assert!(
+            !fill.is_empty() && !fill.contains('/'),
+            "a scratch name is one path component"
+        );
+        self.below(pattern.owner, pattern.pattern.replacen('*', fill, 1))
+    }
+
+    fn below(&self, owner: StoreRoot, name: String) -> StorePath {
+        // A name's root is a programming fact the tests exercise; a running
+        // agent never panics over it.
+        debug_assert_eq!(owner, self.owner, "{name} belongs to another data root");
+        StorePath(self.path.join(name))
+    }
+}
+
+impl StorePath {
+    pub fn as_path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl std::ops::Deref for StorePath {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for StorePath {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl From<StorePath> for PathBuf {
+    fn from(path: StorePath) -> Self {
+        path.0
+    }
+}
+
+impl StoreName {
+    /// Panics (in a `const`: fails the build) unless [`STORES`] declares
+    /// `name`, without a `*`, below `owner`.
+    pub const fn declared(owner: StoreRoot, name: &'static str) -> Self {
+        assert!(
+            declared(owner, name.as_bytes()) && !contains_star(name.as_bytes()),
+            "undeclared store: add it to store_retention::STORES"
+        );
+        Self { owner, name }
+    }
+
+    pub const fn name(self) -> &'static str {
+        self.name
+    }
+}
+
+impl StorePattern {
+    /// Panics (in a `const`: fails the build) unless [`STORES`] declares
+    /// this exact pattern below `owner`.
+    pub const fn declared(owner: StoreRoot, pattern: &'static str) -> Self {
+        assert!(
+            declared(owner, pattern.as_bytes()) && contains_star(pattern.as_bytes()),
+            "undeclared scratch pattern: add it to store_retention::STORES"
+        );
+        Self { owner, pattern }
+    }
+}
+
+/// Whether [`STORES`] has `name` (ignoring a directory's trailing slash)
+/// below `owner`; usable in a `const`.
+pub const fn declared(owner: StoreRoot, name: &[u8]) -> bool {
+    let mut index = 0;
+    while index < STORES.len() {
+        let store = &STORES[index];
+        if store.3.index() == owner.index() && same_name(store.0.as_bytes(), name) {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
+const fn same_name(entry: &[u8], name: &[u8]) -> bool {
+    let length = match entry {
+        [.., b'/'] => entry.len() - 1,
+        _ => entry.len(),
+    };
+    if length != name.len() || length == 0 {
+        return false;
+    }
+    let mut index = 0;
+    while index < length {
+        if entry[index] != name[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+const fn contains_star(name: &[u8]) -> bool {
+    let mut index = 0;
+    while index < name.len() {
+        if name[index] == b'*' {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
+/// Where the agent keeps Spark model objects, one file per digest.
+pub fn model_store(agent_data: &DataRoot) -> PathBuf {
+    agent_data.store(DISTRIBUTION).join("models")
+}
+
+const DISTRIBUTION: StoreName = StoreName::declared(Agent, "distribution");
 
 /// Every top-level name the agent, its helper or its package writes below the
 /// data root. A new store cannot be added without an owner and a collector.
@@ -116,6 +283,7 @@ pub const STORES: &[Store] = &[
     Store(".state-db-reserve", Bookkeeping, "the agent journal", Agent),
     Store("preflight-completion/", Bookkeeping, "one bounded fence-bound completed preflight receipt", Agent),
     Store("runtime-preflight-cache.json", Bookkeeping, "the host fingerprint", Agent),
+    Store("memory-readings.json", Bookkeeping, "the agent's memory fragmentation readings for this boot", Agent),
     Store("registry-auth.json", Bookkeeping, "the base-image registry credential", Agent),
     Store(".config/", Bookkeeping, "the rootless Podman configuration", Agent),
     Store(".machine-evidence.*", Claim, "the package hook's interrupted machine-evidence publication", Agent),

@@ -146,7 +146,7 @@ fn exited_runtime_diagnostics_survive_the_framed_helper_response() {
     let bytes = vonk_agent_helper::protocol::read_frame(&mut client).unwrap();
     let response: HelperResponse = vonk_agent_protocol::parse_strict(&bytes).unwrap();
     let logs = response.process_logs.unwrap();
-    assert_eq!(logs.stdout.text, "worker rank 1 is starting\n");
+    assert_eq!(logs.stdout.text, "worker rank 1 is starting");
     assert!(logs.stderr.text.contains("startup failed"));
     assert!(logs.stderr.truncated);
     assert!(

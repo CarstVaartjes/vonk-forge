@@ -26,7 +26,8 @@ pub fn run(
     executable: &Path,
     runtime_directory: &Path,
 ) -> Result<AgentRuntimeIdentity, SelfTestError> {
-    if let Err(error) = verify_runtime_directories(&config.data_dir, runtime_directory) {
+    if let Err(error) = verify_runtime_directories(config.data_dir.root_itself(), runtime_directory)
+    {
         eprintln!("vonk-agent: directory custody unavailable: {error}");
     }
     Ok(PreparedRuntimeIdentity::from_executable(executable)?.mark_self_test_passed()?)

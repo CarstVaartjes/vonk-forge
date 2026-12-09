@@ -561,11 +561,11 @@ impl CompiledRuntimePlacement {
 }
 
 pub fn managed_path(
-    root: &Path,
-    category: &str,
+    root: &crate::store_retention::DataRoot,
+    category: crate::store_retention::StoreName,
     identifier: &str,
 ) -> Result<std::path::PathBuf, WorkloadError> {
-    if !matches!(category, "installations" | "models" | "runs")
+    if !matches!(category.name(), "installations" | "runs")
         || identifier.is_empty()
         || identifier.len() > 128
         || !identifier
@@ -574,7 +574,7 @@ pub fn managed_path(
     {
         return Err(WorkloadError::Invalid("managed path"));
     }
-    Ok(root.join(category).join(identifier))
+    Ok(root.store(category).join(identifier))
 }
 
 fn valid_role(value: &str) -> bool {
