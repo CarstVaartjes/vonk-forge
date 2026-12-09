@@ -25,7 +25,7 @@ fn timestamp(value: &Option<String>) -> bool {
 
 impl OperationMemberProgress {
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        crate::validate_generated("OperationMemberProgress", self)
+        crate::validate_generated(self)
             .map_err(|_| ProtocolError::Identity("operation progress"))?;
         if !bounded(&self.phase, 80)
             || self.kind.as_ref().is_some_and(|v| !bounded(v, 80))
@@ -79,7 +79,7 @@ impl OperationProgress {
     }
 
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        crate::validate_generated("OperationProgress", self)
+        crate::validate_generated(self)
             .map_err(|_| ProtocolError::Identity("operation progress"))?;
         if !bounded(&self.phase, 80)
             || self.kind.as_ref().is_some_and(|v| !bounded(v, 80))

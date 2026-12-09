@@ -147,7 +147,11 @@ def github(monkeypatch):
         ("setups", "scripts/ci/resolve-publication-producer", True),
         ("agent", "tests/nodes/test_agent_package_native_lifecycle.sh", True),
         ("agent", "rust/crates/vonk-spark-setup/src/lib.rs", True),
-        ("agent", "agent_protocol/src/vonk_agent_protocol/error_response.py", True),
+        # Cargo reads the committed wire and the shared vectors, not the
+        # Python protocol package.
+        ("agent", "agent_protocol/src/vonk_agent_protocol/error_response.py", False),
+        ("agent", "agent_protocol/src/vonk_agent_protocol/vectors/swap-v1.json", True),
+        ("setups", "agent_protocol/src/vonk_agent_protocol/vectors/swap-v1.json", True),
         ("agent", "uv.lock", True),
         ("images", "uv.lock", True),
         ("setups", "uv.lock", True),

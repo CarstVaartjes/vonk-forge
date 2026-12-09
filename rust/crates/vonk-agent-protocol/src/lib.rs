@@ -12,21 +12,19 @@ pub const WORKLOAD_MEMLOCK_ULIMIT: &str = "memlock=-1:-1";
     clippy::if_not_else,
     reason = "generated wire types mirror the canonical model and word names"
 )]
-pub mod generated {
-    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
-}
-/// The build-generated wire code and schema, for tests that inspect them.
+pub mod generated;
+/// The committed generated wire code and schema, for tests that inspect them.
 #[doc(hidden)]
-pub const GENERATED_SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/generated.rs"));
+pub const GENERATED_SOURCE: &str = include_str!("generated.rs");
 #[doc(hidden)]
-pub const WIRE_SCHEMA: &str = include_str!(concat!(env!("OUT_DIR"), "/wire.json"));
+pub const WIRE_SCHEMA: &str = include_str!("../schema/wire.json");
 pub mod integer;
 pub mod ip_addr;
-include!(concat!(env!("OUT_DIR"), "/telemetry_capacity.rs"));
+pub use generated::MAX_TELEMETRY_CAPACITY_BYTES;
 pub mod runtime_identity;
 pub mod runtime_preflight;
+mod wire_check;
 mod wire_datetime;
-mod wire_schema;
 pub use generated::{
     AgentClaim, AgentDirective, AgentProgress, AgentResult,
     AgentUpgradePayload as AgentUpgradeRequest,

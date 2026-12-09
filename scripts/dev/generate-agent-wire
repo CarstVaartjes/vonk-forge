@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Generate the Rust wire declarations from the current Pydantic graph.
 
-Cargo also invokes this same renderer in build.rs; generated outputs are
-local build inputs. scripts/dev/check-generated-determinism --wire checks bytes
-from two independent runs.
+Both outputs are committed, so Cargo builds without Python. The drift tests
+fail while either is stale: `tests/test_generated_contracts.py` (schema against
+the Pydantic models) and `vonk-wire-codegen` (Rust against the schema).
+scripts/dev/check-generated-determinism --wire checks bytes from two runs.
 """
 
 from __future__ import annotations

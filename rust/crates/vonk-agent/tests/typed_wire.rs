@@ -33,9 +33,14 @@ const PASSTHROUGH: &[(&str, &str)] = &[
          the document never leaves the newtype",
     ),
     (
-        "vonk-agent-protocol/src/wire_schema.rs",
-        "the JSON Schema interpreter behind every generated deserializer; its \
-         subject is the schema document and the instance under validation",
+        "vonk-agent-protocol/src/wire_check.rs",
+        "the bounded decode types: serde visitors and the `Wire` field \
+         value they yield, never a JSON document",
+    ),
+    (
+        "vonk-agent-protocol/src/wire_check/original.rs",
+        "the kind-preserving reader behind every generated union and wide \
+         integer: its subject is the original JSON document",
     ),
 ];
 
@@ -317,17 +322,12 @@ fn untyped_json_stays_inside_declared_passthrough_modules() {
 #[test]
 fn generated_wire_types_carry_no_untyped_json_field() {
     let source = vonk_agent_protocol::GENERATED_SOURCE;
-    // The only untyped document in generated code is the one each deserializer
-    // reads before handing it to the schema validator.
+    // An untagged union reads its document through `wire_check` and never
+    // names the untyped type.
     let offenders: Vec<_> = source
         .lines()
         .enumerate()
         .filter(|(_, line)| line.contains("serde_json::Value"))
-        .filter(|(_, line)| {
-            !line.contains(
-                "<::serde_json::Value as ::serde::Deserialize>::deserialize(deserializer)",
-            )
-        })
         .map(|(number, line)| format!("generated.rs:{}: {}", number + 1, line.trim()))
         .collect();
     assert!(
