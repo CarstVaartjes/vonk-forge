@@ -5,6 +5,7 @@
 use std::fs;
 use std::io::{self, BufRead};
 use std::time::{Duration, Instant};
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -47,10 +48,6 @@ struct SerializeInput {
     runs: Vec<ExactRecipeRunObservation>,
 }
 
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "the call takes ownership at this boundary; the caller's value is consumed"
-)]
 fn persist_binding(
     input: PersistBindingInput,
 ) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
@@ -72,7 +69,7 @@ fn persist_binding(
     let runner = NoProcess;
     let runtime = OciRuntime {
         runner: &runner,
-        data_root: &input.data_root,
+        data_root: &DataRoot::new(StoreRoot::Agent, input.data_root),
     };
     let start_plan = if matches!(
         input.request.phase,

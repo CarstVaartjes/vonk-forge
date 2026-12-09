@@ -16,8 +16,10 @@ fn host_denials_are_platform_blockers_not_recipe_failures_or_silent_retries() {
             diagnostic,
             logs: Box::new(crate::failure_evidence::FailureProcessLogs {
                 exit_code: Some(125),
-                stdout: crate::failure_evidence::log_tail(b""),
-                stderr: crate::failure_evidence::log_tail(b"cannot clone: Operation not permitted"),
+                stdout: crate::failure_evidence::sanitize_stream(b""),
+                stderr: crate::failure_evidence::sanitize_stream(
+                    b"cannot clone: Operation not permitted",
+                ),
             }),
         };
         let wire = build_error_outcome(&error).finish_for(&AgentOperation::RecipeBuildV1);
@@ -52,7 +54,7 @@ fn a_podman_go_crash_after_denial_words_is_not_reported_as_a_blocked_platform() 
         diagnostic: crate::recipe_builder::podman_build_diagnostic(&output),
         logs: Box::new(crate::failure_evidence::FailureProcessLogs {
             exit_code: Some(2),
-            stdout: crate::failure_evidence::log_tail(&output.stdout),
+            stdout: crate::failure_evidence::sanitize_stream(&output.stdout),
             stderr: crate::failure_evidence::podman_stderr_tail(&output.stderr),
         }),
     };
@@ -68,8 +70,8 @@ fn every_nonzero_build_stage_survives_executor_classification_with_its_evidence(
     let logs = || {
         Box::new(crate::failure_evidence::FailureProcessLogs {
             exit_code: Some(125),
-            stdout: crate::failure_evidence::log_tail(b""),
-            stderr: crate::failure_evidence::log_tail(b"opaque command failure"),
+            stdout: crate::failure_evidence::sanitize_stream(b""),
+            stderr: crate::failure_evidence::sanitize_stream(b"opaque command failure"),
         })
     };
     for error in [

@@ -483,7 +483,7 @@ impl<R> RecipeExecutor<'_, R> {
         R: ProcessRunner,
     {
         let mut outbox = StateStore::open(
-            &self.runtime.data_root.join("state.sqlite"),
+            &self.runtime.data_root.store(crate::stores::STATE_DATABASE),
             self.client.node_id(),
         )?;
         if let Some(report) = outbox.pending_recipe_observation()? {

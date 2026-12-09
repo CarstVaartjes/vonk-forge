@@ -13,9 +13,9 @@ fn executor() -> (TempDir, PullRunner, OperationExecutor<PullRunner>) {
     };
     let roots = ManagedRoots::under(&temp.path().join("helper"))
         .with_agent_data(&temp.path().join("agent"));
-    fs::create_dir_all(&roots.data).unwrap();
+    fs::create_dir_all(roots.data.root_itself()).unwrap();
     let executor = OperationExecutor::new(roots, &[0; 32], runner.clone(), None).unwrap();
-    fs::create_dir_all(&executor.roots.agent_data).unwrap();
+    fs::create_dir_all(executor.roots.agent_data.root_itself()).unwrap();
     retention(&executor, 0, Vec::new());
     (temp, runner, executor)
 }
@@ -39,6 +39,7 @@ fn install(executor: &OperationExecutor<PullRunner>, manifest: &str) {
     let installation = executor
         .roots
         .agent_data
+        .root_itself()
         .join("installations")
         .join(KEPT_INSTALLATION);
     fs::create_dir_all(&installation).unwrap();
@@ -129,8 +130,16 @@ fn nothing_is_removed_while_a_pull_runs_or_installations_are_unreadable() {
     assert!(present(&runner, &manifest));
 
     // What the installations name is unknown, not nothing.
-    fs::create_dir_all(&executor.roots.agent_data).unwrap();
-    fs::write(executor.roots.agent_data.join("installations"), b"").unwrap();
+    fs::create_dir_all(executor.roots.agent_data.root_itself()).unwrap();
+    fs::write(
+        executor
+            .roots
+            .agent_data
+            .root_itself()
+            .join("installations"),
+        b"",
+    )
+    .unwrap();
     executor.sweep_unused_runtime_images();
     assert!(present(&runner, &manifest));
 }
@@ -145,7 +154,14 @@ fn an_uninstall_starts_its_images_grace() {
 
     // The uninstall's cleanup, then the installation is gone.
     executor.start_image_grace(KEPT_INSTALLATION);
-    fs::remove_dir_all(executor.roots.agent_data.join("installations")).unwrap();
+    fs::remove_dir_all(
+        executor
+            .roots
+            .agent_data
+            .root_itself()
+            .join("installations"),
+    )
+    .unwrap();
     executor.sweep_unused_runtime_images();
     assert!(present(&runner, &manifest), "removed within its grace");
 
@@ -175,7 +191,11 @@ fn retention<R: CommandRunner>(
         protected_image_addresses: protected,
     };
     fs::write(
-        executor.roots.agent_data.join("store-retention.json"),
+        executor
+            .roots
+            .agent_data
+            .root_itself()
+            .join("store-retention.json"),
         serde_json::to_vec(&request).unwrap(),
     )
     .unwrap();
@@ -208,7 +228,14 @@ fn unavailable_projection_keeps_young_images_but_reclaims_unreferenced_old_ones(
     executor.sweep_runtime_images_unused_for(UNUSED_IMAGE_GRACE, &|| Some(100));
     assert!(present(&runner, &unused));
     pulled_ago(&executor, &unused, 25);
-    fs::remove_file(executor.roots.agent_data.join("store-retention.json")).unwrap();
+    fs::remove_file(
+        executor
+            .roots
+            .agent_data
+            .root_itself()
+            .join("store-retention.json"),
+    )
+    .unwrap();
     executor.sweep_runtime_images_unused_for(UNUSED_IMAGE_GRACE, &|| Some(0));
     assert!(!present(&runner, &unused));
 }
@@ -242,7 +269,11 @@ fn stale_or_unreadable_projection_cannot_veto_safe_image_reclamation() {
         install(&executor, &installed);
         runner.in_use.lock().unwrap().insert(local(&running));
         retention(&executor, 100, vec![protected.clone()]);
-        let path = executor.roots.agent_data.join("store-retention.json");
+        let path = executor
+            .roots
+            .agent_data
+            .root_itself()
+            .join("store-retention.json");
         if corrupt {
             fs::write(&path, b"{").unwrap();
         } else {
@@ -368,7 +399,7 @@ fn an_orphan_image_is_collected_however_many_managed_images_the_listing_holds() 
     // listing never shrank.
     let host = Host::default();
     let (_temp, executor) = host_executor(&host);
-    fs::create_dir_all(&executor.roots.agent_data).unwrap();
+    fs::create_dir_all(executor.roots.agent_data.root_itself()).unwrap();
     let managed: Vec<String> = (0..5000).map(|number| format!("{number:064x}")).collect();
     let orphan = format!("sha256:{}", "e".repeat(64));
     {

@@ -10,7 +10,8 @@ fn fresh_claim_retains_exact_started_plan_without_resetting_writable_state() {
     authorize_installation(&installation, &plan.identity.recipe_revision_sha256);
     let run_id = Uuid::new_v4().to_string();
     let runner = NoProcess;
-    let first_agent = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let first_agent = runtime(&data_root, &runner);
     first_agent
         .prepare_start(&plan, &installation_id, &run_id, &plan.runtime.placement)
         .unwrap();
@@ -32,7 +33,8 @@ fn fresh_claim_retains_exact_started_plan_without_resetting_writable_state() {
     fs::create_dir_all(marker.parent().unwrap()).unwrap();
     fs::write(&marker, b"keep").unwrap();
 
-    let restarted_agent = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let restarted_agent = runtime(&data_root, &runner);
     restarted_agent
         .prepare_retained_start_if_present(
             &plan,
@@ -70,7 +72,8 @@ fn restart_preparation_leaves_private_runtime_tmp_for_the_authorized_helper() {
         let installation_id = std::env::var("VONK_RESTART_TMP_INSTALLATION").unwrap();
         let run_id = std::env::var("VONK_RESTART_TMP_RUN").unwrap();
         let runner = NoProcess;
-        let runtime = runtime(root, &runner);
+        let data_root = DataRoot::new(StoreRoot::Agent, root);
+        let runtime = runtime(&data_root, &runner);
         let plan = runtime.load_spec(&installation_id).unwrap();
         runtime
             .prepare_start(&plan, &installation_id, &run_id, &plan.runtime.placement)
@@ -82,7 +85,8 @@ fn restart_preparation_leaves_private_runtime_tmp_for_the_authorized_helper() {
     let (installation_id, _, plan) = persisted_installation(data.path());
     let run_id = Uuid::new_v4().to_string();
     let runner = NoProcess;
-    let runtime = runtime(data.path(), &runner);
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
     runtime
         .prepare_start(&plan, &installation_id, &run_id, &plan.runtime.placement)
         .unwrap();

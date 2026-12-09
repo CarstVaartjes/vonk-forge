@@ -66,7 +66,9 @@ fn unclassified_commands_keep_exit_status_and_bounded_stderr_in_wire_evidence() 
         );
         assert_eq!(evidence.process_exit_code, Some(125));
         assert!(evidence.stderr.text.contains("opaque podman failure"));
-        assert!(evidence.stderr.text.len() <= 2048);
+        assert!(
+            evidence.stderr.text.len() <= vonk_agent_protocol::failure_evidence::LOG_TAIL_BYTES
+        );
         vonk_agent_protocol::revalidate(&evidence).unwrap();
         evidence.validate().unwrap();
     }

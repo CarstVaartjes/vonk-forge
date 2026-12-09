@@ -1,4 +1,5 @@
 use super::*;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[test]
 fn build_failure_preserves_partial_storage_and_admits_fresh_work() {
@@ -17,7 +18,7 @@ fn build_failure_preserves_partial_storage_and_admits_fresh_work() {
 
     let error = RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -51,7 +52,7 @@ fn build_routes_declared_public_hosts_through_an_ephemeral_internal_proxy() {
 
     RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }
@@ -185,7 +186,7 @@ fn public_build_cancellation_stops_work_and_removes_the_egress_boundary() {
 
     let _error = RecipeBuilder {
         runner: &runner,
-        data_root: root.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         runtime_root: runtime.path(),
         egress_binary: Path::new("/bin/true"),
     }

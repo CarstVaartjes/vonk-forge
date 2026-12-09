@@ -20,6 +20,7 @@ use vonk_agent_protocol::runtime_preflight::{
     RuntimePreflightFinding as Finding, RuntimePreflightRequest, RuntimePreflightResult,
     RuntimePreflightStatus as Status,
 };
+use vonk_agent_protocol::store_retention::DataRoot;
 use vonk_agent_protocol::{canonical_json, hex_sha256};
 
 pub const PROBE_BINARY: &str = "/usr/lib/vonk-forge/vonk-runtime-probe";
@@ -50,7 +51,7 @@ pub fn finding(capability: &str, passed: bool, failure: Code) -> Finding {
 pub fn host_fingerprint(
     runner: &(impl ProcessRunner + ?Sized),
     agent_build_digest: &str,
-    data_root: &Path,
+    data_root: &DataRoot,
     runtime_root: &Path,
 ) -> Result<String, ProcessError> {
     host_fingerprint_until(
@@ -66,7 +67,7 @@ pub fn host_fingerprint(
 pub fn host_fingerprint_until(
     runner: &(impl ProcessRunner + ?Sized),
     agent_build_digest: &str,
-    data_root: &Path,
+    data_root: &DataRoot,
     runtime_root: &Path,
     deadline: Instant,
     cancelled: &dyn Fn() -> bool,
@@ -82,7 +83,10 @@ pub fn host_fingerprint_until(
     };
     let mut values = BTreeMap::<String, String>::new();
     values.insert("agent_build".into(), agent_build_digest.into());
-    values.insert("data_root".into(), data_root.display().to_string());
+    values.insert(
+        "data_root".into(),
+        data_root.root_itself().display().to_string(),
+    );
     values.insert("runtime_root".into(), runtime_root.display().to_string());
     for path in [
         "/proc/sys/kernel/osrelease",
@@ -155,7 +159,7 @@ pub fn host_fingerprint_until(
 
 pub struct RuntimePreflight<'a, R: ?Sized> {
     pub runner: &'a R,
-    pub data_root: &'a Path,
+    pub data_root: &'a DataRoot,
     pub runtime_root: &'a Path,
     pub probe_binary: &'a Path,
 }
@@ -201,15 +205,12 @@ impl<R: ProcessRunner + ?Sized> RuntimePreflight<'_, R> {
                 Code::PreflightFindingControllerUnreachable,
             ),
         ];
-        for (capability, name) in [
-            (
-                "cache_writable",
-                vonk_agent_protocol::generated::ControllerCapability::Distribution.as_str(),
-            ),
-            ("staging_writable", "build-staging"),
-            ("temporary_directory", "tmp"),
+        for (capability, store) in [
+            ("cache_writable", crate::stores::DISTRIBUTION),
+            ("staging_writable", crate::stores::BUILD_STAGING),
+            ("temporary_directory", crate::stores::TEMPORARY),
         ] {
-            let writable = crate::recipe_builder::owned_directory(self.data_root, name)
+            let writable = crate::recipe_builder::owned_directory(&self.data_root.store(store))
                 .is_ok_and(|path| tempfile::tempfile_in(&path).is_ok());
             findings.push(finding(
                 capability,
@@ -217,7 +218,7 @@ impl<R: ProcessRunner + ?Sized> RuntimePreflight<'_, R> {
                 Code::PreflightFindingDirectoryNotWritable,
             ));
         }
-        let disk_ok = available_disk_bytes(self.data_root)
+        let disk_ok = available_disk_bytes(self.data_root.root_itself())
             .is_ok_and(|free| free >= request.minimum_free_bytes);
         findings.push(finding(
             "disk_reserve",
@@ -250,7 +251,7 @@ impl<R: ProcessRunner + ?Sized> RuntimePreflight<'_, R> {
             .duration_since(UNIX_EPOCH)
             .map_err(|_| std::io::Error::other("clock invalid"))?
             .as_secs();
-        let cache_path = self.data_root.join("runtime-preflight-cache.json");
+        let cache_path = self.data_root.store(crate::stores::PREFLIGHT_CACHE);
         let previous = match fs::symlink_metadata(&cache_path) {
             Ok(metadata) => {
                 if !metadata.is_file()
@@ -267,8 +268,10 @@ impl<R: ProcessRunner + ?Sized> RuntimePreflight<'_, R> {
                     )]
                     let _ = fs::rename(
                         &cache_path,
-                        self.data_root
-                            .join(format!(".preflight-{}", uuid::Uuid::new_v4())),
+                        self.data_root.scratch(
+                            crate::stores::DAMAGED_PREFLIGHT,
+                            &uuid::Uuid::new_v4().to_string(),
+                        ),
                     );
                     None
                 } else {
@@ -325,7 +328,7 @@ impl<R: ProcessRunner + ?Sized> RuntimePreflight<'_, R> {
             reason = "best-effort cleanup: the next reconciliation pass repeats it"
         )]
         let _ = (|| -> std::io::Result<()> {
-            let temporary = tempfile::NamedTempFile::new_in(self.data_root)?;
+            let temporary = tempfile::NamedTempFile::new_in(self.data_root.root_itself())?;
             fs::write(
                 temporary.path(),
                 canonical_json(&cache_result)
@@ -347,7 +350,8 @@ impl<R: ProcessRunner + ?Sized> RuntimePreflight<'_, R> {
         cancelled: &dyn Fn() -> bool,
         findings: &mut Vec<Finding>,
     ) -> Result<(), ProcessError> {
-        let staging = PodmanBuildStaging::create(&self.data_root.join("build-staging"))?;
+        let staging =
+            PodmanBuildStaging::create(&self.data_root.store(crate::stores::BUILD_STAGING))?;
         fs::create_dir_all(self.runtime_root)?;
         let runroot = Builder::new().prefix("b-").tempdir_in(self.runtime_root)?;
         let path_ok = runroot.path().as_os_str().as_bytes().len() <= 50;
@@ -573,13 +577,15 @@ use vonk_agent_protocol::generated::RuntimePreflightCompletion;
 /// Retain the full signed-helper result under the exact accepted fence. This
 /// extends the preflight cache owner, independently of receipt transmission.
 pub fn retain_completed(
-    data_root: &Path,
+    data_root: &DataRoot,
     fence: uuid::Uuid,
     result: &RuntimePreflightResult,
 ) -> Result<(), ProcessError> {
     use std::io::Write;
-    let root = crate::recipe_builder::owned_directory(data_root, "preflight-completion")
-        .map_err(|error| std::io::Error::other(format!("preflight cache directory: {error}")))?;
+    let root = crate::recipe_builder::owned_directory(
+        &data_root.store(crate::stores::PREFLIGHT_COMPLETION),
+    )
+    .map_err(|error| std::io::Error::other(format!("preflight cache directory: {error}")))?;
     let mut file = tempfile::NamedTempFile::new_in(&root)?;
     file.write_all(
         &canonical_json(&RuntimePreflightCompletion {
@@ -596,12 +602,12 @@ pub fn retain_completed(
 }
 
 pub fn observe_completed(
-    data_root: &Path,
+    data_root: &DataRoot,
     fence: uuid::Uuid,
     fingerprint: &str,
 ) -> Result<Option<RuntimePreflightResult>, ProcessError> {
     let path = data_root
-        .join("preflight-completion")
+        .store(crate::stores::PREFLIGHT_COMPLETION)
         .join("completed.json");
     let raw = match crate::oci::read_regular_file(&path, 64 * 1024) {
         Ok(raw) => raw,

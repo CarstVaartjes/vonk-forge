@@ -27,7 +27,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             .iter()
             .map(|object| object.bytes)
             .sum::<u64>();
-        let destination = self.runtime.data_root.join("distribution");
+        let destination = self.runtime.data_root.store(crate::stores::DISTRIBUTION);
         let download = run_with_authority(
             self.client.download_assignment_with_progress(
                 &request.plan_digest,

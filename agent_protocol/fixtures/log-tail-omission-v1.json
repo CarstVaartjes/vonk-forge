@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "The omission marker a retained log tail carries between its cause lines and its window (Rust omission_marker), and how a reader bounds such a tail (Rust clamp_retained, Controller _keep_retained).",
+  "description": "The omission marker a retained log tail carries between its head and its end (Rust omission_marker), and how a reader bounds such a tail (Rust sanitize::clamp_retained, Controller _keep_retained).",
   "markers": {
     "valid": [
       "[0 bytes omitted]",

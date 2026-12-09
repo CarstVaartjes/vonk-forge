@@ -376,7 +376,7 @@ pub(in crate::operations) fn host_executor(host: &Host) -> (TempDir, OperationEx
     let temp = tempfile::tempdir().unwrap();
     let roots = ManagedRoots::under(&temp.path().join("helper"))
         .with_agent_data(&temp.path().join("agent"));
-    fs::create_dir_all(&roots.data).unwrap();
+    fs::create_dir_all(roots.data.root_itself()).unwrap();
     let executor = OperationExecutor::new(roots, &[0; 32], host.clone(), None).unwrap();
     (temp, executor)
 }

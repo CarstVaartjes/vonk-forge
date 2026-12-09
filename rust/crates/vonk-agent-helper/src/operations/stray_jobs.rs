@@ -195,7 +195,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         let completion_recorded = fs::symlink_metadata(
             self.roots
                 .agent_data
-                .join("runs")
+                .store(crate::stores::RUNS)
                 .join(job.identity.runtime_id.to_string())
                 .join("job-exit.json"),
         )

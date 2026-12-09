@@ -10,6 +10,7 @@ use super::tests::job_claim;
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 /// A job that exited 0 with one declared output, receipted before any
 /// output was observed, as the next claim of the same job finds it.
@@ -40,7 +41,7 @@ fn exited_job(timeout_seconds: u32, stop_timeout_seconds: u32) -> Exited {
     fs::write(outputs.join("result.png"), b"image").unwrap();
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: data.path(),
+        data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
     };
     runtime.persist_job_intent(&request).unwrap();
     runtime
@@ -77,7 +78,7 @@ impl Exited {
             helper_socket: Path::new(crate::host_runtime::HELPER_SOCKET),
             runtime: OciRuntime {
                 runner: &NoProcess,
-                data_root: self._data.path(),
+                data_root: &DataRoot::new(StoreRoot::Agent, self._data.path()),
             },
             runtime_root: self._runtime_root.path(),
         };

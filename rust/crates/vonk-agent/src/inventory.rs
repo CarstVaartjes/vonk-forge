@@ -5,6 +5,7 @@ use std::{
     path::Path,
     time::Duration,
 };
+use vonk_agent_protocol::store_retention::DataRoot;
 
 use thiserror::Error;
 use vonk_agent_protocol::MemoryPool;
@@ -19,23 +20,23 @@ pub fn disk_reserve_degraded(available_bytes: u64) -> bool {
     available_bytes < STATE_DATABASE_DISK_RESERVE_BYTES
 }
 
-pub fn prepare_state_database_reserve(data_root: &Path) -> Result<bool, InventoryError> {
-    let available = available_disk_bytes(data_root)?;
+pub fn prepare_state_database_reserve(data_root: &DataRoot) -> Result<bool, InventoryError> {
+    let available = available_disk_bytes(data_root.root_itself())?;
     maintain_state_database_reserve(data_root, available).map_err(InventoryError::Io)
 }
 
 fn maintain_state_database_reserve(
-    data_root: &Path,
+    data_root: &DataRoot,
     available_bytes: u64,
 ) -> Result<bool, std::io::Error> {
-    let reserve = data_root.join(".state-db-reserve");
+    let reserve = data_root.store(crate::stores::STATE_DATABASE_RESERVE);
     let existing = match fs::symlink_metadata(&reserve) {
         Ok(metadata)
             if metadata.file_type().is_file()
                 && !metadata.file_type().is_symlink()
                 && metadata.nlink() == 1
                 && metadata.mode() & 0o777 == 0o600
-                && metadata.uid() == fs::metadata(data_root)?.uid() =>
+                && metadata.uid() == fs::metadata(data_root.root_itself())?.uid() =>
         {
             if metadata.len() == STATE_DATABASE_DISK_RESERVE_BYTES {
                 true
@@ -84,7 +85,7 @@ fn maintain_state_database_reserve(
             return Err(error);
         }
         drop(file);
-        fs::File::open(data_root)?.sync_all()?;
+        fs::File::open(data_root.root_itself())?.sync_all()?;
         return Ok(true);
     }
     Ok(existing)
@@ -344,7 +345,7 @@ pub async fn stop_process() {
 pub struct InventoryCollector<'a, R> {
     pub runner: &'a R,
     pub meminfo_path: &'a Path,
-    pub store_path: &'a Path,
+    pub store_path: &'a DataRoot,
     pub egress_binary_path: &'a Path,
     pub fabric_address: Option<std::net::IpAddr>,
     pub fabric_bandwidth_mbps: Option<u64>,
@@ -354,7 +355,7 @@ impl<R: ProcessRunner> InventoryCollector<'_, R> {
     pub fn collect(&self) -> Result<Inventory, InventoryError> {
         let meminfo = fs::read_to_string(self.meminfo_path)?;
         let (memory_total_bytes, memory_available_bytes) = parse_meminfo(&meminfo)?;
-        let filesystem = rustix::fs::statvfs(self.store_path)?;
+        let filesystem = rustix::fs::statvfs(self.store_path.root_itself())?;
         let fragment = filesystem.f_frsize;
         let disk_total_bytes = filesystem
             .f_blocks
@@ -374,7 +375,7 @@ impl<R: ProcessRunner> InventoryCollector<'_, R> {
                     false
                 }
             };
-        let filesystem = rustix::fs::statvfs(self.store_path)?;
+        let filesystem = rustix::fs::statvfs(self.store_path.root_itself())?;
         let disk_available_bytes = filesystem
             .f_bavail
             .checked_mul(filesystem.f_frsize)
@@ -516,7 +517,10 @@ impl<R: ProcessRunner> InventoryCollector<'_, R> {
                 host.nvidia_modules = crate::nvidia_modules::observe(Path::new("/"));
                 host.swap = crate::swap::observe(
                     &meminfo,
-                    Path::new(vonk_agent_protocol::store_retention::HELPER_DATA_ROOT),
+                    &DataRoot::new(
+                        vonk_agent_protocol::store_retention::StoreRoot::Helper,
+                        vonk_agent_protocol::store_retention::HELPER_DATA_ROOT,
+                    ),
                 );
                 // Sequential like the other host-settings queries: one local,
                 // 5 s-bounded systemctl call per inventory (every 2 minutes);

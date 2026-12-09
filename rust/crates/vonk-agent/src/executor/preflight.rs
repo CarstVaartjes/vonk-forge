@@ -33,7 +33,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
                 break;
             }
             let observed = if let Some(runner) = self.runtime.runner.worker() {
-                let data_root = self.runtime.data_root.to_path_buf();
+                let data_root = self.runtime.data_root.clone();
                 let runtime_root = self.runtime_root.to_path_buf();
                 let cancellation = cancellation.clone();
                 let abandoned = worker_owner.flag();
@@ -107,7 +107,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             let observed = if let Some(runner) = self.runtime.runner.worker() {
                 let request = request.clone();
                 let fingerprint = fingerprint.clone();
-                let data_root = self.runtime.data_root.to_path_buf();
+                let data_root = self.runtime.data_root.clone();
                 let runtime_root = self.runtime_root.to_path_buf();
                 let cancellation = cancellation.clone();
                 let abandoned = worker_owner.flag();

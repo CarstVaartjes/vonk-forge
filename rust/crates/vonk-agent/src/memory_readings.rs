@@ -18,8 +18,9 @@ use std::{
 };
 
 use vonk_agent_protocol::generated::MemoryFragmentation;
+use vonk_agent_protocol::store_retention::{DataRoot, StoreName, StoreRoot};
 
-const FILE: &str = "memory-readings.json";
+const FILE: StoreName = StoreName::declared(StoreRoot::Agent, "memory-readings.json");
 const BOOT_ID: &str = "proc/sys/kernel/random/boot_id";
 /// /proc files are small; a longer read is not the file we expect.
 const READ_LIMIT: u64 = 256 * 1024;
@@ -27,22 +28,23 @@ const READ_LIMIT: u64 = 256 * 1024;
 pub struct Ledger {
     /// The `/` of the host (a directory shaped like it in tests).
     root: PathBuf,
-    directory: PathBuf,
+    path: PathBuf,
     page_size: u32,
     readings: Mutex<Option<MemoryFragmentation>>,
 }
 
 impl Ledger {
-    /// The ledger saved in `directory`, or an empty one: a missing, unreadable
+    /// The ledger saved below `data`, or an empty one: a missing, unreadable
     /// or other-boot file is the same as none.
-    pub fn open(root: &Path, directory: &Path, page_size: u32) -> Self {
-        let readings = fs::read(directory.join(FILE))
+    pub fn open(root: &Path, data: &DataRoot, page_size: u32) -> Self {
+        let path = PathBuf::from(data.store(FILE));
+        let readings = fs::read(&path)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<MemoryFragmentation>(&bytes).ok())
             .filter(|saved| Some(saved.boot_id.clone()) == boot_id(root));
         Self {
             root: root.to_owned(),
-            directory: directory.to_owned(),
+            path,
             page_size,
             readings: Mutex::new(readings),
         }
@@ -76,7 +78,7 @@ impl Ledger {
         };
         let saved = serde_json::to_vec(&updated)
             .map_err(std::io::Error::other)
-            .and_then(|bytes| crate::identity::atomic_private_write(&self.directory, FILE, &bytes));
+            .and_then(|bytes| crate::identity::atomic_private_write(&self.path, &bytes));
         if let Err(error) = saved {
             // The readings stay in memory; a restart then starts them afresh.
             eprintln!("vonk-agent: memory readings not saved: {error}");

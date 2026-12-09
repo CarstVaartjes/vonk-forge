@@ -1,4 +1,5 @@
 use std::{fs, os::unix::fs::PermissionsExt};
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 use chrono::{TimeZone, Utc};
 use rcgen::string::Ia5String;
@@ -169,7 +170,7 @@ async fn pairing_rejects_controller_url_before_any_identity_material_is_written(
         controller_url: Url::parse("https://127.0.0.1:1/").unwrap(),
         ca_path,
         ca_sha256: hex::encode(Sha256::digest(ca.der())),
-        data_dir: data_dir.clone(),
+        data_dir: DataRoot::new(StoreRoot::Agent, data_dir.clone()),
         node_id: NODE_ID.to_owned(),
         fabric_address: None,
         fabric_bandwidth_mbps: None,

@@ -8,6 +8,7 @@ use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 struct UnavailableProcess;
 impl ProcessRunner for UnavailableProcess {
     fn run(&self, _: Program, _: &[String], _: Duration) -> Result<ProcessOutput, ProcessError> {
@@ -32,7 +33,7 @@ pub(super) fn prepare_effect(root: &Path, claim: &AgentClaim) {
     }
     let runtime = OciRuntime {
         runner: &NoProcess,
-        data_root: root,
+        data_root: &DataRoot::new(StoreRoot::Agent, root),
     };
     runtime
         .install(
@@ -139,7 +140,7 @@ async fn process_death_at_four_boundaries_recovers_on_an_idle_tick_without_execu
             helper_socket: Path::new("unused"),
             runtime: OciRuntime {
                 runner: &NoProcess,
-                data_root: root,
+                data_root: &DataRoot::new(StoreRoot::Agent, root),
             },
             runtime_root: root,
         };
@@ -204,7 +205,7 @@ async fn every_dispatched_kind_reaches_its_real_probe_and_preserves_unknown() {
         helper_socket: &root.path().join("missing-helper"),
         runtime: OciRuntime {
             runner: &UnavailableProcess,
-            data_root: root.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         },
         runtime_root: root.path(),
     };
@@ -300,7 +301,7 @@ async fn a_busy_or_long_polling_lane_keeps_observing_other_exact_children() {
         helper_socket: Path::new("unused"),
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: root,
+            data_root: &DataRoot::new(StoreRoot::Agent, root),
         },
         runtime_root: root,
     };
@@ -384,7 +385,7 @@ async fn refused_content_probe_stays_unconfirmed_instead_of_failing_the_distribu
         helper_socket: &socket,
         runtime: OciRuntime {
             runner: &NoProcess,
-            data_root: root.path(),
+            data_root: &DataRoot::new(StoreRoot::Agent, root.path()),
         },
         runtime_root: root.path(),
     };

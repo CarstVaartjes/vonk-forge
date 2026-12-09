@@ -14,18 +14,26 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         if placement != &spec.runtime.placement {
             return Err(OciError::Runtime);
         }
-        managed_path(self.data_root, "installations", installation_id)?;
-        let run_root = managed_path(self.data_root, "runs", run_id)?;
+        managed_path(
+            self.data_root,
+            crate::stores::INSTALLATIONS,
+            installation_id,
+        )?;
+        let run_root = managed_path(self.data_root, crate::stores::RUNS, run_id)?;
         let outputs = run_root.join("outputs");
         let metadata = self.run_metadata_path(run_id)?;
-        let runtime_cache =
-            managed_path(self.data_root, "installations", installation_id)?.join("runtime-cache");
+        let runtime_cache = managed_path(
+            self.data_root,
+            crate::stores::INSTALLATIONS,
+            installation_id,
+        )?
+        .join("runtime-cache");
         start_arguments_for_paths(
             spec,
             &CompiledOciPaths {
                 model_root: self
                     .data_root
-                    .join("installations")
+                    .store(crate::stores::INSTALLATIONS)
                     .join(installation_id)
                     .join("models"),
                 input_root: spec.job.as_ref().map(|_| run_root.join("inputs")),
@@ -38,7 +46,11 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
     }
 
     pub(super) fn ensure_runtime_cache(&self, installation_id: &str) -> Result<PathBuf, OciError> {
-        let installation = managed_path(self.data_root, "installations", installation_id)?;
+        let installation = managed_path(
+            self.data_root,
+            crate::stores::INSTALLATIONS,
+            installation_id,
+        )?;
         match fs::symlink_metadata(&installation) {
             Ok(metadata) if metadata.file_type().is_dir() && !metadata.file_type().is_symlink() => {
             }
@@ -106,7 +118,7 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         identity: Option<&RecipeRunStartIdentity>,
     ) -> Result<RuntimeStartPlan, OciError> {
         let state = start_stage(FailureStage::RunStorage, || {
-            let state = managed_path(self.data_root, "runs", run_id)?;
+            let state = managed_path(self.data_root, crate::stores::RUNS, run_id)?;
             fs::create_dir_all(&state)?;
             fs::set_permissions(&state, fs::Permissions::from_mode(0o700))?;
             Ok(state)

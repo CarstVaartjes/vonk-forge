@@ -15,7 +15,7 @@ fn interrupted_csr_write_replays_the_same_request_after_restart() {
     let replayed = prepare_pending(&restarted_root, NODE_ID).unwrap();
     assert_eq!(replayed.private_key_pem, pending.private_key_pem);
     assert_eq!(replayed.csr_pem, pending.csr_pem);
-    atomic_private_write(&root, "pending-csr.pem", b"damaged").unwrap();
+    atomic_private_write(&root.join("pending-csr.pem"), b"damaged").unwrap();
     assert_eq!(
         prepare_pending(&root, NODE_ID).unwrap().csr_pem,
         pending.csr_pem
@@ -32,7 +32,7 @@ fn lost_pending_key_prepares_a_fresh_request_without_a_local_gate() {
     let temporary = tempdir().unwrap();
     let root = temporary.path().join("credentials");
     let first = prepare_pending(&root, NODE_ID).unwrap();
-    atomic_private_write(&root, "pending-key.pem", b"damaged").unwrap();
+    atomic_private_write(&root.join("pending-key.pem"), b"damaged").unwrap();
     let replacement = prepare_pending(&root, NODE_ID).unwrap();
     assert_ne!(replacement.private_key_pem, first.private_key_pem);
     assert_ne!(replacement.csr_pem, first.csr_pem);
@@ -50,7 +50,7 @@ fn damaged_staged_pointer_preserves_active_identity_and_replays_pending_request(
     let active = active_identity_paths(&root).unwrap();
     let active_bytes = fs::read(&active.certificate).unwrap();
     let request = prepare_pending(&root, NODE_ID).unwrap();
-    atomic_private_write(&root, "staged.json", b"damaged").unwrap();
+    atomic_private_write(&root.join("staged.json"), b"damaged").unwrap();
     assert!(observe_staged_identity(&root).unwrap().is_none());
     let archived = fs::read_dir(&root)
         .unwrap()

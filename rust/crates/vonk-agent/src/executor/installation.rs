@@ -73,7 +73,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
         let assets = run_with_authority(
             self.client.download_distribution_with_progress(
                 plan_digest,
-                &self.runtime.data_root.join("distribution"),
+                &self.runtime.data_root.store(crate::stores::DISTRIBUTION),
                 |item| {
                     self.client.set_progress_phase(claim.fence, item.phase);
                     self.client.set_progress_bytes(
@@ -149,7 +149,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             }
         }
 
-        let data_root = self.runtime.data_root.to_path_buf();
+        let data_root = self.runtime.data_root.clone();
         let copy_cancellation = cancellation.clone();
         let (copy_stop, copy_cancelled) = tokio::sync::watch::channel(false);
         let _copy_stop = CancelCopyOnDrop(copy_stop);

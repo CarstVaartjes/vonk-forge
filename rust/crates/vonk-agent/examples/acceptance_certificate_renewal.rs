@@ -61,7 +61,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "installed candidate agent identity does not match the exact helper build".into(),
         );
     }
-    let root = config.data_dir.join("credentials");
+    let root = config.data_dir.store(vonk_agent::stores::CREDENTIALS);
     let journal = root.join("acceptance-renewal.json");
     let mut evidence = if mode == NativeRenewalAction::Observe {
         // Observation never calls rotation, even if the original response was lost.

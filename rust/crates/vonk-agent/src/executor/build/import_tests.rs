@@ -18,8 +18,8 @@ fn completed_podman_import_failure_retains_evidence_and_only_retries_transient_c
             diagnostic,
             logs: Box::new(crate::failure_evidence::FailureProcessLogs {
                 exit_code: None,
-                stdout: crate::failure_evidence::log_tail(b""),
-                stderr: crate::failure_evidence::log_tail(
+                stdout: crate::failure_evidence::sanitize_stream(b""),
+                stderr: crate::failure_evidence::sanitize_stream(
                     b"import rejected\nAuthorization: Bearer never-persist\n",
                 ),
             }),

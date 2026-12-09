@@ -1,6 +1,7 @@
 //! Budget.
 
 use super::*;
+use vonk_agent_protocol::store_retention::DataRoot;
 
 pub(super) fn build_disk_envelope(request: &RecipeBuildRequest) -> Result<u64, RecipeBuildError> {
     let retained_inputs_and_output = request
@@ -24,7 +25,7 @@ pub(super) fn required_build_disk(
 }
 
 pub(super) fn ensure_build_disk_available(
-    data_root: &Path,
+    data_root: &DataRoot,
     request: &RecipeBuildRequest,
 ) -> Result<u64, RecipeBuildError> {
     let minimum_free_disk_bytes = build_disk_reserve(data_root)?;
@@ -34,7 +35,7 @@ pub(super) fn ensure_build_disk_available(
         required_build_disk(request, minimum_free_disk_bytes)?,
         &std::collections::BTreeSet::new(),
     );
-    let available = available_disk_bytes(data_root).map_err(|_| {
+    let available = available_disk_bytes(data_root.root_itself()).map_err(|_| {
         RecipeBuildError::Process(ProcessError::Io(std::io::Error::other(
             "filesystem capacity is unavailable",
         )))
@@ -45,8 +46,8 @@ pub(super) fn ensure_build_disk_available(
     Ok(minimum_free_disk_bytes)
 }
 
-pub(super) fn build_disk_reserve(data_root: &Path) -> Result<u64, RecipeBuildError> {
-    let filesystem = rustix::fs::statvfs(data_root).map_err(|_| {
+pub(super) fn build_disk_reserve(data_root: &DataRoot) -> Result<u64, RecipeBuildError> {
+    let filesystem = rustix::fs::statvfs(data_root.root_itself()).map_err(|_| {
         RecipeBuildError::Process(ProcessError::Io(std::io::Error::other(
             "filesystem capacity is unavailable",
         )))
@@ -79,10 +80,10 @@ pub(super) fn phase_time(
     Ok(remaining_build_time(deadline)?.min(maximum))
 }
 
-pub(crate) fn owned_directory(
-    parent: &Path,
-    name: &str,
-) -> Result<std::path::PathBuf, RecipeBuildError> {
+/// Make `path` an owned directory whose parent is a canonical directory; a
+/// damaged entry there is renamed aside first.
+pub(crate) fn owned_directory(path: &Path) -> Result<std::path::PathBuf, RecipeBuildError> {
+    let parent = path.parent().ok_or(RecipeBuildError::Evidence)?;
     let metadata = fs::symlink_metadata(parent)?;
     if !metadata.is_dir()
         || metadata.file_type().is_symlink()
@@ -90,12 +91,11 @@ pub(crate) fn owned_directory(
     {
         return Err(RecipeBuildError::Evidence);
     }
-    let path = parent.join(name);
-    if let Ok(metadata) = fs::symlink_metadata(&path)
+    if let Ok(metadata) = fs::symlink_metadata(path)
         && (!metadata.is_dir() || metadata.file_type().is_symlink())
     {
-        fs::rename(&path, parent.join(format!(".damaged-{}", Uuid::new_v4())))?;
+        fs::rename(path, parent.join(format!(".damaged-{}", Uuid::new_v4())))?;
     }
-    fs::create_dir_all(&path)?;
-    Ok(path)
+    fs::create_dir_all(path)?;
+    Ok(path.to_path_buf())
 }

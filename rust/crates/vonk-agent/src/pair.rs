@@ -81,7 +81,7 @@ pub async fn pair(
     let ca_pem = fs::read(&config.ca_path)?;
     verify_ca_pin(&ca_pem, ca_sha256)?;
 
-    let credential_root = config.data_dir.join("credentials");
+    let credential_root = config.data_dir.store(crate::stores::CREDENTIALS);
     let pending = prepare_pending(&credential_root, &config.node_id)?;
     let mut evidence = evidence;
     evidence.node_id.clone_from(&config.node_id);

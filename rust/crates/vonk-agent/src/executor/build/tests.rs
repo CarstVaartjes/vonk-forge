@@ -5,6 +5,7 @@ use crate::process::{ProcessError, ProcessOutput, ProcessRunner, Program};
 use crate::recipe_builder::cleanup_build_storage;
 use std::os::unix::fs::PermissionsExt;
 use vonk_agent_protocol::generated::{AgentOperation, AgentResultResult};
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 /// A Spark where the build's unit and proxy container may still be present.
 struct Spark {
@@ -86,7 +87,7 @@ fn staging() -> Staging {
 fn cleanup(spark: &Spark, staging: &Staging) -> AgentResultResult {
     let result = match cleanup_build_storage(
         spark,
-        staging.data.path(),
+        &DataRoot::new(StoreRoot::Agent, staging.data.path()),
         staging.runtime.path(),
         &staging.request,
     ) {

@@ -15,6 +15,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 use tempfile::{TempDir, tempdir};
 use uuid::Uuid;
@@ -39,7 +40,7 @@ fn fresh_build(root: &Path, runtime: &Path) {
     };
     RecipeBuilder {
         runner: &runner,
-        data_root: root,
+        data_root: &DataRoot::new(StoreRoot::Agent, root),
         runtime_root: runtime,
         egress_binary: Path::new("/bin/true"),
     }

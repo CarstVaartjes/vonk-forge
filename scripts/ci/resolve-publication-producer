@@ -226,6 +226,7 @@ PRODUCERS = {
             "agent_protocol/src/vonk_agent_protocol/vectors/operation-progress-fetched-v1.json",
             "agent_protocol/src/vonk_agent_protocol/vectors/recipe-build-claim-v1.json",
             "agent_protocol/src/vonk_agent_protocol/vectors/recipe-job-run-claim-v1.json",
+            "agent_protocol/src/vonk_agent_protocol/vectors/opaque-value-redaction-v1.json",
             "agent_protocol/src/vonk_agent_protocol/vectors/recipe-job-run-result-v1.json",
             "agent_protocol/src/vonk_agent_protocol/vectors/run-inspect-target-requests-v1.json",
             "agent_protocol/src/vonk_agent_protocol/vectors/swap-v1.json",

@@ -1,5 +1,5 @@
 //! Active swap as the kernel reports it, with the helper's last swap receipt.
-use std::{fs::File, io::Read, path::Path};
+use std::{fs::File, io::Read};
 
 use vonk_agent_protocol::generated::{SwapCheckpoint, SwapObservation};
 
@@ -19,10 +19,13 @@ fn meminfo_bytes(text: &str, key: &str) -> Option<u64> {
 
 /// None only when the kernel names no swap figures; a missing or unreadable
 /// receipt is reported with its cause, never guessed.
-pub(crate) fn observe(meminfo: &str, helper_root: &Path) -> Option<SwapObservation> {
+pub(crate) fn observe(
+    meminfo: &str,
+    helper_root: &vonk_agent_protocol::store_retention::DataRoot,
+) -> Option<SwapObservation> {
     let total_bytes = meminfo_bytes(meminfo, "SwapTotal:")?;
     let free_bytes = meminfo_bytes(meminfo, "SwapFree:")?.min(total_bytes);
-    let path = helper_root.join(vonk_agent_protocol::swap::OBSERVATION_FILE);
+    let path = helper_root.store(crate::stores::HELPER_SWAP_OBSERVATION);
     let read = (|| -> std::io::Result<Vec<u8>> {
         let mut bytes = Vec::new();
         File::open(&path)?

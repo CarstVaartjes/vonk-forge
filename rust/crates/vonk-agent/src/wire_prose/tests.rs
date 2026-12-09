@@ -1,7 +1,7 @@
 #![cfg(test)]
 
 use super::*;
-use crate::failure_evidence::{FailureProcessLogs, log_tail};
+use crate::failure_evidence::{FailureProcessLogs, sanitize_stream};
 use crate::outcome::{ExecutionResult, Failure, UnknownEvidence};
 use serde_json::Value;
 use vonk_agent_protocol::generated::{AgentOperation, FailureStage, WaitReason};
@@ -50,8 +50,8 @@ fn no_host_path_leaves_the_agent_in_any_result_form() {
     // carry no host path in a sentence, and its core is what was built.
     let logs = FailureProcessLogs {
         exit_code: None,
-        stdout: log_tail(b"weights from /outputs/cache\n"),
-        stderr: log_tail(b"FileNotFoundError: /opt/vonk/prewarm/x.json\n"),
+        stdout: sanitize_stream(b"weights from /outputs/cache\n"),
+        stderr: sanitize_stream(b"FileNotFoundError: /opt/vonk/prewarm/x.json\n"),
     };
     let results = [
         ExecutionResult::Failed(
