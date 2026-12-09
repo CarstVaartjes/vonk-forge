@@ -147,7 +147,7 @@ def test_cli_sync_resolves_relative_override_from_project_not_caller(tmp_path: P
     tools.mkdir()
     shutil.copy(ROOT / "tools/cli_dependencies.py", tools)
     (root / "scripts/ci").mkdir()
-    retry = root / "scripts/ci/retry-dependency-fetch"
+    retry = root / "scripts/ci/retry_dependency_fetch.py"
     retry.write_text('#!/bin/sh\nexec "$@"\n')
     retry.chmod(0o755)
     binaries = tmp_path / "bin"

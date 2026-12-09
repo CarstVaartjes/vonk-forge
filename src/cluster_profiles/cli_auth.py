@@ -49,6 +49,7 @@ from cluster_profiles.control_client.errors import (
 )
 from cluster_profiles.control_client.transport import _read_control_response
 from cluster_profiles.control_transport import open_https
+from cluster_profiles.generated_control.models.cli_token_list import CliTokenList
 
 _TIMEOUT_SECONDS = 15
 # The Controller's cookie names (control auth.SESSION_COOKIE and CSRF_COOKIE).
@@ -343,7 +344,9 @@ def _stored_login_client() -> ControlClient:
 
 
 def _list_tokens(client: ControlClient) -> TokensResult:
-    document = client.request("GET", "/api/auth/cli-tokens")
+    document = client.request(
+        "GET", "/api/auth/cli-tokens", parse=CliTokenList.from_dict
+    )
     tokens = document.get("tokens")
     if not isinstance(tokens, list):
         raise LoginFailed("the Controller sent an unreadable token list")

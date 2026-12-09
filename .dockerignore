@@ -85,7 +85,6 @@ deploy/compose/tailscale/*
 !control/openapi-python-client.yaml
 !scripts/
 !scripts/release/image_policy.py
-!scripts/release/protocol-wheel-name
 !scripts/release/protocol_wheel.py
 !scripts/dev/check_environment.py
 !scripts/dev/ensure-project-venv

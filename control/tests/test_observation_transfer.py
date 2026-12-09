@@ -21,7 +21,6 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from cluster_profiles.control_client.errors import ControlClientError
-from cluster_profiles.control_client.schema import source_schema_validator
 from cluster_profiles.control_client.transfers import ControlClient
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.api import routes_platform as api
@@ -47,6 +46,7 @@ from vonk_control.observation.transfer import (
 )
 from vonk_control.strict_json import serialize_json_value
 
+from .control_schema_oracle import source_schema_validator
 from .observation_transfer_peer import (
     ObservationHTTPPeer,
     ObservationHTTPResponse,

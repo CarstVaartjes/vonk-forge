@@ -36,7 +36,7 @@ runs:
         save-cache: ${{ github.ref == 'refs/heads/main' }}
     - name: Sync the locked workspace environment
       shell: bash
-      run: scripts/ci/retry-dependency-fetch uv sync --project control --frozen
+      run: scripts/ci/retry_dependency_fetch.py uv sync --project control --frozen
     - name: Record the prepared workspace environment
       # Generators and Cargo build scripts call scripts/dev/check_environment.py,
       # which resyncs unless its stamps match. Leave them here so a later

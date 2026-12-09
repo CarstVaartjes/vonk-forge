@@ -9,9 +9,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-SCRIPT = (
-    Path(__file__).resolve().parents[2] / "scripts/ci/restore-pytest-file-durations"
-)
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts/ci/pytest-durations"
 
 
 def _module():
@@ -156,6 +154,7 @@ else:
         [
             sys.executable,
             str(SCRIPT),
+            "restore",
             "--suite",
             "control",
             "--repo",

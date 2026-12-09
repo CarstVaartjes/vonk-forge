@@ -33,10 +33,7 @@ ORCHESTRATION = (
     "scripts/ci/resolve-publication-producer",
     ".tool-versions",
 )
-PROTOCOL_WHEEL_INPUTS = (
-    "scripts/release/protocol-wheel-name",
-    "scripts/release/protocol_wheel.py",
-)
+PROTOCOL_WHEEL_INPUTS = ("scripts/release/protocol_wheel.py",)
 
 
 class ProducerName(StrEnum):
@@ -129,7 +126,6 @@ PRODUCERS = {
             "scripts/dev/check_environment.py",
             "scripts/ci/ci-apt-install",
             "scripts/dev/export-agent-wire-schema",
-            "scripts/ci/retry-dependency-fetch",
             "scripts/ci/retry_dependency_fetch.py",
             "tests/nodes/test_agent_package_native_lifecycle.sh",
         ),
@@ -196,7 +192,6 @@ PRODUCERS = {
             "scripts/images/publish-immutable-image",
             "scripts/ci/pull-test-images",
             "scripts/release/render-dev-compose",
-            "scripts/ci/retry-dependency-fetch",
             "scripts/ci/retry_dependency_fetch.py",
             "scripts/images/reuse-development-image",
             "scripts/images/reuse-pr-candidate-images",
@@ -225,7 +220,6 @@ PRODUCERS = {
             ".github/actions/python-env/**",
             "uv.lock",
             "rust-toolchain.toml",
-            "scripts/ci/retry-dependency-fetch",
             "scripts/ci/retry_dependency_fetch.py",
             "agent_protocol/fixtures/**",
             "agent_protocol/pyproject.toml",

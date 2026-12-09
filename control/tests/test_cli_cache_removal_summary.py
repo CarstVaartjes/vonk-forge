@@ -29,8 +29,6 @@ from vonk_control.model_cache.fleet_removal_contract import (
 )
 
 from .test_cli_cache_removal_review import (
-    _accept_response_contracts,  # noqa: F401
-    _fake_transport_reviews_are_contract_validated,  # noqa: F401
     _FakeController,
 )
 

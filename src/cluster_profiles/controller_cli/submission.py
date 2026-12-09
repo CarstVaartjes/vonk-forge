@@ -7,6 +7,7 @@ import math
 import sys
 import time
 from collections.abc import Callable, Mapping
+from typing import Any
 
 from cluster_profiles.cli_outcome import (
     ObservationStatus,
@@ -58,8 +59,14 @@ def _submit_idempotent_request(
     deadline: float | None = None,
     extra_headers: Mapping[str, str] | None = None,
     conflict_is_refusal: bool = False,
+    parse: Callable[[Mapping[str, Any]], object] | None = None,
+    lookup_parse: Callable[[Mapping[str, Any]], object] | None = None,
 ) -> dict[str, object]:
-    """Bounded submission, exact-request reconciliation, and one identical replay."""
+    """Bounded submission, exact-request reconciliation, and one identical replay.
+
+    ``parse`` is the receipt's generated model, and the lookup's too unless
+    ``lookup_parse`` names another.
+    """
     normal_timeout = client.request_timeout_seconds
     if not math.isfinite(normal_timeout) or normal_timeout <= 0:
         raise ValueError("request timeout must be finite and positive")
@@ -71,7 +78,13 @@ def _submit_idempotent_request(
 
     def end_unknown(*, interrupted: bool = False) -> None:
         _poll_path(
-            client, lookup, {}, args, deadline=time.monotonic(), fetch_initial=True
+            client,
+            lookup,
+            {},
+            args,
+            deadline=time.monotonic(),
+            fetch_initial=True,
+            parse=lookup_parse or parse,
         )
         args.observation.reconnect_command = reconnect
         if interrupted:
@@ -123,6 +136,7 @@ def _submit_idempotent_request(
                         if extra_headers is not None and method == "POST"
                         else {}
                     ),
+                    parse=(lookup_parse or parse) if method == "GET" else parse,
                 )
             )
             if not isinstance(result, dict):

@@ -18,7 +18,6 @@ import pytest
 from sqlalchemy import text
 
 from cluster_profiles.cli_render.dispatch import render_payload
-from cluster_profiles.control_client.schema import validate_control_document
 from vonk_agent_protocol.lifecycle_vocabulary import (
     FailureCode,
     SecurityRefusalReason,
@@ -38,6 +37,7 @@ from .agent_api_support import (
     make_agent_system,
     parent,
 )
+from .control_schema_oracle import validate_control_document
 from .fleet_profiles_support import _uuid
 from .test_fleet_profile_recovery_current import _failed_profile
 from .test_host_runtime_grant_answers import _BODY

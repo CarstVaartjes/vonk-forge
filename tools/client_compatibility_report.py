@@ -1,8 +1,11 @@
 """Report what a published vonkctl would refuse from this Controller.
 
-vonkctl validates every Controller response strictly against the OpenAPI it
-was built with. A response shape that this Controller may send and that a
-published vonkctl's contract rejects is a break that the installed CLI meets
+vonkctl up to 1.0.x validates every Controller response strictly against the
+OpenAPI it was built with; later releases read answers through the generated
+models, which refuse a subset of that (a missing required field, a new word in
+a set the CLI decides by), so this strict comparison stays a safe upper bound.
+A response shape that this Controller may send and that a published vonkctl's
+contract rejects is a break that the installed CLI meets
 after the deploy (incident 2026-11-08). This tool compares the two contracts
 operation by operation and lists every such shape. A released vonkctl answers
 such a break with ``controller.protocol_invalid``; a vonkctl that carries the
