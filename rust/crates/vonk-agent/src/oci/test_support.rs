@@ -217,12 +217,8 @@ pub(super) fn persisted_plan_installation(
         serde_json::to_vec(&plan).unwrap(),
     )
     .unwrap();
-    write_installation_metadata(
-        &DataRoot::new(StoreRoot::Agent, &data),
-        &installation,
-        &plan,
-    )
-    .unwrap();
+    write_installation_metadata(&DataRoot::new(StoreRoot::Agent, data), &installation, &plan)
+        .unwrap();
     (installation_id, installation, plan)
 }
 
@@ -290,7 +286,7 @@ pub(super) fn linked_installation(
     let installation = data.join("installations").join(installation_id);
     let mut reports = Vec::new();
     materialize_compiled_models_observed(
-        &DataRoot::new(StoreRoot::Agent, &data),
+        &DataRoot::new(StoreRoot::Agent, data),
         plan,
         installation_id,
         &mut |done, of| reports.push((done, of)),
@@ -299,7 +295,7 @@ pub(super) fn linked_installation(
     .unwrap();
     // Linking moves no bytes, but the progress still ends complete.
     assert_eq!(reports.last().map(|(done, of)| done == of), Some(true));
-    write_installation_metadata(&DataRoot::new(StoreRoot::Agent, &data), &installation, plan)
+    write_installation_metadata(&DataRoot::new(StoreRoot::Agent, data), &installation, plan)
         .unwrap();
     fs::write(
         installation.join("spec.json"),

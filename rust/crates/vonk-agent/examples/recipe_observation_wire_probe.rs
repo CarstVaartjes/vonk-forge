@@ -48,10 +48,6 @@ struct SerializeInput {
     runs: Vec<ExactRecipeRunObservation>,
 }
 
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "the call takes ownership at this boundary; the caller's value is consumed"
-)]
 fn persist_binding(
     input: PersistBindingInput,
 ) -> Result<serde_json::Value, Box<dyn std::error::Error>> {

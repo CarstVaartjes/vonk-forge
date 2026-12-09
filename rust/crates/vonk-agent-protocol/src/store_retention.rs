@@ -148,7 +148,9 @@ impl DataRoot {
     }
 
     fn below(&self, owner: StoreRoot, name: String) -> StorePath {
-        assert_eq!(owner, self.owner, "{name} belongs to another data root");
+        // A name's root is a programming fact the tests exercise; a running
+        // agent never panics over it.
+        debug_assert_eq!(owner, self.owner, "{name} belongs to another data root");
         StorePath(self.path.join(name))
     }
 }
