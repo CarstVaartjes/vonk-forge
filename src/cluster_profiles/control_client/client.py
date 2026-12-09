@@ -261,8 +261,9 @@ class ControlClient:
     ) -> Result:
         """Send once, re-read a re-readable answer within budget, then parse it.
 
-        Only a read (or a request that never left) is sent again; ``parse``
-        runs inside the attempt, so its typed rejection keeps HTTP evidence.
+        Only a GET is sent again, and only after a re-readable failure;
+        ``parse`` runs inside the attempt, so its typed rejection keeps HTTP
+        evidence.
         """
         timeout = self._request_timeout(timeout_seconds)
         if not path.startswith("/api/") or ".." in path:
@@ -548,7 +549,6 @@ class ControlClient:
         return self._exchange(
             "GET",
             f"/api/jobs/{quote(job_id, safe='')}",
-            query={"limit": 20},
             timeout_seconds=timeout_seconds,
             parse=lambda document: typed(JobDetailResponse.from_dict, document),
         )

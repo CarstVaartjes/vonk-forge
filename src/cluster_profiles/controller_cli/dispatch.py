@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 from cluster_profiles.cli_files import PrivateOutput
 from cluster_profiles.cli_json_contract import Word
+from cluster_profiles.control_client.common import checked
 from cluster_profiles.controller_cli.common import (
     ControllerClient,
     _quoted,
@@ -18,6 +19,9 @@ from cluster_profiles.controller_cli.library import _job, _model, _recipe
 from cluster_profiles.controller_cli.metrics import _metric_series
 from cluster_profiles.controller_cli.profile import _profile
 from cluster_profiles.controller_cli.run import _run
+from cluster_profiles.generated_control.models.gateway_key_created import (
+    GatewayKeyCreated,
+)
 
 
 def run_controller(
@@ -85,7 +89,10 @@ def _key(args: argparse.Namespace, client: ControllerClient) -> dict[str, object
         return client.request("POST", path, payload, query=query)
     # Reserve the private file before the key exists so it cannot be lost.
     with PrivateOutput(args.output) as destination:
-        result = client.request("POST", path, payload, query=query)
+        result = checked(
+            GatewayKeyCreated.from_dict,
+            client.request("POST", path, payload, query=query),
+        )
         destination.write_bytes(f"{result.pop('key')}\n".encode())
     result["output"] = str(args.output.absolute())
     return result

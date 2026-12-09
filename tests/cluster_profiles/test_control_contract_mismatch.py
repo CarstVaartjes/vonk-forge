@@ -483,23 +483,3 @@ def test_a_command_s_typed_read_on_another_contract_names_the_update(
     assert document["code"] == "client.contract_mismatch"
     assert document["recovery_actions"] == ["vonkctl update --apply"]
     assert requested == ["/api/artifact-jobs/contract/run/" + RUN, "/api/cli/contract"]
-
-
-def test_an_answer_missing_a_field_a_command_reads_is_no_traceback(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def command(*_args: object, **_kwargs: object) -> object:
-        return {}["removals"]
-
-    monkeypatch.setattr(cli, "run_controller", command)
-    client, requested = _controller(tmp_path, {"/api/cli/contract": _compatibility})
-
-    status = cli.main(("--json", "platform"), control_client=client)
-    document = json.loads(capsys.readouterr().out)
-
-    assert status == 2
-    validator(DocumentKind.ERROR).validate(document)
-    assert document["code"] == "client.contract_mismatch"
-    assert requested == ["/api/cli/contract"]

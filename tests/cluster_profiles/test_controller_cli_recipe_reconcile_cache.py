@@ -804,13 +804,23 @@ def test_fleet_loginfo_line_count_is_bounded_without_enumerating_choices() -> No
 
 
 def test_model_and_recipe_library_use_final_singular_routes_and_facets() -> None:
-    model = FakeClient({("GET", "/api/model/library"): {"models": []}})
+    empty = {
+        "facets": {
+            facet: []
+            for facet in ("family", "line", "quantization", "usage", "version")
+        },
+        "freshness_policy": {},
+        "generated_at": "2026-12-09T00:00:00Z",
+        "models": [],
+        "next_cursor": None,
+    }
+    model = FakeClient({("GET", "/api/model/library"): empty})
     status, payload = run(
         ("model", "library", "--usage", "code", "--family", "Qwen", "--json"),
         model,
     )
     assert status == 0
-    assert payload == {"models": []}
+    assert payload == empty
     assert model.calls == [
         (
             "GET",

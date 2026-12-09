@@ -66,6 +66,9 @@ from cluster_profiles.generated_control.models.job_operator_receipt import (
 from cluster_profiles.generated_control.models.job_resume_request import (
     JobResumeRequest,
 )
+from cluster_profiles.generated_control.models.model_library_response import (
+    ModelLibraryResponse,
+)
 
 
 def _overview(
@@ -81,8 +84,20 @@ def _overview(
     else:
         path = f"/api/profile/{_profile_number(args)}"
     return _poll_path(
-        client, path, {}, args, query=query, fetch_initial=True, terminal=lambda _: True
+        client,
+        path,
+        {},
+        args,
+        query=query,
+        fetch_initial=True,
+        terminal=lambda _: True,
+        validate=_model_listing if noun == "model" else None,
     )
+
+
+def _model_listing(observed: Mapping[str, object]) -> None:
+    """The model listing's rows are counted by fields its renderer reads."""
+    checked(ModelLibraryResponse.from_dict, observed)
 
 
 def _fleet_selector(args: argparse.Namespace) -> str:

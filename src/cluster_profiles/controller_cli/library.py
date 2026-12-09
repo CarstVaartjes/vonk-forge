@@ -10,6 +10,7 @@ from cluster_profiles.cli_artifact_jobs.client import ArtifactJobClient
 from cluster_profiles.cli_artifact_jobs.run import run_artifact_job
 from cluster_profiles.cli_render.library import LibraryNoun
 from cluster_profiles.cli_render.vocabulary import use_vocabulary
+from cluster_profiles.control_client.common import checked
 from cluster_profiles.control_client.errors import (
     ControlClientError,
     ControlHTTPError,
@@ -41,6 +42,9 @@ from cluster_profiles.controller_cli.observation import (
 from cluster_profiles.controller_cli.unused_removal import _remove_unused
 from cluster_profiles.generated_control.models.catalog_vocabulary import (
     CatalogVocabulary,
+)
+from cluster_profiles.generated_control.models.model_library_response import (
+    ModelLibraryResponse,
 )
 
 
@@ -111,10 +115,13 @@ def _model(
     if action is None:
         return _overview(client, "model", args)
     if action == "library":
-        return client.request(
-            "GET",
-            "/api/model/library",
-            query=_library_query(args, recipe=False) or None,
+        return checked(
+            ModelLibraryResponse.from_dict,
+            client.request(
+                "GET",
+                "/api/model/library",
+                query=_library_query(args, recipe=False) or None,
+            ),
         )
     if action == "detail":
         result = client.request(

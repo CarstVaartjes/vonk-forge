@@ -99,11 +99,12 @@ def _read_saved_definition(
 
     def readable_definition(observed: object) -> None:
         try:
-            document = checked(FleetProfileDefinitionView.from_dict, observed)
-            definition = typed(FleetProfileDefinition.from_dict, document["definition"])
+            view = typed(FleetProfileDefinitionView.from_dict, observed)
+            if view.definition is None:
+                raise ControlMalformedResponse("saved profile has no definition")
             if check is not None:
-                check(definition)
-        except ControlClientError, KeyError, TypeError, ValueError:
+                check(view.definition)
+        except ControlClientError, TypeError, ValueError:
             raise ControlMalformedResponse(
                 "saved profile definition is unavailable"
             ) from None

@@ -47,9 +47,9 @@ A well-formed success (2xx) response that the CLI's generated model cannot read
 decides by) is `controller.protocol_invalid` and is re-read while it may be
 transient. vonkctl does not validate responses against the OpenAPI at runtime;
 strict conformance is proven in CI (`control/tests/control_schema_oracle.py`).
-Answers a command reads without a typed parse are used as sent; a field the
-command needs and does not find (`KeyError`/`AttributeError`) becomes the same
-rejection at the CLI boundary, never a traceback. Before re-reading, the client reads the stable
+Every site that reads a field of an answer parses it through its generated
+model first; an answer a command only prints or guards with `.get` is shown as
+sent. Before re-reading, the client reads the stable
 `/api/cli/contract`: when its `api.control_contract_sha256` differs from the
 contract stamped into this vonkctl's `build-identity.json`, the failure is
 `client.contract_mismatch`, final (`decision: exit`, no re-read), with
