@@ -328,7 +328,7 @@ text of this section:
 ## Current contracts only: no legacy compatibility
 
 The dev channel keeps one current contract with no compatibility; transitions
-happen by deploy order. Since 1.0.0 the stable channel answers the previous
+happen by deploy order. The stable channel answers the previous
 stable vonkctl and agent (N-1 minor) for one minor release: a breaking response
 shape ships only in a minor release, consumer first (the vonkctl that tolerates
 it is in a published stable release before the Controller change lands, and the
