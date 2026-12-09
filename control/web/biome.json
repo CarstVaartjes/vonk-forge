@@ -10,9 +10,7 @@
       "!src/api/generated",
       "!src/generated",
       "!src/**/*.generated.ts",
-      "!src/**/*.generated.test.ts",
-      "!src/api/generated.d.ts",
-      "!src/api/runtime.generated.d.ts"
+      "!src/api/generated.d.ts"
     ]
   },
   "formatter": {

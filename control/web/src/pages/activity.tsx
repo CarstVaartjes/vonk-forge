@@ -1,4 +1,3 @@
-import { addWire, compareWire, formatWire, type WireNumber } from "../api/contract-numeric";
 import { ApiError } from "../api/errors";
 import { LibraryNodeNamesProvider } from "../components/library/library-node-names";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -56,7 +55,7 @@ export function ActivityPage({ api, now = new Date() }: { api: ActivityApi; now?
   const [paginationError, setPaginationError] = useState("");
   const canonicalIds = useRef(new Set<string>());
   const [canonicalCount, setCanonicalCount] = useState(0);
-  const [canonicalTotal, setCanonicalTotal] = useState<WireNumber>(0);
+  const [canonicalTotal, setCanonicalTotal] = useState<number>(0);
   const [canonicalCursor, setCanonicalCursor] = useState<string | null>(null);
   const [canonicalAvailable, setCanonicalAvailable] = useState(true);
   const requestGeneration = useRef(0);
@@ -247,7 +246,7 @@ export function ActivityPage({ api, now = new Date() }: { api: ActivityApi; now?
       const alreadyLoaded = canonicalIds.current.has(detail.id);
       canonicalIds.current.add(detail.id);
       setCanonicalCount(canonicalIds.current.size);
-      if (!alreadyLoaded) setCanonicalTotal((current) => addWire(current, 1));
+      if (!alreadyLoaded) setCanonicalTotal((current) => current + 1);
       setEvents((current) =>
         [
           ...(current ?? []).filter(
@@ -350,7 +349,7 @@ export function ActivityPage({ api, now = new Date() }: { api: ActivityApi; now?
               <summary>History coverage</summary>
               <p>
                 {canonicalAvailable
-                  ? `Loaded ${canonicalCount} of ${formatWire(canonicalTotal)} operations`
+                  ? `Loaded ${canonicalCount} of ${canonicalTotal} operations`
                   : "Operations are unavailable"}
                 . Summary counts and filters cover only these loaded records.
               </p>
@@ -365,14 +364,12 @@ export function ActivityPage({ api, now = new Date() }: { api: ActivityApi; now?
                 {loadingMore ? "Loading older operations…" : "Load older operations"}
               </button>
             )}
-            {canonicalAvailable &&
-              !canonicalCursor &&
-              compareWire(canonicalCount, canonicalTotal) < 0 && (
-                <p role="status">
-                  The operations API reports additional records but did not provide a continuation
-                  cursor.
-                </p>
-              )}
+            {canonicalAvailable && !canonicalCursor && canonicalCount < canonicalTotal && (
+              <p role="status">
+                The operations API reports additional records but did not provide a continuation
+                cursor.
+              </p>
+            )}
             {paginationError && <p role="alert">{paginationError}</p>}
           </section>
         )}

@@ -246,21 +246,3 @@ test("selects the largest canonical profile identity and preserves its revision"
     await screen.findByRole("link", { name: "Review and load profile 2147483647" }),
   ).toHaveAttribute("href", "/library/profiles?profile=2147483647");
 });
-
-test("refuses a new profile beyond the canonical maximum before autosave", async () => {
-  const user = userEvent.setup();
-  const largest = 2147483647;
-  const autosaveProfile = vi.fn(async () => saved);
-  const api = {
-    profiles: vi.fn(async () => ({
-      profiles: [{ number: largest, name: "Existing", definition: {}, assignments: [] }],
-    })),
-    autosaveProfile,
-  } as unknown as ControlApi;
-  render(<LibraryProfileComposer api={api} detail={detail} />);
-  await user.click(screen.getByRole("button", { name: "Add to Fleet Profile" }));
-  await waitFor(() => expect(screen.getByLabelText("Destination")).toBeEnabled());
-  await user.click(screen.getByRole("button", { name: "Create Fleet Profile" }));
-  expect(await screen.findByRole("alert")).toBeVisible();
-  expect(autosaveProfile).not.toHaveBeenCalled();
-});

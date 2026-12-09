@@ -6,15 +6,7 @@ import type {
   LibraryApi,
   LibraryViewRecipeDetail,
 } from "../../api/types";
-import {
-  addWire,
-  compareWire,
-  contractType,
-  formatWire,
-  isWireNumber,
-  stringifyContractJson,
-  type WireNumber,
-} from "../../api/contract-numeric";
+import { integerInput } from "../../api/job-numbers";
 import { createJobTitle, isTerminal, jobInterfacesOf, phaseOf } from "../../lib/artifact-job";
 
 import { formatBytes } from "../../lib/fleet";
@@ -30,14 +22,12 @@ import {
   type Scalar,
   boundedRequestInteger,
   filename,
-  integerInput,
   outputMedia,
   parameterDefaults,
   parameterError,
   parameterRange,
   scalarText,
-  wireMaximum,
-  wireMinimum,
+  wholeNumberInput,
 } from "./artifact-job-form";
 import {
   type CancelRecovery,
@@ -98,8 +88,8 @@ export function ArtifactJobWorkspace({
         extensions: [],
         min_files: input.required ? 1 : 0,
         max_files: 32,
-        max_file_bytes: wireMinimum(input.max_bytes, CONTROLLER_FILE_LIMIT),
-        max_total_bytes: wireMinimum(input.max_bytes * 32, CONTROLLER_TOTAL_LIMIT),
+        max_file_bytes: Math.min(input.max_bytes, CONTROLLER_FILE_LIMIT),
+        max_total_bytes: Math.min(input.max_bytes * 32, CONTROLLER_TOTAL_LIMIT),
       },
     ];
   }, [input]);
@@ -107,7 +97,7 @@ export function ArtifactJobWorkspace({
   const [values, setValues] = useState<Record<string, Scalar>>(() => parameterDefaults(parameters));
   const [prompt, setPrompt] = useState("");
   const [filesBySlot, setFilesBySlot] = useState<Record<string, File[]>>({});
-  const [timeoutSeconds, setTimeoutSeconds] = useState<WireNumber | string>(3600);
+  const [timeoutSeconds, setTimeoutSeconds] = useState<number | string>(3600);
   const [jobs, setJobs] = useState<ArtifactJob[]>([]);
   const [jobsLoading, setJobsLoading] = useState(false);
   const [jobsError, setJobsError] = useState("");
@@ -260,7 +250,7 @@ export function ArtifactJobWorkspace({
   const controllerTotalLimit =
     capabilities?.transport.max_input_total_bytes ?? CONTROLLER_TOTAL_LIMIT;
   const allowsPromptFile = textSlot !== undefined;
-  const promptLimit = wireMinimum(
+  const promptLimit = Math.min(
     textSlot?.max_file_bytes ?? controllerFileLimit,
     controllerFileLimit,
   );
@@ -281,21 +271,17 @@ export function ArtifactJobWorkspace({
     const count = slotFiles.length + promptCount;
     const total =
       slotFiles.reduce((sum, file) => sum + file.size, 0) + (promptCount ? promptBytes : 0);
-    if (compareWire(count, slot.min_files) < 0)
+    if (count < slot.min_files)
       inputErrors.push(
-        `${slot.label}: add at least ${formatWire(slot.min_files)} file${compareWire(slot.min_files, 1) === 0 ? "" : "s"}.`,
+        `${slot.label}: add at least ${slot.min_files} file${slot.min_files === 1 ? "" : "s"}.`,
       );
-    if (compareWire(count, slot.max_files) > 0)
+    if (count > slot.max_files)
       inputErrors.push(
-        `${slot.label}: use no more than ${formatWire(slot.max_files)} file${compareWire(slot.max_files, 1) === 0 ? "" : "s"}.`,
+        `${slot.label}: use no more than ${slot.max_files} file${slot.max_files === 1 ? "" : "s"}.`,
       );
-    if (
-      slotFiles.some(
-        (file) => compareWire(file.size, wireMinimum(slot.max_file_bytes, controllerFileLimit)) > 0,
-      )
-    )
+    if (slotFiles.some((file) => file.size > Math.min(slot.max_file_bytes, controllerFileLimit)))
       inputErrors.push(
-        `${slot.label}: every file must be ${formatBytes(wireMinimum(slot.max_file_bytes, controllerFileLimit))} or smaller.`,
+        `${slot.label}: every file must be ${formatBytes(Math.min(slot.max_file_bytes, controllerFileLimit))} or smaller.`,
       );
     if (
       slot.extensions.length > 0 &&
@@ -309,23 +295,20 @@ export function ArtifactJobWorkspace({
       inputErrors.push(
         `${slot.label}: every filename must end in ${slot.extensions.join(" or ")}.`,
       );
-    if (compareWire(total, wireMinimum(slot.max_total_bytes, controllerTotalLimit)) > 0)
+    if (total > Math.min(slot.max_total_bytes, controllerTotalLimit))
       inputErrors.push(
-        `${slot.label}: combined files must be ${formatBytes(wireMinimum(slot.max_total_bytes, controllerTotalLimit))} or smaller.`,
+        `${slot.label}: combined files must be ${formatBytes(Math.min(slot.max_total_bytes, controllerTotalLimit))} or smaller.`,
       );
   }
-  if (compareWire(inputCount, capabilities?.transport.max_input_files ?? 32) > 0)
+  if (inputCount > (capabilities?.transport.max_input_files ?? 32))
     inputErrors.push(
-      `Use no more than ${formatWire(capabilities?.transport.max_input_files ?? 32)} inputs across all slots.`,
+      `Use no more than ${capabilities?.transport.max_input_files ?? 32} inputs across all slots.`,
     );
-  if (compareWire(promptBytes, promptLimit) > 0)
+  if (promptBytes > promptLimit)
     inputErrors.push(`Prompt exceeds the ${formatBytes(promptLimit)} input limit.`);
-  if (compareWire(promptBytes + fileBytes, controllerTotalLimit) > 0)
+  if (promptBytes + fileBytes > controllerTotalLimit)
     inputErrors.push(`Combined inputs must be ${formatBytes(controllerTotalLimit)} or smaller.`);
-  if (
-    capabilities &&
-    compareWire(promptBytes + fileBytes, capabilities.storage.remaining_bytes) > 0
-  )
+  if (capabilities && promptBytes + fileBytes > capabilities.storage.remaining_bytes)
     inputErrors.push(
       `Artifact storage has only ${formatBytes(capabilities.storage.remaining_bytes)} remaining.`,
     );
@@ -337,19 +320,12 @@ export function ArtifactJobWorkspace({
   if (normalizedNames.some((name) => capabilities?.transport.reserved_input_names.includes(name)))
     inputErrors.push("One selected filename is reserved by the controller.");
   const maximumTimeout = capabilities?.transport.max_timeout_seconds ?? 3600;
-  if (
-    !isWireNumber(timeoutSeconds) ||
-    !contractType(timeoutSeconds, ["integer"]) ||
-    compareWire(timeoutSeconds, 1) < 0 ||
-    compareWire(timeoutSeconds, maximumTimeout) > 0
-  )
-    inputErrors.push(
-      `Inactivity timeout must be between 1 and ${formatWire(maximumTimeout)} seconds.`,
-    );
+  if (typeof timeoutSeconds !== "number" || timeoutSeconds < 1 || timeoutSeconds > maximumTimeout)
+    inputErrors.push(`Inactivity timeout must be between 1 and ${maximumTimeout} seconds.`);
   const output = jobInterface.output;
   const outputSlots = output?.slots ?? [];
   const outputContractReady =
-    Boolean(output) && outputSlots.length > 0 && isWireNumber(output.max_total_bytes);
+    Boolean(output) && outputSlots.length > 0 && typeof output.max_total_bytes === "number";
   if (!outputContractReady)
     inputErrors.push("This recipe revision has no complete artifact output contract.");
   const preflightErrors = [
@@ -365,20 +341,20 @@ export function ArtifactJobWorkspace({
   const exactOutputMedia = [...new Set(outputSlots.flatMap((slot) => slot.media_types))];
   const outputLimits = {
     max_files: boundedRequestInteger(
-      wireMinimum(
-        wireMaximum(
-          outputSlots.reduce<WireNumber>((total, slot) => addWire(total, slot.max_files), 0),
+      Math.min(
+        Math.max(
+          outputSlots.reduce<number>((total, slot) => total + slot.max_files, 0),
           1,
         ),
         capabilities?.transport.max_output_files ?? 32,
       ),
       capabilities?.transport.max_output_files ?? 32,
     ),
-    max_file_bytes: wireMinimum(
-      outputSlots.reduce((maximum, slot) => wireMaximum(maximum, slot.max_file_bytes), 1),
+    max_file_bytes: Math.min(
+      outputSlots.reduce((maximum, slot) => Math.max(maximum, slot.max_file_bytes), 1),
       capabilities?.transport.max_output_file_bytes ?? 1024 ** 3,
     ),
-    max_total_bytes: wireMinimum(
+    max_total_bytes: Math.min(
       output?.max_total_bytes ?? 1,
       capabilities?.transport.max_output_total_bytes ?? 2 * 1024 ** 3,
     ),
@@ -425,7 +401,7 @@ export function ArtifactJobWorkspace({
   }
 
   function createRequestId(runId: string, body: ArtifactJobCreateInput): string {
-    const fingerprint = stringifyContractJson({ runId, body });
+    const fingerprint = JSON.stringify({ runId, body });
     if (!createIntent.current || createIntent.current.fingerprint !== fingerprint) {
       createIntent.current = { fingerprint, requestId: crypto.randomUUID() };
     }
@@ -651,7 +627,7 @@ export function ArtifactJobWorkspace({
   }
 
   async function submit() {
-    if (!activeRun || !canSubmit || !isWireNumber(timeoutSeconds)) return;
+    if (!activeRun || !canSubmit || typeof timeoutSeconds !== "number") return;
     setSubmitError("");
     setRetryNotice("");
     const controller = new AbortController();
@@ -893,7 +869,7 @@ export function ArtifactJobWorkspace({
             <label htmlFor="artifact-job-prompt">
               <span>
                 {textSlot.label}
-                {compareWire(textSlot.min_files, 0) > 0 ? "" : " (optional)"}
+                {textSlot.min_files > 0 ? "" : " (optional)"}
               </span>
               <textarea
                 id="artifact-job-prompt"
@@ -901,7 +877,7 @@ export function ArtifactJobWorkspace({
                 value={prompt}
                 onChange={(event) => setPrompt(event.target.value)}
                 aria-label={textSlot.label}
-                aria-required={compareWire(textSlot.min_files, 0) > 0 ? "true" : undefined}
+                aria-required={textSlot.min_files > 0 ? "true" : undefined}
                 aria-invalid={
                   inputErrors.some((error) => error.startsWith(`${textSlot.label}:`)) || undefined
                 }
@@ -1034,15 +1010,13 @@ export function ArtifactJobWorkspace({
               <label htmlFor={id} key={slot.id}>
                 <span>
                   {slot.label}
-                  {compareWire(slot.min_files, 0) > 0 && slot.id !== textSlot?.id
-                    ? ""
-                    : " (optional)"}
+                  {slot.min_files > 0 && slot.id !== textSlot?.id ? "" : " (optional)"}
                 </span>
                 <input
                   id={id}
                   type="file"
-                  multiple={compareWire(slot.max_files, 1) > 0}
-                  required={compareWire(slot.min_files, 0) > 0 && slot.id !== textSlot?.id}
+                  multiple={slot.max_files > 1}
+                  required={slot.min_files > 0 && slot.id !== textSlot?.id}
                   accept={[...fileMedia, ...slot.extensions].join(",")}
                   aria-label={slot.label}
                   aria-invalid={fieldErrors.length > 0 || undefined}
@@ -1055,10 +1029,9 @@ export function ArtifactJobWorkspace({
                   }
                 />
                 <small id={helpId}>
-                  {slot.description} {fileMedia.join(" · ")} · {formatWire(slot.min_files)}–
-                  {formatWire(slot.max_files)} files ·{" "}
-                  {formatBytes(wireMinimum(slot.max_file_bytes, controllerFileLimit))} each ·{" "}
-                  {formatBytes(wireMinimum(slot.max_total_bytes, controllerTotalLimit))} total
+                  {slot.description} {fileMedia.join(" · ")} · {slot.min_files}–{slot.max_files}{" "}
+                  files · {formatBytes(Math.min(slot.max_file_bytes, controllerFileLimit))} each ·{" "}
+                  {formatBytes(Math.min(slot.max_total_bytes, controllerTotalLimit))} total
                 </small>
                 {fieldErrors.length > 0 && (
                   <small className="artifact-job-field-error" id={errorId}>
@@ -1086,16 +1059,14 @@ export function ArtifactJobWorkspace({
               id="artifact-job-timeout"
               type="number"
               min={1}
-              max={formatWire(maximumTimeout)}
-              value={
-                typeof timeoutSeconds === "string" ? timeoutSeconds : formatWire(timeoutSeconds)
-              }
+              max={maximumTimeout}
+              value={typeof timeoutSeconds === "string" ? timeoutSeconds : String(timeoutSeconds)}
               aria-label="Inactivity timeout"
-              onChange={(event) => setTimeoutSeconds(integerInput(event.target.value))}
+              onChange={(event) => setTimeoutSeconds(wholeNumberInput(event.target.value))}
             />
             <small>
-              Seconds without reported job progress before stopping. Maximum:{" "}
-              {formatWire(maximumTimeout)} seconds.
+              Seconds without reported job progress before stopping. Maximum: {maximumTimeout}{" "}
+              seconds.
             </small>
           </label>
           {capabilitiesError && (
@@ -1137,8 +1108,7 @@ export function ArtifactJobWorkspace({
               </strong>
               <span>
                 {inputCount} input{inputCount === 1 ? "" : "s"} ·{" "}
-                {formatBytes(promptBytes + fileBytes)} · up to {formatWire(outputLimits.max_files)}{" "}
-                outputs
+                {formatBytes(promptBytes + fileBytes)} · up to {outputLimits.max_files} outputs
               </span>
             </div>
             {capabilities && (

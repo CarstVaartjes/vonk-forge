@@ -1,6 +1,6 @@
 import type { FleetEventStream } from "./fleet-event-connection";
-import type { WireNumber } from "./contract-numeric";
 import type { components, paths } from "./generated";
+import type { JobNumber } from "./job-numbers";
 
 export type MetricsSeriesResponse = components["schemas"]["MetricsSeriesResponse"];
 export type Metric = MetricsSeriesResponse["metric"];
@@ -106,11 +106,11 @@ export type LibraryViewRecipe = {
   actions: components["schemas"]["LibraryRecipeProjection"]["actions"];
   installations?: unknown[];
   runs?: unknown[];
-  installation_returned_count?: WireNumber;
-  installation_total_count?: WireNumber;
+  installation_returned_count?: number;
+  installation_total_count?: number;
   installations_truncated?: boolean;
-  run_returned_count?: WireNumber;
-  run_total_count?: WireNumber;
+  run_returned_count?: number;
+  run_total_count?: number;
   runs_truncated?: boolean;
   reasons?: { code: string; severity: string; detail: string }[];
 };
@@ -125,8 +125,8 @@ export type LibraryViewModel = {
   model_display: ModelDisplay | null;
   model: { kind: "model"; publisher: string; slug: string; content_sha256: string };
   model_document: Pick<ModelDefinition, "identity" | "format">;
-  model_file_count: WireNumber;
-  model_bytes: WireNumber | null;
+  model_file_count: number;
+  model_bytes: number | null;
   cache_usage?: components["schemas"]["ModelCacheUsage"] | null | undefined;
   local: components["schemas"]["LibraryLocalState"];
   actions: components["schemas"]["LibraryModelProjection"]["actions"];
@@ -182,7 +182,7 @@ export type LibraryViewRecipeDetail = {
 export type LibraryViewPlacementGroup = {
   eligible: boolean;
   node_ids: string[];
-  nodes: { node_id: string; memory_free_after_bytes: WireNumber }[];
+  nodes: { node_id: string; memory_free_after_bytes: number }[];
   topology_name: string;
   load_state: string;
   install_state: string;
@@ -192,12 +192,35 @@ export type ArtifactJobFile = components["schemas"]["ArtifactOutputFile"];
 export type ArtifactJobInputFile = components["schemas"]["ArtifactFileDeclaration"];
 export type ArtifactJobInputRequest = components["schemas"]["RecipeJobInputRequest"];
 export type ArtifactJobOutputLimits = components["schemas"]["OutputLimits"];
-export type ArtifactJobCreateInput = components["schemas"]["ArtifactJobCreate"];
+/** Job parameter numbers as parseJobJson reads them; see job-numbers.ts. */
+type JobNumbers<T> = T extends number
+  ? JobNumber
+  : T extends (infer Item)[]
+    ? JobNumbers<Item>[]
+    : T extends object
+      ? { [Key in keyof T]: JobNumbers<T[Key]> }
+      : T;
+export type ArtifactJobCreateInput = Omit<
+  components["schemas"]["ArtifactJobCreate"],
+  "parameters"
+> & {
+  parameters?: Record<string, ArtifactJobParameterValue>;
+};
 export type ArtifactJob = components["schemas"]["ArtifactJobResponse"];
 export type ArtifactJobList = components["schemas"]["ArtifactJobListResponse"];
-export type ArtifactJobContractRead = components["schemas"]["ArtifactJobContractResponse"];
-export type ArtifactJobParameter = components["schemas"]["ParameterDefinition"];
-export type ArtifactJobParameterValue = components["schemas"]["ParameterScalar"];
+type CompiledArtifactContract = components["schemas"]["CompiledArtifactContract"];
+export type ArtifactJobContractRead = Omit<
+  components["schemas"]["ArtifactJobContractResponse"],
+  "contract"
+> & {
+  contract?:
+    | (Omit<CompiledArtifactContract, "parameters"> & {
+        parameters: ArtifactJobParameter[];
+      })
+    | null;
+};
+export type ArtifactJobParameter = JobNumbers<components["schemas"]["ParameterDefinition"]>;
+export type ArtifactJobParameterValue = JobNumbers<components["schemas"]["ParameterScalar"]>;
 export type ArtifactJobCapabilities = components["schemas"]["ArtifactJobCapabilitiesResponse"];
 export type ArtifactTransferProgress = { loaded: number; total: number };
 export type FleetProfile = components["schemas"]["FleetProfileView"];
