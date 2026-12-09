@@ -64,6 +64,68 @@ export function errorText(value: unknown, fallback: string): string {
   return value instanceof Error ? value.message.slice(0, 256) : fallback;
 }
 
+/** The request identities this page holds, so a retried create, submit or cancel reuses its first id. */
+export class RequestIntents {
+  private create: { fingerprint: string; requestId: string } | undefined;
+  private readonly submits = new Map<string, string>();
+  private readonly cancels = new Map<string, string>();
+
+  createId(runId: string, body: unknown): string {
+    const fingerprint = JSON.stringify({ runId, body });
+    if (this.create?.fingerprint !== fingerprint) {
+      this.create = { fingerprint, requestId: crypto.randomUUID() };
+    }
+    return this.create.requestId;
+  }
+
+  /** Forget the create intent, or only the one with this request id. */
+  forgetCreate(requestId?: string): void {
+    if (requestId === undefined || this.create?.requestId === requestId) this.create = undefined;
+  }
+
+  submitIntent(jobId: string): string | undefined {
+    return this.submits.get(jobId);
+  }
+
+  submitId(job: ArtifactJob): string {
+    const existing = this.submits.get(job.id);
+    if (job.submit_request_id) {
+      if (existing && existing !== job.submit_request_id) {
+        throw new Error(`Job ${job.id} carries a submit receipt for a different request identity`);
+      }
+      if (!existing && job.operation_id) {
+        throw new Error(
+          `Job ${job.id} is already submitted, but this page has no matching submit intent to recover`,
+        );
+      }
+      return job.submit_request_id;
+    }
+    if (existing) return existing;
+    const requestId = crypto.randomUUID();
+    this.submits.set(job.id, requestId);
+    return requestId;
+  }
+
+  forgetSubmit(jobId: string): void {
+    this.submits.delete(jobId);
+  }
+
+  cancelId(job: ArtifactJob, reason: string): string {
+    const receipt = cancelReceipt(job);
+    if (receipt?.reason === reason) return receipt.requestId;
+    const identity = `${job.id}\n${reason}`;
+    const existing = this.cancels.get(identity);
+    if (existing) return existing;
+    const requestId = crypto.randomUUID();
+    this.cancels.set(identity, requestId);
+    return requestId;
+  }
+
+  forgetCancel(jobId: string, reason: string): void {
+    this.cancels.delete(`${jobId}\n${reason}`);
+  }
+}
+
 export function cancelReceipt(job: ArtifactJob): { requestId: string; reason: string } | undefined {
   const evidence = job.result_evidence;
   if (!evidence || typeof evidence !== "object") return undefined;

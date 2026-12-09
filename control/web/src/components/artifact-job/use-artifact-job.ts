@@ -21,7 +21,7 @@ import {
 import { useJobHistory } from "./artifact-job-history";
 import {
   type CancelRecovery,
-  cancelReceipt,
+  RequestIntents,
   cancelWithRecovery,
   errorText,
   isAbort,
@@ -98,9 +98,7 @@ export function useArtifactJob(
   const [cancelRecovery, setCancelRecovery] = useState<CancelRecovery>();
   const heading = useRef<HTMLHeadingElement>(null);
   const submissionController = useRef<AbortController | undefined>(undefined);
-  const createIntent = useRef<{ fingerprint: string; requestId: string } | undefined>(undefined);
-  const submitIntents = useRef(new Map<string, string>());
-  const cancelIntents = useRef(new Map<string, string>());
+  const [intents] = useState(() => new RequestIntents());
 
   useEffect(() => {
     if (interfaceIndex >= jobInterfaces.length) setInterfaceIndex(0);
@@ -197,44 +195,6 @@ export function useArtifactJob(
     preflight.preflightErrors.length === 0 &&
     cancelRecovery?.source !== "upload";
 
-  function createRequestId(runId: string, body: ArtifactJobCreateInput): string {
-    const fingerprint = JSON.stringify({ runId, body });
-    if (!createIntent.current || createIntent.current.fingerprint !== fingerprint) {
-      createIntent.current = { fingerprint, requestId: crypto.randomUUID() };
-    }
-    return createIntent.current.requestId;
-  }
-
-  function submitRequestId(job: ArtifactJob): string {
-    const existing = submitIntents.current.get(job.id);
-    if (job.submit_request_id) {
-      if (existing && existing !== job.submit_request_id) {
-        throw new Error(`Job ${job.id} carries a submit receipt for a different request identity`);
-      }
-      if (!existing && job.operation_id) {
-        throw new Error(
-          `Job ${job.id} is already submitted, but this page has no matching submit intent to recover`,
-        );
-      }
-      return job.submit_request_id;
-    }
-    if (existing) return existing;
-    const requestId = crypto.randomUUID();
-    submitIntents.current.set(job.id, requestId);
-    return requestId;
-  }
-
-  function cancelRequestId(job: ArtifactJob, reason: string): string {
-    const receipt = cancelReceipt(job);
-    if (receipt?.reason === reason) return receipt.requestId;
-    const identity = `${job.id}\n${reason}`;
-    const existing = cancelIntents.current.get(identity);
-    if (existing) return existing;
-    const requestId = crypto.randomUUID();
-    cancelIntents.current.set(identity, requestId);
-    return requestId;
-  }
-
   async function completeCancellation(
     jobId: string,
     runId: string,
@@ -261,9 +221,9 @@ export function useArtifactJob(
       );
       setCancelRecovery(undefined);
       setCancelCandidate(undefined);
-      cancelIntents.current.delete(`${jobId}\n${reason}`);
+      intents.forgetCancel(jobId, reason);
       if (source === "upload") {
-        createIntent.current = undefined;
+        intents.forgetCreate();
         setSubmitError("");
         setCancellationNotice(
           isCancelling(updated)
@@ -319,11 +279,11 @@ export function useArtifactJob(
         output_limits: preflight.outputLimits,
         timeout_seconds: boundedRequestInteger(timeoutSeconds, preflight.maximumTimeout),
       };
-      const createKey = createRequestId(activeRun.run_id, body);
+      const createKey = intents.createId(activeRun.run_id, body);
       const job = await sendArtifactJob(api, activeRun.run_id, body, prepared, controller.signal, {
         createKey,
-        submitIntent: (jobId) => submitIntents.current.get(jobId),
-        submitRequestId,
+        submitIntent: (jobId) => intents.submitIntent(jobId),
+        submitRequestId: (job) => intents.submitId(job),
         phase: setPhase,
         transfer: setTransfer,
         created: (created) => {
@@ -339,8 +299,8 @@ export function useArtifactJob(
             current.map((existing) => (existing.id === uploaded.id ? uploaded : existing)),
           ),
       });
-      submitIntents.current.delete(job.id);
-      if (createIntent.current?.requestId === createKey) createIntent.current = undefined;
+      intents.forgetSubmit(job.id);
+      intents.forgetCreate(createKey);
       history.setJobs((current) => [job, ...current.filter((existing) => existing.id !== job.id)]);
       setFilesBySlot({});
       setPhase("");
@@ -354,7 +314,7 @@ export function useArtifactJob(
         setFilesBySlot({});
         if (createdJob) {
           const reason = "Cancelled by operator during browser transfer";
-          const requestId = cancelRequestId(createdJob, reason);
+          const requestId = intents.cancelId(createdJob, reason);
           setSubmitError(
             `Local transfer stopped. Checking cancellation of durable draft ${createdJob.id}…`,
           );
@@ -384,14 +344,14 @@ export function useArtifactJob(
         jobId: job.id,
         runId: job.run_id,
         reason,
-        requestId: cancelRequestId(job, reason),
+        requestId: intents.cancelId(job, reason),
         source: "history",
         message: "This job does not belong to the active recipe run",
       });
       setBusyJobId(undefined);
       return;
     }
-    await completeCancellation(job.id, runId, reason, cancelRequestId(job, reason), "history");
+    await completeCancellation(job.id, runId, reason, intents.cancelId(job, reason), "history");
     setBusyJobId(undefined);
   }
 
