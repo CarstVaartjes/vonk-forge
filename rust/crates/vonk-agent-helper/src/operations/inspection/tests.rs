@@ -230,6 +230,11 @@ WARNING 11-02 23:40:01 [numa.py:12] set_mempolicy: invalid argument, keeping the
     // The warnings are in the retained head, never in the classified tail.
     assert!(retained.stderr.text.starts_with("WARNING"), "precondition");
     assert!(summary.contains("exit_cause=python_exception"), "{summary}");
+    // A summary pointing above sends the reader to the traceback, never to
+    // the warnings far above it.
+    traceback.push_str("(APIServer pid=1) ERROR 11-02 23:40:09 [core.py:1] RuntimeError: Engine core initialization failed. See root cause above.\n");
+    let (_, summary) = summary_of(through_docker_logs_capture(b"", traceback.as_bytes()), 1);
+    assert!(summary.contains("exit_cause=python_exception"), "{summary}");
     // With no traceback at all the warnings still name nothing.
     let (_, summary) = summary_of(through_docker_logs_capture(b"", stderr.as_bytes()), 1);
     assert!(summary.contains("exit_cause=unclassified"), "{summary}");

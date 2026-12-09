@@ -119,8 +119,7 @@ pub fn retain_container(stdout: &[u8], stderr: &[u8]) -> HostHelperProcessLogs {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CapturedOutput {
     retained: HostHelperProcessLogs,
-    /// The tails of both streams (the whole capture when a tail points
-    /// above), lowercased: the words that name a cause.
+    /// The tails of both streams, lowercased: the words that name a cause.
     classified: String,
     tail_exception: Option<String>,
     /// The cause a tail's pointer ("please check the stack trace above")
@@ -138,18 +137,12 @@ impl CapturedOutput {
             tail.split_inclusive(|byte| *byte == b'\n')
                 .any(points_elsewhere)
         });
-        // A tail that points above sends the reader to the whole capture.
-        let words = if points_above {
-            [stdout, stderr]
-        } else {
-            tails
-        };
         Self {
             retained: retain_container(stdout, stderr),
             classified: format!(
                 "{}\n{}",
-                String::from_utf8_lossy(words[0]),
-                String::from_utf8_lossy(words[1])
+                String::from_utf8_lossy(tails[0]),
+                String::from_utf8_lossy(tails[1])
             )
             .to_lowercase(),
             tail_exception: python_exception(tails[1], tails[0]),
