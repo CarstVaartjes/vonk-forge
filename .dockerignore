@@ -86,7 +86,6 @@ deploy/compose/tailscale/*
 !scripts/
 !scripts/release/image_policy.py
 !scripts/release/protocol_wheel.py
-!scripts/release/protocol_wheel.py
 !scripts/dev/check_environment.py
 !scripts/dev/ensure-project-venv
 !scripts/dev/generate-control-clients
