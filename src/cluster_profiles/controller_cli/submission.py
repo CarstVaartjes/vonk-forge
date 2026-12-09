@@ -7,6 +7,7 @@ import math
 import sys
 import time
 from collections.abc import Callable, Mapping
+from typing import Any
 
 from cluster_profiles.cli_outcome import (
     ObservationStatus,
@@ -28,7 +29,7 @@ from cluster_profiles.controller_cli.common import (
     ControllerClient,
     _known_http_refusal_status,
 )
-from cluster_profiles.controller_cli.observation import _poll_path
+from cluster_profiles.controller_cli.observation import _parsed, _poll_path
 from cluster_profiles.error_reporting import (
     ErrorContext,
     protocol_context,
@@ -58,8 +59,12 @@ def _submit_idempotent_request(
     deadline: float | None = None,
     extra_headers: Mapping[str, str] | None = None,
     conflict_is_refusal: bool = False,
+    parse: Callable[[Mapping[str, Any]], object] | None = None,
 ) -> dict[str, object]:
-    """Bounded submission, exact-request reconciliation, and one identical replay."""
+    """Bounded submission, exact-request reconciliation, and one identical replay.
+
+    ``parse`` is the generated model of both the receipt and the lookup.
+    """
     normal_timeout = client.request_timeout_seconds
     if not math.isfinite(normal_timeout) or normal_timeout <= 0:
         raise ValueError("request timeout must be finite and positive")
@@ -71,7 +76,13 @@ def _submit_idempotent_request(
 
     def end_unknown(*, interrupted: bool = False) -> None:
         _poll_path(
-            client, lookup, {}, args, deadline=time.monotonic(), fetch_initial=True
+            client,
+            lookup,
+            {},
+            args,
+            deadline=time.monotonic(),
+            fetch_initial=True,
+            parse=parse,
         )
         args.observation.reconnect_command = reconnect
         if interrupted:
@@ -123,6 +134,7 @@ def _submit_idempotent_request(
                         if extra_headers is not None and method == "POST"
                         else {}
                     ),
+                    **_parsed(parse),
                 )
             )
             if not isinstance(result, dict):

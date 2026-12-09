@@ -41,6 +41,7 @@ class FakeClient:
         query=None,
         timeout_seconds=None,
         retry=True,
+        parse=None,
     ):
         self._validate_request(method, path, payload, query)
         if path == "/api/library/vocabulary" and (method, path) not in self.responses:

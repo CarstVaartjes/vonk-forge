@@ -25,7 +25,6 @@ from email.message import Message
 from enum import StrEnum
 
 from cluster_profiles.control_client.client import ControlClient
-from cluster_profiles.control_client.common import checked
 from cluster_profiles.control_client.connection import (
     TOKEN_FILE_ENV,
     URL_ENV,
@@ -345,8 +344,8 @@ def _stored_login_client() -> ControlClient:
 
 
 def _list_tokens(client: ControlClient) -> TokensResult:
-    document = checked(
-        CliTokenList.from_dict, client.request("GET", "/api/auth/cli-tokens")
+    document = client.request(
+        "GET", "/api/auth/cli-tokens", parse=CliTokenList.from_dict
     )
     tokens = document.get("tokens")
     if not isinstance(tokens, list):

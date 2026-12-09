@@ -348,9 +348,13 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
   `DECIDED_BY` in `control_client/shown_words.py` (the guard in
   `tests/test_generated_contracts.py` says so). This is forward tolerance, not
   a legacy shim; see [error reporting](docs/error-reporting.md).
-- vonkctl reads Controller answers through the generated Python models
-  (`control_client.common.typed`/`checked`), at every site that reads a field
-  of the answer; it never validates against the OpenAPI at runtime. JSON
+- vonkctl reads Controller answers through the generated Python models; it
+  never validates against the OpenAPI at runtime. A read names its answer's
+  model (`client.request(..., parse=Model.from_dict)`, threaded through
+  `_poll_path`/`_submit_idempotent_request`; `typed`/`checked` for a part of
+  an answer), so a refused answer is re-read, can name a contract mismatch and
+  is never printed. Every published `--json` kind and every read whose fields
+  the CLI subscripts names its model. JSON
   requests and the typed accessors share one exchange loop
   (`ControlClient._exchange`: retries, deadline, error mapping); artifact
   transfers call the opener directly and share only its HTTP error parser.

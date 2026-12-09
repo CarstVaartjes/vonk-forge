@@ -36,11 +36,17 @@ from cluster_profiles.controller_cli.submission import (
     _submit_idempotent_request,
 )
 from cluster_profiles.error_reporting import ClientCode, protocol_context
+from cluster_profiles.generated_control.models.fleet_profile_application_view import (
+    FleetProfileApplicationView,
+)
 from cluster_profiles.generated_control.models.fleet_profile_load_request import (
     FleetProfileLoadRequest,
 )
 from cluster_profiles.generated_control.models.fleet_profile_load_review import (
     FleetProfileLoadReview,
+)
+from cluster_profiles.generated_control.models.fleet_profile_preview_response import (
+    FleetProfilePreviewResponse,
 )
 
 _REVIEW_STALE_CODE = PROFILE_REVIEW_STALE
@@ -128,6 +134,7 @@ def _review_and_submit_profile_load(
                 body,
                 timeout_seconds=remaining,
                 retry=False,
+                parse=FleetProfilePreviewResponse.from_dict,
             )
 
         def validate_preview(observed: object) -> None:
@@ -255,6 +262,7 @@ def _load_profile(
         f"/api/profile/applications/{_quoted(application_id)}",
         result,
         args,
+        parse=FleetProfileApplicationView.from_dict,
         validate=same_application,
     )
 
@@ -291,6 +299,7 @@ def _submit_profile_load(
         return _submit_idempotent_request(
             client,
             args,
+            parse=FleetProfileApplicationView.from_dict,
             key=key,
             path=path,
             lookup=lookup,
@@ -340,6 +349,7 @@ def _observe_profile_load_request(
         f"/api/profile/{number}/requests/{_quoted(key)}",
         {},
         args,
+        parse=FleetProfileApplicationView.from_dict,
         fetch_initial=True,
         attempts=_MAX_REVIEW_ROUNDS,
         terminal=lambda _: True,

@@ -23,12 +23,13 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from email.message import Message
 from pathlib import Path
-from typing import Never, Self
+from typing import Any, Never, Self
 from urllib.parse import quote
 
 from cluster_profiles.cli_states import FAILED_JOB_STATES
 from cluster_profiles.cli_states_generated import NEEDS_OPERATOR, SUCCEEDED
 from cluster_profiles.control_client.common import (
+    checked,
     observation_delay,
     observation_unknown,
     typed,
@@ -234,13 +235,23 @@ class ControlClient:
         query: Mapping[str, object] | None = None,
         timeout_seconds: float | None = None,
         retry: bool = True,
+        parse: Callable[[Mapping[str, Any]], object] | None = None,
     ) -> dict[str, object]:
-        """One Controller JSON object (``{}`` for an empty success)."""
+        """One Controller JSON object (``{}`` for an empty success).
+
+        ``parse`` is the answer's generated model (``Model.from_dict``): the
+        answer is read through it inside the exchange, so a refusal is re-read
+        and can name a contract mismatch, and the received document is returned.
+        """
         return self._exchange(
             method,
             path,
             payload,
-            parse=json_object,
+            parse=(
+                json_object
+                if parse is None
+                else lambda document: checked(parse, json_object(document))
+            ),
             extra_headers=extra_headers,
             query=query,
             timeout_seconds=timeout_seconds,

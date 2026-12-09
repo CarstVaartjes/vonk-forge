@@ -8,22 +8,28 @@ re-submits whatever it stored on every edit.
 from __future__ import annotations
 
 import argparse
-import contextlib
+import io
 import json
+from email.message import Message
+from pathlib import Path
 from typing import cast
 
 import pytest
 from vonk_forge_contracts import RecipeDefinition
 
-from cluster_profiles.control_client.errors import ControlClientError
+from cluster_profiles import cli
+from cluster_profiles.control_client.transfers import ControlClient
 from cluster_profiles.controller_cli.common import ControllerClient
 from cluster_profiles.controller_cli.profile_authoring import _profile_save
 from cluster_profiles.generated_control.models.fleet_profile_input import (
     FleetProfileInput,
 )
+from vonk_control.auth import Actor
 from vonk_control.fleet_profiles.projection_support import _effective_option_choices
 
 from .recipe_library_source import published_recipe_documents, recipe_library_root
+from .test_fleet_profile_api import _client
+from .test_fleet_profiles_canonical import _seed, _sessions
 
 ROOT = recipe_library_root()
 
@@ -71,8 +77,46 @@ _SWEEP_RECIPES = (
 )
 
 
+class _Answer(io.BytesIO):
+    def __init__(self, response) -> None:
+        super().__init__(response.content)
+        self.status = response.status_code
+        self.headers = Message()
+        for name, value in response.headers.items():
+            self.headers[name] = value
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
+
+
+def _real_controller_client(tmp_path: Path) -> ControlClient:
+    """vonkctl's own client, answered in process by the real Controller app."""
+    sessions = _sessions()
+    _seed(sessions)
+    api, codec = _client(sessions)
+    token_file = tmp_path / "token"
+    token_file.touch(mode=0o600)
+    token_file.write_text(
+        codec.issue(Actor("admin", "administrator"), ttl_seconds=100, now=0)
+    )
+
+    def opener(request, *, timeout):
+        return _Answer(
+            api.request(
+                request.get_method(),
+                request.full_url,
+                headers=dict(request.header_items()),
+                content=request.data,
+            )
+        )
+
+    return ControlClient("https://forge.example.test", token_file, opener=opener)
+
+
 @pytest.mark.parametrize("slug", _SWEEP_RECIPES)
-def test_the_reviewed_service_alias_is_refused_naming_its_field(slug: str) -> None:
+def test_the_reviewed_service_alias_is_refused_naming_its_field(
+    slug: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     definition = json.loads(
         (ROOT / "qualification" / "recipes" / f"{slug}.json").read_text("utf-8")
     )
@@ -81,7 +125,6 @@ def test_the_reviewed_service_alias_is_refused_naming_its_field(slug: str) -> No
     alias = definition["service_recipes"]["alias"].upper()
     document = {
         "name": "sweep",
-        "expected_revision": 3,
         "assignments": [
             {
                 "recipe_selector": f"vonk-forge/{slug}",
@@ -90,6 +133,20 @@ def test_the_reviewed_service_alias_is_refused_naming_its_field(slug: str) -> No
             }
         ],
     }
+    # The Controller refuses the capitalized alias and names its field.
+    source = tmp_path / "definition.json"
+    source.write_text(json.dumps(document))
+    status = cli.main(
+        (
+            *("--profile", "1", "profile", "import", "--file", str(source)),
+            *("--expected-revision", "0", "--json"),
+        ),
+        control_client=_real_controller_client(tmp_path),
+    )
+    refusal = json.loads(capsys.readouterr().out)
+    assert status == 2
+    assert refusal["http_status"] == 422
+    assert "assignment_name" in refusal["detail"]
 
     class Owner:
         def __init__(self):
@@ -101,17 +158,9 @@ def test_the_reviewed_service_alias_is_refused_naming_its_field(slug: str) -> No
 
     owner = Owner()
     args = argparse.Namespace(profile_number=1, expected_revision=3, timeout_seconds=30)
-    definition = {
-        key: value for key, value in document.items() if key != "expected_revision"
-    }
-    with contextlib.suppress(ControlClientError):
-        _profile_save(
-            args, cast(ControllerClient, owner), definition, current_revision=3
-        )
-    assert owner.calls == []
-    definition["assignments"][0]["assignment_name"] = alias.lower().replace(".", "-")
+    document["assignments"][0]["assignment_name"] = alias.lower().replace(".", "-")
     accepted = _profile_save(
-        args, cast(ControllerClient, owner), definition, current_revision=3
+        args, cast(ControllerClient, owner), document, current_revision=3
     )
     assert args.profile_saved
     assert owner.calls == [("PUT", "/api/profile/1", accepted)]

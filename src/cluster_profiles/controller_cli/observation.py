@@ -8,6 +8,7 @@ import time
 import urllib.parse
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
+from typing import Any
 
 from cluster_profiles.cli_outcome import Observation, ObservationStatus, operation_state
 from cluster_profiles.control_client.common import (
@@ -162,6 +163,11 @@ def _reconnect_command(args: argparse.Namespace, path: str) -> str:
     return shlex.join(command)
 
 
+def _parsed(parse: Callable[[Mapping[str, Any]], object] | None) -> dict[str, Any]:
+    """The ``parse`` keyword for ``request``, only when a model is named."""
+    return {} if parse is None else {"parse": parse}
+
+
 def _poll_path(
     client: ControllerClient,
     path: str,
@@ -176,6 +182,7 @@ def _poll_path(
     fetch: Callable[[float], object] | None = None,
     attempts: int | None = None,
     timeout_seconds: float | None = None,
+    parse: Callable[[Mapping[str, Any]], object] | None = None,
 ) -> dict[str, object]:
     """Observe a bounded durable snapshot, retaining the last truthful value.
 
@@ -248,7 +255,12 @@ def _poll_path(
                 fetch(remaining)
                 if fetch is not None
                 else client.request(
-                    "GET", path, query=query, timeout_seconds=remaining, retry=False
+                    "GET",
+                    path,
+                    query=query,
+                    timeout_seconds=remaining,
+                    retry=False,
+                    **_parsed(parse),
                 )
             )
             if not isinstance(candidate, dict):
@@ -395,10 +407,11 @@ def _watch_resource(
     args: argparse.Namespace,
     *,
     query: Mapping[str, object] | None = None,
+    parse: Callable[[Mapping[str, Any]], object] | None = None,
 ) -> dict[str, object]:
     if not getattr(args, "watch", False):
         return result
-    return _poll_path(client, path, result, args, query=query)
+    return _poll_path(client, path, result, args, query=query, parse=parse)
 
 
 def _log_follow_complete(observed: Mapping[str, object]) -> bool:

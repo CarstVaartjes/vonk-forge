@@ -4,6 +4,7 @@ from vonkctl_schemas import validator
 
 from cluster_profiles import cli
 from cluster_profiles.cli_json_contract import DocumentKind
+from cluster_profiles.control_client.common import checked
 from cluster_profiles.generated_control.models.gateway_key_create_request import (
     GatewayKeyCreateRequest,
 )
@@ -128,10 +129,11 @@ def test_key_roll_confirms_and_prints_the_new_key_once(capsys):
 
 def test_key_create_answer_without_its_key_is_a_protocol_error(tmp_path, capsys):
     class KeylessClient(KeyClient):
-        def request(self, method, path, payload=None, **kwargs):
+        def request(self, method, path, payload=None, *, parse=None, **kwargs):
             answer = super().request(method, path, payload, **kwargs)
             answer.pop("key")
-            return answer
+            # As the real client: the named model reads the answer first.
+            return answer if parse is None else checked(parse, answer)
 
     destination = tmp_path / "client-key"
     status = cli.main(

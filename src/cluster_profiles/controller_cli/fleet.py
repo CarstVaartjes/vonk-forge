@@ -6,7 +6,7 @@ import argparse
 import re
 import time
 from collections.abc import Callable, Mapping
-from typing import cast
+from typing import Any, cast
 
 from cluster_profiles.cli_files import PrivateOutput, _delivery_io
 from cluster_profiles.cli_json_contract import CliErrorType, failure_document
@@ -60,6 +60,10 @@ from cluster_profiles.generated_control.models.enrollment_grant_status import (
 from cluster_profiles.generated_control.models.fleet_action_response import (
     FleetActionResponse,
 )
+from cluster_profiles.generated_control.models.fleet_profile_view import (
+    FleetProfileView,
+)
+from cluster_profiles.generated_control.models.fleet_snapshot import FleetSnapshot
 from cluster_profiles.generated_control.models.job_operator_receipt import (
     JobOperatorReceipt,
 )
@@ -69,20 +73,34 @@ from cluster_profiles.generated_control.models.job_resume_request import (
 from cluster_profiles.generated_control.models.model_library_response import (
     ModelLibraryResponse,
 )
+from cluster_profiles.generated_control.models.recipe_library_response import (
+    RecipeLibraryResponse,
+)
+from cluster_profiles.generated_control.models.unavailable_fleet_profile_view import (
+    UnavailableFleetProfileView,
+)
 
 
 def _overview(
     client: ControllerClient, noun: str, args: argparse.Namespace
 ) -> dict[str, object]:
     query = None
+    parse: Callable[[Mapping[str, Any]], object]
     if noun == "fleet":
         path = "/api/fleet"
+        parse = FleetSnapshot.from_dict
     elif noun in {"model", "recipe"}:
         path = f"/api/{noun}/library"
         # The library API's largest page, so the bare listing shows every cached entry.
         query = _query(cached=True, limit=MAX_PAGE_LIMIT)
+        parse = (
+            ModelLibraryResponse.from_dict
+            if noun == "model"
+            else RecipeLibraryResponse.from_dict
+        )
     else:
         path = f"/api/profile/{_profile_number(args)}"
+        parse = profile_read
     return _poll_path(
         client,
         path,
@@ -91,13 +109,18 @@ def _overview(
         query=query,
         fetch_initial=True,
         terminal=lambda _: True,
-        validate=_model_listing if noun == "model" else None,
+        parse=parse,
     )
 
 
-def _model_listing(observed: Mapping[str, object]) -> None:
-    """The model listing's rows are counted by fields its renderer reads."""
-    checked(ModelLibraryResponse.from_dict, observed)
+def profile_read(
+    document: Mapping[str, Any],
+) -> FleetProfileView | UnavailableFleetProfileView:
+    """A saved profile, or the reason it cannot be shown."""
+    try:
+        return FleetProfileView.from_dict(document)
+    except KeyError, TypeError, ValueError:
+        return UnavailableFleetProfileView.from_dict(document)
 
 
 def _fleet_selector(args: argparse.Namespace) -> str:

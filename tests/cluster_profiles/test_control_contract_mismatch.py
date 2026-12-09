@@ -483,3 +483,66 @@ def test_a_command_s_typed_read_on_another_contract_names_the_update(
     assert document["code"] == "client.contract_mismatch"
     assert document["recovery_actions"] == ["vonkctl update --apply"]
     assert requested == ["/api/artifact-jobs/contract/run/" + RUN, "/api/cli/contract"]
+
+
+APPLICATION = "22222222-2222-4222-8222-222222222222"
+
+
+def _load_view(effect: dict[str, object]) -> Callable[[], _Response]:
+    view = {
+        "id": APPLICATION,
+        "request_key": RUN,
+        "profile_id": "profile-1",
+        "plan_digest": "a" * 64,
+        "profile_digest": "b" * 64,
+        "state": "running",
+        "status_reason": None,
+        "current_operation_id": None,
+        "current_step": 0,
+        "total_steps": 1,
+        "result": None,
+        "created_at": "2026-12-09T00:00:00Z",
+        "updated_at": "2026-12-09T00:00:00Z",
+        "progress": {"effects": [effect]},
+    }
+    return lambda: _Response(200, view)
+
+
+def test_a_load_whose_stop_effect_the_model_cannot_read_is_never_adopted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Recipes cleanup adopts the stop effects `profile progress` prints.
+    effect: dict[str, object] = {
+        "application_id": APPLICATION,
+        "effect_id": "stop-1",
+        "kind": "stop",
+        "node_ids": ["spk_" + "a" * 32],
+        "plan_digest": "a" * 64,
+        "queue_index": 0,
+        "request_key": RUN,
+        "state": "pending",
+        "target_id": "run-1",
+        "workload_intent_ordinal": 0,
+    }
+    progress = (
+        *("--json", "profile", "progress", "--load", APPLICATION),
+        *("--timeout-seconds", "0.5", "--interval-seconds", "0.05"),
+    )
+    path = "/api/profile/applications/" + APPLICATION
+    readable, _ = _controller(tmp_path, {path: _load_view(effect)})
+    assert cli.main(progress, control_client=readable) == 0
+    assert json.loads(capsys.readouterr().out)["progress"]["effects"] == [effect]
+
+    del effect["request_key"]
+    unreadable, requested = _controller(
+        tmp_path,
+        {
+            path: _load_view(effect),
+            "/api/cli/contract": lambda: _compatibility(SHIPPED),
+        },
+    )
+    status = cli.main(progress, control_client=unreadable)
+    problem = json.loads(capsys.readouterr().out)
+    assert status != 0
+    assert problem["result"] == {}
+    assert requested.count(path) > 1

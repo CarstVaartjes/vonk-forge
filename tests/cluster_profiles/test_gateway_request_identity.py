@@ -40,6 +40,7 @@ def test_key_mutation_reconnects_to_exact_receipt_and_new_request_changes_key(
             query=None,
             timeout_seconds=None,
             retry=True,
+            parse=None,
         ):
             validate_request(path, method, payload)
             document = query if query is not None else payload

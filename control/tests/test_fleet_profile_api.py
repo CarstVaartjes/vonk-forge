@@ -385,24 +385,6 @@ def test_cli_edits_and_exports_the_persisted_definition_through_real_api(
         == 0
     ), capsys.readouterr().out
     capsys.readouterr()
-    # vonkctl sends an imported definition as is; the Controller's refusal
-    # names the field it rejects.
-    invalid = tmp_path / "invalid.json"
-    invalid.write_text(json.dumps({**definition, "favorite": "false"}))
-    assert (
-        cli.main(
-            (
-                *("--profile", "3", "profile", "import", "--file", str(invalid)),
-                *("--expected-revision", "0", "--json"),
-            ),
-            control_client=client,
-        )
-        == 2
-    )
-    refusal = json.loads(capsys.readouterr().out)
-    assert refusal["error_type"] == "control_api"
-    assert refusal["http_status"] == 422
-    assert "favorite" in refusal["detail"]
     assert (
         cli.main(
             ("--profile", "2", "profile", "configure", "--name", "Renamed", "--json"),

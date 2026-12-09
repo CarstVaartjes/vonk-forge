@@ -10,7 +10,6 @@ from cluster_profiles.cli_artifact_jobs.client import ArtifactJobClient
 from cluster_profiles.cli_artifact_jobs.run import run_artifact_job
 from cluster_profiles.cli_render.library import LibraryNoun
 from cluster_profiles.cli_render.vocabulary import use_vocabulary
-from cluster_profiles.control_client.common import checked
 from cluster_profiles.control_client.errors import (
     ControlClientError,
     ControlHTTPError,
@@ -43,8 +42,17 @@ from cluster_profiles.controller_cli.unused_removal import _remove_unused
 from cluster_profiles.generated_control.models.catalog_vocabulary import (
     CatalogVocabulary,
 )
+from cluster_profiles.generated_control.models.model_detail_response import (
+    ModelDetailResponse,
+)
 from cluster_profiles.generated_control.models.model_library_response import (
     ModelLibraryResponse,
+)
+from cluster_profiles.generated_control.models.recipe_detail_response import (
+    RecipeDetailResponse,
+)
+from cluster_profiles.generated_control.models.recipe_library_response import (
+    RecipeLibraryResponse,
 )
 
 
@@ -115,19 +123,18 @@ def _model(
     if action is None:
         return _overview(client, "model", args)
     if action == "library":
-        return checked(
-            ModelLibraryResponse.from_dict,
-            client.request(
-                "GET",
-                "/api/model/library",
-                query=_library_query(args, recipe=False) or None,
-            ),
+        return client.request(
+            "GET",
+            "/api/model/library",
+            query=_library_query(args, recipe=False) or None,
+            parse=ModelLibraryResponse.from_dict,
         )
     if action == "detail":
         result = client.request(
             "GET",
             f"/api/model/{_quoted(args.selector)}",
             query=_query(technical=args.technical) or None,
+            parse=ModelDetailResponse.from_dict,
         )
         return _watch_resource(
             client,
@@ -135,6 +142,7 @@ def _model(
             result,
             args,
             query=_query(technical=args.technical) or None,
+            parse=ModelDetailResponse.from_dict,
         )
     if action == "download":
         result = _submit_cache_request(client, "model", args, factory)
@@ -227,6 +235,7 @@ def _recipe(
             "GET",
             "/api/recipe/library",
             query=_library_query(args, recipe=True) or None,
+            parse=RecipeLibraryResponse.from_dict,
         )
     if action == "sync-status":
         try:
@@ -240,6 +249,7 @@ def _recipe(
             "GET",
             f"/api/recipe/{_quoted(args.selector)}",
             query=_query(technical=args.technical) or None,
+            parse=RecipeDetailResponse.from_dict,
         )
         return _watch_resource(
             client,
@@ -247,6 +257,7 @@ def _recipe(
             result,
             args,
             query=_query(technical=args.technical) or None,
+            parse=RecipeDetailResponse.from_dict,
         )
     if action == "download":
         result = _submit_cache_request(client, "recipe", args, factory)
