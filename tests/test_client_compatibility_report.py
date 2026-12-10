@@ -11,6 +11,7 @@ from typing import Any, cast
 import pytest
 
 from cluster_profiles import cli_update
+from cluster_profiles.control_client.shown_words import open_shown_words
 from tools import client_compatibility_report
 from tools.client_compatibility_report import breaks, main
 
@@ -127,6 +128,25 @@ def test_a_word_set_the_prior_ships_open_reads_new_words() -> None:
     assert [line.split(":")[0] for line in found] == [
         "GET /api/recipe/library 200.state"
     ]
+
+
+def test_a_longer_list_reads_when_the_prior_ships_it_open() -> None:
+    def with_checks(bound: int) -> dict[str, Any]:
+        contract = _contract({"type": "string"})
+        contract["components"]["schemas"]["Library"]["properties"]["checks"] = {
+            "type": "array",
+            "items": {"type": "string"},
+            "maxItems": bound,
+        }
+        return contract
+
+    shipped = with_checks(9)
+    open_shown_words(shipped)
+
+    # A Controller that adds two host checks may send 11 advices.
+    assert breaks(shipped, with_checks(11)) == []
+    # A vonkctl that shipped the bound (1.0.x) refuses them.
+    assert len(breaks(with_checks(9), with_checks(11))) == 1
 
 
 def _run(

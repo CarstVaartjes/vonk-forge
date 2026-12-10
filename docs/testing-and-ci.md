@@ -61,17 +61,19 @@ rootless Podman) ordered after the tests that need a clean host.
 | `lane-proof` | Candidate acceptance (`release-acceptance.yml`). |
 | `ci-gate` (`CI gate`) | `scripts/ci/verify-ci-gate`, the receipt Release reuses, and on main the run summary. |
 
-The client compatibility report in `contract-checks` compares this Controller's OpenAPI with the signed
-CLI wheel of each published channel. Against the stable channel it is a gate
+The client compatibility report in `contract-checks` compares this Controller's exact OpenAPI
+(`control/openapi.json`, generated into the runner's temp directory) with the
+signed CLI wheel of each published channel. Against the stable channel it is a gate
 from 1.0 on: a response shape the published stable vonkctl would refuse fails
 the job (`--gate-channel stable`), which is how the N-1 support window is
 enforced. The dev channel and a 0.x stable are only reported. Only a signature
 or digest that does not verify fails the job (as in `run_update`); any other
 update error, such as a stable channel not published yet (its signed pointer
 answers 404), an outage, or an expired manifest, is a `::warning::` and the
-job passes. vonkctl's shipped OpenAPI copy opens response objects
-(`additionalProperties: false` is dropped, `open_shown_words`), so an added
-optional response field is not reported as a break.
+job passes. vonkctl's shipped OpenAPI copy opens response objects and lists
+(`additionalProperties: false` and `maxItems` are dropped, `open_shown_words`),
+so an added optional response field or a longer list is not reported as a
+break once a published copy carries the opening.
 The same job compares the `vonkctl --json` schemas with the tested commit's
 first parent (checkout `fetch-depth: 2`): it generates the parent's schema set
 with the parent's own tool and fails on a kind that changed incompatibly without

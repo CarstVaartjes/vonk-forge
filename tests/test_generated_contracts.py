@@ -208,6 +208,7 @@ def test_only_shown_response_words_open() -> None:
                         "state": reference("LifecycleState"),
                         "mode": reference("OrderMode"),
                         "shared": reference("Shared"),
+                        "checks": {"type": "array", "maxItems": 9},
                     },
                 },
                 "Order": {
@@ -216,6 +217,7 @@ def test_only_shown_response_words_open() -> None:
                     "properties": {
                         "mode": reference("OrderMode"),
                         "shared": reference("Shared"),
+                        "lines": {"type": "array", "maxItems": 4},
                     },
                 },
                 "Shared": {"type": "object", "additionalProperties": False},
@@ -239,6 +241,9 @@ def test_only_shown_response_words_open() -> None:
     assert "additionalProperties" not in schemas["Thing"]
     assert "additionalProperties" not in schemas["Shared"]
     assert schemas["Order"]["additionalProperties"] is False
+    # A response list is open in length; a request-only list keeps its bound.
+    assert schemas["Thing"]["properties"]["checks"] == {"type": "array"}
+    assert schemas["Order"]["properties"]["lines"]["maxItems"] == 4
     # Decided by vonkctl, and authored by it in a request: both stay closed.
     assert schemas["LifecycleState"]["enum"] == ["queued"]
     assert schemas["OrderMode"]["enum"] == ["fast"]

@@ -996,8 +996,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The candidate is what this Controller sends: its exact document,
+          # not vonkctl's opened copy (which only states what vonkctl reads).
+          scripts/dev/generate-control-clients --schema-only \
+            --output-root "$RUNNER_TEMP/controller-openapi"
           uv run --project control --frozen python tools/client_compatibility_report.py \
-            --candidate src/cluster_profiles/schemas/control-openapi.json \
+            --candidate "$RUNNER_TEMP/controller-openapi/control/openapi.json" \
             --channel dev --channel stable --gate-channel stable \
             | tee -a "$GITHUB_STEP_SUMMARY"
       - name: vonkctl --json schemas stay compatible with the first parent

@@ -23,8 +23,12 @@ download; an expired manifest; a release not yet observable) is a
 ``::warning::`` and does not fail: an outage waits, it does not fail.
 
     python tools/client_compatibility_report.py \\
-        --candidate src/cluster_profiles/schemas/control-openapi.json \\
+        --candidate control/openapi.json \\
         --channel stable --channel dev --gate-channel stable
+
+The candidate is the Controller's exact document (what it may send); the prior
+is the copy a published vonkctl ships, with what it only reads opened
+(``control_client.shown_words``).
 
 ``--prior PATH`` compares against a local contract instead of a published
 channel and is never a gate.
