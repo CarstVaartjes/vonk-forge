@@ -615,4 +615,6 @@ def _recipe_options(document: Mapping[str, object]) -> None:
                     f"  - {_text(choice.get('value'))}{marker}: "
                     f"{_text(choice.get('label'))}" + (f" ({peaks})" if peaks else "")
                 )
+                if choice.get("help"):
+                    print(f"    {_text(choice['help'])}")
         print(f"  Choose with: --option {_text(option.get('name'))}=VALUE")
