@@ -43,7 +43,6 @@ class HostUnit(WireEnum):
     AVAHI_DAEMON = "avahi-daemon.service"
     AVAHI_DAEMON_SOCKET = "avahi-daemon.socket"
     MODEM_MANAGER = "ModemManager.service"
-    APPORT = "apport.service"
 
 
 class InstalledUnit(WireModel):
@@ -87,11 +86,6 @@ class HostTuning(WireModel):
     watermark_boost_factor: int | None = Field(default=None, ge=0, le=2**31 - 1)
     # /proc/sys/vm/compaction_proactiveness (kernel range 0..100).
     compaction_proactiveness: int | None = Field(default=None, ge=0, le=100)
-    # /proc/sys/vm/min_free_kbytes: the kernel's free-memory floor in KiB.
-    min_free_kbytes: int | None = Field(default=None, ge=0, le=2**31 - 1)
-    # /proc/sys/vm/watermark_scale_factor: the gap between the kernel's
-    # watermarks in units of 0.01% of memory (kernel range 1..3000).
-    watermark_scale_factor: int | None = Field(default=None, ge=0, le=3000)
     # The kernel command line has the word ``splash``.
     kernel_splash: bool | None = None
     free_memory: FreeMemory | None = None

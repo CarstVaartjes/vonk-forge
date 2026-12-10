@@ -6614,19 +6614,13 @@ pub struct HostTuning {
     pub kernel_splash: ::std::option::Option<bool>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(
-        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 2147483647>>>"
-    )]
-    #[serde(default)]
-    pub min_free_kbytes: ::std::option::Option<u32>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    #[serde(
         deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Text<HostTuningSnapsRule, 0, {usize::MAX}>, 0, 128>>>"
     )]
     #[serde(default)]
     pub snaps: ::std::option::Option<::std::vec::Vec<::std::string::String>>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(
-        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<InstalledUnit>, 0, 16>>>"
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<InstalledUnit>, 0, 15>>>"
     )]
     #[serde(default)]
     pub units: ::std::option::Option<::std::vec::Vec<InstalledUnit>>,
@@ -6636,12 +6630,6 @@ pub struct HostTuning {
     )]
     #[serde(default)]
     pub watermark_boost_factor: ::std::option::Option<u32>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    #[serde(
-        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 3000>>>"
-    )]
-    #[serde(default)]
-    pub watermark_scale_factor: ::std::option::Option<u32>,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum HostUnit {
@@ -6675,8 +6663,6 @@ pub enum HostUnit {
     AvahiDaemonSocket,
     #[serde(rename = "ModemManager.service")]
     ModemManagerService,
-    #[serde(rename = "apport.service")]
-    ApportService,
 }
 impl ::std::fmt::Display for HostUnit {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -6696,7 +6682,6 @@ impl ::std::fmt::Display for HostUnit {
             Self::AvahiDaemonService => f.write_str("avahi-daemon.service"),
             Self::AvahiDaemonSocket => f.write_str("avahi-daemon.socket"),
             Self::ModemManagerService => f.write_str("ModemManager.service"),
-            Self::ApportService => f.write_str("apport.service"),
         }
     }
 }
@@ -6719,7 +6704,6 @@ impl ::std::str::FromStr for HostUnit {
             "avahi-daemon.service" => Ok(Self::AvahiDaemonService),
             "avahi-daemon.socket" => Ok(Self::AvahiDaemonSocket),
             "ModemManager.service" => Ok(Self::ModemManagerService),
-            "apport.service" => Ok(Self::ApportService),
             _ => Err("invalid value".into()),
         }
     }
@@ -27707,19 +27691,13 @@ impl<'de> ::serde::Deserialize<'de> for HostTuning {
             pub kernel_splash: ::std::option::Option<bool>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(
-                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 2147483647>>>"
-            )]
-            #[serde(default)]
-            pub min_free_kbytes: ::std::option::Option<u32>,
-            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-            #[serde(
                 deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Text<HostTuningSnapsRule, 0, {usize::MAX}>, 0, 128>>>"
             )]
             #[serde(default)]
             pub snaps: ::std::option::Option<::std::vec::Vec<::std::string::String>>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(
-                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<InstalledUnit>, 0, 16>>>"
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<InstalledUnit>, 0, 15>>>"
             )]
             #[serde(default)]
             pub units: ::std::option::Option<::std::vec::Vec<InstalledUnit>>,
@@ -27729,23 +27707,15 @@ impl<'de> ::serde::Deserialize<'de> for HostTuning {
             )]
             #[serde(default)]
             pub watermark_boost_factor: ::std::option::Option<u32>,
-            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-            #[serde(
-                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 3000>>>"
-            )]
-            #[serde(default)]
-            pub watermark_scale_factor: ::std::option::Option<u32>,
         }
         let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             compaction_proactiveness: raw.compaction_proactiveness,
             free_memory: raw.free_memory,
             kernel_splash: raw.kernel_splash,
-            min_free_kbytes: raw.min_free_kbytes,
             snaps: raw.snaps,
             units: raw.units,
             watermark_boost_factor: raw.watermark_boost_factor,
-            watermark_scale_factor: raw.watermark_scale_factor,
         })
     }
 }
@@ -27767,7 +27737,6 @@ impl HostUnit {
             Self::AvahiDaemonService => "avahi-daemon.service",
             Self::AvahiDaemonSocket => "avahi-daemon.socket",
             Self::ModemManagerService => "ModemManager.service",
-            Self::ApportService => "apport.service",
         }
     }
 }
@@ -27821,8 +27790,6 @@ impl<'de> ::serde::Deserialize<'de> for HostUnit {
             AvahiDaemonSocket,
             #[serde(rename = "ModemManager.service")]
             ModemManagerService,
-            #[serde(rename = "apport.service")]
-            ApportService,
         }
         let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
@@ -27841,7 +27808,6 @@ impl<'de> ::serde::Deserialize<'de> for HostUnit {
             Raw::AvahiDaemonService => Self::AvahiDaemonService,
             Raw::AvahiDaemonSocket => Self::AvahiDaemonSocket,
             Raw::ModemManagerService => Self::ModemManagerService,
-            Raw::ApportService => Self::ApportService,
         })
     }
 }

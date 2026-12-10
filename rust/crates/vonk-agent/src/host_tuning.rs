@@ -1,5 +1,5 @@
 //! The facts behind the host checks: which listed units run, the installed
-//! snaps, the watermark boost, proactive compaction, the free-memory reserve, the boot splash and free
+//! snaps, the watermark boost, proactive compaction, the boot splash and free
 //! memory by block size.
 //! Informative evidence only; each reading that fails is unknown on its own
 //! and never fails the inventory.
@@ -13,7 +13,7 @@ use vonk_agent_protocol::{
 use crate::process::{ProcessRunner, Program};
 
 /// Every unit the host checks name, in contract order.
-const UNITS: [HostUnit; 16] = [
+const UNITS: [HostUnit; 15] = [
     HostUnit::BluetoothService,
     HostUnit::CupsService,
     HostUnit::CupsSocket,
@@ -29,7 +29,6 @@ const UNITS: [HostUnit; 16] = [
     HostUnit::AvahiDaemonService,
     HostUnit::AvahiDaemonSocket,
     HostUnit::ModemManagerService,
-    HostUnit::ApportService,
 ];
 
 /// A new contract unit is a compile error here until `UNITS` names it.
@@ -50,7 +49,6 @@ const fn position(unit: HostUnit) -> usize {
         HostUnit::AvahiDaemonService => 12,
         HostUnit::AvahiDaemonSocket => 13,
         HostUnit::ModemManagerService => 14,
-        HostUnit::ApportService => 15,
     }
 }
 
@@ -81,12 +79,6 @@ pub(crate) fn observe<R: ProcessRunner>(runner: &R, root: &Path, page_size: u64)
         compaction_proactiveness: read("proc/sys/vm/compaction_proactiveness")
             .and_then(|text| text.trim().parse().ok())
             .filter(|value| *value <= 100),
-        min_free_kbytes: read("proc/sys/vm/min_free_kbytes")
-            .and_then(|text| text.trim().parse().ok())
-            .filter(|value| i32::try_from(*value).is_ok()),
-        watermark_scale_factor: read("proc/sys/vm/watermark_scale_factor")
-            .and_then(|text| text.trim().parse().ok())
-            .filter(|value| *value <= 3000),
         kernel_splash: read("proc/cmdline")
             .map(|text| text.split_ascii_whitespace().any(|word| word == "splash")),
         free_memory: read("proc/buddyinfo")
