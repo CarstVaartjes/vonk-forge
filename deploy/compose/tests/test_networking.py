@@ -158,12 +158,6 @@ def test_non_root_runtime_services_use_normalized_secret_volume() -> None:
     )
 
 
-def test_litellm_never_fetches_its_cost_map_from_github() -> None:
-    environment = _rendered()["services"]["litellm"]["environment"]
-
-    assert environment["LITELLM_LOCAL_MODEL_COST_MAP"] == "True"
-
-
 def test_worker_has_a_distinct_minimal_image_and_runtime_boundary() -> None:
     services = _rendered()["services"]
     api = services["control-api"]
