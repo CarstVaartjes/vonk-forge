@@ -221,7 +221,7 @@ test("renders friendly timeline labels, honest time metadata, and hidden copyabl
   await user.click(within(firstEvent).getByRole("button", { name: "Copy operation id" }));
   expect(writeText).toHaveBeenCalledWith(REQUEST_ID);
   expect(
-    await within(firstEvent).findByRole("button", { name: "Copy operation id" }),
+    await within(firstEvent).findByRole("button", { name: "Copied operation id" }),
   ).toHaveTextContent("Copied");
   expect(within(firstEvent).getByText("Operation ID copied")).toBeInTheDocument();
 });
