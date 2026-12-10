@@ -367,6 +367,7 @@ def test_gateway_is_persistent_userspace_and_unpublished() -> None:
         "TS_CLIENT_ID": "file:/run/vonk-tailscale-oauth/tailscale-oauth-client-id",
         "TS_EXTRA_ARGS": "--advertise-tags=tag:vonk-gateway",
         "TS_HOSTNAME": "vonk-forge-gateway",
+        "TS_NO_LOGS_NO_SUPPORT": "true",
         "TS_SOCKET": "/var/run/tailscale/tailscaled.sock",
         "TS_STATE_DIR": "/var/lib/tailscale",
         "TS_USERSPACE": "true",

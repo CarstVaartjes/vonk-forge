@@ -553,6 +553,12 @@ and inference networks separate. Only Caddy
 publishes a host port. LiteLLM alone joins GPU node-facing cluster egress; the
 worker and API do not.
 
+Two avoidable outbound paths are switched off: LiteLLM uses the model cost map
+packaged in its image (`LITELLM_LOCAL_MODEL_COST_MAP=True`) instead of fetching
+it from GitHub, and the Tailscale gateway runs `tailscaled` with
+`TS_NO_LOGS_NO_SUPPORT=true`, so it uploads no client logs (this also opts out
+of Tailscale support's log access).
+
 ## Source-first recipe lifecycle
 
 Recipe workloads are built from their own immutable source bundles, not from a
