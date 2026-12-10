@@ -1,0 +1,69 @@
+{
+  "dependencies": [],
+  "files": [
+    {
+      "id": "metadata-70e0ed421d65-618cd5b83d",
+      "path": ".gitattributes",
+      "roles": [
+        "metadata"
+      ],
+      "sha256": "70e0ed421d653865ad7ace84728e32ded01ec0a860e989a5ed736fe11b42214f",
+      "size_bytes": 116
+    },
+    {
+      "id": "readme-7a3b09fc163c-b335630551",
+      "path": "README.md",
+      "roles": [
+        "metadata"
+      ],
+      "sha256": "7a3b09fc163c223f4813257ae0f489d84e8e87c5b5c31192b3c504d5063db8a0",
+      "size_bytes": 2396
+    },
+    {
+      "id": "dflash2-figure-6d8dcc9a9472-e520c8f797",
+      "path": "assets/dflash2-figure.png",
+      "roles": [
+        "metadata"
+      ],
+      "sha256": "6d8dcc9a9472bddb644c881fe83050b5343d09bf5ffb0912e5598e55fe671e99",
+      "size_bytes": 286889
+    },
+    {
+      "id": "config-c4aeac010119-587cb980af",
+      "path": "config.json",
+      "roles": [
+        "configuration"
+      ],
+      "sha256": "c4aeac0101196a6e26705b34c45230bcd0c7c68ee2d2d1efdb242087f3712573",
+      "size_bytes": 1273
+    },
+    {
+      "id": "model-b038e1d9d1e7-9d75c1098f",
+      "path": "model.safetensors",
+      "roles": [
+        "weights"
+      ],
+      "sha256": "b038e1d9d1e7833fa3880c2c0135ba9b673013f03da1b29fb831931584759dac",
+      "size_bytes": 2342169800
+    }
+  ],
+  "format": {
+    "precision": "bf16",
+    "quantization": "none"
+  },
+  "identity": {
+    "model": {
+      "publisher": "incoai",
+      "slug": "glm-5-3-flash-dflash2"
+    },
+    "publisher": "incoai",
+    "slug": "glm-5-3-flash-dflash2-6cc6c481",
+    "variant": "GLM 5.3 Flash DFlash2 6cc6c481",
+    "version": "GLM 5.3 Flash DFlash2 6cc6c481"
+  },
+  "kind": "model",
+  "source": {
+    "repository": "https://huggingface.co/incoai/GLM-5.3-Flash-DFlash2",
+    "revision": "6cc6c481eee930a5139619ed919f78726371adbc"
+  }
+}

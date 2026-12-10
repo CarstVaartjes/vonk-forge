@@ -23,6 +23,9 @@ the kimi-fast harness only.
 ``deepseek-v4-1-flash-1017-fly9i-spark-engine-dual`` is the fly9i recipe document
 copied verbatim from its recipes PR, until it publishes; it covers the spark-engine
 harness only.
+``glm-5-3-flash-fp4-local-dflash2-enntity-atlas-dual`` is the Enntity recipe and its two
+model documents copied from its recipes PR (its file rules expanded), until it
+publishes; it covers the atlas harness only.
 
 Needs no recipe library checkout: everything is committed.
 """
