@@ -298,7 +298,9 @@ text of this section:
   `scripts/recipes/validate-recipe-checkout`). Its `platform-features.json`
   comes only from the tables the platform executes (`scripts/recipes/platform-features`;
   a serving kind, adapter or source provider without a handler fails
-  `control/tests/test_platform_features.py`); never type a feature value by hand.
+  `control/tests/test_platform_features.py`; the platform-owned environment names come from
+  `platform_owned_environment_names()`, the one set the recipe edge also refuses); never type a
+  feature value by hand.
   Recipes CI addresses the bundle's `scripts/recipes/validate-recipe-checkout`,
   `platform-features.json` and `.tool-versions` by path (recipes plans its own
   image builds with `tools/build-plan` and a recipe-owned key; forge ships no

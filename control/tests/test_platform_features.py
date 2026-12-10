@@ -23,6 +23,7 @@ from vonk_control.model_cache.providers import (
     model_source_kind,
     source_provider_word,
 )
+from vonk_control.runtime import writable_paths
 
 ROOT = Path(__file__).resolve().parents[2]
 _LOADER = SourceFileLoader(
@@ -78,3 +79,18 @@ def test_every_contract_model_source_downloads_through_the_provider_table() -> N
         assert source_provider_word(source) in published, source
     # A class no entry names is refused, never taken for Hugging Face.
     assert model_source_kind(ModelDefinition) is None
+
+
+def test_published_environment_names_are_what_the_refusal_rejects() -> None:
+    published = set(platform_features.features(LOCK)["platform_environment_names"])
+    assert published == writable_paths.platform_owned_environment_names()
+    for name in ("NCCL_IB_HCA", "HOME", "HF_HOME"):
+        assert name in published
+    owned = published & (
+        writable_paths._RESERVED_PATH_NAMES | writable_paths._TELEMETRY_ENV_NAMES
+    )
+    assert owned
+    for name in owned:
+        with pytest.raises(ValueError):
+            writable_paths.reject_recipe_environment("sglang", [(name, "x")])
+    writable_paths.reject_recipe_environment("sglang", [("VONK_UNOWNED_X", "x")])

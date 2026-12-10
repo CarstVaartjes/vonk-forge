@@ -300,6 +300,45 @@ _TELEMETRY_ENV_NAMES = frozenset(
 )
 
 
+# Process and fabric variables the platform sets on every workload, beyond the
+# per-engine path and telemetry variables above.
+_PROCESS_AND_FABRIC_NAMES = frozenset(
+    {
+        "PATH",
+        "PYTHONPATH",
+        "PYTHONHOME",
+        "LD_PRELOAD",
+        "HOME",
+        "XDG_CACHE_HOME",
+        "XDG_CONFIG_HOME",
+        "TMPDIR",
+        "HF_HOME",
+        "TRANSFORMERS_CACHE",
+        "VLLM_CACHE_ROOT",
+        "TORCH_HOME",
+        "TORCH_EXTENSIONS_DIR",
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR",
+        "CUDA_CACHE_PATH",
+        "UV_CACHE_DIR",
+        "NCCL_SOCKET_IFNAME",
+        "NCCL_IB_HCA",
+        "NCCL_IB_GID_INDEX",
+        "TP_SOCKET_IFNAME",
+        "GLOO_SOCKET_IFNAME",
+    }
+)
+
+
+def platform_owned_environment_names() -> frozenset[str]:
+    """Every environment variable name a recipe may not set (the one owner).
+
+    The recipe edge refuses these and ``platform-features`` publishes them to
+    recipes CI, so the two cannot drift.
+    """
+    return _PROCESS_AND_FABRIC_NAMES | _RESERVED_PATH_NAMES | _TELEMETRY_ENV_NAMES
+
+
 def writable_paths(
     slug: str, requirements: Iterable[str] = ()
 ) -> tuple[RuntimeWritablePath, ...]:

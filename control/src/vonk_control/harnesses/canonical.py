@@ -50,6 +50,7 @@ from vonk_control.runtime.writable_paths import (
     RUNTIME_REQUIREMENT_DECLARATION,
     RuntimeWritablePath,
     effective_environment,
+    platform_owned_environment_names,
     reject_recipe_environment,
     resolve_requirements,
     split_requirements,
@@ -73,32 +74,6 @@ _DIGEST = re.compile(r"^[a-f0-9]{64}$")
 # refuses exactly what the compiled plan would refuse at install time.
 _WIRE_ARGV: TypeAdapter[list[str]] = TypeAdapter(CompiledArgv)
 _WIRE_ENVIRONMENT: TypeAdapter[CompiledEnvironment] = TypeAdapter(CompiledEnvironment)
-_PLATFORM_ENV_NAMES = frozenset(
-    {
-        "PATH",
-        "PYTHONPATH",
-        "PYTHONHOME",
-        "LD_PRELOAD",
-        "HOME",
-        "XDG_CACHE_HOME",
-        "XDG_CONFIG_HOME",
-        "TMPDIR",
-        "HF_HOME",
-        "TRANSFORMERS_CACHE",
-        "VLLM_CACHE_ROOT",
-        "TORCH_HOME",
-        "TORCH_EXTENSIONS_DIR",
-        "TORCHINDUCTOR_CACHE_DIR",
-        "TRITON_CACHE_DIR",
-        "CUDA_CACHE_PATH",
-        "UV_CACHE_DIR",
-        "NCCL_SOCKET_IFNAME",
-        "NCCL_IB_HCA",
-        "NCCL_IB_GID_INDEX",
-        "TP_SOCKET_IFNAME",
-        "GLOO_SOCKET_IFNAME",
-    }
-)
 
 
 def _canonical_json(value: object) -> bytes:
@@ -263,7 +238,7 @@ def _environment(
             continue
         if (
             _SAFE_ENV_NAME.fullmatch(item.name) is None
-            or item.name in _PLATFORM_ENV_NAMES
+            or item.name in platform_owned_environment_names()
         ):
             raise HarnessCompileError(
                 f"recipe environment is platform-owned or invalid: {item.name}"

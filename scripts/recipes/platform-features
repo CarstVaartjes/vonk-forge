@@ -16,7 +16,10 @@ code does not have:
 * ``api_modes``: the route modes the gateway renders;
 * ``adapters``: the interface adapters the Controller executes;
 * ``source_providers``: the Model ``source.provider`` words the model cache
-  downloads (``huggingface`` stands for a source with no provider word).
+  downloads (``huggingface`` stands for a source with no provider word);
+* ``platform_environment_names``: the environment variable names a recipe may
+  not set (writable paths, telemetry, process and fabric), from the runtime
+  policy's one owner.
 
 Run it in the locked workspace environment:
 ``uv run --project control --frozen scripts/recipes/platform-features``.
@@ -35,6 +38,7 @@ from cluster_profiles.serving_execution import HTTP_KINDS
 from vonk_control.gateway.litellm import LiteLlmModelInfo, VonkReasoningEffort
 from vonk_control.interface_adapters import INTERFACE_ADAPTERS
 from vonk_control.model_cache.providers import MODEL_SOURCE_PROVIDERS
+from vonk_control.runtime.writable_paths import platform_owned_environment_names
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = ROOT / "control/packaging/public-contracts.lock"
@@ -54,6 +58,7 @@ class PlatformFeatures(TypedDict):
     api_modes: list[str]
     adapters: list[str]
     source_providers: list[str]
+    platform_environment_names: list[str]
 
 
 def _literal_words(annotation: Any) -> list[str]:
@@ -91,6 +96,7 @@ def features(lock_text: str) -> PlatformFeatures:
         api_modes=_literal_words(LiteLlmModelInfo.model_fields["mode"].annotation),
         adapters=sorted(INTERFACE_ADAPTERS),
         source_providers=sorted(MODEL_SOURCE_PROVIDERS),
+        platform_environment_names=sorted(platform_owned_environment_names()),
     )
 
 
