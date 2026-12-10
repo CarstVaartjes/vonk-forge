@@ -5796,6 +5796,20 @@
           "default": null,
           "title": "Kernel Splash"
         },
+        "min_free_kbytes": {
+          "anyOf": [
+            {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Free Kbytes"
+        },
         "snaps": {
           "anyOf": [
             {
@@ -5819,7 +5833,7 @@
               "items": {
                 "$ref": "#/$defs/InstalledUnit"
               },
-              "maxItems": 12,
+              "maxItems": 16,
               "type": "array"
             },
             {
@@ -5842,6 +5856,20 @@
           ],
           "default": null,
           "title": "Watermark Boost Factor"
+        },
+        "watermark_scale_factor": {
+          "anyOf": [
+            {
+              "maximum": 3000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Watermark Scale Factor"
         }
       },
       "title": "HostTuning",
@@ -5861,7 +5889,11 @@
         "snapd.snap-repair.timer",
         "dgx-dashboard.service",
         "dgx-dashboard-admin.service",
-        "fwupd-refresh.timer"
+        "fwupd-refresh.timer",
+        "avahi-daemon.service",
+        "avahi-daemon.socket",
+        "ModemManager.service",
+        "apport.service"
       ],
       "title": "HostUnit",
       "type": "string"

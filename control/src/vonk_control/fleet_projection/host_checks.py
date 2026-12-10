@@ -34,8 +34,12 @@ class HostCheck(StrEnum):
     SNAPD = "snapd"
     DGX_DASHBOARD = "dgx-dashboard"
     FIRMWARE_REFRESH = "firmware-refresh"
+    NETWORK_DISCOVERY = "network-discovery"
+    MODEM_MANAGER = "modem-manager"
+    CRASH_REPORTS = "crash-reports"
     WATERMARK_BOOST = "watermark-boost"
     PROACTIVE_COMPACTION = "proactive-compaction"
+    MEMORY_RESERVE = "memory-reserve"
     BOOT_SPLASH = "boot-splash"
     MEMORY_FRAGMENTATION = "memory-fragmentation"
 
@@ -86,6 +90,9 @@ SERVICE_UNITS: dict[HostCheck, tuple[HostUnit, ...]] = {
     ),
     HostCheck.DGX_DASHBOARD: (HostUnit.DGX_DASHBOARD, HostUnit.DGX_DASHBOARD_ADMIN),
     HostCheck.FIRMWARE_REFRESH: (HostUnit.FWUPD_REFRESH,),
+    HostCheck.NETWORK_DISCOVERY: (HostUnit.AVAHI_DAEMON, HostUnit.AVAHI_DAEMON_SOCKET),
+    HostCheck.MODEM_MANAGER: (HostUnit.MODEM_MANAGER,),
+    HostCheck.CRASH_REPORTS: (HostUnit.APPORT,),
 }
 
 _SERVICE_EXPLANATIONS: dict[HostCheck, str] = {
@@ -105,6 +112,17 @@ _SERVICE_EXPLANATIONS: dict[HostCheck, str] = {
         "It wakes fwupd in the background to refresh firmware metadata. Keep fwupd "
         "installed: it delivers the EC, UEFI, ConnectX-7 and NVMe firmware. Check "
         "by hand with: fwupdmgr refresh && fwupdmgr get-updates"
+    ),
+    HostCheck.NETWORK_DISCOVERY: (
+        "Avahi announces and browses mDNS/Bonjour services on the network, which a "
+        "Spark with a fixed address does not use; the daemon only holds memory."
+    ),
+    HostCheck.MODEM_MANAGER: (
+        "A Spark has no mobile broadband modem to manage; the service only holds memory."
+    ),
+    HostCheck.CRASH_REPORTS: (
+        "Apport collects crash reports for Ubuntu's error reporting, and a crashed "
+        "workload's core dump takes memory and time to process."
     ),
 }
 
@@ -129,6 +147,18 @@ _WATERMARK_COMMANDS = [
 _COMPACTION_COMMANDS = [
     "echo vm.compaction_proactiveness=0 | sudo tee /etc/sysctl.d/90-no-proactive-compaction.conf",
     "sudo sysctl -p /etc/sysctl.d/90-no-proactive-compaction.conf",
+]
+#: The kernel's free-memory reserve the check recommends: 512 MiB floor and a
+#: watermark gap of 1% of memory (watermark_scale_factor is in units of 0.01%).
+MIN_FREE_KBYTES = 524288
+WATERMARK_SCALE_FACTOR = 100
+_RESERVE_FILE = "/etc/sysctl.d/90-memory-reserve.conf"
+_RESERVE_COMMANDS = [
+    (
+        f"printf 'vm.min_free_kbytes={MIN_FREE_KBYTES}\\n"
+        f"vm.watermark_scale_factor={WATERMARK_SCALE_FACTOR}\\n' | sudo tee {_RESERVE_FILE}"
+    ),
+    f"sudo sysctl -p {_RESERVE_FILE}",
 ]
 #: One command: edits only the GRUB files that set the exact word splash
 #: (/etc/default/grub or a /etc/default/grub.d drop-in; not splash=...), then
@@ -194,6 +224,9 @@ def host_checks(tuning: HostTuning | None) -> list[HostCheckAdvice]:
                 ],
             )
         )
+    reserve = _reserve(tuning.min_free_kbytes, tuning.watermark_scale_factor)
+    if reserve is not None:
+        advice.append(reserve)
     if tuning.kernel_splash:
         advice.append(
             HostCheckAdvice(
@@ -228,6 +261,41 @@ def host_checks(tuning: HostTuning | None) -> list[HostCheckAdvice]:
             )
         )
     return advice
+
+
+def _reserve(min_free: int | None, scale: int | None) -> HostCheckAdvice | None:
+    """Advice when a known reading is below the recommended reserve."""
+    low_min = min_free is not None and min_free < MIN_FREE_KBYTES
+    low_scale = scale is not None and scale < WATERMARK_SCALE_FACTOR
+    if not (low_min or low_scale):
+        return None
+    measured = {
+        name: value
+        for name, value in (
+            ("vm.min_free_kbytes", min_free),
+            ("vm.watermark_scale_factor", scale),
+        )
+        if value is not None
+    }
+    return HostCheckAdvice(
+        check=HostCheck.MEMORY_RESERVE,
+        finding=", ".join(f"{name} is {value}" for name, value in measured.items())
+        + ".",
+        explanation=(
+            "The kernel wakes kswapd only when free memory is close to its floor, "
+            "so a sudden large GPU allocation on unified memory can find little "
+            f"free. {MIN_FREE_KBYTES // 1024} MiB as the floor and a watermark gap of "
+            f"{WATERMARK_SCALE_FACTOR / 100:g}% of memory (scale factor "
+            f"{WATERMARK_SCALE_FACTOR}, in units of 0.01%) keep a steadier free "
+            f"reserve, now and at every boot, at a cost of about {MIN_FREE_KBYTES // 1024} "
+            "MiB kept free."
+        ),
+        commands=_RESERVE_COMMANDS,
+        undo=[
+            f"sudo rm -f {_RESERVE_FILE}",
+            "sudo sysctl -w " + " ".join(f"{n}={v}" for n, v in measured.items()),
+        ],
+    )
 
 
 def _service(

@@ -1252,6 +1252,13 @@ def test_each_host_check_cites_its_reading_and_unknown_or_tuned_gives_none() -> 
     assert "cups.path" not in advice[HostCheck.PRINTING].finding
     assert "15000" in advice[HostCheck.WATERMARK_BOOST].finding
     assert "20" in advice[HostCheck.PROACTIVE_COMPACTION].finding
+    # The reserve is advised from the shared host's small defaults and undone
+    # to the measured values.
+    reserve = advice[HostCheck.MEMORY_RESERVE]
+    assert "67584" in reserve.finding
+    assert reserve.undo[-1] == (
+        "sudo sysctl -w vm.min_free_kbytes=67584 vm.watermark_scale_factor=10"
+    )
     # Measured: 78.7 of 116.7 GiB free in 2 MiB blocks.
     assert "78.7" in advice[HostCheck.MEMORY_FRAGMENTATION].finding
     assert "116.7" in advice[HostCheck.MEMORY_FRAGMENTATION].finding
@@ -1275,6 +1282,24 @@ def test_each_host_check_cites_its_reading_and_unknown_or_tuned_gives_none() -> 
         )
         == []
     )
+
+
+def test_memory_reserve_is_advised_only_below_the_recommendation() -> None:
+    def checks(**readings: int | None) -> list[HostCheck]:
+        return [i.check for i in host_checks(HostTuning(**readings))]
+
+    full = {"min_free_kbytes": 524288, "watermark_scale_factor": 100}
+    assert checks(**full) == []
+    assert checks(**(full | {"min_free_kbytes": 524287})) == [HostCheck.MEMORY_RESERVE]
+    assert checks(**(full | {"watermark_scale_factor": 10})) == [
+        HostCheck.MEMORY_RESERVE
+    ]
+    # One unreadable value is unknown, never low; the other still counts, and
+    # the undo restores only what was measured.
+    assert checks(min_free_kbytes=None, watermark_scale_factor=100) == []
+    only = host_checks(HostTuning(min_free_kbytes=1024))
+    assert only[0].undo[-1] == "sudo sysctl -w vm.min_free_kbytes=1024"
+    assert checks() == []
 
 
 def test_retention_failure_survives_inventory_storage_and_projects_one_warning() -> (
