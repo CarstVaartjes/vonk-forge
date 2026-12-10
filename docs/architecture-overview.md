@@ -553,6 +553,17 @@ and inference networks separate. Only Caddy
 publishes a host port. LiteLLM alone joins GPU node-facing cluster egress; the
 worker and API do not.
 
+LiteLLM never fetches its data files remotely: the model cost map, the
+Anthropic beta-header table, blog posts and autorouter presets come from the
+copies packaged in its image (`LITELLM_LOCAL_MODEL_COST_MAP`,
+`LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS`, `LITELLM_LOCAL_BLOG_POSTS`,
+`LITELLM_LOCAL_AUTOROUTER_PRESETS`, all `True`). An external model newer than
+the pinned LiteLLM therefore gets its limits from the operator's `model_info`
+until the next LiteLLM bump; check for new `LITELLM_LOCAL_*` switches at each
+bump. The Tailscale gateway runs `tailscaled` with `TS_NO_LOGS_NO_SUPPORT=true`,
+so it uploads no client logs (this also opts out of Tailscale support's log
+access).
+
 ## Source-first recipe lifecycle
 
 Recipe workloads are built from their own immutable source bundles, not from a
