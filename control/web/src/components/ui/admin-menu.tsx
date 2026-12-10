@@ -101,7 +101,6 @@ export function AdminMenu({
         className="operator-summary"
         aria-controls={menuId}
         aria-expanded={menuOpen}
-        aria-label={`${subject}, ${operatorRole}. Open operator actions`}
         disabled={navigationLocked}
         title={
           navigationLocked

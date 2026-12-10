@@ -272,7 +272,7 @@ test("the top-left brand links to the Overview", () => {
       {null}
     </AppShell>,
   );
-  const brand = screen.getByRole("link", { name: "Vonk Forge Controller, Overview" });
+  const brand = screen.getByRole("link", { name: /^Vonk Forge\s*Controller$/ });
   expect(brand).toHaveAttribute("href", "/overview");
   brand.click();
   expect(onNavigate).toHaveBeenCalledWith(expect.anything(), "overview");

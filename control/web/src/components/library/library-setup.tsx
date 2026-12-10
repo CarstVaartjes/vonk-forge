@@ -15,7 +15,6 @@ import {
   recipeEngine,
   recordFamily,
   recordModelKey,
-  sparkLabel,
 } from "./library-workcell";
 
 // The one Library toolbar (search, segmented Spark count, Fits fleet and Cached
@@ -230,29 +229,24 @@ export function LibrarySetupStrip({
                   key={tile.value}
                   type="button"
                   aria-pressed={pressed}
-                  aria-label={`${sparkLabel(Number(tile.value))} or fewer: ${tile.count} ${noun}${tile.yours ? " (yours, your fleet)" : ""}`}
                   data-fleet={tile.yours ? "yours" : undefined}
                   disabled={tile.count === 0 && !pressed}
                   onClick={() => set({ sparks: pressed ? "" : tile.value })}
                 >
-                  {tile.value}
-                  {tile.yours && <small aria-hidden="true">yours</small>}
-                  <small className="segment-count" aria-hidden="true">
-                    {tile.count}
-                  </small>
+                  {tile.value}{" "}
+                  <span className="sr-only">Spark{tile.value === "1" ? "" : "s"} or fewer </span>
+                  {tile.yours && <small>yours </small>}
+                  <small className="segment-count">{tile.count}</small>
                 </button>
               );
             })}
             <button
               type="button"
               aria-pressed={filters.sparks === ""}
-              aria-label={`Any Spark count: ${anyCount} ${noun}`}
               onClick={() => set({ sparks: "" })}
             >
-              Any
-              <small className="segment-count" aria-hidden="true">
-                {anyCount}
-              </small>
+              Any <span className="sr-only">Spark count </span>
+              <small className="segment-count">{anyCount}</small>
             </button>
           </fieldset>
         </div>

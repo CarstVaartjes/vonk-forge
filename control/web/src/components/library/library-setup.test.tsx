@@ -122,17 +122,17 @@ test("Spark tiles count the library, mark the operator's fleet, and set the same
       filterLibraryRecipeRecords(records, { ...EMPTY_LIBRARY_WORKCELL_FILTERS, sparks: value }, ""),
     ).size;
     const tile = tiles.getByRole("button", {
-      name: new RegExp(`^${value} Sparks? or fewer: ${expected} recipes`),
+      name: new RegExp(`^${value} Sparks? or fewer.*${expected}$`),
     });
     expect(tile).toHaveAttribute("aria-pressed", "false");
     expect(tile.getAttribute("data-fleet")).toBe(Number(value) === yours ? "yours" : null);
   }
-  fireEvent.click(tiles.getByRole("button", { name: new RegExp(`^${yours} Sparks? or fewer:`) }));
+  fireEvent.click(tiles.getByRole("button", { name: new RegExp(`^${yours} Sparks? or fewer`) }));
   expect(onFiltersChange).toHaveBeenCalledWith({
     ...EMPTY_LIBRARY_WORKCELL_FILTERS,
     sparks: String(yours),
   });
-  fireEvent.click(tiles.getByRole("button", { name: /^Any Spark count:/ }));
+  fireEvent.click(tiles.getByRole("button", { name: /^Any Spark count/ }));
   expect(onFiltersChange).toHaveBeenLastCalledWith({
     ...EMPTY_LIBRARY_WORKCELL_FILTERS,
     sparks: "",
@@ -213,7 +213,7 @@ test("counts Models, not quantization variants, and leaves lineage-less models o
   // The fixture holds 92 Models; one more variant and one helper change nothing.
   expect(
     within(screen.getByRole("group", { name: "Sparks per recipe" })).getByRole("button", {
-      name: "Any Spark count: 92 models",
+      name: /^Any Spark count.*92$/,
     }),
   ).toBeVisible();
 });
@@ -315,9 +315,10 @@ test("a recipe used by several models is counted once", () => {
         onQueryChange={() => undefined}
       />,
     );
-    const label = within(screen.getByRole("group", { name: "Sparks per recipe" }))
-      .getByRole("button", { name: /^Any Spark count:/ })
-      .getAttribute("aria-label");
+    const label = within(screen.getByRole("group", { name: "Sparks per recipe" })).getByRole(
+      "button",
+      { name: /^Any Spark count/ },
+    ).textContent;
     unmount();
     return label;
   };
