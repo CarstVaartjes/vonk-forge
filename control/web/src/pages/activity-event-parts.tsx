@@ -62,9 +62,9 @@ export function CopyableValue({
           className="activity-copy"
           aria-describedby={statusId}
           onClick={() => void copy()}
-          aria-label={`Copy ${label.toLowerCase()}`}
         >
-          {copyState === "copied" ? "Copied" : "Copy"}
+          {copyState === "copied" ? "Copied" : "Copy"}{" "}
+          <span className="sr-only">{label.toLowerCase()}</span>
         </button>
       </dd>
       {copyState === "failed" && (

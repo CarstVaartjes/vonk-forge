@@ -94,7 +94,6 @@ export function AppShell({
         <a
           className="brand"
           href="/overview"
-          aria-label="Vonk Forge Controller, Overview"
           {...disabledLinkProps}
           onClick={(event) => navigate(event, "overview")}
         >
