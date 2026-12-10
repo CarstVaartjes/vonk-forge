@@ -62,7 +62,7 @@ rootless Podman) ordered after the tests that need a clean host.
 | `ci-gate` (`CI gate`) | `scripts/ci/verify-ci-gate`, the receipt Release reuses, and on main the run summary. |
 
 The client compatibility report in `contract-checks` compares this Controller's exact OpenAPI
-(`control/openapi.json`, generated into the runner's temp directory) with the
+(`control/openapi.json`, prepared once with the job's generated contracts) with the
 signed CLI wheel of each published channel. Against the stable channel it is a gate
 from 1.0 on: a response shape the published stable vonkctl would refuse fails
 the job (`--gate-channel stable`), which is how the N-1 support window is
