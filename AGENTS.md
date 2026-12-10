@@ -337,8 +337,10 @@ it is in a published stable release before the Controller change lands, and the
 client compatibility report in the `contract-checks` CI job enforces
 it), and a deprecated API field or
 CLI flag keeps working for one minor and is announced in the release notes. An
-added optional response field is not a break: the shipped OpenAPI copy opens
-response objects (`open_shown_words`, run by `scripts/dev/generate-control-clients`).
+added optional response field or a longer response list is not a break: the
+shipped OpenAPI copy opens response objects and drops response `maxItems`
+(`open_shown_words`, run by `scripts/dev/generate-control-clients`); the report
+compares the Controller's exact `control/openapi.json` with that copy.
 The stable carry proves the N-1 agent. Still keep one current definition and one
 current execution path for each document and operation, and remove retired
 parsers, DTOs, tables, endpoints, CLI aliases, fixtures and callers together;
