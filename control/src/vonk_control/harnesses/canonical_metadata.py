@@ -180,6 +180,15 @@ CANONICAL_HARNESSES: tuple[CanonicalHarnessMetadata, ...] = (
         wrapper="/opt/vonk/bin/spark-engine-serve",
     ),
     CanonicalHarnessMetadata(
+        slug="atlas",
+        adapters=("openai",),
+        capability_requirements=("nvidia-gpu",),
+        topology_modes=("distributed",),
+        security_exceptions=(),
+        executables=("atlas-serve", "spark"),
+        wrapper="/opt/vonk/bin/atlas-serve",
+    ),
+    CanonicalHarnessMetadata(
         slug="diffusers",
         adapters=("image-job", "audio-job", "video-job", "artifact-job"),
         capability_requirements=("nvidia-gpu",),
