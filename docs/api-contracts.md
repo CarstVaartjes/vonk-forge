@@ -254,7 +254,8 @@ The server never imports vonkctl. The Controller owns the document bound
 `generated_control/limits.py` for the CLI beside `media_types.py`. The CLI's
 copy (`src/cluster_profiles/schemas/control-openapi.json`) and the Python client
 are generated from the admin contract with the closed response sets vonkctl
-only shows opened to any word (`cluster_profiles.control_client.shown_words`);
+only shows opened to any word, and response objects and lists opened
+(`cluster_profiles.control_client.shown_words`);
 `control/openapi.json` and the TypeScript client stay exact. vonkctl reads
 answers through the generated models and never validates against its copy at
 runtime; the copy still ships in the wheel as the input of the

@@ -365,7 +365,12 @@ not sustained N-1 operation or the relay upgrade from N-1. An
 added optional response field is not a break: vonkctl's shipped OpenAPI copy
 drops `additionalProperties: false` on every response object, including
 one a request also carries (`open_shown_words`, run by `scripts/dev/generate-control-clients`), so the gate
-fires only on real breaks. Even during that window, keep one current definition
+fires only on real breaks. It drops `maxItems` on every response list too: a
+bound such as `max_length=len(HostCheck)` counts a word set, so a word added
+there lengthens the list; the Controller still bounds what it sends. The gate's
+candidate is the Controller's exact `control/openapi.json`. A list whose bound
+the published stable copy still carries grows only after a stable release
+without it is published (consumer first). Even during that window, keep one current definition
 and one current execution path for each document and operation. Remove retired
 parsers, DTOs, database models/tables, endpoints, CLI compatibility aliases,
 fixtures, packaged assets, and callers together. Do not retain deprecated

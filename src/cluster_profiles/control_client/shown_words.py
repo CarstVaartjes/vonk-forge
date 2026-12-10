@@ -11,11 +11,16 @@ Likewise a response object is open there: the Controller's strict response
 models carry ``additionalProperties: false``, which would refuse every optional
 field a newer Controller adds, so the shipped copy drops it on every component
 a response carries, including one a request also carries (as
-``tools/vonkctl_json_contract.py`` does for the ``--json`` contract). The
-Controller still validates requests strictly, and the CLI builds them from its
-attrs models. A word set a request also carries stays closed. This keeps the
-stable-channel compatibility gate (``tools/client_compatibility_report.py``)
-firing only on real breaks.
+``tools/vonkctl_json_contract.py`` does for the ``--json`` contract). A response
+list is open in length too: its ``maxItems`` often counts a word set (one
+advice per host check), so a newer Controller that adds a word may send a
+longer list; the shipped copy drops it as well. The generated models never
+check either, and the Controller still bounds what it sends. The Controller
+still validates requests strictly, and the CLI builds them from its attrs
+models. A word set a request also carries stays closed. This keeps the
+stable-channel compatibility gate (``tools/client_compatibility_report.py``,
+which compares the Controller's exact ``control/openapi.json`` with a published
+copy) firing only on real breaks.
 
 This is forward tolerance in the reader, not a shim for an older Controller:
 the CLI keeps one contract and one reading path.
@@ -131,27 +136,29 @@ def response_word_sets(document: object) -> frozenset[str]:
     )
 
 
-def _drop_closed_objects(node: _Json) -> None:
+def _open_shapes(node: _Json) -> None:
     if isinstance(node, dict):
         if node.get("additionalProperties") is False:
             del node["additionalProperties"]
+        if node.get("type") == "array":
+            node.pop("maxItems", None)
         for value in node.values():
-            _drop_closed_objects(value)
+            _open_shapes(value)
     elif isinstance(node, list):
         for value in node:
-            _drop_closed_objects(value)
+            _open_shapes(value)
 
 
 def open_shown_words(document: object) -> None:
     """Open, in place, what vonkctl only reads of a response in ``document``.
 
     That is every response word set it only shows, and the closing of every
-    response object.
+    response object and the length bound of every response list.
     """
 
     schemas = _schemas(document)
     for name in response_schemas(document):
-        _drop_closed_objects(schemas.get(name))
+        _open_shapes(schemas.get(name))
     for name in response_word_sets(document) - DECIDED_BY:
         shown = schemas[name]
         kept = (
