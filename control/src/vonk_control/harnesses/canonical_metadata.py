@@ -171,6 +171,15 @@ CANONICAL_HARNESSES: tuple[CanonicalHarnessMetadata, ...] = (
         wrapper="/opt/vonk/bin/kimi-fast-serve",
     ),
     CanonicalHarnessMetadata(
+        slug="spark-engine",
+        adapters=("openai",),
+        capability_requirements=("nvidia-gpu",),
+        topology_modes=("single", "distributed"),
+        security_exceptions=(),
+        executables=("spark-engine-serve", "spark-engine"),
+        wrapper="/opt/vonk/bin/spark-engine-serve",
+    ),
+    CanonicalHarnessMetadata(
         slug="diffusers",
         adapters=("image-job", "audio-job", "video-job", "artifact-job"),
         capability_requirements=("nvidia-gpu",),

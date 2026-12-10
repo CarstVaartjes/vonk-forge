@@ -46,6 +46,7 @@ BUILTINS = (
     "flare",
     "dsgb10",
     "kimi-fast",
+    "spark-engine",
     "diffusers",
     "comfyui",
     "pytorch-pipeline",
@@ -67,6 +68,7 @@ OPENAI_BUILTINS = {
     "flare",
     "dsgb10",
     "kimi-fast",
+    "spark-engine",
 }
 ENTRYPOINTS = {
     "vllm": ["/opt/vonk/bin/vllm", "serve", "/models"],
@@ -83,6 +85,7 @@ ENTRYPOINTS = {
     "flare": ["/opt/vonk/bin/flare-serve"],
     "dsgb10": ["/opt/vonk/bin/dsgb10-serve"],
     "kimi-fast": ["/opt/vonk/bin/kimi-fast-serve"],
+    "spark-engine": ["/opt/vonk/bin/spark-engine-serve"],
     "diffusers": ["/opt/vonk/bin/diffusers-job"],
     "comfyui": ["/opt/vonk/bin/comfyui-job"],
     "pytorch-pipeline": ["/opt/vonk/bin/pytorch-pipeline"],
@@ -156,6 +159,10 @@ ARGS = {
     "kimi-fast": [
         {"name": "host", "value": "0.0.0.0"},
         {"name": "port", "value": 8000},
+    ],
+    "spark-engine": [
+        {"name": "mode", "value": "qwen"},
+        {"name": "port", "value": 8888},
     ],
     "diffusers": [
         {"name": "pipeline", "value": "text-to-image"},
