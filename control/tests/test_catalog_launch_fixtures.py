@@ -34,6 +34,9 @@ from __future__ import annotations
 
 import copy
 import json
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
 from typing import Any, get_args
 
 import pytest
@@ -44,6 +47,7 @@ from vonk_agent_protocol.compiled_execution_plan import validate_compiled_execut
 from vonk_control.harnesses.canonical_metadata import (
     CANONICAL_HARNESSES,
 )
+from vonk_control.recipe_operations.runtime_specs import RecipeRuntimeSpecError
 
 from .catalog_launch_fixtures import (
     PAYLOADS,
@@ -155,6 +159,25 @@ def test_unsafe_or_platform_owned_environment_names_fail_closed(name: str) -> No
         RECIPES["gemma-4-e2b-it-nvidia-vllm-single"], MODELS
     )
     assert fresh
+
+
+def _published_environment_names() -> list[str]:
+    loader = SourceFileLoader(
+        "platform_features",
+        str(Path(__file__).resolve().parents[2] / "scripts/recipes/platform-features"),
+    )
+    spec = spec_from_loader(loader.name, loader)
+    assert spec is not None
+    module = module_from_spec(spec)
+    loader.exec_module(module)
+    lock = 'package = "vonk-forge-public-contracts==5.7.0"\n'
+    return module.features(lock)["platform_environment_names"]
+
+
+@pytest.mark.parametrize("name", _published_environment_names())
+def test_every_published_platform_environment_name_is_refused(name: str) -> None:
+    with pytest.raises(RecipeRuntimeSpecError):
+        compile_recipe_payloads(_with_environment(name), MODELS)
 
 
 def test_model_files_outside_the_models_root_fail_closed() -> None:
