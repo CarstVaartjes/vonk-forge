@@ -221,10 +221,12 @@ services:
       XDG_CACHE_HOME: /root/.cache
       PRISMA_QUERY_ENGINE_BINARY: /opt/vonk-litellm/prisma/query-engine
       DISABLE_ADMIN_UI: "False"
-      # Use the cost map and Anthropic beta-header table packaged in the image;
-      # never fetch them from GitHub.
+      # Use the data files packaged in the image (cost map, Anthropic beta
+      # headers, blog posts, autorouter presets); never fetch them remotely.
       LITELLM_LOCAL_MODEL_COST_MAP: "True"
       LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS: "True"
+      LITELLM_LOCAL_BLOG_POSTS: "True"
+      LITELLM_LOCAL_AUTOROUTER_PRESETS: "True"
       LITELLM_UI_PATH: /tmp/litellm-ui
       LITELLM_MASTER_KEY_FILE: /run/vonk-normalized-secrets/litellm-master-key
       LITELLM_UPSTREAM_KEY_FILE: /run/vonk-normalized-secrets/litellm-upstream-key

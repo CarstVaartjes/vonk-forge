@@ -97,6 +97,8 @@ def test_native_litellm_admin_has_a_writable_root_path_and_preserves_auth_health
         "DISABLE_ADMIN_UI": "False",
         "HOME": "/root",
         "LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS": "True",
+        "LITELLM_LOCAL_AUTOROUTER_PRESETS": "True",
+        "LITELLM_LOCAL_BLOG_POSTS": "True",
         "LITELLM_LOCAL_MODEL_COST_MAP": "True",
         "LITELLM_DATABASE_URL_FILE": "/run/vonk-normalized-secrets/litellm-database-url",
         "LITELLM_MASTER_KEY_FILE": "/run/vonk-normalized-secrets/litellm-master-key",
