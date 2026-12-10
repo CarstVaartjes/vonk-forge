@@ -6,6 +6,7 @@ output decides (counts, folding, ordering, what only ``--wide`` shows), never
 the wording.
 """
 
+import io
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -22,6 +23,7 @@ from cluster_profiles.cli_render.common import _utc
 from cluster_profiles.cli_render.dispatch import render_payload
 from cluster_profiles.cli_render.library import _library_item, _model_counts
 from cluster_profiles.cli_render.profile import _key_expired, _profile
+from cluster_profiles.controller_cli import profile_options
 
 _FIXTURES = Path(__file__).parents[1] / "fixtures"
 
@@ -135,6 +137,31 @@ def test_without_the_vocabulary_the_names_show_and_no_meaning(printed):
     lines = printed(_library_item, recipe | {"usage": ["chat"]}, "recipe", detail=True)
     assert any("chat" in line for line in lines)
     assert not any(line.startswith("Meaning:") for line in lines)
+
+
+def test_recipe_detail_prints_every_choice_help_under_its_choice(printed):
+    document = {
+        "options": [
+            {
+                "name": "kv",
+                "label": "KV cache",
+                "help": "Option help.",
+                "choices": [
+                    {
+                        "value": "fp8",
+                        "label": "FP8",
+                        "help": "Half the memory.",
+                        "default": True,
+                    },
+                    {"value": "auto", "label": "Auto", "help": "Full precision."},
+                ],
+            }
+        ]
+    }
+    lines = printed(library_render._recipe_options, document)
+    for value, help_text in (("fp8", "Half the memory."), ("auto", "Full precision.")):
+        at = next(i for i, line in enumerate(lines) if f"- {value}" in line)
+        assert help_text in lines[at + 1]
 
 
 def test_unused_removal_unknown_acceptance_reads_unknown_not_refused(printed):
@@ -529,3 +556,21 @@ def test_activity_groups_a_cancel_apart_and_reconnects_only_live_work(
     lines = _activity_lines(printed, state)
     assert f"Outcome: {outcome}" in lines
     assert any(line.startswith("Reconnect:") for line in lines) is reconnect
+
+
+def test_option_prompt_prints_each_choice_help_under_its_choice(monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n"))
+    option = {
+        "name": "kv",
+        "label": "KV cache",
+        "help": "Option help.",
+        "choices": [
+            {"value": "fp8", "label": "FP8", "help": "Half the memory."},
+            {"value": "auto", "label": "Auto", "help": "Full precision."},
+        ],
+    }
+    profile_options._prompt_option(option, "fp8")
+    lines = capsys.readouterr().err.splitlines()
+    for value, help_text in (("fp8", "Half the memory."), ("auto", "Full precision.")):
+        at = next(i for i, line in enumerate(lines) if f"  {value}" in line)
+        assert help_text in lines[at + 1]
