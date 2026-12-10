@@ -47,11 +47,10 @@ from vonk_control.runtime.spec_contract import (
     SpecModelMount,
 )
 from vonk_control.runtime.writable_paths import (
+    PLATFORM_OWNED_ENVIRONMENT_NAMES,
     RUNTIME_REQUIREMENT_DECLARATION,
     RuntimeWritablePath,
     effective_environment,
-    platform_owned_environment_names,
-    reject_recipe_environment,
     resolve_requirements,
     split_requirements,
     telemetry_contract,
@@ -238,7 +237,7 @@ def _environment(
             continue
         if (
             _SAFE_ENV_NAME.fullmatch(item.name) is None
-            or item.name in platform_owned_environment_names()
+            or item.name in PLATFORM_OWNED_ENVIRONMENT_NAMES
         ):
             raise HarnessCompileError(
                 f"recipe environment is platform-owned or invalid: {item.name}"
@@ -251,7 +250,6 @@ def _environment(
         requirement_paths, requirement_environment = resolve_requirements(
             recipe.runtime.engine, declared
         )
-        reject_recipe_environment(recipe.runtime.engine, remaining)
         environment = effective_environment(recipe.runtime.engine, remaining)
     except (TypeError, ValueError) as error:
         raise HarnessCompileError(str(error)) from error

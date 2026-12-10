@@ -121,7 +121,7 @@ the library in place, then validate it) and `platform-features.json`.
 platform executes: serving check kinds, reasoning-effort kinds, gateway API
 modes, interface adapters, Model source providers and the environment
 variable names a recipe may not set (`platform_environment_names`, from
-`platform_owned_environment_names()` in `runtime/writable_paths.py`, the same set
+`PLATFORM_OWNED_ENVIRONMENT_NAMES` in `runtime/writable_paths.py`, the same set
 the recipe edge refuses), plus the locked
 contracts version and major.
 

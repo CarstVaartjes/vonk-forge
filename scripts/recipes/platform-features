@@ -38,7 +38,7 @@ from cluster_profiles.serving_execution import HTTP_KINDS
 from vonk_control.gateway.litellm import LiteLlmModelInfo, VonkReasoningEffort
 from vonk_control.interface_adapters import INTERFACE_ADAPTERS
 from vonk_control.model_cache.providers import MODEL_SOURCE_PROVIDERS
-from vonk_control.runtime.writable_paths import platform_owned_environment_names
+from vonk_control.runtime.writable_paths import PLATFORM_OWNED_ENVIRONMENT_NAMES
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = ROOT / "control/packaging/public-contracts.lock"
@@ -96,7 +96,7 @@ def features(lock_text: str) -> PlatformFeatures:
         api_modes=_literal_words(LiteLlmModelInfo.model_fields["mode"].annotation),
         adapters=sorted(INTERFACE_ADAPTERS),
         source_providers=sorted(MODEL_SOURCE_PROVIDERS),
-        platform_environment_names=sorted(platform_owned_environment_names()),
+        platform_environment_names=sorted(PLATFORM_OWNED_ENVIRONMENT_NAMES),
     )
 
 
