@@ -134,6 +134,8 @@ def _prompt_option(option: Mapping[str, object], default: str) -> str:
             terminal_text(f"  {choice['value']}{marker}: {choice['label']}"),
             file=sys.stderr,
         )
+        if choice.get("help"):
+            print(terminal_text(f"    {choice['help']}"), file=sys.stderr)
     for _ in range(3):
         print(f"{option['name']} [{default}]: ", end="", file=sys.stderr, flush=True)
         answer = sys.stdin.readline(1024)
