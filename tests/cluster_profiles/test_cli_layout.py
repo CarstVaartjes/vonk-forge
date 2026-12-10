@@ -137,6 +137,31 @@ def test_without_the_vocabulary_the_names_show_and_no_meaning(printed):
     assert not any(line.startswith("Meaning:") for line in lines)
 
 
+def test_recipe_detail_prints_every_choice_help_under_its_choice(printed):
+    document = {
+        "options": [
+            {
+                "name": "kv",
+                "label": "KV cache",
+                "help": "Option help.",
+                "choices": [
+                    {
+                        "value": "fp8",
+                        "label": "FP8",
+                        "help": "Half the memory.",
+                        "default": True,
+                    },
+                    {"value": "auto", "label": "Auto", "help": "Full precision."},
+                ],
+            }
+        ]
+    }
+    lines = printed(library_render._recipe_options, document)
+    for value, help_text in (("fp8", "Half the memory."), ("auto", "Full precision.")):
+        at = next(i for i, line in enumerate(lines) if f"- {value}" in line)
+        assert help_text in lines[at + 1]
+
+
 def test_unused_removal_unknown_acceptance_reads_unknown_not_refused(printed):
     base = {"selector": "a", "request_key": "k", "failure": "timed out"}
     payload = {
