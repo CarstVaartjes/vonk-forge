@@ -234,9 +234,14 @@ export function LibrarySetupStrip({
                   onClick={() => set({ sparks: pressed ? "" : tile.value })}
                 >
                   {tile.value}{" "}
-                  <span className="sr-only">Spark{tile.value === "1" ? "" : "s"} or fewer </span>
-                  {tile.yours && <small>yours </small>}
-                  <small className="segment-count">{tile.count}</small>
+                  <span className="sr-only">Spark{tile.value === "1" ? "" : "s"} or fewer</span>{" "}
+                  {tile.yours && (
+                    <>
+                      <small>yours</small>{" "}
+                    </>
+                  )}
+                  <small className="segment-count">{tile.count}</small>{" "}
+                  <span className="sr-only">{noun}</span>
                 </button>
               );
             })}
@@ -245,8 +250,9 @@ export function LibrarySetupStrip({
               aria-pressed={filters.sparks === ""}
               onClick={() => set({ sparks: "" })}
             >
-              Any <span className="sr-only">Spark count </span>
-              <small className="segment-count">{anyCount}</small>
+              Any <span className="sr-only">Spark count</span>{" "}
+              <small className="segment-count">{anyCount}</small>{" "}
+              <span className="sr-only">{noun}</span>
             </button>
           </fieldset>
         </div>

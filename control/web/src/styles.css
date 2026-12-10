@@ -559,7 +559,8 @@ progress {
   margin-top: 1rem;
 }
 
-.sr-only {
+.sr-only,
+.header-utility .operator-summary > div {
   position: absolute !important;
   width: 1px !important;
   height: 1px !important;
@@ -1124,9 +1125,6 @@ progress {
 }
 .header-utility .operator-summary:hover {
   background: var(--raised);
-}
-.header-utility .operator-summary > div {
-  display: none;
 }
 .header-utility .operator-avatar {
   width: 1.7rem;
@@ -2031,9 +2029,17 @@ progress {
 }
 /* Phone header: the brand shrinks to its mark so mark, live pill, theme toggle and avatar fit one row at 320px. */
 @media (max-width: 34rem) {
-  .app-header .brand-text,
   .header-utility .operator-disclosure-indicator {
     display: none;
+  }
+  /* Visually hidden, not display:none: the brand link keeps its accessible name. */
+  .app-header .brand-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
   }
   .header-utility {
     gap: 0.35rem;
