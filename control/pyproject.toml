@@ -13,7 +13,7 @@ dependencies = [
   "jsonschema>=4.26.0",
   "psycopg[binary]>=3.3.6",
   "PyYAML>=6.0.3",
-  "sigstore==4.5.1",
+  "sigstore==4.6.0",
   "certifi==2026.11.20",
   "sqlalchemy>=2.1.1",
   "uvicorn>=0.54.0",
