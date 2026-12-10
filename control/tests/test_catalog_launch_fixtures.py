@@ -20,6 +20,9 @@ dsgb10 harness only.
 ``kimi-k3-1-pro-exlr8-k1p5-knapcio-kimi-fast-six`` is the knapcio recipe and its two
 model documents copied verbatim from its recipes PR, until it publishes; it covers
 the kimi-fast harness only.
+``deepseek-v4-1-flash-1017-fly9i-spark-engine-dual`` is the fly9i recipe document
+copied verbatim from its recipes PR, until it publishes; it covers the spark-engine
+harness only.
 
 Needs no recipe library checkout: everything is committed.
 """

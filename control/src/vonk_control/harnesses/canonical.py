@@ -368,6 +368,7 @@ _PLACED_BY_ENVIRONMENT = frozenset(
         "gr8",
         "kimi-fast",
         "qwengb10",
+        "spark-engine",
         "tessera",
         "vllm-omni",
     }
