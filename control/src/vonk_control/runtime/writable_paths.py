@@ -113,6 +113,7 @@ _ENGINE_PATHS: dict[str, tuple[RuntimeWritablePath, ...]] = {
     "flare": _COMMON_PATHS,
     "dsgb10": _COMMON_PATHS,
     "kimi-fast": _COMMON_PATHS,
+    "spark-engine": _COMMON_PATHS,
     "diffusers": (*_COMMON_PATHS, *_PYTHON_PATHS),
     "vllm-omni": (*_COMMON_PATHS, *_PYTHON_PATHS, *_VLLM_PATHS),
     "comfyui": (*_COMMON_PATHS, *_PYTHON_PATHS),
@@ -185,6 +186,8 @@ _ENGINE_TELEMETRY["flare"] = _ENGINE_TELEMETRY["exllamav3"]
 _ENGINE_TELEMETRY["dsgb10"] = _ENGINE_TELEMETRY["exllamav3"]
 # kimi-fast's kimi-serve has no agent parser either: launch identity only.
 _ENGINE_TELEMETRY["kimi-fast"] = _ENGINE_TELEMETRY["exllamav3"]
+# spark-engine's Python front ends have no agent parser either: launch identity only.
+_ENGINE_TELEMETRY["spark-engine"] = _ENGINE_TELEMETRY["exllamav3"]
 # vLLM-Omni's API is loopback-only inside a job, so the monitor reads nothing
 # (unsupported, as ExLlamaV3); the usage-stats opt-out is platform-owned because
 # job ranks run on the host network. The opt-out names are vLLM's.
@@ -253,7 +256,15 @@ for _name in _HOME_NAMES:
         **_ENGINE_ENVIRONMENT.get("llama-cpp", {}),
         _name: dict(_ENGINE_ENVIRONMENT["sglang"])[_name],
     }
-for _slug in ("gr8", "tessera", "qwengb10", "flare", "dsgb10", "kimi-fast"):
+for _slug in (
+    "gr8",
+    "tessera",
+    "qwengb10",
+    "flare",
+    "dsgb10",
+    "kimi-fast",
+    "spark-engine",
+):
     _ENGINE_ENVIRONMENT[_slug] = {
         _name: _ENGINE_ENVIRONMENT["ds4"][_name] for _name in _HOME_NAMES
     }
