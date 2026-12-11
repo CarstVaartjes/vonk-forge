@@ -161,10 +161,8 @@ def _decided_by_cli() -> set[str]:
     return decided
 
 
-def test_the_cli_closes_exactly_the_response_words_it_decides_by(
-    control_schema,
-) -> None:
-    exact = control_schema(include_browser_auth=False)
+def test_the_cli_closes_exactly_the_response_words_it_decides_by() -> None:
+    exact = _script("generate-control-clients")._schema(include_browser_auth=False)
     schemas = exact["components"]["schemas"]
     roots = [
         operation.get("responses")
