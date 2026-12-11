@@ -1323,7 +1323,7 @@ dev = [{ name = "pytest", specifier = ">=9.1.1" }]
 
 [[package]]
 name = "vonk-cluster-profiles"
-version = "1.1.0"
+version = "1.1.1"
 source = { editable = "." }
 dependencies = [
     { name = "attrs" },
@@ -1362,7 +1362,7 @@ dev = [
 
 [[package]]
 name = "vonk-control"
-version = "1.1.0"
+version = "1.1.1"
 source = { editable = "control" }
 dependencies = [
     { name = "alembic" },
@@ -1447,7 +1447,7 @@ requires-dist = [{ name = "pydantic", specifier = ">=2.13,<3" }]
 
 [[package]]
 name = "vonk-nas-setup"
-version = "1.1.0"
+version = "1.1.1"
 source = { editable = "nas_setup" }
 dependencies = [
     { name = "asn1crypto" },
