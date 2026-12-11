@@ -150,7 +150,9 @@ runpy.run_path(script, run_name="__main__")
     assert "generate-agent-wire" in checked
 
 
-def test_spark_acceptance_prepares_its_observation_contract(tmp_path, monkeypatch):
+def test_spark_acceptance_prepares_its_observation_contract(
+    tmp_path, monkeypatch, control_schema
+):
     """Catches a fresh Spark lane relying on a removed checkout OpenAPI file."""
 
     workflow = yaml.safe_load(
@@ -163,22 +165,19 @@ def test_spark_acceptance_prepares_its_observation_contract(tmp_path, monkeypatc
             for step in steps
         ):
             continue
+        writes_openapi = False
         for step in steps:
             command = step.get("run", "")
             if "python tests/acceptance/test_spark_lifecycle.py run" in command:
                 break
             if command.startswith("scripts/dev/generate-control-clients "):
-                subprocess.run(
-                    [
-                        sys.executable,
-                        str(ROOT / "scripts/dev/generate-control-clients"),
-                        *shlex.split(command)[1:],
-                        "--output-root",
-                        str(tmp_path),
-                    ],
-                    check=True,
-                    timeout=30,
-                )
+                # main() writes control/openapi.json for --schema-only (built with
+                # the browser-auth routes) and for a full run.
+                writes_openapi = "--cli-update-schema-only" not in shlex.split(command)
+        assert writes_openapi, "no generator step writes control/openapi.json"
+        openapi = tmp_path / "control/openapi.json"
+        openapi.parent.mkdir()
+        openapi.write_text(json.dumps(control_schema(include_browser_auth=True)))
         monkeypatch.setattr(
             lifecycle,
             "__file__",

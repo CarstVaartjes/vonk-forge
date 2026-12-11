@@ -7,8 +7,10 @@ both are shared with the Controller and Compose suites.
 
 from __future__ import annotations
 
+import importlib.machinery
+import importlib.util
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -51,6 +53,32 @@ def hermetic_git_config() -> Iterator[None]:
                 os.environ.pop(name, None)
             else:
                 os.environ[name] = value
+
+
+@pytest.fixture(scope="session")
+def control_schema() -> Callable[..., dict[str, object]]:
+    """Build each Controller OpenAPI document once per session.
+
+    ``scripts/dev/generate-control-clients`` builds the document by importing the
+    whole Controller app, which is slow on a loaded runner.
+    """
+
+    path = Path(__file__).resolve().parents[1] / "scripts/dev/generate-control-clients"
+    loader = importlib.machinery.SourceFileLoader("generate_control_clients", str(path))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    assert spec is not None
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    built: dict[bool, dict[str, object]] = {}
+
+    def schema(*, include_browser_auth: bool) -> dict[str, object]:
+        if include_browser_auth not in built:
+            built[include_browser_auth] = module._schema(
+                include_browser_auth=include_browser_auth
+            )
+        return built[include_browser_auth]
+
+    return schema
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
