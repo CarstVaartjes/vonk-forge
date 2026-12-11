@@ -5819,7 +5819,7 @@
               "items": {
                 "$ref": "#/$defs/InstalledUnit"
               },
-              "maxItems": 12,
+              "maxItems": 15,
               "type": "array"
             },
             {
@@ -5861,7 +5861,10 @@
         "snapd.snap-repair.timer",
         "dgx-dashboard.service",
         "dgx-dashboard-admin.service",
-        "fwupd-refresh.timer"
+        "fwupd-refresh.timer",
+        "avahi-daemon.service",
+        "avahi-daemon.socket",
+        "ModemManager.service"
       ],
       "title": "HostUnit",
       "type": "string"

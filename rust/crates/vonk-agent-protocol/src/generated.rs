@@ -6620,7 +6620,7 @@ pub struct HostTuning {
     pub snaps: ::std::option::Option<::std::vec::Vec<::std::string::String>>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(
-        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<InstalledUnit>, 0, 12>>>"
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<InstalledUnit>, 0, 15>>>"
     )]
     #[serde(default)]
     pub units: ::std::option::Option<::std::vec::Vec<InstalledUnit>>,
@@ -6657,6 +6657,12 @@ pub enum HostUnit {
     DgxDashboardAdminService,
     #[serde(rename = "fwupd-refresh.timer")]
     FwupdRefreshTimer,
+    #[serde(rename = "avahi-daemon.service")]
+    AvahiDaemonService,
+    #[serde(rename = "avahi-daemon.socket")]
+    AvahiDaemonSocket,
+    #[serde(rename = "ModemManager.service")]
+    ModemManagerService,
 }
 impl ::std::fmt::Display for HostUnit {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -6673,6 +6679,9 @@ impl ::std::fmt::Display for HostUnit {
             Self::DgxDashboardService => f.write_str("dgx-dashboard.service"),
             Self::DgxDashboardAdminService => f.write_str("dgx-dashboard-admin.service"),
             Self::FwupdRefreshTimer => f.write_str("fwupd-refresh.timer"),
+            Self::AvahiDaemonService => f.write_str("avahi-daemon.service"),
+            Self::AvahiDaemonSocket => f.write_str("avahi-daemon.socket"),
+            Self::ModemManagerService => f.write_str("ModemManager.service"),
         }
     }
 }
@@ -6692,6 +6701,9 @@ impl ::std::str::FromStr for HostUnit {
             "dgx-dashboard.service" => Ok(Self::DgxDashboardService),
             "dgx-dashboard-admin.service" => Ok(Self::DgxDashboardAdminService),
             "fwupd-refresh.timer" => Ok(Self::FwupdRefreshTimer),
+            "avahi-daemon.service" => Ok(Self::AvahiDaemonService),
+            "avahi-daemon.socket" => Ok(Self::AvahiDaemonSocket),
+            "ModemManager.service" => Ok(Self::ModemManagerService),
             _ => Err("invalid value".into()),
         }
     }
@@ -27685,7 +27697,7 @@ impl<'de> ::serde::Deserialize<'de> for HostTuning {
             pub snaps: ::std::option::Option<::std::vec::Vec<::std::string::String>>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(
-                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<InstalledUnit>, 0, 12>>>"
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<InstalledUnit>, 0, 15>>>"
             )]
             #[serde(default)]
             pub units: ::std::option::Option<::std::vec::Vec<InstalledUnit>>,
@@ -27722,6 +27734,9 @@ impl HostUnit {
             Self::DgxDashboardService => "dgx-dashboard.service",
             Self::DgxDashboardAdminService => "dgx-dashboard-admin.service",
             Self::FwupdRefreshTimer => "fwupd-refresh.timer",
+            Self::AvahiDaemonService => "avahi-daemon.service",
+            Self::AvahiDaemonSocket => "avahi-daemon.socket",
+            Self::ModemManagerService => "ModemManager.service",
         }
     }
 }
@@ -27769,6 +27784,12 @@ impl<'de> ::serde::Deserialize<'de> for HostUnit {
             DgxDashboardAdminService,
             #[serde(rename = "fwupd-refresh.timer")]
             FwupdRefreshTimer,
+            #[serde(rename = "avahi-daemon.service")]
+            AvahiDaemonService,
+            #[serde(rename = "avahi-daemon.socket")]
+            AvahiDaemonSocket,
+            #[serde(rename = "ModemManager.service")]
+            ModemManagerService,
         }
         let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
@@ -27784,6 +27805,9 @@ impl<'de> ::serde::Deserialize<'de> for HostUnit {
             Raw::DgxDashboardService => Self::DgxDashboardService,
             Raw::DgxDashboardAdminService => Self::DgxDashboardAdminService,
             Raw::FwupdRefreshTimer => Self::FwupdRefreshTimer,
+            Raw::AvahiDaemonService => Self::AvahiDaemonService,
+            Raw::AvahiDaemonSocket => Self::AvahiDaemonSocket,
+            Raw::ModemManagerService => Self::ModemManagerService,
         })
     }
 }

@@ -13,7 +13,7 @@ use vonk_agent_protocol::{
 use crate::process::{ProcessRunner, Program};
 
 /// Every unit the host checks name, in contract order.
-const UNITS: [HostUnit; 12] = [
+const UNITS: [HostUnit; 15] = [
     HostUnit::BluetoothService,
     HostUnit::CupsService,
     HostUnit::CupsSocket,
@@ -26,6 +26,9 @@ const UNITS: [HostUnit; 12] = [
     HostUnit::DgxDashboardService,
     HostUnit::DgxDashboardAdminService,
     HostUnit::FwupdRefreshTimer,
+    HostUnit::AvahiDaemonService,
+    HostUnit::AvahiDaemonSocket,
+    HostUnit::ModemManagerService,
 ];
 
 /// A new contract unit is a compile error here until `UNITS` names it.
@@ -43,6 +46,9 @@ const fn position(unit: HostUnit) -> usize {
         HostUnit::DgxDashboardService => 9,
         HostUnit::DgxDashboardAdminService => 10,
         HostUnit::FwupdRefreshTimer => 11,
+        HostUnit::AvahiDaemonService => 12,
+        HostUnit::AvahiDaemonSocket => 13,
+        HostUnit::ModemManagerService => 14,
     }
 }
 
