@@ -27,6 +27,7 @@ import yaml
 import tests.acceptance.test_spark_lifecycle as canary
 from tests.acceptance import test_spark_lifecycle as lifecycle
 from tests.acceptance.test_spark_lifecycle import LifecycleError, SparkLifecycle
+from tests.test_generated_contracts import _script
 from vonk_agent_protocol.agent_state import (
     NativeRenewalClock,
     NativeRenewalEvidence,
@@ -43,6 +44,7 @@ from vonk_agent_protocol.installer_release import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+CONTROL_CLIENTS = _script("generate-control-clients")
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
 # A command line that starts by executing a repository script directly.
 _DIRECT = re.compile(r"^\s*(?:[A-Z_]+=\S+\s+)*((?:scripts|tools)/[\w.-]+)(?:\s|$)")
@@ -168,17 +170,17 @@ def test_spark_acceptance_prepares_its_observation_contract(tmp_path, monkeypatc
             if "python tests/acceptance/test_spark_lifecycle.py run" in command:
                 break
             if command.startswith("scripts/dev/generate-control-clients "):
-                subprocess.run(
+                monkeypatch.setattr(
+                    sys,
+                    "argv",
                     [
-                        sys.executable,
-                        str(ROOT / "scripts/dev/generate-control-clients"),
+                        "generate-control-clients",
                         *shlex.split(command)[1:],
                         "--output-root",
                         str(tmp_path),
                     ],
-                    check=True,
-                    timeout=30,
                 )
+                CONTROL_CLIENTS.main()
         monkeypatch.setattr(
             lifecycle,
             "__file__",
