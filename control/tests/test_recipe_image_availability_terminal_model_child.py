@@ -29,10 +29,11 @@ from .recipe_image_availability_support import (
 )
 
 _CODE = ModelCacheCode.REDIRECT_FORBIDDEN.value
+_NEW_CODE = ModelCacheCode.SOURCE_GONE.value
 
 
 def _rig(tmp_path: Path) -> SimpleNamespace:
-    """A service whose model-cache child fails terminally; counts cache retries."""
+    """A service over a fake model cache that keys children by request key."""
 
     recipe = _recipe("recipe-source-build.json")
     engine = create_engine("sqlite:///:memory:")
@@ -65,7 +66,7 @@ def _rig(tmp_path: Path) -> SimpleNamespace:
         "recovery_actions": [],
     }
 
-    def failed_child(number: int, request_key: str) -> SimpleNamespace:
+    def new_child(number: int, request_key: str) -> SimpleNamespace:
         child = SimpleNamespace(
             blockers=(),
             id=f"00000000-0000-4000-8000-00000000030{number}",
@@ -90,11 +91,19 @@ def _rig(tmp_path: Path) -> SimpleNamespace:
             sessions, child=child, model_content_sha256=model_sha, now=now
         )
 
-    first = failed_child(1, "00000000-0000-4000-8000-000000000311")
-    retried: dict[str, SimpleNamespace] = {}
-    calls: list[str] = []
-    # What the owner's retry yields: a failed child (with this code) or a live one.
-    retry_failure: list[str | None] = [_CODE]
+    # The real owner answers a repeated request key with the same child.
+    children: dict[str, SimpleNamespace] = {}
+    retries: list[str] = []
+    # Armed: the next start or resume raises once (a lost database round).
+    fault = [False]
+
+    def child_for(request_key: str) -> SimpleNamespace:
+        if fault[0]:
+            fault[0] = False
+            raise RuntimeError("could not obtain lock on row")
+        if request_key not in children:
+            children[request_key] = new_child(len(children) + 1, request_key)
+        return children[request_key]
 
     class ModelCache:
         def download_preview(self, **_: object) -> dict[str, object]:
@@ -112,27 +121,19 @@ def _rig(tmp_path: Path) -> SimpleNamespace:
         def reusable_operation(self, **_: object) -> None:
             return None
 
-        def start_download(self, **_: object) -> SimpleNamespace:
-            return first
+        def start_download(self, *, request_key: str, **_: object) -> SimpleNamespace:
+            return child_for(request_key)
 
         def get_operation(self, operation_id: str) -> SimpleNamespace:
             return next(
-                child
-                for child in (first, *retried.values())
-                if child.id == operation_id
+                child for child in children.values() if child.id == operation_id
             )
 
         def retry(
-            self, operation_id: str, *, request_key: str, **_: object
+            self, _operation_id: str, *, request_key: str, **_: object
         ) -> SimpleNamespace:
-            calls.append(request_key)
-            # The real owner answers a repeated request key with its own child.
-            if request_key not in retried:
-                number = len(retried) + 2
-                retried[request_key] = failed_child(number, request_key)
-                if retry_failure[0] is not None:
-                    fail(retried[request_key], retry_failure[0])
-            return retried[request_key]
+            retries.append(request_key)
+            return child_for(request_key)
 
     service = _service(
         sessions,
@@ -158,32 +159,43 @@ def _rig(tmp_path: Path) -> SimpleNamespace:
 
     return SimpleNamespace(
         service=service,
-        calls=calls,
-        first=first,
-        retried=retried,
-        retry_failure=retry_failure,
+        children=children,
+        retries=retries,
+        fault=fault,
+        newest=lambda: list(children.values())[-1],
         fail=fail,
         succeed=succeed,
         step=step,
         start=lambda: service.start(
             "revision-terminal", actor="operator", request_id="q" * 36
         ),
+        retry=lambda operation_id, key: service.retry(
+            operation_id, actor="operator", request_id=key * 36
+        ),
     )
+
+
+def _failed_parent(rig: SimpleNamespace) -> str:
+    """A parent that ended failed with its first child's terminal code."""
+
+    queued = rig.start()
+    rig.step()
+    rig.fail(rig.newest())
+    rig.step(4)
+    view = rig.service.get(queued.id)
+    assert view.state == LifecycleState.FAILED
+    assert view.failure is not None
+    assert view.failure["code"] == _CODE
+    return queued.id
 
 
 def test_terminal_model_child_failure_ends_the_parent_with_its_code(
     tmp_path: Path,
 ) -> None:
     rig = _rig(tmp_path)
-    queued = rig.start()
-    rig.step()
-    rig.fail(rig.first)
-    rig.step(4)
-    view = rig.service.get(queued.id)
-    assert view.state == LifecycleState.FAILED
-    assert view.failure is not None
-    assert view.failure["code"] == _CODE
-    assert rig.calls == []
+    _failed_parent(rig)
+    assert rig.retries == []
+    assert len(rig.children) == 1
 
 
 def test_a_child_that_failed_before_it_was_recorded_still_fails_the_parent(
@@ -200,49 +212,54 @@ def test_a_child_that_failed_before_it_was_recorded_still_fails_the_parent(
         return original(*args, **kwargs)
 
     monkeypatch.setattr(rig.service, "_update_model_progress", contended)
-    queued = rig.start()
-    rig.step()
-    rig.fail(rig.first)
-    rig.step(4)
-    view = rig.service.get(queued.id)
-    assert view.state == LifecycleState.FAILED
-    assert view.failure is not None
-    assert view.failure["code"] == _CODE
+    _failed_parent(rig)
 
 
-def test_operator_retry_resumes_a_terminal_child_once(tmp_path: Path) -> None:
+def test_each_operator_retry_gets_one_fresh_model_attempt(tmp_path: Path) -> None:
     rig = _rig(tmp_path)
-    queued = rig.start()
+    failed = _failed_parent(rig)
+    first_retry = rig.retry(failed, "r")
     rig.step()
-    rig.fail(rig.first)
+    assert len(rig.children) == 2
+    rig.fail(rig.newest(), _NEW_CODE)
     rig.step(4)
-    assert rig.service.get(queued.id).state == LifecycleState.FAILED
-    retry = rig.service.retry(queued.id, actor="operator", request_id="r" * 36)
-    rig.step(4)
-    assert len(rig.calls) == 1
-    assert len(rig.retried) == 1
-    view = rig.service.get(retry.id)
+    view = rig.service.get(first_retry.id)
     assert view.state == LifecycleState.FAILED
     assert view.failure is not None
-    assert view.failure["code"] == _CODE
+    assert view.failure["code"] == _NEW_CODE
+    assert len(rig.children) == 2
+    second_retry = rig.retry(first_retry.id, "s")
+    rig.step()
+    assert len(rig.children) == 3
+    rig.succeed(rig.newest())
+    rig.step(4)
+    assert rig.service.get(second_retry.id).state == LifecycleState.SUCCEEDED
+    assert rig.retries == []
+
+
+def test_operator_retry_survives_a_lost_first_model_round(tmp_path: Path) -> None:
+    rig = _rig(tmp_path)
+    failed = _failed_parent(rig)
+    retry = rig.retry(failed, "r")
+    rig.fault[0] = True
+    rig.step(4)
+    assert len(rig.children) == 2
+    rig.succeed(rig.newest())
+    rig.step(4)
+    assert rig.service.get(retry.id).state == LifecycleState.SUCCEEDED
 
 
 def test_operator_retry_parent_still_heals_a_transient_child_failure(
     tmp_path: Path,
 ) -> None:
     rig = _rig(tmp_path)
-    queued = rig.start()
+    failed = _failed_parent(rig)
+    retry = rig.retry(failed, "r")
     rig.step()
-    rig.fail(rig.first)
-    rig.step(4)
-    rig.retry_failure[0] = ModelCacheCode.SOURCE_UNAVAILABLE.value
-    retry = rig.service.retry(queued.id, actor="operator", request_id="r" * 36)
+    rig.fail(rig.newest(), ModelCacheCode.SOURCE_UNAVAILABLE.value)
     rig.step(2)
-    # The retried child failed transiently; the next round resumes it anew.
-    assert len(set(rig.calls)) == 2
-    rig.retry_failure[0] = None
-    rig.step(2)
-    assert len(rig.retried) == 3
-    rig.succeed(list(rig.retried.values())[-1])
+    # The transient failure resumes under a new child, which then succeeds.
+    assert len(rig.children) == 3
+    rig.succeed(rig.newest())
     rig.step(4)
     assert rig.service.get(retry.id).state == LifecycleState.SUCCEEDED
