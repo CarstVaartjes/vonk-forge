@@ -26,6 +26,9 @@ harness only.
 ``glm-5-3-flash-fp4-local-dflash2-enntity-atlas-dual`` is the Enntity recipe and its two
 model documents copied from its recipes PR (its file rules expanded), until it
 publishes; it covers the atlas harness only.
+``qwen4-35b-a3b-nvfp4-q8ple-bonellisystems-basalt-four`` is the bonellisystems recipe and
+its two model documents copied from its recipes PR (its file rule expanded), until it
+publishes; it covers the basalt harness only.
 
 Needs no recipe library checkout: everything is committed.
 """

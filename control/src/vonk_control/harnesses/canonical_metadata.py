@@ -167,7 +167,7 @@ CANONICAL_HARNESSES: tuple[CanonicalHarnessMetadata, ...] = (
         capability_requirements=("nvidia-gpu",),
         topology_modes=("distributed",),
         security_exceptions=(),
-        executables=("basalt-serve", "basalt"),
+        executables=("basalt-serve", "basalt.spark_dp1_opt"),
         wrapper="/opt/vonk/bin/basalt-serve",
     ),
     CanonicalHarnessMetadata(
