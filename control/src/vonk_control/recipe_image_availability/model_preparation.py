@@ -189,6 +189,11 @@ def _ensure_model_child(
         raise _ModelQueueFailed(
             error, "exact Model artifact preparation could not be queued"
         ) from error
+    failure = (
+        _read(AvailabilityOperationFailure, operation.failure)
+        if operation.failure is not None
+        else None
+    )
     return AvailabilityModelChild.model_validate_json(
         canonical_message(
             {
@@ -214,6 +219,9 @@ def _ensure_model_child(
                 "progress": self._model_progress(operation.progress).model_dump(
                     mode="json"
                 ),
+                "failure": failure.model_dump(mode="json")
+                if failure is not None
+                else None,
             }
         )
     )
