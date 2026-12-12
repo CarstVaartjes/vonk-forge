@@ -112,6 +112,7 @@ _ENGINE_PATHS: dict[str, tuple[RuntimeWritablePath, ...]] = {
     "qwengb10": _COMMON_PATHS,
     "flare": _COMMON_PATHS,
     "dsgb10": _COMMON_PATHS,
+    "basalt": _COMMON_PATHS,
     "kimi-fast": _COMMON_PATHS,
     "spark-engine": _COMMON_PATHS,
     "atlas": _COMMON_PATHS,
@@ -185,6 +186,8 @@ _ENGINE_TELEMETRY["qwengb10"] = _ENGINE_TELEMETRY["exllamav3"]
 _ENGINE_TELEMETRY["flare"] = _ENGINE_TELEMETRY["exllamav3"]
 # dsgb10 likewise: launch identity only.
 _ENGINE_TELEMETRY["dsgb10"] = _ENGINE_TELEMETRY["exllamav3"]
+# basalt likewise: launch identity only.
+_ENGINE_TELEMETRY["basalt"] = _ENGINE_TELEMETRY["exllamav3"]
 # kimi-fast's kimi-serve has no agent parser either: launch identity only.
 _ENGINE_TELEMETRY["kimi-fast"] = _ENGINE_TELEMETRY["exllamav3"]
 # spark-engine's Python front ends have no agent parser either: launch identity only.
@@ -265,6 +268,7 @@ for _slug in (
     "qwengb10",
     "flare",
     "dsgb10",
+    "basalt",
     "kimi-fast",
     "spark-engine",
     "atlas",

@@ -162,6 +162,15 @@ CANONICAL_HARNESSES: tuple[CanonicalHarnessMetadata, ...] = (
         wrapper="/opt/vonk/bin/dsgb10-serve",
     ),
     CanonicalHarnessMetadata(
+        slug="basalt",
+        adapters=("openai",),
+        capability_requirements=("nvidia-gpu",),
+        topology_modes=("distributed",),
+        security_exceptions=(),
+        executables=("basalt-serve", "basalt"),
+        wrapper="/opt/vonk/bin/basalt-serve",
+    ),
+    CanonicalHarnessMetadata(
         slug="kimi-fast",
         adapters=("openai",),
         capability_requirements=("nvidia-gpu",),
