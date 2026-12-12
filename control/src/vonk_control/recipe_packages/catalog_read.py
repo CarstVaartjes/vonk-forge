@@ -12,8 +12,8 @@ module turns its report into the sync's own terms:
   saved profile naming it keeps resolving;
 - any other skipped entry is a sync problem (it pauses retraction);
 - a dropped block is a note: the entry applies without it;
-- a word this Controller does not know is noted (``known_words``): a capability
-  is kept by its name; any other word is left out of a list, read as a
+- a word this Controller does not know is noted (``known_words``) unless
+  nothing is lost: a capability is kept by its name, with no note; any other word is left out of a list, read as a
   cautious neutral value, or, failing both, its enclosing object is left out.
   A block that cannot stand without it is withheld (``None``) and noted. A
   stored display stays until a readable one arrives.
@@ -39,7 +39,11 @@ from vonk_agent_protocol.reason_codes.recipes import RecipePackageCode
 from vonk_control.catalog.revision_contract import PublishedDocument
 from vonk_control.catalog.sync_contract import ManagedCatalogSyncProblem
 from vonk_control.recipe_packages.contracts import RecipePackageError
-from vonk_control.recipe_packages.known_words import BlockWithheld, known_field
+from vonk_control.recipe_packages.known_words import (
+    BlockWithheld,
+    kept_by_name,
+    known_field,
+)
 
 # Entries named in one note; the count names them all.
 _NAMED = 3
@@ -90,7 +94,8 @@ def report(problems: Iterable[CatalogProblem]) -> ReaderReport:
                 )
                 dropped.setdefault(key, []).append(problem.entry)
             case UnrecognisedWordReport():
-                words.append(problem)
+                if not kept_by_name(problem.field, problem.word):
+                    words.append(problem)
                 block = problem.field.split(".", 1)[0]
                 for entry in problem.entries:
                     unknown.setdefault((problem.section, entry), set()).add(block)

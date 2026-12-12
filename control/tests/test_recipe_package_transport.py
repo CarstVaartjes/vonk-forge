@@ -924,8 +924,10 @@ def test_unreadable_parts_cost_only_their_entry_or_block(
     assert "index recipes entry recipes/broken.json is skipped" in details
     assert "recipes prebuilt_image dropped for 1 entry (fixture/tiny-recipe)" in details
     assert "recipes display dropped for 1 entry (fixture/tiny-recipe)" in details
-    for word in ("teleportation", "/v1/teleport", "Blessed"):
+    for word in ("/v1/teleport", "Blessed"):
         assert f"'{word}' is unknown to this Controller" in details
+    # A capability kept by its name loses nothing, so it is not noted.
+    assert "'teleportation'" not in details
     # What the Library serves: each block read without its unknown word. The
     # recipe is titled by its identity, builds from source, keeps its API facts
     # minus the endpoint and reads "not yet verified"; the Model keeps every

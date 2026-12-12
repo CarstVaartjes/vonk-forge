@@ -119,13 +119,26 @@ def known_field[V: BaseModel | tuple[str, ...]](value: V) -> V:
 def _kept_capability(word: object) -> bool:
     """A known capability, or a newer one that fits a served name."""
 
-    if not isinstance(word, UnrecognisedWord):
-        return True
+    return not isinstance(word, UnrecognisedWord) or _fits_name(str(word))
+
+
+def _fits_name(word: str) -> bool:
     try:
-        _CAPABILITY_NAME.validate_python(str(word))
+        _CAPABILITY_NAME.validate_python(word)
     except ValidationError:
         return False
     return True
+
+
+#: Where the reader reports a capability word (a Model display's, an entry's).
+_CAPABILITY_FIELDS: Final = frozenset({"display.capabilities", "served_capabilities"})
+
+
+def kept_by_name(field: str, word: str) -> bool:
+    """Whether the reader's unknown ``word`` at ``field`` is kept as its name,
+    so nothing is lost and there is nothing to note."""
+
+    return field in _CAPABILITY_FIELDS and _fits_name(word)
 
 
 def _model(model: BaseModel, dumped: dict[str, _Json]) -> dict[str, _Json]:
