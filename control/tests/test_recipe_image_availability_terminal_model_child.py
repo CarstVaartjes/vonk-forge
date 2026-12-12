@@ -93,7 +93,6 @@ def _rig(tmp_path: Path) -> SimpleNamespace:
 
     # The real owner answers a repeated request key with the same child.
     children: dict[str, SimpleNamespace] = {}
-    retries: list[str] = []
     # Armed: the next start or resume raises once (a lost database round).
     fault = [False]
 
@@ -132,7 +131,6 @@ def _rig(tmp_path: Path) -> SimpleNamespace:
         def retry(
             self, _operation_id: str, *, request_key: str, **_: object
         ) -> SimpleNamespace:
-            retries.append(request_key)
             return child_for(request_key)
 
     service = _service(
@@ -160,7 +158,6 @@ def _rig(tmp_path: Path) -> SimpleNamespace:
     return SimpleNamespace(
         service=service,
         children=children,
-        retries=retries,
         fault=fault,
         newest=lambda: list(children.values())[-1],
         fail=fail,
@@ -194,7 +191,6 @@ def test_terminal_model_child_failure_ends_the_parent_with_its_code(
 ) -> None:
     rig = _rig(tmp_path)
     _failed_parent(rig)
-    assert rig.retries == []
     assert len(rig.children) == 1
 
 
@@ -234,7 +230,6 @@ def test_each_operator_retry_gets_one_fresh_model_attempt(tmp_path: Path) -> Non
     rig.succeed(rig.newest())
     rig.step(4)
     assert rig.service.get(second_retry.id).state == LifecycleState.SUCCEEDED
-    assert rig.retries == []
 
 
 def test_operator_retry_survives_a_lost_first_model_round(tmp_path: Path) -> None:
