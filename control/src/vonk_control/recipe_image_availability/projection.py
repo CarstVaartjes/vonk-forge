@@ -276,6 +276,9 @@ def retry(
         )
         payload = payload.model_copy(update={"failure": None})
         payload = payload.model_copy(update={"build_dependency": None})
+        # A retry is a new request: it starts its own model child under its
+        # own request key instead of resuming the failed one.
+        payload = payload.model_copy(update={"model_child": None})
         now = self._clock()
         encoded = canonical_message(payload)
         operation = self._lifecycle.new_job(
