@@ -1,0 +1,60 @@
+{
+  "dependencies": [],
+  "files": [
+    {
+      "id": "metadata-8cdb6e0451a5-618cd5b83d",
+      "path": ".gitattributes",
+      "roles": [
+        "metadata"
+      ],
+      "sha256": "8cdb6e0451a5e995433af4135735ce42ddef31f7ec2d3204905faaa2eb1a225b",
+      "size_bytes": 1706
+    },
+    {
+      "id": "license-bbedc3fda330-c693279643",
+      "path": "LICENSE",
+      "roles": [
+        "metadata"
+      ],
+      "sha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a",
+      "size_bytes": 11544
+    },
+    {
+      "id": "qwen4-35b-a3b-nvfp4-09bc931b1a7b-7ecac78aa0",
+      "path": "Qwen4-35B-A3B-NVFP4.basalt",
+      "roles": [
+        "weights"
+      ],
+      "sha256": "09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0",
+      "size_bytes": 34384266513
+    },
+    {
+      "id": "readme-a9705b8153e0-b335630551",
+      "path": "README.md",
+      "roles": [
+        "metadata"
+      ],
+      "sha256": "a9705b8153e0797e44d28a246ed911be21c82b4ce6b772dbe4a5f93f169fe293",
+      "size_bytes": 10231
+    }
+  ],
+  "format": {
+    "precision": "mixed",
+    "quantization": "basalt-nvfp4"
+  },
+  "identity": {
+    "model": {
+      "publisher": "qwen",
+      "slug": "qwen4-35b-a3b-nvfp4"
+    },
+    "publisher": "jesdga",
+    "slug": "qwen4-35b-a3b-nvfp4-basalt-jesdga-fde27ca9",
+    "variant": "Qwen4 35B-A3B NVFP4 Basalt jesdga fde27ca9",
+    "version": "Qwen4 35B-A3B NVFP4 Basalt jesdga fde27ca9"
+  },
+  "kind": "model",
+  "source": {
+    "repository": "https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt",
+    "revision": "fde27ca96fb02865c677d689a453ae23e826ddfb"
+  }
+}

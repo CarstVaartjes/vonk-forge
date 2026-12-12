@@ -1,0 +1,438 @@
+{
+  "execution": {
+    "build": {
+      "base_image": {
+        "digest": "bbfc230dfd4c3bb2eadacdc22cb7e2ea3453e93bb3ee40e241357eb0bcd5c6a6",
+        "repository": "nvcr.io/nvidia/cuda"
+      },
+      "context": {
+        "path": "adapters/qwen/bonellisystems-qwen4-basalt-four"
+      },
+      "dockerfile": "adapters/qwen/bonellisystems-qwen4-basalt-four/Dockerfile",
+      "network": {
+        "hosts": [
+          "archive.ubuntu.com",
+          "ports.ubuntu.com",
+          "security.ubuntu.com",
+          "codeload.github.com",
+          "index.crates.io",
+          "static.crates.io",
+          "pypi.org",
+          "files.pythonhosted.org"
+        ]
+      },
+      "patches": []
+    }
+  },
+  "identity": {
+    "publisher": "vonk-forge",
+    "slug": "qwen4-35b-a3b-nvfp4-q8ple-bonellisystems-basalt-four"
+  },
+  "interfaces": [
+    {
+      "adapter": "openai",
+      "health_path": "/v1/models",
+      "model_aliases": [
+        "qwen4-35b-a3b"
+      ],
+      "port": 8080
+    }
+  ],
+  "kind": "recipe",
+  "models": [
+    {
+      "files": [
+        {
+          "file_id": "metadata-8cdb6e0451a5-618cd5b83d",
+          "id": "primary-metadata-8cdb6e0451a5-618cd5b83d",
+          "mount": {
+            "target": "/models/basalt"
+          },
+          "roles": [
+            "entrypoint",
+            "worker"
+          ]
+        },
+        {
+          "file_id": "license-bbedc3fda330-c693279643",
+          "id": "primary-license-bbedc3fda330-c693279643",
+          "mount": {
+            "target": "/models/basalt"
+          },
+          "roles": [
+            "entrypoint",
+            "worker"
+          ]
+        },
+        {
+          "file_id": "qwen4-35b-a3b-nvfp4-09bc931b1a7b-7ecac78aa0",
+          "id": "primary-qwen4-35b-a3b-nvfp4-09bc931b1a7b-7ecac78aa0",
+          "mount": {
+            "target": "/models/basalt"
+          },
+          "roles": [
+            "entrypoint",
+            "worker"
+          ]
+        },
+        {
+          "file_id": "readme-a9705b8153e0-b335630551",
+          "id": "primary-readme-a9705b8153e0-b335630551",
+          "mount": {
+            "target": "/models/basalt"
+          },
+          "roles": [
+            "entrypoint",
+            "worker"
+          ]
+        }
+      ],
+      "id": "primary",
+      "model": {
+        "content_sha256": "a974a2102bc1e76b833c22967044d0ec17fdb62ec4ff68c850be2199fe88c068",
+        "kind": "model",
+        "publisher": "jesdga",
+        "slug": "qwen4-35b-a3b-nvfp4-basalt-jesdga-fde27ca9"
+      }
+    },
+    {
+      "files": [
+        {
+          "file_id": "config-fd8c8182b755-587cb980af",
+          "id": "fp8-config-fd8c8182b755-587cb980af",
+          "mount": {
+            "target": "/models/fp8"
+          },
+          "roles": [
+            "entrypoint",
+            "worker"
+          ]
+        },
+        {
+          "file_id": "model-00001-of-00033-590b39795890-e0895bf2ca",
+          "id": "fp8-model-00001-of-00033-590b39795890-e0895bf2ca",
+          "mount": {
+            "target": "/models/fp8"
+          },
+          "roles": [
+            "entrypoint",
+            "worker"
+          ]
+        },
+        {
+          "file_id": "model-00002-of-00033-1b259768572b-8c5d3c23fd",
+          "id": "fp8-model-00002-of-00033-1b259768572b-8c5d3c23fd",
+          "mount": {
+            "target": "/models/fp8"
+          },
+          "roles": [
+            "entrypoint",
+            "worker"
+          ]
+        },
+        {
+          "file_id": "model-00003-of-00033-7232efe5ad1b-e4381e6ebc",
+          "id": "fp8-model-00003-of-00033-7232efe5ad1b-e4381e6ebc",
+          "mount": {
+            "target": "/models/fp8"
+          },
+          "roles": [
+            "entrypoint",
+            "worker"
+          ]
+        },
+        {
+          "file_id": "model-00004-of-00033-4edb8b804706-1e359e110f",
+          "id": "fp8-model-00004-of-00033-4edb8b804706-1e359e110f",
+          "mount": {
+            "target": "/models/fp8"
+          },
+          "roles": [
+            "entrypoint",
+            "worker"
+          ]
+        },
+        {
+          "file_id": "model-00005-of-00033-2f7cf2fbc45b-6968e629a5",
+          "id": "fp8-model-00005-of-00033-2f7cf2fbc45b-6968e629a5",
+          "mount": {
+            "target": "/models/fp8"
+          },
+          "roles": [
+            "entrypoint",
+            "worker"
+          ]
+        },
+        {
+          "file_id": "model-00006-of-00033-65b02d642526-d8e6a739be",
+          "id": "fp8-model-00006-of-00033-65b02d642526-d8e6a739be",
+          "mount": {
+            "target": "/models/fp8"
+          },
+          "roles": [
+            "entrypoint",
+            "worker"
+          ]
+        },
+        {
+          "file_id": "model-00007-of-00033-14c77631d60c-28f3c34a99",
+          "id": "fp8-model-00007-of-00033-14c77631d60c-28f3c34a99",
+          "mount": {
+            "target": "/models/fp8"
+          },
+          "roles": [
+            "entrypoint",
+            "worker"
+          ]
+        },
+        {
+          "file_id": "model-00008-of-00033-0c1f67f91b74-537e0081ee",
+          "id": "fp8-model-00008-of-00033-0c1f67f91b74-537e0081ee",
+          "mount": {
+            "target": "/models/fp8"
+          },
+          "roles": [
+            "entrypoint",
+            "worker"
+          ]
+        },
+        {
+          "file_id": "model-00009-of-00033-f4e629282396-c4024900c2",
+          "id": "fp8-model-00009-of-00033-f4e629282396-c4024900c2",
+          "mount": {
+            "target": "/models/fp8"
+          },
+          "roles": [
+            "entrypoint",
+            "worker"
+          ]
+        },
+        {
+          "file_id": "model-00010-of-00033-25bca5d4e229-2d1853fac3",
+          "id": "fp8-model-00010-of-00033-25bca5d4e229-2d1853fac3",
+          "mount": {
+            "target": "/models/fp8"
+          },
+          "roles": [
+            "entrypoint",
+            "worker"
+          ]
+        },
+        {
+          "file_id": "model-00011-of-00033-dcf8a4a0de7b-8778b87bc9",
+          "id": "fp8-model-00011-of-00033-dcf8a4a0de7b-8778b87bc9",
+          "mount": {
+            "target": "/models/fp8"
+          },
+          "roles": [
+            "entrypoint",
+            "worker"
+          ]
+        }
+      ],
+      "id": "fp8-ple",
+      "model": {
+        "content_sha256": "0a0a807cb01840c68e1e30f69db7d61fa9afbd66cce3ba738f5cf3223cce7de8",
+        "kind": "model",
+        "publisher": "qwen",
+        "slug": "qwen4-35b-a3b-fp8-96ea0a85"
+      }
+    }
+  ],
+  "provenance": {
+    "attribution": [
+      "bonellisystems",
+      "jesdga (Basalt)",
+      "kacper-daftcode (cubit)",
+      "Qwen"
+    ],
+    "source_reference": "https://github.com/bonellisystems/Qwen4-35B-A3B-4x-DGX-Spark/tree/81cb3b079fef80b75b5cc503597c9fb22d105f19"
+  },
+  "release": {
+    "released_at": "2026-12-12",
+    "version": "1.0.0"
+  },
+  "runtime": {
+    "arguments": [
+      {
+        "name": "host",
+        "value": "0.0.0.0"
+      },
+      {
+        "name": "port",
+        "value": 8080
+      },
+      {
+        "name": "model-name",
+        "value": "qwen4-35b-a3b"
+      },
+      {
+        "name": "max-context",
+        "setting": "context_tokens",
+        "value": null
+      },
+      {
+        "name": "max-running",
+        "setting": "concurrency",
+        "value": null
+      },
+      {
+        "name": "kv",
+        "value": "fp16"
+      },
+      {
+        "name": "ple-io",
+        "value": "ram"
+      },
+      {
+        "name": "mmap-experts",
+        "value": true
+      },
+      {
+        "name": "drafter",
+        "value": "dflash2"
+      },
+      {
+        "name": "vram-reserve-mib",
+        "value": 4096
+      },
+      {
+        "name": "prefill",
+        "value": "auto:16384"
+      },
+      {
+        "name": "vision",
+        "value": "dynamic"
+      },
+      {
+        "name": "answer-room",
+        "value": 4096
+      },
+      {
+        "name": "reasoning-budget-tokens",
+        "value": 65536
+      },
+      {
+        "name": "allowed-host",
+        "value": "*"
+      }
+    ],
+    "engine": "basalt",
+    "entrypoint": [
+      "/opt/vonk/bin/basalt-serve"
+    ],
+    "environment": [],
+    "lifecycle": {
+      "stop_timeout_seconds": 90
+    }
+  },
+  "settings": {
+    "concurrency": {
+      "change_effect": "restart",
+      "value": 64
+    },
+    "context_tokens": {
+      "change_effect": "restart",
+      "value": 1048576
+    },
+    "kind": "generation",
+    "knobs": {},
+    "max_batch_tokens": null
+  },
+  "topology": {
+    "name": "four",
+    "node_count": 4,
+    "parallelism": {
+      "backend": "native",
+      "data": 4,
+      "pipeline": 1,
+      "tensor": 1
+    },
+    "roles": [
+      {
+        "count": 1,
+        "endpoint_owner": true,
+        "name": "entrypoint",
+        "resources": {
+          "disk": {
+            "artifact_bytes": 55426041666,
+            "image_bytes": 8000000000,
+            "safety_margin_bytes": 20000000000,
+            "working_bytes": 60000000000
+          },
+          "memory": {
+            "peak_bytes": 124452516352,
+            "reserve_bytes": 8000000000
+          }
+        }
+      },
+      {
+        "count": 3,
+        "endpoint_owner": false,
+        "name": "worker",
+        "resources": {
+          "disk": {
+            "artifact_bytes": 55426041666,
+            "image_bytes": 8000000000,
+            "safety_margin_bytes": 20000000000,
+            "working_bytes": 60000000000
+          },
+          "memory": {
+            "peak_bytes": 124452516352,
+            "reserve_bytes": 8000000000
+          }
+        }
+      }
+    ],
+    "start_order": [
+      "worker",
+      "entrypoint"
+    ]
+  },
+  "validation": {
+    "serving": {
+      "checks": [
+        {
+          "assertions": [
+            "endpoint.healthy"
+          ],
+          "kind": "openai.health",
+          "name": "health",
+          "request": {
+            "body": null,
+            "method": "GET",
+            "path": "/v1/models",
+            "transport": "http"
+          }
+        },
+        {
+          "assertions": [
+            "chat.nonempty",
+            "chat.output-cap"
+          ],
+          "kind": "openai.chat",
+          "name": "bounded-chat",
+          "request": {
+            "body": {
+              "chat_template_kwargs": {
+                "enable_thinking": false
+              },
+              "max_tokens": 256,
+              "messages": [
+                {
+                  "content": "hello",
+                  "role": "user"
+                }
+              ],
+              "model": "qwen4-35b-a3b"
+            },
+            "method": "POST",
+            "path": "/v1/chat/completions",
+            "transport": "http"
+          }
+        }
+      ],
+      "interface": "openai"
+    }
+  }
+}
