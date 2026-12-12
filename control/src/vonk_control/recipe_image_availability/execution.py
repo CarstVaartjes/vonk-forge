@@ -211,9 +211,13 @@ def _run(
         recipe = payload.recipe
         runtime = payload.runtime
         request_intent = payload.request
+        model_child = None
         if (
             isinstance(request_intent, RecipeRetryIntent)
             and payload.model_child is not None
+            # An operator retry resets the automatic attempts: only until the
+            # first failed round is the request unspent.
+            and payload.retry.automatic_attempts == 0
         ):
             model_child = self._resume_model_child(
                 payload.model_child,
@@ -221,7 +225,12 @@ def _run(
                 parent_request_key=operation_request_id,
                 operator_retry=True,
             )
-        else:
+            if model_child is not None and model_child.id == payload.model_child.id:
+                # The keyed retry answered with the child already held: the
+                # request is spent, so the child is observed like any other
+                # (terminal stops, transient resumes under its own key).
+                model_child = None
+        if model_child is None:
             model_child = self._current_model_child(
                 payload,
                 actor=operation_actor,

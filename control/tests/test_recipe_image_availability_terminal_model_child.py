@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -30,7 +31,7 @@ from .recipe_image_availability_support import (
 _CODE = ModelCacheCode.REDIRECT_FORBIDDEN.value
 
 
-def _service_with_terminal_child(tmp_path: Path):
+def _rig(tmp_path: Path) -> SimpleNamespace:
     """A service whose model-cache child fails terminally; counts cache retries."""
 
     recipe = _recipe("recipe-source-build.json")
@@ -80,9 +81,11 @@ def _service_with_terminal_child(tmp_path: Path):
         )
         return child
 
-    def fail(child: SimpleNamespace) -> None:
+    def fail(child: SimpleNamespace, code: str = _CODE) -> None:
         child.state = "failed"
-        child.failure = AvailabilityOperationFailure.model_validate(failure)
+        child.failure = AvailabilityOperationFailure.model_validate(
+            failure | {"code": code}
+        )
         _persist_fake_model_cache_child(
             sessions, child=child, model_content_sha256=model_sha, now=now
         )
@@ -90,6 +93,8 @@ def _service_with_terminal_child(tmp_path: Path):
     first = failed_child(1, "00000000-0000-4000-8000-000000000311")
     retried: dict[str, SimpleNamespace] = {}
     calls: list[str] = []
+    # What the owner's retry yields: a failed child (with this code) or a live one.
+    retry_failure: list[str | None] = [_CODE]
 
     class ModelCache:
         def download_preview(self, **_: object) -> dict[str, object]:
@@ -123,10 +128,10 @@ def _service_with_terminal_child(tmp_path: Path):
             calls.append(request_key)
             # The real owner answers a repeated request key with its own child.
             if request_key not in retried:
-                retried[request_key] = failed_child(
-                    2, "00000000-0000-4000-8000-000000000312"
-                )
-                fail(retried[request_key])
+                number = len(retried) + 2
+                retried[request_key] = failed_child(number, request_key)
+                if retry_failure[0] is not None:
+                    fail(retried[request_key], retry_failure[0])
             return retried[request_key]
 
     service = _service(
@@ -139,39 +144,105 @@ def _service_with_terminal_child(tmp_path: Path):
         clock=lambda: clock[0],
     )
 
-    def settle() -> None:
-        """Run the parent past each deferral until it stops being claimable."""
-
-        for _ in range(4):
-            clock[0] += timedelta(seconds=5)
+    def step(rounds: int = 1) -> None:
+        for _ in range(rounds):
+            clock[0] += timedelta(minutes=2)
             service.run_pending()
 
-    return service, calls, first, fail, settle
+    def succeed(child: SimpleNamespace) -> None:
+        child.state = "succeeded"
+        child.failure = None
+        _persist_fake_model_cache_child(
+            sessions, child=child, model_content_sha256=model_sha, now=now
+        )
+
+    return SimpleNamespace(
+        service=service,
+        calls=calls,
+        first=first,
+        retried=retried,
+        retry_failure=retry_failure,
+        fail=fail,
+        succeed=succeed,
+        step=step,
+        start=lambda: service.start(
+            "revision-terminal", actor="operator", request_id="q" * 36
+        ),
+    )
 
 
 def test_terminal_model_child_failure_ends_the_parent_with_its_code(
     tmp_path: Path,
 ) -> None:
-    service, calls, first, fail, settle = _service_with_terminal_child(tmp_path)
-    queued = service.start("revision-terminal", actor="operator", request_id="q" * 36)
-    service.run_pending()
-    fail(first)
-    settle()
-    view = service.get(queued.id)
+    rig = _rig(tmp_path)
+    queued = rig.start()
+    rig.step()
+    rig.fail(rig.first)
+    rig.step(4)
+    view = rig.service.get(queued.id)
     assert view.state == LifecycleState.FAILED
     assert view.failure is not None
     assert view.failure["code"] == _CODE
-    assert calls == []
+    assert rig.calls == []
+
+
+def test_a_child_that_failed_before_it_was_recorded_still_fails_the_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = _rig(tmp_path)
+    original = rig.service._update_model_progress
+    lock_busy = [True]
+
+    def contended(*args: object, **kwargs: object) -> bool:
+        if lock_busy[0]:
+            lock_busy[0] = False
+            raise RuntimeError("could not obtain lock on row")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(rig.service, "_update_model_progress", contended)
+    queued = rig.start()
+    rig.step()
+    rig.fail(rig.first)
+    rig.step(4)
+    view = rig.service.get(queued.id)
+    assert view.state == LifecycleState.FAILED
+    assert view.failure is not None
+    assert view.failure["code"] == _CODE
 
 
 def test_operator_retry_resumes_a_terminal_child_once(tmp_path: Path) -> None:
-    service, calls, first, fail, settle = _service_with_terminal_child(tmp_path)
-    queued = service.start("revision-terminal", actor="operator", request_id="q" * 36)
-    service.run_pending()
-    fail(first)
-    settle()
-    assert service.get(queued.id).state == LifecycleState.FAILED
-    retry = service.retry(queued.id, actor="operator", request_id="r" * 36)
-    settle()
-    assert len(calls) <= 1
-    assert service.get(retry.id).state == LifecycleState.FAILED
+    rig = _rig(tmp_path)
+    queued = rig.start()
+    rig.step()
+    rig.fail(rig.first)
+    rig.step(4)
+    assert rig.service.get(queued.id).state == LifecycleState.FAILED
+    retry = rig.service.retry(queued.id, actor="operator", request_id="r" * 36)
+    rig.step(4)
+    assert len(rig.calls) == 1
+    assert len(rig.retried) == 1
+    view = rig.service.get(retry.id)
+    assert view.state == LifecycleState.FAILED
+    assert view.failure is not None
+    assert view.failure["code"] == _CODE
+
+
+def test_operator_retry_parent_still_heals_a_transient_child_failure(
+    tmp_path: Path,
+) -> None:
+    rig = _rig(tmp_path)
+    queued = rig.start()
+    rig.step()
+    rig.fail(rig.first)
+    rig.step(4)
+    rig.retry_failure[0] = ModelCacheCode.SOURCE_UNAVAILABLE.value
+    retry = rig.service.retry(queued.id, actor="operator", request_id="r" * 36)
+    rig.step(2)
+    # The retried child failed transiently; the next round resumes it anew.
+    assert len(set(rig.calls)) == 2
+    rig.retry_failure[0] = None
+    rig.step(2)
+    assert len(rig.retried) == 3
+    rig.succeed(list(rig.retried.values())[-1])
+    rig.step(4)
+    assert rig.service.get(retry.id).state == LifecycleState.SUCCEEDED
