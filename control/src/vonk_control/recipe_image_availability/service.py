@@ -602,9 +602,14 @@ class RecipeImageAvailabilityService:
         *,
         actor: str,
         parent_request_key: str,
+        operator_retry: bool = False,
     ) -> AvailabilityModelChild | None:
         return model_preparation._resume_model_child(
-            self, child, actor=actor, parent_request_key=parent_request_key
+            self,
+            child,
+            actor=actor,
+            parent_request_key=parent_request_key,
+            operator_retry=operator_retry,
         )
 
     def _matching_request(

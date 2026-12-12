@@ -56,6 +56,7 @@ from vonk_control.failures.classification import (
 from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import AvailabilityRuntime
 from vonk_control.model_cache.contract import ModelCacheOperationProgress
+from vonk_control.model_cache.errors import model_cache_failure_is_terminal
 from vonk_control.model_cache.views import ModelCacheRemovalScope
 from vonk_control.models.jobs import Job
 from vonk_control.operations.blockers import OperationBlocker
@@ -527,6 +528,10 @@ def availability_disposition(error: BaseException | BuildUnsettled) -> Dispositi
     )
     if is_security_failure(authority_code) or isinstance(error, SecurityRefusalError):
         return Disposition.SECURITY
+    if model_cache_failure_is_terminal(authority_code):
+        # A terminal cache failure repeats when resent: it ends the work with
+        # the child's code instead of spending the bounded observation retries.
+        return Disposition.FAIL
     if isinstance(error, RecipeImageAvailabilityInvalid):
         # A refused request repeats its refusal when resent: it ends the work.
         return Disposition.FAIL

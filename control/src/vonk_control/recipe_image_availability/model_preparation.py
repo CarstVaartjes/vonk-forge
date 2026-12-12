@@ -265,6 +265,7 @@ def _resume_model_child(
     *,
     actor: str,
     parent_request_key: str,
+    operator_retry: bool = False,
 ) -> AvailabilityModelChild | None:
     if self._model_cache is None or child is None:
         return child
@@ -286,7 +287,12 @@ def _resume_model_child(
                 retry_key = str(
                     uuid.uuid5(
                         uuid.NAMESPACE_URL,
-                        f"vonk:recipe-availability-model-retry:{child_id}:{parent_request_key}",
+                        # An operator retry resumes the child once: its key names
+                        # the retry request, so a repeat finds the retried child
+                        # instead of retrying that child's own failure again.
+                        f"vonk:recipe-availability-model-retry:{parent_request_key}"
+                        if operator_retry
+                        else f"vonk:recipe-availability-model-retry:{child_id}:{parent_request_key}",
                     )
                 )
                 failure = _read(AvailabilityOperationFailure, operation.failure)

@@ -219,6 +219,7 @@ def _run(
                 payload.model_child,
                 actor=operation_actor,
                 parent_request_key=operation_request_id,
+                operator_retry=True,
             )
         else:
             model_child = self._current_model_child(
