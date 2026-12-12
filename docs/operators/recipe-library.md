@@ -67,9 +67,9 @@ never breaks the catalog; only integrity edges refuse it:
   N entries (...)`); a note neither counts as skipped nor makes the sync
   partial.
 - A word a newer minor added (a capability, status or API format) is kept by
-  the reader, and the Controller lists one note per word (`index recipes
-  api.api.endpoints word '<word>' is unknown to this Controller for N entries
-  (...)`):
+  the reader. The Controller lists one note per word that loses something (`index
+  recipes api.api.endpoints word '<word>' is unknown to this Controller for N
+  entries (...)`); a capability kept by its name loses nothing and has no note:
   - a capability (a Model display's `capabilities` and an entry's
     `served_capabilities`) is kept by its name when it is at most 64
     characters long, and any other is left out. It is stored and served as its name, survives a restart, and the
