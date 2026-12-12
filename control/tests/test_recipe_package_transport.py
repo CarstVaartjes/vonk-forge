@@ -853,6 +853,10 @@ def test_an_unknown_served_capability_is_kept_by_name(
             "text-generation",
             "teleportation",
         )
+        # Only the word that is left out is noted; the kept one loses nothing.
+        (note,) = snapshot.display_notes
+        assert "x" * 65 in note.detail
+        assert "teleportation" not in note.detail
     finally:
         client.close()
 
@@ -927,7 +931,7 @@ def test_unreadable_parts_cost_only_their_entry_or_block(
     for word in ("/v1/teleport", "Blessed"):
         assert f"'{word}' is unknown to this Controller" in details
     # A capability kept by its name loses nothing, so it is not noted.
-    assert "'teleportation'" not in details
+    assert "teleportation" not in details
     # What the Library serves: each block read without its unknown word. The
     # recipe is titled by its identity, builds from source, keeps its API facts
     # minus the endpoint and reads "not yet verified"; the Model keeps every

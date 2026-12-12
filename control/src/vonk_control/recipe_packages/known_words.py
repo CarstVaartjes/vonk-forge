@@ -130,7 +130,8 @@ def _fits_name(word: str) -> bool:
     return True
 
 
-#: Where the reader reports a capability word (a Model display's, an entry's).
+#: Where the reader reports a capability word (a Model display's, an entry's): the
+#: same lists as :data:`KEPT` and `_kept_capability`.
 _CAPABILITY_FIELDS: Final = frozenset({"display.capabilities", "served_capabilities"})
 
 
