@@ -13,7 +13,6 @@ from vonk_forge_contracts import RecipeDefinition
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
-from vonk_control.failures.classification import is_security_failure
 from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import (
     AvailabilityJobPayload,
@@ -27,7 +26,10 @@ from vonk_control.lifecycle.evidence import (
 )
 from vonk_control.lifecycle.image_availability import preparation_deadline
 from vonk_control.model_cache import states as model_cache_states
-from vonk_control.model_cache.errors import ModelCacheNotFound
+from vonk_control.model_cache.errors import (
+    ModelCacheNotFound,
+    model_cache_failure_is_terminal,
+)
 from vonk_control.models.cache import ModelCacheOperation
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.jobs import Job
@@ -419,7 +421,7 @@ def _current_model_child(
                 )
             if operation.state == LifecycleState.FAILED.value:
                 failure = _read(AvailabilityOperationFailure, operation.failure)
-                if not is_security_failure(
+                if not model_cache_failure_is_terminal(
                     failure.code if failure is not None else None
                 ):
                     return self._resume_model_child(

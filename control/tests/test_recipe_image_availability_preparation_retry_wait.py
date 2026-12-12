@@ -14,6 +14,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
+from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
 from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
 from vonk_control.bounded_json import require_mapping, require_sequence
 from vonk_control.jobs.documents import (
@@ -592,3 +593,57 @@ def test_unknown_outcome_is_raised_not_failed_and_same_key_succeeds(
     view = service.start("unknown-outcome", actor="operator", request_id=request_id)
     assert view.state != LifecycleState.FAILED.value
     assert view.request_id == request_id
+
+
+def test_terminal_model_child_failure_ends_the_parent_without_retrying_the_child(
+    tmp_path: Path,
+) -> None:
+    """A non-retryable child failure is the parent's failure; it is never re-run."""
+
+    sessions = sessionmaker(create_engine("sqlite:///:memory:"))
+    now = datetime(2026, 12, 12, 1, 10, tzinfo=UTC)
+    retried: list[str] = []
+
+    class ModelCache:
+        def get_operation(self, operation_id: str) -> SimpleNamespace:
+            return SimpleNamespace(
+                id=operation_id,
+                state=LifecycleState.FAILED.value,
+                progress=None,
+                artifact_set_sha256="d" * 64,
+                plan_digest="e" * 64,
+                failure={
+                    "code": ModelCacheCode.REDIRECT_FORBIDDEN.value,
+                    "detail": "redirect to a forbidden host",
+                    "retryable": False,
+                    "recovery_actions": [],
+                },
+            )
+
+        def reusable_operation(self, **_kwargs: object) -> None:
+            return None
+
+        def retry(self, operation_id: str, **_kwargs: object) -> None:
+            retried.append(operation_id)
+            raise AssertionError("a terminal child failure must not be retried")
+
+    service = _service(
+        sessions,
+        storage=FilesystemRuntimeImageStorage(tmp_path),
+        authority=lambda recipe_revision_id, *, force=False: (None, {}),
+        model_cache=ModelCache(),
+        clock=lambda: now,
+    )
+    payload = service._payload(
+        _parked_operation("terminal", now=now, model_child=True, updated=now)
+    )
+    assert isinstance(payload, AvailabilityJobPayload)
+    child = service._current_model_child(
+        payload, actor="operator", parent_request_key="request"
+    )
+    assert retried == []
+    assert child is not None
+    assert child.state == LifecycleState.FAILED
+    assert child.failure is not None
+    assert child.failure.code == ModelCacheCode.REDIRECT_FORBIDDEN.value
+    assert child.failure.retryable is False
