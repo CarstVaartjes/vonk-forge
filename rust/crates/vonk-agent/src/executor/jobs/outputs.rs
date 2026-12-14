@@ -1,13 +1,21 @@
 //! The outputs an exited job left in its output root.
 //!
 //! Collection runs after the job's exit is receipted, so the files it reads
-//! no longer change. Outputs that break the job's signed output contract (too
-//! many, too large, an undeclared or refused media type, an entry that is not
-//! a plain file) are the same on every later look: the job ends failed at
-//! once, naming the rule, its bound and what the job left. An output root or
-//! a file that could not be read is read again until the job's own deadline
-//! plus its stop grace; after that the job ends failed, naming the cause,
-//! its exit and the entries that could be read.
+//! no longer change. The helper made every plain output readable to the agent
+//! when the job's process ended, whatever mode the job's code chose.
+//!
+//! Each look ends on one edge of the exited job:
+//! - delivered: every output is read whole and matches the contract;
+//! - breach: the outputs break the job's signed output contract (too many,
+//!   too large, an undeclared or refused media type, an entry that is not a
+//!   plain file, a file the agent is still refused). Every later look sees
+//!   the same, so the job ends failed at once, naming the rule, the entry
+//!   and what the job left;
+//! - bounded retry: the agent-owned output root, or a file other than by a
+//!   refused open, could not be read. Another look may succeed, so it is
+//!   read again until the job's own deadline plus its stop grace; after that
+//!   the job ends failed, naming the cause, its exit and the entries that
+//!   could be read.
 
 use super::*;
 
@@ -19,8 +27,9 @@ const NAMED_ENTRIES: usize = 8;
 pub(in crate::executor) enum OutputRefusal {
     /// The job's own outputs break its signed output contract.
     Breach(OutputBreach),
-    /// The output root or a file in it could not be read whole; another look
-    /// may succeed. `entries` are the output-root entries that were read.
+    /// The output root or a file in it could not be read whole, other than
+    /// by a refused open: a local fault that another look may clear.
+    /// `entries` are the output-root entries that were read.
     Unreadable {
         cause: &'static str,
         entries: Vec<String>,
@@ -316,7 +325,20 @@ pub(in crate::executor) fn collect_job_outputs(
                 Some(&name),
             ));
         }
-        let mut file = File::open(entry.path()).map_err(|_| unreadable.clone())?;
+        let mut file = File::open(entry.path()).map_err(|error| {
+            // The helper granted the agent read when the process ended; a
+            // refusal now is the same on every later look.
+            if error.kind() == std::io::ErrorKind::PermissionDenied {
+                breach(
+                    "job output is not readable by the agent",
+                    "job_output_readable",
+                    None,
+                    Some(&name),
+                )
+            } else {
+                unreadable.clone()
+            }
+        })?;
         let mut hasher = Sha256::new();
         let mut observed = 0_u64;
         let mut buffer = [0_u8; 64 * 1024];
