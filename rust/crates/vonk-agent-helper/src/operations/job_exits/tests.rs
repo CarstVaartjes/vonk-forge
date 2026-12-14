@@ -160,20 +160,13 @@ fn an_exit_whose_answer_was_lost_is_read_by_its_re_observation() {
     assert!(seen.logs.is_none() && seen.log_error.is_none());
 }
 
+const ACCESS_ACL: &str = "system.posix_acl_access";
+const AGENT: u32 = 64_123;
+
 /// The job's code wrote its only output private to the workload user (an
-/// explicit 0600 create). The exit grants the agent read on it before the
-/// exit is answered, adds no write, and follows no link out of the outputs.
-#[test]
-#[cfg(target_os = "linux")]
-fn an_exit_grants_the_agent_read_on_its_outputs_and_follows_no_link() {
-    const ACCESS: &str = "system.posix_acl_access";
-    let host = Host::with(&[Container {
-        exit: 0,
-        ..job(RUN, JOB, "running")
-    }]);
-    let (temp, executor) = host_executor(&host);
-    let agent = 64_123;
-    let executor = executor.with_runtime_request_owner(agent);
+/// explicit 0600 create), beside a link to a private file outside its
+/// outputs. Returns the output and the link's target.
+fn private_output(executor: &OperationExecutor<Host>, temp: &Path) -> (PathBuf, PathBuf) {
     let outputs = executor
         .roots
         .agent_data
@@ -183,12 +176,52 @@ fn an_exit_grants_the_agent_read_on_its_outputs_and_follows_no_link() {
         .join("outputs");
     fs::create_dir_all(&outputs).unwrap();
     let private = outputs.join("result.png");
-    let outside = temp.path().join("outside.txt");
+    let outside = temp.join("outside.txt");
     for path in [&private, &outside] {
         fs::write(path, b"bytes").unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
     }
     symlink(&outside, outputs.join("link.png")).unwrap();
+    (private, outside)
+}
+
+/// The agent reads the output, nobody gained write or execute, and the link
+/// was not followed out of the outputs.
+fn assert_agent_reads_only(agent: u32, private: &Path, outside: &Path) {
+    let acl = xattr::get(private, ACCESS_ACL)
+        .unwrap()
+        .expect("an access ACL");
+    let entries = acl[4..]
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(access::acl_entry)
+        .collect::<Vec<_>>();
+    assert!(entries.contains(&(0x0002, 0o4, agent)), "{entries:?}");
+    assert!(entries.contains(&(0x0010, 0o4, u32::MAX)), "{entries:?}");
+    assert!(entries.contains(&(0x0001, 0o6, u32::MAX)), "{entries:?}");
+    assert!(
+        entries
+            .iter()
+            .all(|&(tag, permissions, _)| tag == 0x0001 || permissions | 0o4 == 0o4),
+        "{entries:?}"
+    );
+    assert_eq!(fs::metadata(private).unwrap().mode() & 0o777, 0o640);
+    assert!(xattr::get(outside, ACCESS_ACL).unwrap().is_none());
+    assert_eq!(fs::metadata(outside).unwrap().mode() & 0o777, 0o600);
+}
+
+/// The helper's own wait grants the agent read before it answers the exit.
+#[test]
+#[cfg(target_os = "linux")]
+fn an_exit_grants_the_agent_read_on_its_outputs_and_follows_no_link() {
+    let host = Host::with(&[Container {
+        exit: 0,
+        ..job(RUN, JOB, "running")
+    }]);
+    let (temp, executor) = host_executor(&host);
+    let executor = executor.with_runtime_request_owner(AGENT);
+    let (private, outside) = private_output(&executor, temp.path());
 
     executor
         .runtime_wait_for_job(
@@ -200,29 +233,25 @@ fn an_exit_grants_the_agent_read_on_its_outputs_and_follows_no_link() {
         )
         .unwrap();
 
-    let acl = xattr::get(&private, ACCESS)
-        .unwrap()
-        .expect("an access ACL");
-    let entries = acl[4..]
-        .as_chunks::<8>()
-        .0
-        .iter()
-        .map(access::acl_entry)
-        .collect::<Vec<_>>();
-    assert!(entries.contains(&(0x0002, 0o4, agent)), "{entries:?}");
-    assert!(entries.contains(&(0x0010, 0o4, u32::MAX)), "{entries:?}");
-    // The owner keeps read and write; no other entry gained write or execute.
-    assert!(entries.contains(&(0x0001, 0o6, u32::MAX)), "{entries:?}");
-    assert!(
-        entries
-            .iter()
-            .all(|&(tag, permissions, _)| tag == 0x0001 || permissions | 0o4 == 0o4),
-        "{entries:?}"
-    );
-    assert_eq!(fs::metadata(&private).unwrap().mode() & 0o777, 0o640);
-    // The link was not followed: its target is untouched.
-    assert!(xattr::get(&outside, ACCESS).unwrap().is_none());
-    assert_eq!(fs::metadata(&outside).unwrap().mode() & 0o777, 0o600);
+    assert_agent_reads_only(AGENT, &private, &outside);
+}
+
+/// The helper restarted mid-job, so no wait of its own answers the exit: the
+/// agent's re-observation of the exited container grants it read first.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_re_observed_exit_grants_the_agent_read_on_its_outputs() {
+    let host = exited_job(0);
+    let (temp, executor) = host_executor(&host);
+    // A re-observation is accepted only from the agent's own request file:
+    // here the agent is this test's user.
+    let agent = fs::metadata(temp.path()).unwrap().uid();
+    let executor = executor.with_runtime_request_owner(agent);
+    let (private, outside) = private_output(&executor, temp.path());
+
+    assert_eq!(reobserve(&executor, "1").unwrap().exit_code, Some(0));
+
+    assert_agent_reads_only(agent, &private, &outside);
 }
 
 /// A run's next job removes an earlier exited one; that one's exit stays

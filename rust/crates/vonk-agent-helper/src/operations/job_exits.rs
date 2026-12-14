@@ -35,8 +35,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
     /// record that cannot be written is journaled; the removal goes on.
     ///
     /// Its process has ended, so first its outputs are made readable to the
-    /// agent, before any answer of this exit can reach it. A grant that
-    /// fails is journaled; collection then refuses that output by name.
+    /// agent, before this record can answer a re-observation.
     pub(super) fn retain_job_exit(
         &self,
         identity: RuntimeEffectIdentity,
@@ -45,12 +44,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         exit_code: i32,
         evidence: Option<&JobEvidence>,
     ) {
-        if let Err(error) = self.grant_agent_output_read(identity.runtime_id) {
-            eprintln!(
-                "vonk-agent-helper: job {} exited; its outputs are not made readable to the agent: {error}",
-                identity.runtime_id
-            );
-        }
+        self.grant_agent_output_read(identity.runtime_id);
         let Some(code) = u32::try_from(exit_code).ok().filter(|code| *code <= 255) else {
             return;
         };

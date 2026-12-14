@@ -108,11 +108,21 @@ impl<R: CommandRunner> OperationExecutor<R> {
     /// The tree is the workload's: every step is descriptor-relative and
     /// never follows a link, stays on the output root's device, and touches
     /// only a regular file with one link (a hard link may name a file outside
-    /// the root). The grant adds read and nothing else.
-    pub(super) fn grant_agent_output_read(&self, run_id: uuid::Uuid) -> Result<(), OperationError> {
+    /// the root). The grant adds read and nothing else; repeating it writes
+    /// nothing. What cannot be granted is journaled, and collection then
+    /// refuses that output by name.
+    pub(super) fn grant_agent_output_read(&self, run_id: uuid::Uuid) {
         let Some(agent) = self.runtime_request_owner_uid else {
-            return Ok(());
+            return;
         };
+        if let Err(error) = self.grant_output_root_read(run_id, agent) {
+            eprintln!(
+                "vonk-agent-helper: job {run_id} ended; its outputs are not made readable to the agent: {error}"
+            );
+        }
+    }
+
+    fn grant_output_root_read(&self, run_id: uuid::Uuid, agent: u32) -> Result<(), OperationError> {
         let directory = rustix::fs::OFlags::RDONLY
             | rustix::fs::OFlags::DIRECTORY
             | rustix::fs::OFlags::NOFOLLOW
@@ -143,9 +153,9 @@ impl<R: CommandRunner> OperationExecutor<R> {
         }
         for name in names {
             // Nonblocking: a FIFO the workload left must not hold the helper.
-            // A link, a socket or an entry gone since the listing is no
-            // output; collection names what it refuses.
-            let Ok(file) = rustix::fs::openat(
+            // A link (ELOOP), a socket (ENXIO) or an entry gone since the
+            // listing is no output; collection names what it refuses.
+            let granted = match rustix::fs::openat(
                 &outputs,
                 &name,
                 rustix::fs::OFlags::RDONLY
@@ -154,16 +164,17 @@ impl<R: CommandRunner> OperationExecutor<R> {
                     | rustix::fs::OFlags::NOCTTY
                     | rustix::fs::OFlags::CLOEXEC,
                 rustix::fs::Mode::empty(),
-            ) else {
-                continue;
+            ) {
+                Ok(file) => grant_output_file_read(&file, device, agent),
+                Err(
+                    rustix::io::Errno::LOOP | rustix::io::Errno::NXIO | rustix::io::Errno::NOENT,
+                ) => Ok(()),
+                Err(error) => Err(errno_io(error).into()),
             };
-            let state = rustix::fs::fstat(&file).map_err(errno_io)?;
-            if rustix::fs::FileType::from_raw_mode(state.st_mode)
-                == rustix::fs::FileType::RegularFile
-                && state.st_nlink == 1
-                && state.st_dev == device
-            {
-                grant_read_acl(&file, state.st_mode, agent)?;
+            if let Err(error) = granted {
+                eprintln!(
+                    "vonk-agent-helper: job {run_id} output {name:?} is not made readable to the agent: {error}"
+                );
             }
         }
         Ok(())
@@ -366,6 +377,23 @@ pub(super) fn acl_entry(entry: &[u8; 8]) -> (u16, u16, u32) {
         u16::from_le_bytes(*permissions),
         u32::from_le_bytes([low[0], low[1], high[0], high[1]]),
     )
+}
+
+/// Grant `uid` read on one opened output entry when it is a regular file with
+/// one link on the output root's device; any other entry is left as it is.
+fn grant_output_file_read(
+    file: &std::os::fd::OwnedFd,
+    device: u64,
+    uid: u32,
+) -> Result<(), OperationError> {
+    let state = rustix::fs::fstat(file).map_err(errno_io)?;
+    if rustix::fs::FileType::from_raw_mode(state.st_mode) != rustix::fs::FileType::RegularFile
+        || state.st_nlink != 1
+        || state.st_dev != device
+    {
+        return Ok(());
+    }
+    grant_read_acl(file, state.st_mode, uid)
 }
 
 /// Give `uid` read on one open file through its access ACL. The named entry
