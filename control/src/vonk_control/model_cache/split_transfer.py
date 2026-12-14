@@ -23,6 +23,7 @@ from vonk_control.model_cache.constants import _CHUNK_BYTES, _TRANSFER_CLAIM_SEC
 from vonk_control.model_cache.contract import ModelCacheRepairPayload
 from vonk_control.model_cache.errors import ModelCacheStorageUnknown
 from vonk_control.model_cache.persistence import _operation_cancellation
+from vonk_control.model_cache.streams import PermitActivity
 from vonk_control.models.cache import ModelCacheOperation
 from vonk_control.worker.memory_contract import WorkerMemoryComponent
 
@@ -277,6 +278,7 @@ class SplitTransferMixin:
         operation_id: str,
         completed_artifacts: int,
         initial_bytes: int,
+        activity: PermitActivity,
     ):
         """Sample transfer counters independently of socket reads and disk writes."""
         cache = cast("ModelCacheService", self)
@@ -295,6 +297,9 @@ class SplitTransferMixin:
             while not stopped.wait(timeout=1):
                 if latest[0] > observed or latest[0] >= spec.expected_bytes:
                     observed = latest[0]
+                    deadline = time.monotonic() + _TRANSFER_CLAIM_SECONDS
+                elif activity.queued_only:
+                    # Queueing for a local stream permit is not source silence.
                     deadline = time.monotonic() + _TRANSFER_CLAIM_SECONDS
                 if time.monotonic() >= deadline:
                     errors.append(
@@ -460,7 +465,7 @@ class SplitTransferMixin:
                 ingress_verified=True,
             )
             return
-        with cache._stream_gate(operation_id)():
+        with cache._stream_gate(operation_id, PermitActivity())():
             cache._download_sequential(
                 spec,
                 set_digest,
