@@ -65,8 +65,9 @@ DECIDED_BY: frozenset[str] = frozenset(
     }
 )
 
-#: The response components that carry the recipe catalog's own documents, and
-#: the Run/Switch settings selection that repeats a Recipe's settings ``kind``.
+#: The response components that carry the recipe catalog's own documents (and
+#: the library's projection of a Recipe revision), and the Run/Switch settings
+#: selection that repeats a Recipe's settings ``kind``.
 #: vonkctl only shows them, so their inline word sets and discriminated unions
 #: open, and so does every component they reach.
 CATALOG_ROOTS: frozenset[str] = frozenset(
@@ -78,6 +79,7 @@ CATALOG_ROOTS: frozenset[str] = frozenset(
         "RecipeApiOptionChoice",
         "RecipeDefinition",
         "RecipeDisplay",
+        "RecipeRevisionProjection",
     }
 )
 
