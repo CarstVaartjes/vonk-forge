@@ -17,6 +17,7 @@ from types import ModuleType
 from typing import Any
 
 from cluster_profiles.control_client.shown_words import (
+    CATALOG_ROOTS,
     DECIDED_BY,
     open_shown_words,
     received_schemas,
@@ -97,6 +98,13 @@ def test_shipped_copy_opens_a_component_both_sent_and_received() -> None:
 
     assert exact["FleetProfileDefinition"]["additionalProperties"] is False
     assert "additionalProperties" not in shipped["FleetProfileDefinition"]
+
+
+def test_the_catalog_documents_vonkctl_opens_are_response_only() -> None:
+    exact = _script("generate-control-clients")._schema(include_browser_auth=False)
+
+    # A renamed or request-shared document would silently stay closed.
+    assert received_schemas(exact) >= CATALOG_ROOTS
 
 
 def test_typescript_vocabulary_is_current() -> None:
