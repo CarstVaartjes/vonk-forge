@@ -49,6 +49,7 @@ from vonk_control.model_cache.ranges import (
     range_partial_bytes,
 )
 from vonk_control.model_cache.slow_connections import SlowConnectionWindow
+from vonk_control.model_cache.streams import PermitActivity
 from vonk_control.models.cache import ModelCacheOperation, ModelCacheSet
 from vonk_control.operations.contract import AvailabilityRecoveryAction
 
@@ -66,11 +67,11 @@ class DownloadMixin:
                 "model download stopped; partial files preserved"
             )
 
-    def _stream_gate(self, operation_id: str):
+    def _stream_gate(self, operation_id: str, activity: PermitActivity | None = None):
         cache = cast("ModelCacheService", self)
         stop = cache._transfer_stop(operation_id)
         return lambda: cache._streams.stream(
-            lambda: stop.is_set() or cache._closed.is_set()
+            lambda: stop.is_set() or cache._closed.is_set(), activity
         )
 
     def _download_sequential(
@@ -436,6 +437,7 @@ class DownloadMixin:
                 return cache._open_provider(client, spec, headers)
 
             digest = None if fetch_only else hashlib.sha256()
+            activity = PermitActivity()
             with cache._sample_transfer(
                 spec,
                 set_digest,
@@ -444,6 +446,7 @@ class DownloadMixin:
                 range_partial_bytes(
                     part, spec.expected_bytes, workers=_PARALLEL_RANGE_WORKERS
                 ),
+                activity,
             ) as observe:
                 completed = download_ranges(
                     part,
@@ -452,7 +455,7 @@ class DownloadMixin:
                     cache._transfer_stop(operation_id),
                     observe,
                     workers=_PARALLEL_RANGE_WORKERS,
-                    stream_gate=cache._stream_gate(operation_id),
+                    stream_gate=cache._stream_gate(operation_id, activity),
                     on_bytes=cache._streams.record_bytes,
                     on_assembled_bytes=None if digest is None else digest.update,
                 )
