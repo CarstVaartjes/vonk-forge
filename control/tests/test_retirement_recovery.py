@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from sqlalchemy import select
@@ -538,7 +539,8 @@ def test_retirement_keeps_a_stored_tail_whose_dropped_counts_are_null(
     with sessions() as session:
         retired = _required(session.get(Job, started.id))
         assert retired.state == "failed"
-        evidence = retired.result["node_evidence"][node_id]
+        result = cast("dict[str, Any]", _required(retired.result))
+        evidence = result["node_evidence"][node_id]
         assert evidence["diagnostics"]["stderr"]["dropped_bytes"] is None
     with sessions.begin() as session:
         _required(session.get(RecipeRun, started.owner_id)).state = "lost"
