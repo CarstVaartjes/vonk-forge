@@ -371,7 +371,7 @@ class RecipeOperationWorker:
                             failed_nodes=[],
                             node_evidence={},
                             recovery_error=(str(error) or type(error).__name__)[:512],
-                        ).model_dump(mode="json", exclude_none=True)
+                        ).model_dump(mode="json")
                         job.updated_at = now
             run.updated_at = now
 

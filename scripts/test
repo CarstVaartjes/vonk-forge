@@ -155,3 +155,12 @@ elif [[ -n "$shard" ]]; then
 fi
 
 run "${selection[@]}" "${parallel[@]}" "$@" "${paths[@]}"
+
+# The added-line guards read the diff against main; without a main to compare
+# with (a shallow checkout) there is nothing to read.
+if [[ "$suite" == guards ]] && git rev-parse --verify --quiet origin/main >/dev/null; then
+    patch=$(mktemp "${TMPDIR:-/tmp}/guards-patch.XXXXXX")
+    trap 'rm -f "$patch"' EXIT
+    git diff -M "$(git merge-base origin/main HEAD 2>/dev/null || echo origin/main)" >"$patch"
+    python3 -m tools.added_line_guards "$patch"
+fi

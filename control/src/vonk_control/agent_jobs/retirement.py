@@ -353,7 +353,7 @@ def retire_exhausted_operations_in_session(
             job_reason = f"{previous_document.reason.value}: {job_reason}"[:512]
         else:
             previous = (
-                previous_document.model_dump(mode="json", exclude_none=True)
+                previous_document.model_dump(mode="json")
                 if isinstance(previous_document, BaseModel)
                 else {}
             )
@@ -378,7 +378,7 @@ def retire_exhausted_operations_in_session(
                     }
                 ),
                 strict=True,
-            ).model_dump(mode="json", exclude_none=True)
+            ).model_dump(mode="json")
     _release_retired_owner_in_session(session, job, now)
     if isinstance(column_value(job, "result"), RecipeOperationCancellationResult):
         schedule_wait(

@@ -555,7 +555,7 @@ class PrebuiltImageImporter:
                             failure_kind=AgentFailureKind.TEMPORARY_DEPENDENCY,
                             retry_after_seconds=5,
                             stage="prebuilt-pull",
-                        ).model_dump(mode="json", exclude_none=True)
+                        ).model_dump(mode="json")
                     },
                 }
             job.payload = payload

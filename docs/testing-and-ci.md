@@ -832,6 +832,13 @@ external `uses: owner/action@<sha>` under `.github/` to be a full commit SHA and
 the same SHA for the same action; Dependabot covers `/.github/actions/*` so a
 bump moves all sites together.
 
+`scripts/test guards` also runs the added-line guard `tools/added_line_guards.py` over the
+diff against `origin/main` (skipped where no `origin/main` exists): a newly added
+`exclude_none=True` under `control/src` is refused unless its line carries `# output-only`,
+stating that the dump is never read back. A document that is stored or validated again keeps
+its nulls, because a contract field can be nullable yet required; only API views, hash inputs
+and third-party documents drop them.
+
 A test module that grows past about 1,500 lines is split by topic into `test_<area>_<topic>.py`
 files next to it, never by line count. The helpers, constants and fixtures the files share live
 in `<area>_support.py` (a module without `test_` in its name) and are imported by name. Fixtures

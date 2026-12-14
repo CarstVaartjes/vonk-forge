@@ -521,7 +521,7 @@ def request_build_cancellation(
         cancel_actor=actor,
         reason=reason,
     )
-    job.result = result.model_dump(mode="json", exclude_none=True)
+    job.result = result.model_dump(mode="json")
     job.status_reason = reason
     job.updated_at = now
     return result
