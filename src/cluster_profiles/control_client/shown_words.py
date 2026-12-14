@@ -28,8 +28,7 @@ Their words grow with every recipes contract minor, also where a contract
 writes them in place: a ``Literal`` field (an inline ``enum``) and a union told
 apart by a discriminator (a Recipe's settings ``kind``, its API ``mode``). In a
 response-only component those open as well: an inline set like a named one,
-and a union keeps its alternatives and gains one any object reads as, so a
-known alternative still parses as itself and a new one is read and shown.
+and a union to any object, so a new alternative is read and shown.
 
 This is forward tolerance in the reader, not a shim for an older Controller:
 the CLI keeps one contract and one reading path.
@@ -83,8 +82,8 @@ CATALOG_ROOTS: frozenset[str] = frozenset(
     }
 )
 
-#: The union alternative any object reads as: a newer alternative is shown.
-_ANY_OBJECT: dict[str, str] = {"type": "object"}
+#: The schema of an opened discriminated union: any object.
+_SHOWN_OBJECT: dict[str, str] = {"type": "object"}
 
 #: The schema of an opened word set: any non-empty word. The response document
 #: bound (``MAX_CONTROL_DOCUMENT_BYTES``) already bounds its length.
@@ -188,17 +187,18 @@ def _open_catalog_words(node: _Json) -> None:
         return
     if not isinstance(node, dict):
         return
-    if isinstance(node.get("enum"), list):
+    opened = (
+        _SHOWN_WORD
+        if isinstance(node.get("enum"), list)
+        else _SHOWN_OBJECT
+        if "discriminator" in node
+        else None
+    )
+    if opened is not None:
         kept = {key: node[key] for key in ("title", "description") if key in node}
         node.clear()
-        node.update({**kept, **_SHOWN_WORD})
+        node.update({**kept, **opened})
         return
-    branches = node.get("oneOf", node.get("anyOf"))
-    if "discriminator" in node and isinstance(branches, list):
-        # anyOf: a known object reads as its own alternative and as any object.
-        del node["discriminator"]
-        node.pop("oneOf", None)
-        node["anyOf"] = [*branches, dict(_ANY_OBJECT)]
     for value in node.values():
         _open_catalog_words(value)
 

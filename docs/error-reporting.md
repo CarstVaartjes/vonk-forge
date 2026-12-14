@@ -88,9 +88,8 @@ settings selection) are only shown, and their
 words grow with every recipes contract minor, also where the contract writes
 them in place. In those documents and every response-only component they
 reach, an inline word set (a `Literal` field) opens like a named one, and a
-union told apart by a discriminator (settings `kind`, API `mode`) keeps its
-alternatives and gains one any object reads as: a known alternative still
-parses as itself, a new one is read and shown. vonkctl never decides by a
+union told apart by a discriminator (settings `kind`, API `mode`) opens to any
+object, so a new alternative is read and shown. vonkctl never decides by a
 catalog word; `tests/test_generated_contracts.py` fails when a root is renamed
 or becomes request-shared. A job document's `interface` word (artifact job,
 job contract) repeats a catalog word but stays closed: those documents also hold

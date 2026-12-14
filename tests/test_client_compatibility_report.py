@@ -211,61 +211,51 @@ def test_an_unpublished_stable_pointer_does_not_fail(
 
 
 def test_a_new_recipe_word_reads_when_the_prior_ships_the_catalog_open() -> None:
-    def settings(kind: str, *required: str) -> dict[str, object]:
-        properties: dict[str, object] = {"kind": {"const": kind, "type": "string"}}
-        properties.update({name: {"type": "integer"} for name in required})
+    def union(kinds: list[str]) -> dict[str, object]:
         return {
-            "type": "object",
-            "properties": properties,
-            "required": ["kind", *required],
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {"kind": {"const": kind, "type": "string"}},
+                    "required": ["kind"],
+                }
+                for kind in kinds
+            ],
+            "discriminator": {"propertyName": "kind"},
         }
 
-    def recipe(checks: list[str], kinds: dict[str, tuple[str, ...]]) -> dict[str, Any]:
-        contract = _contract({"type": "string"})
+    def library(checks: list[str], kinds: list[str]) -> dict[str, Any]:
+        # An operation's union (outside the catalog) keeps the known kinds.
+        contract = _contract(union(["generation", "job"]))
         schemas = contract["components"]["schemas"]
         schemas["Library"]["properties"]["recipe"] = {
             "$ref": "#/components/schemas/RecipeDefinition"
         }
-        for kind, required in kinds.items():
-            schemas[f"{kind.title()}Settings"] = settings(kind, *required)
         schemas["RecipeDefinition"] = {
             "type": "object",
             "properties": {
                 "check": {"type": "string", "enum": checks},
-                "settings": {
-                    "oneOf": [
-                        {"$ref": f"#/components/schemas/{kind.title()}Settings"}
-                        for kind in kinds
-                    ],
-                    "discriminator": {
-                        "propertyName": "kind",
-                        "mapping": {
-                            kind: f"#/components/schemas/{kind.title()}Settings"
-                            for kind in kinds
-                        },
-                    },
-                },
+                "settings": union(kinds),
             },
             "required": ["check", "settings"],
         }
         return contract
 
-    known = {"generation": ("context_tokens",), "job": ()}
-    shipped = recipe(["openai.chat"], known)
+    shipped = library(["openai.chat"], ["generation", "job"])
     open_shown_words(shipped)
 
     # A recipes minor adds a check kind and a settings kind: both read.
-    newer = recipe(["openai.chat", "openai.detect"], {**known, "detection": ()})
+    newer = library(
+        ["openai.chat", "openai.detect"], ["generation", "job", "detection"]
+    )
     assert breaks(shipped, newer) == []
-    # A known alternative that loses a field is still a break.
-    changed = recipe(["openai.chat"], {"generation": (), "job": ()})
-    assert breaks(shipped, changed) == [
-        "GET /api/recipe/library 200.recipe.settings: 'context_tokens' may now be absent"
-    ]
-    # A word set outside the catalog's documents stays closed.
-    newer["components"]["schemas"]["Library"]["properties"]["state"]["enum"].append(
-        "stale"
+    # Outside the catalog's documents a word set and a union stay closed.
+    schemas = newer["components"]["schemas"]
+    schemas["Library"]["properties"]["state"]["enum"].append("stale")
+    schemas["Library"]["properties"]["effort"] = union(
+        ["generation", "job", "detection"]
     )
     assert breaks(shipped, newer) == [
-        "GET /api/recipe/library 200.state: may now be ['stale']"
+        "GET /api/recipe/library 200.effort.kind: may now be ['detection']",
+        "GET /api/recipe/library 200.state: may now be ['stale']",
     ]
