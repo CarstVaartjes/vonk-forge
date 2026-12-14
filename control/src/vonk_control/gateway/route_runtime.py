@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import json
+import logging
 import os
 import re
 import stat
@@ -39,6 +40,7 @@ from vonk_control.strict_json import read_stored_model
 _PUBLICATION_LOCK_BUDGET_SECONDS = 30.0
 _PUBLICATION_LOCK_RETRY_SECONDS = 0.05
 
+_LOGGER = logging.getLogger(__name__)
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 RECIPE_ROUTE_AUTHORITY_ID = str(
     uuid.uuid5(uuid.NAMESPACE_URL, "https://vonkforge.ai/local-recipes")
@@ -232,7 +234,10 @@ class AtomicRouteBundlePublisher:
     def _valid_litellm(content: bytes) -> bool:
         try:
             LiteLlmConfig.model_validate_json(content)
-        except TypeError, ValueError:
+        except (TypeError, ValueError) as error:
+            _LOGGER.warning(
+                "gateway bundle rejected by the LiteLLM contract: %s", error
+            )
             return False
         return True
 
