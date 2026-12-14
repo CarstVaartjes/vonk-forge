@@ -8,7 +8,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from vonk_agent_protocol.claims import AgentRuntimeIdentity
@@ -18,6 +18,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
     WaitReason,
     WaitResumeCondition,
 )
+from vonk_agent_protocol.state_machines import RunState
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.fleet_profile_contract.definitions import FleetProfileInput
 from vonk_control.fleet_profile_contract.effects import FleetProfileRunEffect
@@ -40,7 +41,7 @@ from vonk_control.fleet_profiles.projection_support import _aware
 from vonk_control.fleet_profiles.run_switch_adapter import RunSwitchFleetProfileAdapter
 from vonk_control.fleet_profiles.service import FleetProfileService
 from vonk_control.model_primitives import Base
-from vonk_control.models.execution import ResourceReservation
+from vonk_control.models.execution import RecipeRun, ResourceReservation
 from vonk_control.models.fleet import (
     AgentCertificate,
     AgentNode,
@@ -428,16 +429,22 @@ def test_postgres_new_profile_never_adopts_half_of_a_dual_spark_effect(postgres_
 
 
 @pytest.mark.parametrize(
-    "stop_done", [True, False], ids=["stop-done", "stop-in-flight"]
+    ("receipt", "run_state", "adopts"),
+    [
+        ("succeeded", RunState.STOPPED, True),
+        ("skipped", RunState.STOPPED, True),
+        ("issued", RunState.STOPPING, False),
+    ],
+    ids=["stop-done", "run-already-stopped-stop-skipped", "stop-in-flight"],
 )
 def test_postgres_completed_stop_does_not_block_adopting_the_solo(
-    postgres_engine, stop_done: bool
+    postgres_engine, receipt: str, run_state: RunState, adopts: bool
 ):
     """Catches a finished dual Stop emptying the scope of an adoptable solo."""
 
     sessions, profiles, solo, original = _gang_and_solo_world(postgres_engine)
     # The original also carries a dual Stop over Sparks 1 and 3 (one of them
-    # the solo's Spark), whose child has either succeeded or is still issued.
+    # the solo's Spark), whose run has stopped (child succeeded or skipped) or is still stopping.
     stop_run_id, stop_operation_id = _uuid(18410), _uuid(18411)
     with sessions.begin() as session:
         row = session.get_one(FleetProfileApplication, original.id)
@@ -452,6 +459,22 @@ def test_postgres_completed_stop_does_not_block_adopting_the_solo(
         )
         plan.effects.runs = [*plan.effects.runs, stop]
         row.plan = plan.model_dump(mode="json")
+        session.execute(text("SET LOCAL session_replication_role = replica"))
+        session.add(
+            RecipeRun(
+                id=stop_run_id,
+                installation_id=stop.installation_id,
+                mapping_id=_uuid(18414),
+                mapping_generation=1,
+                alias="old-gang",
+                plan_digest="d" * 64,
+                plan={},
+                state=run_state.value,
+                actor="admin",
+                created_at=NOW,
+                updated_at=NOW,
+            )
+        )
         progress = _persisted_profile_progress(row)
         assert progress.intended_profile is not None
         assignment = progress.intended_profile.assignments[0]
@@ -471,11 +494,13 @@ def test_postgres_completed_stop_does_not_block_adopting_the_solo(
                 "actor": "admin",
                 "request_id": _uuid(18412),
                 "state": LifecycleState.RUNNING,
-                **(
-                    {"children": [{**child, "state": LifecycleState.SUCCEEDED}]}
-                    if stop_done
-                    else {"pending_children": [child]}
-                ),
+                **{
+                    "succeeded": {
+                        "children": [{**child, "state": LifecycleState.SUCCEEDED}]
+                    },
+                    "skipped": {"skipped_indices": [0]},
+                    "issued": {"pending_children": [child]},
+                }[receipt],
             }
         )
         row.progress = progress.model_dump(mode="json")
@@ -498,7 +523,7 @@ def test_postgres_completed_stop_does_not_block_adopting_the_solo(
     preview = profiles.preview(newer_profile.id)
     assert [
         (effect.application_id, effect.node_ids) for effect in preview.effects.adopted
-    ] == ([(original.id, [_node_id(3)])] if stop_done else [])
+    ] == ([(original.id, [_node_id(3)])] if adopts else [])
 
 
 @dataclass
