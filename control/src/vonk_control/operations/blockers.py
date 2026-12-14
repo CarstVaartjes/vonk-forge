@@ -55,7 +55,7 @@ class IdentityConflict(StrictJSONModel):
 
     identity: Literal["build_input_sha256", "execution_key"]
     submitted: DigestText
-    authoritative: DigestText | None
+    authoritative: DigestText | None = None
 
 
 class BlockingOperation(StrictJSONModel):

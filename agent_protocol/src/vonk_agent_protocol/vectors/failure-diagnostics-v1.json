@@ -11,9 +11,7 @@
   },
   "stderr": {
     "text": "Error mounting /proc: permission denied",
-    "truncated": true,
-    "dropped_bytes": null,
-    "dropped_lines": null
+    "truncated": true
   },
   "versions": [
     {

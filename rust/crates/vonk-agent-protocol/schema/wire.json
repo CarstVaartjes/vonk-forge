@@ -4039,6 +4039,7 @@
               "type": "null"
             }
           ],
+          "default": null,
           "title": "Dropped Bytes"
         },
         "dropped_lines": {
@@ -4052,6 +4053,7 @@
               "type": "null"
             }
           ],
+          "default": null,
           "title": "Dropped Lines"
         },
         "text": {
@@ -4066,9 +4068,7 @@
       },
       "required": [
         "text",
-        "truncated",
-        "dropped_bytes",
-        "dropped_lines"
+        "truncated"
       ],
       "title": "FailureLogTail",
       "type": "object"

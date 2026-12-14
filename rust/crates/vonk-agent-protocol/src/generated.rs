@@ -4721,13 +4721,17 @@ pub struct FailureLogPolicy {
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
 pub struct FailureLogTail {
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(
         deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 18446744073709551615>>>"
     )]
+    #[serde(default)]
     pub dropped_bytes: ::std::option::Option<u64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(
         deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 18446744073709551615>>>"
     )]
+    #[serde(default)]
     pub dropped_lines: ::std::option::Option<u64>,
     #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 0, 16384>>")]
     pub text: ::std::string::String,
@@ -25525,13 +25529,17 @@ impl<'de> ::serde::Deserialize<'de> for FailureLogTail {
         #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Raw {
+            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(
                 deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 18446744073709551615>>>"
             )]
+            #[serde(default)]
             pub dropped_bytes: ::std::option::Option<u64>,
+            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(
                 deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 18446744073709551615>>>"
             )]
+            #[serde(default)]
             pub dropped_lines: ::std::option::Option<u64>,
             #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 0, 16384>>")]
             pub text: ::std::string::String,
