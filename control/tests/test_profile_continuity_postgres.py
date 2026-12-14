@@ -453,6 +453,7 @@ def test_postgres_completed_stop_does_not_block_adopting_the_solo(
         plan.effects.runs = [*plan.effects.runs, stop]
         row.plan = plan.model_dump(mode="json")
         progress = _persisted_profile_progress(row)
+        assert progress.intended_profile is not None
         assignment = progress.intended_profile.assignments[0]
         child = {
             "queue_index": 0,
