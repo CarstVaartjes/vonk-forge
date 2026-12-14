@@ -234,10 +234,16 @@ class AtomicRouteBundlePublisher:
     def _valid_litellm(content: bytes) -> bool:
         try:
             LiteLlmConfig.model_validate_json(content)
-        except (TypeError, ValueError) as error:
+        except ValidationError as error:
             _LOGGER.warning(
-                "gateway bundle rejected by the LiteLLM contract: %s", error
+                "gateway bundle rejected by the LiteLLM contract: %s",
+                [
+                    (issue["loc"], issue["type"])
+                    for issue in error.errors(include_input=False, include_url=False)
+                ],
             )
+            return False
+        except TypeError, ValueError:
             return False
         return True
 
