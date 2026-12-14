@@ -107,56 +107,23 @@ impl Exited {
 }
 
 #[tokio::test]
-async fn unreadable_outputs_are_read_again_until_they_heal() {
+async fn an_output_the_agent_may_not_read_ends_the_job_failed_naming_the_file() {
+    // The job has time left: a refusal that every later look repeats is not
+    // waited on. Exited -> Failed, the same terminal edge as a breach.
     let job = exited_job(60, 30);
     if !job.deny_output() {
         return;
     }
-    let path = job.outputs.join("result.png");
-    let healer = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        Exited::allow_output(&path);
-    });
+    let started = Instant::now();
     let result = job.claim_again().await;
-    healer.await.unwrap();
-    // Collection healed: the output was read whole and its delivery started.
-    // The test Controller is unreachable, so delivery stays unconfirmed, with
-    // the receipt and the collected manifest.
-    let ExecutionResult::Unknown(unconfirmed) = &result else {
-        panic!("delivery to an unreachable Controller is unconfirmed: {result:?}");
-    };
-    let receipt = unconfirmed
-        .receipt
-        .as_ref()
-        .expect("the exit travels with it");
-    let names = receipt
-        .output_manifest
-        .files
-        .iter()
-        .map(|file| file.name.as_str())
-        .collect::<Vec<_>>();
-    assert_eq!(names, ["result.png"]);
-}
-
-#[tokio::test]
-async fn outputs_unreadable_past_the_deadline_and_grace_end_the_job_failed() {
-    // A one-second job with a one-second stop grace.
-    let job = exited_job(1, 1);
-    if !job.deny_output() {
-        return;
-    }
-    let result = job.claim_again().await;
+    assert!(started.elapsed() < Duration::from_secs(30));
     let failure = result
         .failure()
         .expect("a definite failure, not an unknown");
     assert_eq!(failure.stage, Some(FailureStage::OutputStorage));
+    assert!(failure.reason.contains("result.png"), "{}", failure.reason);
     let diagnostic = failure.diagnostic.as_deref().unwrap_or_default();
-    for fact in [
-        "exit_code=0",
-        "cause=job output could not be read",
-        "entries=1",
-        "result.png",
-    ] {
+    for fact in ["exit_code=0", "output=result.png", "entries=1"] {
         assert!(diagnostic.contains(fact), "{diagnostic}");
     }
     // It ends the job on the wire: a failed outcome, never observed again.

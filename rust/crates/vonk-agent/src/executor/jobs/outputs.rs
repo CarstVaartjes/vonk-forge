@@ -24,6 +24,9 @@ pub(in crate::executor) enum OutputRefusal {
     Unreadable {
         cause: &'static str,
         entries: Vec<String>,
+        /// The output the agent's uid is refused: every later look is refused
+        /// the same way, so the job ends failed naming it.
+        denied: Option<String>,
     },
 }
 
@@ -96,6 +99,29 @@ impl OutputBreach {
                 .process_logs(process_logs(receipt)),
         )
     }
+}
+
+/// The definite failure of a job that left an output the agent may not read.
+pub(in crate::executor) fn denied_output_failure(
+    receipt: &RecipeJobRunResult,
+    name: &str,
+    entries: &[String],
+) -> ExecutionResult {
+    let diagnostic = format!(
+        "exit_code={} output={name}{}",
+        receipt.exit_code,
+        named_entries(entries)
+    );
+    ExecutionResult::Failed(
+        Failure::new(format!(
+            "job output {name} is not readable by the agent (permission denied)"
+        ))
+        .code(FailureCode::RecipeJobRunFailed)
+        .kind(AgentFailureKind::TemporaryDependency)
+        .stage(FailureStage::OutputStorage)
+        .diagnostic(diagnostic)
+        .process_logs(process_logs(receipt)),
+    )
 }
 
 /// The definite failure of a job whose outputs stayed unreadable until its
@@ -172,7 +198,14 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
                 Err(OutputRefusal::Breach(breach)) => {
                     return Err(Box::new(breach.failure(receipt)));
                 }
-                Err(OutputRefusal::Unreadable { cause, entries }) => (cause, entries),
+                Err(OutputRefusal::Unreadable {
+                    denied: Some(name),
+                    entries,
+                    ..
+                }) => {
+                    return Err(Box::new(denied_output_failure(receipt, &name, &entries)));
+                }
+                Err(OutputRefusal::Unreadable { cause, entries, .. }) => (cause, entries),
             };
             if *cancellation.borrow() || cancellation.has_changed().is_err() {
                 return Err(Box::new(self.finish_cancelled_job(job)));
@@ -204,6 +237,7 @@ pub(in crate::executor) fn collect_job_outputs(
     let unavailable = OutputRefusal::Unreadable {
         cause: "job output directory is unavailable",
         entries: Vec::new(),
+        denied: None,
     };
     let root = root.ok_or_else(|| unavailable.clone())?;
     let mut entries = fs::read_dir(root)
@@ -236,6 +270,7 @@ pub(in crate::executor) fn collect_job_outputs(
     let unread = |cause| OutputRefusal::Unreadable {
         cause,
         entries: left.clone(),
+        denied: None,
     };
     let unreadable = unread("job output could not be read");
     let breach = |cause, rule, bound, entry: Option<&str>| {
@@ -316,7 +351,17 @@ pub(in crate::executor) fn collect_job_outputs(
                 Some(&name),
             ));
         }
-        let mut file = File::open(entry.path()).map_err(|_| unreadable.clone())?;
+        let mut file = File::open(entry.path()).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::PermissionDenied {
+                OutputRefusal::Unreadable {
+                    cause: "job output is not readable by the agent",
+                    entries: left.clone(),
+                    denied: Some(shown.clone()),
+                }
+            } else {
+                unreadable.clone()
+            }
+        })?;
         let mut hasher = Sha256::new();
         let mut observed = 0_u64;
         let mut buffer = [0_u8; 64 * 1024];

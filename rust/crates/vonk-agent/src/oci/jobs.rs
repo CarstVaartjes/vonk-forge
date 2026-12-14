@@ -84,11 +84,17 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         for entry in fs::read_dir(&outputs)? {
             let entry = entry?;
             if entry.file_type()?.is_file() {
-                OpenOptions::new()
+                match OpenOptions::new()
                     .read(true)
                     .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits().cast_signed())
-                    .open(entry.path())?
-                    .sync_all()?;
+                    .open(entry.path())
+                {
+                    Ok(file) => file.sync_all()?,
+                    // An output the agent may not read is refused by name when
+                    // the outputs are collected; it is not a storage fault.
+                    Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {}
+                    Err(error) => return Err(error.into()),
+                }
             }
         }
         File::open(outputs)?.sync_all()?;
