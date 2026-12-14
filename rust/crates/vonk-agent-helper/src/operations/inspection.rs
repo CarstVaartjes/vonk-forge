@@ -170,10 +170,11 @@ struct EffectIdentity<'a> {
 
 impl<R: CommandRunner> OperationExecutor<R> {
     /// Re-observe one job container by its whole identity (job, run,
-    /// installation, generation, plan digest). Read-only. A live process
-    /// answers running; an ended one its recorded exit, and for a failure its
-    /// output and exit account when asked; proven absence is
-    /// `RuntimeRunMissing`; anything unread keeps its cause.
+    /// installation, generation, plan digest). Read-only, except that an
+    /// ended job's outputs are made readable to the agent before its exit is
+    /// answered. A live process answers running; an ended one its recorded
+    /// exit, and for a failure its output and exit account when asked; proven
+    /// absence is `RuntimeRunMissing`; anything unread keeps its cause.
     fn inspect_effect(
         &self,
         EffectIdentity {
@@ -217,6 +218,12 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 ..RunInspection::default()
             }),
             Reobserved::Exited { code } => {
+                // A re-observation can answer before the job's own Start
+                // wait does (that wait was lost to a helper restart, or
+                // has not run its exit yet).
+                if matches!(mode, EffectObservation::Job) {
+                    self.grant_agent_output_read(runtime_id);
+                }
                 let (logs, log_error) = if include_logs && code != 0 {
                     let (logs, exit) = self.container_exit_evidence(&format!("vonk-{runtime_id}"));
                     match process_exited(logs, exit) {
@@ -262,9 +269,15 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 })
             }
             // Removed after its exit was retained: that exit is the answer.
-            Reobserved::Absent if matches!(mode, EffectObservation::Job) => self
-                .retained_job_exit(identity, run_id, plan_digest, include_logs)
-                .ok_or(OperationError::RuntimeRunMissing),
+            // Its outputs are granted again first, for a record kept before
+            // grants existed or whose grant failed.
+            Reobserved::Absent if matches!(mode, EffectObservation::Job) => {
+                let retained = self
+                    .retained_job_exit(identity, run_id, plan_digest, include_logs)
+                    .ok_or(OperationError::RuntimeRunMissing)?;
+                self.grant_agent_output_read(runtime_id);
+                Ok(retained)
+            }
             Reobserved::Absent => Err(OperationError::RuntimeRunMissing),
             Reobserved::Unknown(cause) => Err(cause.into()),
         }

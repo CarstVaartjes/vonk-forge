@@ -1,9 +1,10 @@
 #![cfg(test)]
-//! An exited job whose outputs cannot be read yet: its exit is receipted, so
-//! reading again is safe. Collection is retried until the job's own deadline
-//! plus its stop grace, then the job ends failed with its evidence. Every
-//! unconfirmed step after the exit carries the receipt, so the Controller
-//! ends it instead of observing it without a bound.
+//! An exited job whose outputs cannot be read: its exit is receipted, so
+//! reading again is safe. An output the agent is refused ends the job as a
+//! breach naming it; an output root that cannot be read is retried until the
+//! job's own deadline plus its stop grace, then the job ends failed with its
+//! evidence. Every unconfirmed step after the exit carries the receipt, so
+//! the Controller ends it instead of observing it without a bound.
 
 use super::super::test_support::*;
 use super::tests::job_claim;
@@ -22,7 +23,9 @@ struct Exited {
     request: vonk_agent_protocol::RecipeJobRunRequest,
 }
 
-fn exited_job(timeout_seconds: u32, stop_timeout_seconds: u32) -> Exited {
+/// A job that exited 0 with one declared output whose exit is not yet
+/// receipted.
+fn dispatched_job(timeout_seconds: u32, stop_timeout_seconds: u32) -> Exited {
     let (claim, mut request) = job_claim();
     if let Some(job) = request.compiled_execution_plan.job.as_mut() {
         job.timeout_seconds = timeout_seconds;
@@ -44,15 +47,6 @@ fn exited_job(timeout_seconds: u32, stop_timeout_seconds: u32) -> Exited {
         data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
     };
     runtime.persist_job_intent(&request).unwrap();
-    runtime
-        .persist_job_completion(&job_receipt(
-            &request,
-            0,
-            Instant::now(),
-            empty_job_output_manifest(),
-            None,
-        ))
-        .unwrap();
     Exited {
         _data: data,
         _runtime_root: tempdir().unwrap(),
@@ -62,7 +56,33 @@ fn exited_job(timeout_seconds: u32, stop_timeout_seconds: u32) -> Exited {
     }
 }
 
+fn exited_job(timeout_seconds: u32, stop_timeout_seconds: u32) -> Exited {
+    let job = dispatched_job(timeout_seconds, stop_timeout_seconds);
+    job.receipt().unwrap();
+    job
+}
+
 impl Exited {
+    /// The agent's receipt of the exit, as it records it when the helper
+    /// answers the job's Start.
+    #[expect(
+        clippy::used_underscore_binding,
+        reason = "a field held to keep its temporary directory alive and read once for its path"
+    )]
+    fn receipt(&self) -> Result<(), OciError> {
+        OciRuntime {
+            runner: &NoProcess,
+            data_root: &DataRoot::new(StoreRoot::Agent, self._data.path()),
+        }
+        .persist_job_completion(&job_receipt(
+            &self.request,
+            0,
+            Instant::now(),
+            empty_job_output_manifest(),
+            None,
+        ))
+    }
+
     async fn claim_again(&self) -> ExecutionResult {
         self.claim_at("http://127.0.0.1:9/").await
     }
@@ -92,30 +112,78 @@ impl Exited {
     /// Make the output unreadable; false when this user reads it anyway
     /// (root ignores permission bits), so the caller skips.
     fn deny_output(&self) -> bool {
-        let path = self.outputs.join("result.png");
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
-        if File::open(&path).is_ok() {
-            eprintln!("skipped: this user reads a mode-000 file (root)");
-            return false;
-        }
-        true
+        deny(&self.outputs.join("result.png"))
     }
 
-    fn allow_output(path: &Path) {
-        fs::set_permissions(path, fs::Permissions::from_mode(0o644)).unwrap();
+    /// Make the output root unlistable, as [`Exited::deny_output`].
+    fn deny_output_root(&self) -> bool {
+        deny(&self.outputs)
+    }
+
+    fn allow(path: &Path) {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
 }
 
+fn deny(path: &Path) -> bool {
+    let directory = path.is_dir();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+    let read = if directory {
+        fs::read_dir(path).is_ok()
+    } else {
+        File::open(path).is_ok()
+    };
+    if read {
+        eprintln!("skipped: this user reads a mode-000 entry (root)");
+        Exited::allow(path);
+        return false;
+    }
+    true
+}
+
+/// The incident: the job's code wrote its only output private to the
+/// workload user, and the agent is refused it from the exit on. The exit
+/// account is still published and the job ends as a breach naming the file:
+/// Exited -> Failed at once, never retried.
 #[tokio::test]
-async fn unreadable_outputs_are_read_again_until_they_heal() {
-    let job = exited_job(60, 30);
+async fn an_output_the_agent_is_refused_ends_the_job_as_a_breach_naming_it() {
+    let job = dispatched_job(60, 30);
     if !job.deny_output() {
         return;
     }
-    let path = job.outputs.join("result.png");
+    job.receipt().expect("a refused output is no storage fault");
+    let result = job.claim_again().await;
+    let failure = result
+        .failure()
+        .expect("a definite failure, not an unknown");
+    assert_eq!(failure.stage, Some(FailureStage::OutputStorage));
+    let diagnostic = failure.diagnostic.as_deref().unwrap_or_default();
+    for fact in [
+        "exit_code=0",
+        "rule=job_output_readable",
+        "entry=result.png",
+    ] {
+        assert!(diagnostic.contains(fact), "{diagnostic}");
+    }
+    let AgentResultResult::OutcomeFailed(outcome) = result.finish(&job.claim).result else {
+        panic!("failed outcome");
+    };
+    assert_eq!(outcome.code, FailureCode::RecipeJobRunFailed);
+    Exited::allow(&job.outputs.join("result.png"));
+}
+
+/// Exited -> bounded retry -> Delivered: an output root that heals is read
+/// again and its outputs are collected.
+#[tokio::test]
+async fn an_unreadable_output_root_is_read_again_until_it_heals() {
+    let job = exited_job(60, 30);
+    if !job.deny_output_root() {
+        return;
+    }
+    let path = job.outputs.clone();
     let healer = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(300)).await;
-        Exited::allow_output(&path);
+        Exited::allow(&path);
     });
     let result = job.claim_again().await;
     healer.await.unwrap();
@@ -138,14 +206,17 @@ async fn unreadable_outputs_are_read_again_until_they_heal() {
     assert_eq!(names, ["result.png"]);
 }
 
+/// Exited -> bounded retry -> Failed: an output root unreadable past the
+/// job's deadline and stop grace ends the job with its evidence.
 #[tokio::test]
-async fn outputs_unreadable_past_the_deadline_and_grace_end_the_job_failed() {
+async fn an_output_root_unreadable_past_the_deadline_and_grace_ends_the_job_failed() {
     // A one-second job with a one-second stop grace.
     let job = exited_job(1, 1);
-    if !job.deny_output() {
+    if !job.deny_output_root() {
         return;
     }
     let result = job.claim_again().await;
+    Exited::allow(&job.outputs);
     let failure = result
         .failure()
         .expect("a definite failure, not an unknown");
@@ -153,9 +224,8 @@ async fn outputs_unreadable_past_the_deadline_and_grace_end_the_job_failed() {
     let diagnostic = failure.diagnostic.as_deref().unwrap_or_default();
     for fact in [
         "exit_code=0",
-        "cause=job output could not be read",
-        "entries=1",
-        "result.png",
+        "cause=job output directory is unavailable",
+        "entries=0",
     ] {
         assert!(diagnostic.contains(fact), "{diagnostic}");
     }
@@ -165,7 +235,6 @@ async fn outputs_unreadable_past_the_deadline_and_grace_end_the_job_failed() {
     };
     assert_eq!(outcome.code, FailureCode::RecipeJobRunFailed);
     // The job's files stay for the retention sweep.
-    Exited::allow_output(&job.outputs.join("result.png"));
     assert!(job.outputs.join("result.png").exists());
 }
 
