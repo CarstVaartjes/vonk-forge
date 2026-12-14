@@ -38,7 +38,9 @@ to ``#/components/schemas``, ``type``, ``const``, ``enum``, ``properties``,
 ``additionalProperties: false``, ``required``, ``items``, ``anyOf``/``oneOf``,
 ``maxLength``/``minLength``, ``maximum``/``minimum``, ``maxItems`` and
 ``pattern``. Union alternatives are paired by component name, then by a
-``kind`` constant, then by JSON type. Other keywords (``allOf``,
+``kind`` constant, then by JSON type; an alternative paired only by type (a
+new one) is read when any prior alternative takes it whole, as the generated
+client tries each alternative in turn. Other keywords (``allOf``,
 ``prefixItems``, ``unevaluatedProperties``, ``patternProperties``, a schema
 for ``additionalProperties``, ``exclusiveMinimum``/``exclusiveMaximum``,
 ``format``, ``if``/``then``/``else``) are ignored, so a break expressed only
@@ -251,22 +253,23 @@ def _match(
     known: list[tuple[OpenApiSchemaNode, str | None]],
     node: OpenApiSchemaNode,
     name: str | None,
-) -> OpenApiSchemaNode | None:
+) -> tuple[OpenApiSchemaNode | None, bool]:
+    """The prior alternative ``node`` pairs with, and whether only by JSON type."""
     if name is not None:
         for prior, prior_name in known:
             if prior_name == name:
-                return prior
+                return prior, False
     tag = node.kind()
     if tag is not None:
         for prior, _ in known:
             if prior.kind() == tag:
-                return prior
+                return prior, False
     types = node.types()
     for prior, _ in known:
         accepted = prior.types()
         if accepted is None or (types is not None and types <= accepted):
-            return prior
-    return None
+            return prior, True
+    return None, True
 
 
 class _Comparison:
@@ -283,7 +286,7 @@ class _Comparison:
         """Shapes ``candidate`` admits that ``prior`` refuses."""
         known = self.prior.alternatives(prior)
         for node, name in self.candidate.alternatives(candidate):
-            match = _match(known, node, name)
+            match, by_type = _match(known, node, name)
             if match is None:
                 yield f"{where}: may now be {_describe(node, name)}"
                 continue
@@ -291,7 +294,31 @@ class _Comparison:
             if pair in self.seen:
                 continue
             self.seen.add(pair)
-            yield from self._single(match, node, where)
+            found = list(self._single(match, node, where))
+            # An alternative the prior does not name (a new one) is read as any
+            # prior alternative that takes it whole, as the generated client
+            # tries each in turn. A known alternative is held to its own pair.
+            if (
+                found
+                and by_type
+                and any(
+                    self._takes(prior, node, where)
+                    for prior, _ in known
+                    if prior is not match
+                )
+            ):
+                continue
+            yield from found
+
+    def _takes(
+        self, prior: OpenApiSchemaNode, candidate: OpenApiSchemaNode, where: str
+    ) -> bool:
+        """Whether ``prior`` takes every shape of ``candidate``; ``seen`` is kept."""
+        seen = set(self.seen)
+        try:
+            return next(self._single(prior, candidate, where), None) is None
+        finally:
+            self.seen = seen
 
     def _single(
         self, prior: OpenApiSchemaNode, candidate: OpenApiSchemaNode, where: str

@@ -368,8 +368,13 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
   wait-owner word. Sets it decides by stay closed: a new `cli_states_generated`
   import outside `cli_render/` of a set a response field holds goes into
   `DECIDED_BY` in `control_client/shown_words.py` (the guard in
-  `tests/test_generated_contracts.py` says so). This is forward tolerance, not
-  a legacy shim; see [error reporting](docs/error-reporting.md).
+  `tests/test_generated_contracts.py` says so). The recipe catalog's documents
+  (`CATALOG_ROOTS`: a Recipe, its API facts, its settings selection) are only
+  shown, so their inline word sets (`Literal` fields) and discriminated unions
+  open too: a new recipes-contract word or settings/API alternative passes the
+  stable gate with no client release. Never make vonkctl decide by a catalog
+  word. This is forward tolerance, not a legacy shim; see
+  [error reporting](docs/error-reporting.md).
 - vonkctl reads Controller answers through the generated Python models; it
   never validates against the OpenAPI at runtime. A read names its answer's
   model with `parse=` (`client.request(..., parse=Model.from_dict)`, also on

@@ -73,7 +73,12 @@ answers 404), an outage, or an expired manifest, is a `::warning::` and the
 job passes. vonkctl's shipped OpenAPI copy opens response objects and lists
 (`additionalProperties: false` and `maxItems` are dropped, `open_shown_words`),
 so an added optional response field or a longer list is not reported as a
-break once a published copy carries the opening.
+break once a published copy carries the opening; nor is a new word or union
+alternative in the recipe catalog's documents, whose inline word sets and
+discriminated unions the copy opens (`CATALOG_ROOTS`). A union alternative the
+prior does not name pairs by JSON type, and the report accepts it when any prior
+alternative takes it whole, as the generated client tries each in turn; a known
+alternative is still held to its own pair.
 The same job compares the `vonkctl --json` schemas with the tested commit's
 first parent (checkout `fetch-depth: 2`): it generates the parent's schema set
 with the parent's own tool and fails on a kind that changed incompatibly without

@@ -22,6 +22,15 @@ stable-channel compatibility gate (``tools/client_compatibility_report.py``,
 which compares the Controller's exact ``control/openapi.json`` with a published
 copy) firing only on real breaks.
 
+The recipe catalog's documents (:data:`CATALOG_ROOTS`) are shown, never
+decided by: vonkctl prints a Recipe, its API facts and its settings as sent.
+Their words grow with every recipes contract minor, also where a contract
+writes them in place: a ``Literal`` field (an inline ``enum``) and a union told
+apart by a discriminator (a Recipe's settings ``kind``, its API ``mode``). In a
+response-only component those open as well: an inline set like a named one,
+and a union keeps its alternatives and gains one any object reads as, so a
+known alternative still parses as itself and a new one is read and shown.
+
 This is forward tolerance in the reader, not a shim for an older Controller:
 the CLI keeps one contract and one reading path.
 
@@ -55,6 +64,25 @@ DECIDED_BY: frozenset[str] = frozenset(
         "RunState",
     }
 )
+
+#: The response components that carry the recipe catalog's own documents, and
+#: the Run/Switch settings selection that repeats a Recipe's settings ``kind``.
+#: vonkctl only shows them, so their inline word sets and discriminated unions
+#: open, and so does every component they reach.
+CATALOG_ROOTS: frozenset[str] = frozenset(
+    {
+        "EffectiveSettingsSelection",
+        "LibraryModelDisplay",
+        "ModelDefinition",
+        "RecipeApi",
+        "RecipeApiOptionChoice",
+        "RecipeDefinition",
+        "RecipeDisplay",
+    }
+)
+
+#: The union alternative any object reads as: a newer alternative is shown.
+_ANY_OBJECT: dict[str, str] = {"type": "object"}
 
 #: The schema of an opened word set: any non-empty word. The response document
 #: bound (``MAX_CONTROL_DOCUMENT_BYTES``) already bounds its length.
@@ -149,16 +177,45 @@ def _open_shapes(node: _Json) -> None:
             _open_shapes(value)
 
 
+def _open_catalog_words(node: _Json) -> None:
+    """Open a catalog component's inline word sets and discriminated unions."""
+
+    if isinstance(node, list):
+        for value in node:
+            _open_catalog_words(value)
+        return
+    if not isinstance(node, dict):
+        return
+    if isinstance(node.get("enum"), list):
+        kept = {key: node[key] for key in ("title", "description") if key in node}
+        node.clear()
+        node.update({**kept, **_SHOWN_WORD})
+        return
+    branches = node.get("oneOf", node.get("anyOf"))
+    if "discriminator" in node and isinstance(branches, list):
+        # anyOf: a known object reads as its own alternative and as any object.
+        del node["discriminator"]
+        node.pop("oneOf", None)
+        node["anyOf"] = [*branches, dict(_ANY_OBJECT)]
+    for value in node.values():
+        _open_catalog_words(value)
+
+
 def open_shown_words(document: object) -> None:
     """Open, in place, what vonkctl only reads of a response in ``document``.
 
-    That is every response word set it only shows, and the closing of every
-    response object and the length bound of every response list.
+    That is every response word set it only shows, every inline word set and
+    discriminated union of the recipe catalog's documents, and the closing of
+    every response object and the length bound of every response list.
     """
 
     schemas = _schemas(document)
     for name in response_schemas(document):
         _open_shapes(schemas.get(name))
+    received = received_schemas(document)
+    catalog = _reachable(schemas, CATALOG_ROOTS & received) & received
+    for name in catalog - DECIDED_BY:
+        _open_catalog_words(schemas.get(name))
     for name in response_word_sets(document) - DECIDED_BY:
         shown = schemas[name]
         kept = (

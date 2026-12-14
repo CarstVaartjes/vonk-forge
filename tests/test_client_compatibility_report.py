@@ -208,3 +208,64 @@ def test_an_unpublished_stable_pointer_does_not_fail(
     argv = ["--candidate", str(candidate), "--channel", "stable"]
 
     assert main([*argv, "--gate-channel", "stable"]) == 0
+
+
+def test_a_new_recipe_word_reads_when_the_prior_ships_the_catalog_open() -> None:
+    def settings(kind: str, *required: str) -> dict[str, object]:
+        properties: dict[str, object] = {"kind": {"const": kind, "type": "string"}}
+        properties.update({name: {"type": "integer"} for name in required})
+        return {
+            "type": "object",
+            "properties": properties,
+            "required": ["kind", *required],
+        }
+
+    def recipe(checks: list[str], kinds: dict[str, tuple[str, ...]]) -> dict[str, Any]:
+        contract = _contract({"type": "string"})
+        schemas = contract["components"]["schemas"]
+        schemas["Library"]["properties"]["recipe"] = {
+            "$ref": "#/components/schemas/RecipeDefinition"
+        }
+        for kind, required in kinds.items():
+            schemas[f"{kind.title()}Settings"] = settings(kind, *required)
+        schemas["RecipeDefinition"] = {
+            "type": "object",
+            "properties": {
+                "check": {"type": "string", "enum": checks},
+                "settings": {
+                    "oneOf": [
+                        {"$ref": f"#/components/schemas/{kind.title()}Settings"}
+                        for kind in kinds
+                    ],
+                    "discriminator": {
+                        "propertyName": "kind",
+                        "mapping": {
+                            kind: f"#/components/schemas/{kind.title()}Settings"
+                            for kind in kinds
+                        },
+                    },
+                },
+            },
+            "required": ["check", "settings"],
+        }
+        return contract
+
+    known = {"generation": ("context_tokens",), "job": ()}
+    shipped = recipe(["openai.chat"], known)
+    open_shown_words(shipped)
+
+    # A recipes minor adds a check kind and a settings kind: both read.
+    newer = recipe(["openai.chat", "openai.detect"], {**known, "detection": ()})
+    assert breaks(shipped, newer) == []
+    # A known alternative that loses a field is still a break.
+    changed = recipe(["openai.chat"], {"generation": (), "job": ()})
+    assert breaks(shipped, changed) == [
+        "GET /api/recipe/library 200.recipe.settings: 'context_tokens' may now be absent"
+    ]
+    # A word set outside the catalog's documents stays closed.
+    newer["components"]["schemas"]["Library"]["properties"]["state"]["enum"].append(
+        "stale"
+    )
+    assert breaks(shipped, newer) == [
+        "GET /api/recipe/library 200.state: may now be ['stale']"
+    ]
