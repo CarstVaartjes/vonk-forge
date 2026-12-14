@@ -380,7 +380,8 @@ pub(super) fn acl_entry(entry: &[u8; 8]) -> (u16, u16, u32) {
 }
 
 /// Grant `uid` read on one opened output entry when it is a regular file with
-/// one link on the output root's device; any other entry is left as it is.
+/// one link on the output root's device, not owned by root; any other entry
+/// is left as it is.
 fn grant_output_file_read(
     file: &std::os::fd::OwnedFd,
     device: u64,
@@ -390,6 +391,7 @@ fn grant_output_file_read(
     if rustix::fs::FileType::from_raw_mode(state.st_mode) != rustix::fs::FileType::RegularFile
         || state.st_nlink != 1
         || state.st_dev != device
+        || state.st_uid == 0
     {
         return Ok(());
     }

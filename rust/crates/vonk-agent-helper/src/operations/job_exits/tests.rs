@@ -254,6 +254,26 @@ fn a_re_observed_exit_grants_the_agent_read_on_its_outputs() {
     assert_agent_reads_only(agent, &private, &outside);
 }
 
+/// The exit was retained without a grant (by a helper that predates it, or
+/// a grant that failed) and the container is gone: the re-observation that
+/// answers from the retained record grants the agent read first.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_retained_exit_grants_the_agent_read_on_its_outputs() {
+    let host = exited_job(0);
+    let (temp, executor) = host_executor(&host);
+    let (private, outside) = private_output(&executor, temp.path());
+    executor.sweep_stray_jobs();
+    assert!(!host.present(JOB));
+    assert!(xattr::get(&private, ACCESS_ACL).unwrap().is_none());
+    let agent = fs::metadata(temp.path()).unwrap().uid();
+    let executor = executor.with_runtime_request_owner(agent);
+
+    assert_eq!(reobserve(&executor, "1").unwrap().exit_code, Some(0));
+
+    assert_agent_reads_only(agent, &private, &outside);
+}
+
 /// A run's next job removes an earlier exited one; that one's exit stays
 /// readable for its own owner.
 #[test]

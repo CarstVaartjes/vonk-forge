@@ -479,8 +479,9 @@ impl HostRuntimeBoundary<'_> {
     }
 
     /// Re-read one job's container by its whole identity, through the
-    /// grant-free inspection. Read-only. A helper that predates it refuses
-    /// the request as an invalid operation.
+    /// grant-free inspection. Read-only, except that the helper makes an
+    /// ended job's outputs readable to the agent before it answers the exit.
+    /// A helper that predates it refuses the request as an invalid operation.
     pub async fn reobserve_job(
         &self,
         job: &RecipeJobRunRequest,

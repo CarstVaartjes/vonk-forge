@@ -269,9 +269,15 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 })
             }
             // Removed after its exit was retained: that exit is the answer.
-            Reobserved::Absent if matches!(mode, EffectObservation::Job) => self
-                .retained_job_exit(identity, run_id, plan_digest, include_logs)
-                .ok_or(OperationError::RuntimeRunMissing),
+            // Its outputs are granted again first, for a record kept before
+            // grants existed or whose grant failed.
+            Reobserved::Absent if matches!(mode, EffectObservation::Job) => {
+                let retained = self
+                    .retained_job_exit(identity, run_id, plan_digest, include_logs)
+                    .ok_or(OperationError::RuntimeRunMissing)?;
+                self.grant_agent_output_read(runtime_id);
+                Ok(retained)
+            }
             Reobserved::Absent => Err(OperationError::RuntimeRunMissing),
             Reobserved::Unknown(cause) => Err(cause.into()),
         }
