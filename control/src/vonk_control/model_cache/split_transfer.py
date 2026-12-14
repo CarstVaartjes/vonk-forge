@@ -278,7 +278,7 @@ class SplitTransferMixin:
         operation_id: str,
         completed_artifacts: int,
         initial_bytes: int,
-        activity: PermitActivity | None = None,
+        activity: PermitActivity,
     ):
         """Sample transfer counters independently of socket reads and disk writes."""
         cache = cast("ModelCacheService", self)
@@ -298,7 +298,7 @@ class SplitTransferMixin:
                 if latest[0] > observed or latest[0] >= spec.expected_bytes:
                     observed = latest[0]
                     deadline = time.monotonic() + _TRANSFER_CLAIM_SECONDS
-                elif activity is not None and activity.queued_only:
+                elif activity.queued_only:
                     # Queueing for a local stream permit is not source silence.
                     deadline = time.monotonic() + _TRANSFER_CLAIM_SECONDS
                 if time.monotonic() >= deadline:
@@ -465,7 +465,7 @@ class SplitTransferMixin:
                 ingress_verified=True,
             )
             return
-        with cache._stream_gate(operation_id)():
+        with cache._stream_gate(operation_id, PermitActivity())():
             cache._download_sequential(
                 spec,
                 set_digest,

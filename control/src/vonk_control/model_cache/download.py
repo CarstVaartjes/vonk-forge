@@ -67,7 +67,7 @@ class DownloadMixin:
                 "model download stopped; partial files preserved"
             )
 
-    def _stream_gate(self, operation_id: str, activity: PermitActivity | None = None):
+    def _stream_gate(self, operation_id: str, activity: PermitActivity):
         cache = cast("ModelCacheService", self)
         stop = cache._transfer_stop(operation_id)
         return lambda: cache._streams.stream(
@@ -108,7 +108,13 @@ class DownloadMixin:
             with (
                 part.open(mode) as output,
                 cache._sample_transfer(
-                    spec, set_digest, operation_id, completed_artifacts, received
+                    spec,
+                    set_digest,
+                    operation_id,
+                    completed_artifacts,
+                    received,
+                    # Its permit is already held by the caller: never queued here.
+                    PermitActivity(),
                 ) as observe,
             ):
 
