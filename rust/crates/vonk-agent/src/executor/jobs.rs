@@ -972,7 +972,7 @@ use endings::{bounded_job_result, out_of_range_exit};
 mod outputs;
 #[cfg(test)]
 pub(super) use outputs::*;
-use outputs::{OutputRefusal, collect_job_outputs, denied_output_failure, process_logs};
+use outputs::{OutputRefusal, collect_job_outputs, process_logs};
 mod reobserve;
 
 #[cfg(test)]
@@ -1016,15 +1016,6 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
                 Ok(manifest) => manifest,
                 Err(OutputRefusal::Breach(breach)) => {
                     return OperationObservation::confirmed(breach.failure(&receipt));
-                }
-                Err(OutputRefusal::Unreadable {
-                    denied: Some(name),
-                    entries,
-                    ..
-                }) => {
-                    return OperationObservation::confirmed(denied_output_failure(
-                        &receipt, &name, &entries,
-                    ));
                 }
                 Err(OutputRefusal::Unreadable { cause, .. }) => {
                     return OperationObservation::Unknown(PendingObservation::new(

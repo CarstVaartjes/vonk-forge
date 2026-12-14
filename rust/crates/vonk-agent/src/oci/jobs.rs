@@ -90,8 +90,9 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
                     .open(entry.path())
                 {
                     Ok(file) => file.sync_all()?,
-                    // An output the agent may not read is refused by name when
-                    // the outputs are collected; it is not a storage fault.
+                    // An output the agent is refused even after the helper's
+                    // grant is not a storage fault: collection refuses it by
+                    // name, so the exit account is still published.
                     Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {}
                     Err(error) => return Err(error.into()),
                 }

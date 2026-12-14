@@ -98,6 +98,77 @@ impl<R: CommandRunner> OperationExecutor<R> {
 }
 
 impl<R: CommandRunner> OperationExecutor<R> {
+    /// An exited job's code may have written an output private to the
+    /// workload user (an explicit 0600 create, which no umask or default ACL
+    /// reaches). Once its process has ended, grant the agent read on every
+    /// plain file in the job's output root, so a job that worked delivers
+    /// whatever mode its code chose. Only the root's own entries are granted:
+    /// collection reads nothing else, and any other entry is refused there.
+    ///
+    /// The tree is the workload's: every step is descriptor-relative and
+    /// never follows a link, stays on the output root's device, and touches
+    /// only a regular file with one link (a hard link may name a file outside
+    /// the root). The grant adds read and nothing else.
+    pub(super) fn grant_agent_output_read(&self, run_id: uuid::Uuid) -> Result<(), OperationError> {
+        let Some(agent) = self.runtime_request_owner_uid else {
+            return Ok(());
+        };
+        let directory = rustix::fs::OFlags::RDONLY
+            | rustix::fs::OFlags::DIRECTORY
+            | rustix::fs::OFlags::NOFOLLOW
+            | rustix::fs::OFlags::CLOEXEC;
+        let mut outputs: std::os::fd::OwnedFd = OpenOptions::new()
+            .read(true)
+            .custom_flags(directory.bits().cast_signed())
+            .open(self.roots.agent_data.root_itself())?
+            .into();
+        for component in [crate::stores::RUNS.name(), &run_id.to_string(), "outputs"] {
+            outputs =
+                match rustix::fs::openat(&outputs, component, directory, rustix::fs::Mode::empty())
+                {
+                    Ok(next) => next,
+                    Err(rustix::io::Errno::NOENT) => return Ok(()),
+                    Err(error) => return Err(errno_io(error).into()),
+                };
+        }
+        let device = rustix::fs::fstat(&outputs).map_err(errno_io)?.st_dev;
+        let mut names = Vec::new();
+        let mut buffer = [MaybeUninit::uninit(); 8192];
+        let mut entries = rustix::fs::RawDir::new(&outputs, &mut buffer);
+        while let Some(entry) = entries.next() {
+            let name = entry.map_err(errno_io)?.file_name().to_owned();
+            if name.to_bytes() != b"." && name.to_bytes() != b".." {
+                names.push(name);
+            }
+        }
+        for name in names {
+            // Nonblocking: a FIFO the workload left must not hold the helper.
+            // A link, a socket or an entry gone since the listing is no
+            // output; collection names what it refuses.
+            let Ok(file) = rustix::fs::openat(
+                &outputs,
+                &name,
+                rustix::fs::OFlags::RDONLY
+                    | rustix::fs::OFlags::NOFOLLOW
+                    | rustix::fs::OFlags::NONBLOCK
+                    | rustix::fs::OFlags::NOCTTY
+                    | rustix::fs::OFlags::CLOEXEC,
+                rustix::fs::Mode::empty(),
+            ) else {
+                continue;
+            };
+            let state = rustix::fs::fstat(&file).map_err(errno_io)?;
+            if rustix::fs::FileType::from_raw_mode(state.st_mode)
+                == rustix::fs::FileType::RegularFile
+                && state.st_nlink == 1
+                && state.st_dev == device
+            {
+                grant_read_acl(&file, state.st_mode, agent)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn prepare_runtime_access(
         &self,
         run: &ValidatedDockerRun,
@@ -295,6 +366,77 @@ pub(super) fn acl_entry(entry: &[u8; 8]) -> (u16, u16, u32) {
         u16::from_le_bytes(*permissions),
         u32::from_le_bytes([low[0], low[1], high[0], high[1]]),
     )
+}
+
+/// Give `uid` read on one open file through its access ACL. The named entry
+/// and the mask gain read; no entry gains write or execute, and nothing else
+/// changes. A file whose ACL already grants it is not written again.
+fn grant_read_acl(file: &std::os::fd::OwnedFd, mode: u32, uid: u32) -> Result<(), OperationError> {
+    const ACCESS: &str = "system.posix_acl_access";
+    const READ: u16 = 0o4;
+    const USER: u16 = 0x0002;
+    const GROUP_CLASS: [u16; 3] = [USER, 0x0004, 0x0008];
+    const MASK: u16 = 0x0010;
+    let mut value = vec![0_u8; 4 + 8 * 1024];
+    let mut entries = match rustix::fs::fgetxattr(file, ACCESS, &mut value) {
+        Ok(length)
+            if length >= 4
+                && (length - 4) % 8 == 0
+                && value
+                    .first_chunk::<4>()
+                    .map(|head| u32::from_le_bytes(*head))
+                    == Some(2) =>
+        {
+            value[4..length]
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(acl_entry)
+                .collect::<Vec<_>>()
+        }
+        Ok(_) => return Err(OperationError::InvalidArtifact),
+        // No ACL: the mode bits are the whole of it.
+        Err(rustix::io::Errno::NODATA) => [(0x0001, 6), (0x0004, 3), (0x0020, 0)]
+            .map(|(tag, shift)| (tag, ((mode >> shift) & 0o7) as u16, u32::MAX))
+            .to_vec(),
+        Err(error) => return Err(errno_io(error).into()),
+    };
+    let granted = |tag: u16, id: Option<u32>| {
+        entries.iter().any(|&(entry_tag, permissions, entry_id)| {
+            entry_tag == tag && id.is_none_or(|id| id == entry_id) && permissions & READ != 0
+        })
+    };
+    if granted(USER, Some(uid)) && granted(MASK, None) {
+        return Ok(());
+    }
+    match entries
+        .iter_mut()
+        .find(|(tag, _, id)| *tag == USER && *id == uid)
+    {
+        Some(entry) => entry.1 |= READ,
+        None => entries.push((USER, READ, uid)),
+    }
+    if let Some(mask) = entries.iter_mut().find(|(tag, ..)| *tag == MASK) {
+        mask.1 |= READ;
+    } else {
+        // A new mask is the union of the group class, as the kernel computes
+        // it, so no other entry's effective permissions change.
+        let union = entries
+            .iter()
+            .filter(|(tag, ..)| GROUP_CLASS.contains(tag))
+            .fold(0, |union, (_, permissions, _)| union | permissions);
+        entries.push((MASK, union, u32::MAX));
+    }
+    // The kernel accepts entries only in tag order, named ones by id.
+    entries.sort_unstable_by_key(|&(tag, _, id)| (tag, id));
+    let mut acl = 2_u32.to_le_bytes().to_vec();
+    for (tag, permissions, id) in entries {
+        acl.extend_from_slice(&tag.to_le_bytes());
+        acl.extend_from_slice(&permissions.to_le_bytes());
+        acl.extend_from_slice(&id.to_le_bytes());
+    }
+    rustix::fs::fsetxattr(file, ACCESS, &acl, rustix::fs::XattrFlags::empty()).map_err(errno_io)?;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@
 //! re-observation by the job's identity reads it after the removal.
 use super::*;
 use crate::operations::test_support::*;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 const RUN: &str = "a0000000-0000-4000-8000-00000000000a";
 const JOB: &str = "a1000000-0000-4000-8000-0000000000a1";
@@ -158,6 +158,71 @@ fn an_exit_whose_answer_was_lost_is_read_by_its_re_observation() {
     assert_eq!(seen.exit_code, Some(0));
     // A clean exit carries no evidence, as a live re-observation answers it.
     assert!(seen.logs.is_none() && seen.log_error.is_none());
+}
+
+/// The job's code wrote its only output private to the workload user (an
+/// explicit 0600 create). The exit grants the agent read on it before the
+/// exit is answered, adds no write, and follows no link out of the outputs.
+#[test]
+#[cfg(target_os = "linux")]
+fn an_exit_grants_the_agent_read_on_its_outputs_and_follows_no_link() {
+    const ACCESS: &str = "system.posix_acl_access";
+    let host = Host::with(&[Container {
+        exit: 0,
+        ..job(RUN, JOB, "running")
+    }]);
+    let (temp, executor) = host_executor(&host);
+    let agent = 64_123;
+    let executor = executor.with_runtime_request_owner(agent);
+    let outputs = executor
+        .roots
+        .agent_data
+        .root_itself()
+        .join("runs")
+        .join(JOB)
+        .join("outputs");
+    fs::create_dir_all(&outputs).unwrap();
+    let private = outputs.join("result.png");
+    let outside = temp.path().join("outside.txt");
+    for path in [&private, &outside] {
+        fs::write(path, b"bytes").unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    symlink(&outside, outputs.join("link.png")).unwrap();
+
+    executor
+        .runtime_wait_for_job(
+            identity(JOB),
+            RUN.parse().unwrap(),
+            PLAN_DIGEST,
+            60,
+            Instant::now(),
+        )
+        .unwrap();
+
+    let acl = xattr::get(&private, ACCESS)
+        .unwrap()
+        .expect("an access ACL");
+    let entries = acl[4..]
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(access::acl_entry)
+        .collect::<Vec<_>>();
+    assert!(entries.contains(&(0x0002, 0o4, agent)), "{entries:?}");
+    assert!(entries.contains(&(0x0010, 0o4, u32::MAX)), "{entries:?}");
+    // The owner keeps read and write; no other entry gained write or execute.
+    assert!(entries.contains(&(0x0001, 0o6, u32::MAX)), "{entries:?}");
+    assert!(
+        entries
+            .iter()
+            .all(|&(tag, permissions, _)| tag == 0x0001 || permissions | 0o4 == 0o4),
+        "{entries:?}"
+    );
+    assert_eq!(fs::metadata(&private).unwrap().mode() & 0o777, 0o640);
+    // The link was not followed: its target is untouched.
+    assert!(xattr::get(&outside, ACCESS).unwrap().is_none());
+    assert_eq!(fs::metadata(&outside).unwrap().mode() & 0o777, 0o600);
 }
 
 /// A run's next job removes an earlier exited one; that one's exit stays
