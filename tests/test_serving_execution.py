@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
 from threading import Thread
 
 import pytest
@@ -244,6 +245,32 @@ def test_native_decision_check_rejects_changed_option_probabilities() -> None:
     with pytest.raises(ServingExecutionError, match="option probabilities"):
         evaluate_http_response(
             HttpObservation(200, {}, response.model_dump_json().encode()), check
+        )
+
+
+def test_detection_answer_is_the_shared_exchange_shape() -> None:
+    exchange = json.loads(
+        files("vonk_forge_contracts")
+        .joinpath("examples/api-vectors/detection-exchange.json")
+        .read_text(encoding="utf-8")
+    )
+    check = {
+        "kind": "openai.detect",
+        "assertions": ["detection.result"],
+        "request": {"body": exchange["request"]},
+    }
+    answer = exchange["response"]
+    observed = evaluate_http_response(
+        HttpObservation(200, {}, json.dumps(answer).encode()), check
+    )
+    assert observed == {"response_shape": "detection", "detections": 1}
+    overconfident = {**answer["detections"][0], "confidence": 1.5}
+    with pytest.raises(ServingExecutionError, match="invalid detection response"):
+        evaluate_http_response(
+            HttpObservation(
+                200, {}, json.dumps({**answer, "detections": [overconfident]}).encode()
+            ),
+            check,
         )
 
 

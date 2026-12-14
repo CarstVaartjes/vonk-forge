@@ -73,6 +73,22 @@ def test_native_grants_follow_published_accepted_recipe_and_public_alias(
     ]
 
 
+def test_a_detection_run_grants_the_detect_route_only(tmp_path, postgres_engine):
+    service, _, _, run_id = setup(
+        tmp_path,
+        engine=postgres_engine,
+        run_alias="public-yolo",
+        settings={"kind": "detection"},
+    )
+    with service.sessions.begin() as session:
+        _recipe_run(session, run_id).route_state = RouteState.PUBLISHED
+    assert recipe_key_routes(service.sessions, ["public-yolo"]) == [
+        GatewayInferenceRoute.OPENAI,
+        GatewayInferenceRoute.MODEL_INFO,
+        GatewayInferenceRoute.DETECT,
+    ]
+
+
 def test_route_publication_waits_for_key_grants_then_heals(
     tmp_path, postgres_engine, monkeypatch
 ):

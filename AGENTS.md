@@ -112,6 +112,13 @@ LiteLLM bump, see [image pin refresh](docs/image-pin-refresh.md)); a credential 
 a binding name, never a value. See
 [External models](docs/architecture-overview.md#external-models-and-the-alias-namespace).
 
+A native inference route (`/v1/systemone`, `/v1/detect`) is LiteLLM's `/vllm`
+passthrough: one `GatewayInferenceRoute` granted by `recipe_key_routes` from the
+serving run's settings kind, a `hosted_vllm` upstream (`_HOSTED_VLLM_KINDS`), the
+Caddy rewrite in both gateway listeners plus the inference path lists, and a
+client-key proof in `tests/acceptance/litellm_model_info_proof.py`. The
+passthrough forwards JSON only.
+
 Persist request identity before effects and reconcile a lost response before
 retrying. Reconnect to the original operation. A client timeout, disconnect, or
 Ctrl-C stops observation; remote cancellation is explicit and retains its own
