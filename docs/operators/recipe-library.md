@@ -95,7 +95,7 @@ never breaks the catalog; only integrity edges refuse it:
     note names the failure).
     That is the case for an unknown API `mode` (a block of a mode a newer
     contract added; its route publishes no `model_info` and stays up), an
-    unknown reasoning-switch placement, an unknown
+    unknown detection `task`, an unknown reasoning-switch placement, an unknown
     `remaining` context word in the default output tokens, and a Model display
     whose only modality is unknown. A block withheld this way is unknown to
     this Controller, not withdrawn: the sync keeps what it recorded for that

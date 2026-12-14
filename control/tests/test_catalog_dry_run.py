@@ -232,15 +232,26 @@ def test_gateway_forwards_a_model_name_the_engine_serves(
 
 
 def _served_names(argv: list[str]) -> set[str]:
+    """The model names a vLLM-style server answers: its served model names and
+    the names of its LoRA modules (``--lora-modules name=path`` or the JSON form)."""
     names: set[str] = set()
     for index, token in enumerate(argv):
-        if token.startswith("--served-model-name="):
-            names.add(token.split("=", 1)[1])
-        elif token == "--served-model-name":
+        flag, _, inline = token.partition("=")
+        if flag not in ("--served-model-name", "--lora-modules"):
+            continue
+        values = [inline] if inline else []
+        if not inline:
             for value in argv[index + 1 :]:
                 if value.startswith("--"):
                     break
+                values.append(value)
+        for value in values:
+            if flag == "--served-model-name":
                 names.add(value)
+            elif value.startswith("{"):
+                names.add(json.loads(value)["name"])
+            else:
+                names.add(value.split("=", 1)[0])
     return names
 
 
