@@ -833,7 +833,7 @@ the same SHA for the same action; Dependabot covers `/.github/actions/*` so a
 bump moves all sites together.
 
 `scripts/test guards` also runs the added-line guard `tools/added_line_guards.py` over the
-diff against `origin/main` (skipped where no `origin/main` exists): a newly added
+diff against the pull request's base (`VONK_GUARD_BASE`, set by CI for pull requests and merge groups only; locally `origin/main`, skipped with a message when absent): a newly added
 `exclude_none=True` under `control/src` is refused unless its line carries `# output-only`,
 stating that the dump is never read back. A document that is stored or validated again keeps
 its nulls, because a contract field can be nullable yet required; only API views, hash inputs

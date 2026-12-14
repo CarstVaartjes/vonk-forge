@@ -625,9 +625,15 @@ jobs:
         uses: ./.github/actions/apt-install
         with:
           packages: shellcheck
-      - name: Fetch main for the added-line guards
-        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+      - name: Fetch the base for the added-line guards
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
       - name: Run the structural guards
+        env:
+          # Empty outside a pull request or merge group: main and Release reuse the PR proof.
+          VONK_GUARD_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: scripts/test guards
 
   repository-suite:
