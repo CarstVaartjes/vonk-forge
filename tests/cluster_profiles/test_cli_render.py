@@ -473,6 +473,9 @@ def test_the_pass_line_names_what_changed_since_and_a_failure_line_does_not():
     failed = _qualification_evidence({**fix, "last_failure": failure})
     assert failed is not None
     assert "(recipe)" not in failed[1]
+    # An outcome newer than this vonkctl is not read as a failure.
+    newer = {**failure, "outcome": "Something newer"}
+    assert _qualification_evidence({**fix, "last_failure": newer}) is None
 
 
 def test_bare_recipe_listing_lists_every_recipe_ranked_not_cut(capsys, served_words):

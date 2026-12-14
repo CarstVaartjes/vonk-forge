@@ -77,7 +77,9 @@ def _qualification(value: object) -> PublishedQualificationStatusView | None:
 def _qualification_status(value: object) -> str:
     """The status word; a missing or unknown status is not yet verified."""
     view = _qualification(value)
-    return QualificationStatus.NOT_YET_VERIFIED if view is None else view.status
+    if view is None or view.status not in QualificationStatus:
+        return QualificationStatus.NOT_YET_VERIFIED
+    return view.status
 
 
 def _qualification_evidence(value: object) -> tuple[str, str] | None:
@@ -88,7 +90,9 @@ def _qualification_evidence(value: object) -> tuple[str, str] | None:
     records = [
         record
         for record in (view.last_pass, view.last_failure)
+        # An outcome newer than this vonkctl is no evidence it can label.
         if isinstance(record, QualificationEvidenceRecord)
+        and record.outcome in QualificationOutcome
     ]
     if not records:
         reason = view.reason
