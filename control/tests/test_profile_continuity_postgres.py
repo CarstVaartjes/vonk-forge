@@ -20,6 +20,8 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 )
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.fleet_profile_contract.definitions import FleetProfileInput
+from vonk_control.fleet_profile_contract.effects import FleetProfileRunEffect
+from vonk_control.fleet_profile_contract.review import FleetProfilePreview
 from vonk_control.fleet_profile_contract.switch_state import (
     FleetProfileSwitchAdapterState,
     FleetProfileSwitchQueueItem,
@@ -31,6 +33,7 @@ from vonk_control.fleet_profiles.contracts import (
 )
 from vonk_control.fleet_profiles.persistence import (
     _kept_fence_ordinal,
+    _persisted_profile_plan,
     _persisted_profile_progress,
 )
 from vonk_control.fleet_profiles.projection_support import _aware
@@ -351,8 +354,8 @@ def test_postgres_partial_adoption_preserves_promises_and_waits_exact_issued_cle
     assert fresh.state in {LifecycleState.QUEUED, LifecycleState.RUNNING}
 
 
-def test_postgres_new_profile_never_adopts_half_of_a_dual_spark_effect(postgres_engine):
-    """Catches preserving one rank of a replaced gang as independent work."""
+def _gang_and_solo_world(postgres_engine):
+    """A loaded profile of a dual gang on Sparks 1+2 and a solo on Spark 3."""
 
     Base.metadata.create_all(postgres_engine)
     sessions = sessionmaker(postgres_engine, expire_on_commit=False)
@@ -400,6 +403,13 @@ def test_postgres_new_profile_never_adopts_half_of_a_dual_spark_effect(postgres_
     original = profiles.apply(
         original_profile.id, request_key=_uuid(18400), actor="admin"
     )
+    return sessions, profiles, solo, original
+
+
+def test_postgres_new_profile_never_adopts_half_of_a_dual_spark_effect(postgres_engine):
+    """Catches preserving one rank of a replaced gang as independent work."""
+
+    _sessions, profiles, solo, original = _gang_and_solo_world(postgres_engine)
     newer_profile = profiles.create(
         FleetProfileInput.model_validate(
             {"name": "Solo continues", "assignments": [solo]}
@@ -415,6 +425,79 @@ def test_postgres_new_profile_never_adopts_half_of_a_dual_spark_effect(postgres_
         for effect in preview.effects.adopted
         for node_id in (_node_id(1), _node_id(2))
     )
+
+
+@pytest.mark.parametrize(
+    "stop_done", [True, False], ids=["stop-done", "stop-in-flight"]
+)
+def test_postgres_completed_stop_does_not_block_adopting_the_solo(
+    postgres_engine, stop_done: bool
+):
+    """Catches a finished dual Stop emptying the scope of an adoptable solo."""
+
+    sessions, profiles, solo, original = _gang_and_solo_world(postgres_engine)
+    # The original also carries a dual Stop over Sparks 1 and 3 (one of them
+    # the solo's Spark), whose child has either succeeded or is still issued.
+    stop_run_id, stop_operation_id = _uuid(18410), _uuid(18411)
+    with sessions.begin() as session:
+        row = session.get_one(FleetProfileApplication, original.id)
+        plan = _persisted_profile_plan(row)
+        assert isinstance(plan, FleetProfilePreview)
+        stop = FleetProfileRunEffect(
+            run_id=stop_run_id,
+            installation_id=_uuid(18413),
+            alias="old-gang",
+            node_ids=[_node_id(1), _node_id(3)],
+            action="stop",
+        )
+        plan.effects.runs = [*plan.effects.runs, stop]
+        row.plan = plan.model_dump(mode="json")
+        progress = _persisted_profile_progress(row)
+        assignment = progress.intended_profile.assignments[0]
+        child = {
+            "queue_index": 0,
+            "operation_id": stop_operation_id,
+            "kind": "stop",
+        }
+        progress.switch_adapter = FleetProfileSwitchAdapterState.model_validate(
+            {
+                "child_id": original.id,
+                "scope_node_ids": [_node_id(1), _node_id(3)],
+                "assignment_ids": [assignment.id],
+                "assignments": [assignment],
+                "queue": [{"kind": "stop", "id": stop_run_id}],
+                "position": 1,
+                "actor": "admin",
+                "request_id": _uuid(18412),
+                "state": LifecycleState.RUNNING,
+                **(
+                    {"children": [{**child, "state": LifecycleState.SUCCEEDED}]}
+                    if stop_done
+                    else {"pending_children": [child]}
+                ),
+            }
+        )
+        row.progress = progress.model_dump(mode="json")
+    newer_profile = profiles.create(
+        FleetProfileInput.model_validate(
+            {
+                "name": "Solo continues, new solo",
+                "assignments": [
+                    solo,
+                    {
+                        **solo,
+                        "spark_ids": [_node_id(1)],
+                        "assignment_name": "added",
+                    },
+                ],
+            }
+        ),
+        actor="admin",
+    )
+    preview = profiles.preview(newer_profile.id)
+    assert [
+        (effect.application_id, effect.node_ids) for effect in preview.effects.adopted
+    ] == ([(original.id, [_node_id(3)])] if stop_done else [])
 
 
 @dataclass
