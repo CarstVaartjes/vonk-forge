@@ -59,7 +59,7 @@ def accepted_build_request(
             request.build_input_sha256 == build.build_input_sha256
             and request.source_bundle_sha256 == build.source_bundle_sha256
         ):
-            build.plan = request.model_dump(mode="json", exclude_none=True)
+            build.plan = request.model_dump(mode="json")
             return request
     try:
         return parse_stored_build_plan(build.plan)

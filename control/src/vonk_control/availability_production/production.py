@@ -311,7 +311,7 @@ class _ImageAvailabilitySteps:
                     if isinstance(accepted, AvailabilityJobPayload):
                         parent.payload = accepted.model_copy(
                             update={"build_dependency": dependency}
-                        ).model_dump(mode="json", exclude_none=True)
+                        ).model_dump(mode="json")
                         payload = parent.payload
             builder_id = runtime.get("builder_node_id")
             digest = payload.get("build_input_sha256")
@@ -426,9 +426,7 @@ class _ImageAvailabilitySteps:
                 update={"operation_id": uuid.UUID(child.id)}
             )
             parent.payload = dict(payload) | {
-                "build_dependency": dependency.model_dump(
-                    mode="json", exclude_none=True
-                )
+                "build_dependency": dependency.model_dump(mode="json")
             }
             return child.id, builder_id, digest
 
@@ -896,9 +894,7 @@ class _ImageAvailabilitySteps:
                 session.rollback()
                 return stored_dependency
             dependency = stored_dependency or _new_build_dependency(parent)
-            parent_payload["build_dependency"] = dependency.model_dump(
-                mode="json", exclude_none=True
-            )
+            parent_payload["build_dependency"] = dependency.model_dump(mode="json")
             parent.payload = parent_payload
             parent.updated_at = self.clock()
         build_request_id = str(dependency.request_key)
@@ -968,7 +964,7 @@ class _ImageAvailabilitySteps:
                 update={"operation_id": uuid.UUID(operation.id)}
             )
             parent.payload = dict(parent.payload) | {
-                "build_dependency": current.model_dump(mode="json", exclude_none=True)
+                "build_dependency": current.model_dump(mode="json")
             }
         return _observe_build(
             self.sessions,

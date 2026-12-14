@@ -250,6 +250,10 @@ text of this section:
   types on the staged files, plus Biome and the Rust checks when those change.
   New test files need no registration; pytest discovers them. Prefer a lint rule
   or a behaviour test over a new source-scanning guard.
+- A Controller document that is stored or validated again keeps its nulls: never add
+  `exclude_none=True` to such a `model_dump` (a nullable-but-required field then fails
+  with "Field required"). An output-only dump marks its line `# output-only`;
+  `scripts/test guards` refuses a new unmarked one (`tools/added_line_guards.py`).
 - One uv workspace owns every Python package, with the single root `uv.lock`
   and one environment. Never exact-sync a subset (`uv sync --package X`); use
   `uv sync --inexact --package X`, `uv run --package X` or

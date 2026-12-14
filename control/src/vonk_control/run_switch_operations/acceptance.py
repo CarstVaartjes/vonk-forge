@@ -51,9 +51,7 @@ class AcceptanceMixin:
             canonical_message(
                 {
                     "type": "cleanup",
-                    **request.model_dump(
-                        mode="json", exclude={"request_key"}, exclude_none=True
-                    ),
+                    **request.model_dump(mode="json", exclude={"request_key"}),
                 }
             )
         )
@@ -144,9 +142,7 @@ class AcceptanceMixin:
             canonical_message(
                 {
                     "type": "stop",
-                    **request.model_dump(
-                        mode="json", exclude={"request_key"}, exclude_none=True
-                    ),
+                    **request.model_dump(mode="json", exclude={"request_key"}),
                 }
             )
         )
