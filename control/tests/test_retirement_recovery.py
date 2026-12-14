@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from sqlalchemy import select
@@ -30,6 +31,7 @@ from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
 from vonk_control.operation_api.durable import durable_operation_services
 from vonk_control.recipe_operations.lifecycle_contract import (
     RecipeOperationCancellationResult,
+    RecipeOperationResult,
 )
 from vonk_control.recipe_operations.operation_worker import RecipeOperationWorker
 from vonk_control.recipe_operations.service import RecipeOperationService
@@ -487,6 +489,76 @@ def test_retired_runs_cleanup_joins_the_newer_intent_once_the_run_ended(
     plan = lifecycle.preview_run(installation_id, "after-retirement")
     fresh = lifecycle.start(
         plan, plan_digest=plan.plan_digest, actor="admin", request_id="after-retired"
+    )
+    assert fresh.state in {LifecycleState.QUEUED, LifecycleState.RUNNING}
+
+
+def test_retirement_keeps_a_stored_tail_whose_dropped_counts_are_null(
+    tmp_path: Path, postgres_engine
+) -> None:
+    """The agent reports null counts for an announced-truncated tail; a result
+    stored with them retires, and a fresh request is admitted afterwards."""
+    sessions, lifecycle, _jobs, projection, started, claim = _parked_start(
+        tmp_path, postgres_engine
+    )
+    node_id = fenced_operation(sessions, claim).node_id
+    unknown = {
+        "text": "Killed",
+        "truncated": True,
+        "dropped_bytes": None,
+        "dropped_lines": None,
+    }
+    known = {**unknown, "text": "", "truncated": False}
+    known["dropped_bytes"] = known["dropped_lines"] = 0
+    failure = AgentFailureResult.model_validate(
+        {
+            "reason": "start failed",
+            "diagnostics": {
+                "schema_version": 1,
+                "collected_at": NOW.isoformat(),
+                "phase": "starting",
+                "category": "runtime",
+                "stdout": known,
+                "stderr": unknown,
+                "versions": [],
+                "sandbox": [],
+                "storage": [],
+                "preflight": [],
+                "collector_errors": [],
+            },
+        }
+    )
+    with sessions.begin() as session:
+        _required(session.get(Job, started.id)).result = RecipeOperationResult(
+            successful_nodes=[],
+            failed_nodes=[node_id],
+            node_evidence={node_id: failure},
+        ).model_dump(mode="json")
+    assert projection.retire_job is not None
+    projection.retire_job(started.id)
+    with sessions() as session:
+        retired = _required(session.get(Job, started.id))
+        assert retired.state == "failed"
+        result = cast("dict[str, Any]", _required(retired.result))
+        evidence = result["node_evidence"][node_id]
+        assert evidence["diagnostics"]["stderr"]["dropped_bytes"] is None
+    with sessions.begin() as session:
+        _required(session.get(RecipeRun, started.owner_id)).state = "lost"
+    lifecycle._clock = lambda: NOW + timedelta(seconds=6)
+    assert lifecycle.reconcile_retired_operations()
+    with sessions() as session:
+        stop = _required(
+            session.scalar(select(Job).where(Job.kind == "recipe.stop").limit(1))
+        )
+        stop_id, nodes = stop.id, stop.targets
+        installation_id = _required(
+            session.get(RecipeRun, started.owner_id)
+        ).installation_id
+    for node in nodes:
+        lifecycle.record_node_result(stop_id, node, succeeded=True, evidence={})
+    plan = lifecycle.preview_run(installation_id, "after-null-tail")
+    fresh = lifecycle.start(
+        plan, plan_digest=plan.plan_digest, actor="admin", request_id="after-null-tail"
     )
     assert fresh.state in {LifecycleState.QUEUED, LifecycleState.RUNNING}
 
