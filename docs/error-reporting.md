@@ -82,6 +82,19 @@ kept closed). A set reached only through a union of reason sets (such as
 `OperationReason`) reads with that union: vonkctl's own refusal decisions take
 the reason from the error context `code`, a pattern-bound string.
 
+The recipe catalog's documents (`CATALOG_ROOTS` in the same module: a Recipe,
+its API facts, the library's projection of a Recipe revision and the Run/Switch
+settings selection) are only shown, and their
+words grow with every recipes contract minor, also where the contract writes
+them in place. In those documents and every response-only component they
+reach, an inline word set (a `Literal` field) opens like a named one, and a
+union told apart by a discriminator (settings `kind`, API `mode`) opens to any
+object, so a new alternative is read and shown. vonkctl never decides by a
+catalog word; `tests/test_generated_contracts.py` fails when a root is renamed
+or becomes request-shared. A job document's `interface` word (artifact job,
+job contract) repeats a catalog word but stays closed: those documents also hold
+the states and parameter union vonkctl decides by.
+
 HTTP 401 means authentication is absent or invalid. HTTP 403 means the
 request was rejected after authentication; the middleware uses the generic
 `controller.request_rejected` code because it cannot safely infer whether the
