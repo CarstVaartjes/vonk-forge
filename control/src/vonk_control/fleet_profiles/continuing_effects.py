@@ -22,6 +22,7 @@ from vonk_control.fleet_profile_contract.effects import (
     FleetProfileAdoptedApplicationEffect,
     FleetProfileAdoptedStopEffect,
     FleetProfilePendingEffect,
+    FleetProfileRunEffect,
 )
 from vonk_control.fleet_profile_contract.switch_state import (
     FleetProfileSwitchChildState,
@@ -40,6 +41,7 @@ from vonk_control.fleet_profiles.persistence import (
 from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import RunSwitchJobPayload
 from vonk_control.lifecycle.evidence import Residue
+from vonk_control.models.execution import STOPPABLE_RUN_STATES, RecipeRun
 from vonk_control.models.fleet import (
     AgentNode,
     FleetProfileApplication,
@@ -235,6 +237,20 @@ def _adopted_application_scope(
     return tuple(link.node_ids)
 
 
+def _live_stop_run_ids(session: Session, runs: list[FleetProfileRunEffect]) -> set[str]:
+    """Runs a Stop effect still has work on, by the run row's own state."""
+    ids = [effect.run_id for effect in runs if effect.action == "stop"]
+    if not ids:
+        return set()
+    return set(
+        session.scalars(
+            select(RecipeRun.id).where(
+                RecipeRun.id.in_(ids), RecipeRun.state.in_(STOPPABLE_RUN_STATES)
+            )
+        )
+    )
+
+
 def _continuing_effects(
     session: Session,
     assignments: tuple[FleetProfileAssignment, ...],
@@ -298,7 +314,14 @@ def _continuing_effects(
         scope = {node.node_id for item in equivalent for node in item.nodes}
         # Stop/removal effects remain topology-atomic too. A cross-boundary
         # effect cannot be borrowed merely because one rank is unchanged.
-        for effect in (*plan.effects.runs, *plan.effects.installations):
+        # A stop whose run already left the stoppable states has no work left.
+        live_stops = _live_stop_run_ids(session, plan.effects.runs)
+        live_runs = [
+            effect
+            for effect in plan.effects.runs
+            if effect.action != "stop" or effect.run_id in live_stops
+        ]
+        for effect in (*live_runs, *plan.effects.installations):
             members = set(effect.node_ids)
             if members & scope and not members <= scope:
                 scope -= members
