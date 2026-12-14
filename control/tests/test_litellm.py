@@ -1,13 +1,19 @@
 import json
 from dataclasses import replace
 from pathlib import Path
+from typing import get_args
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from vonk_control.gateway.litellm import (
+    LiteLlmConfig,
+    LiteLlmModelInfo,
     LiteLlmPolicy,
+    LiteLlmUpstreamParams,
+    LocalRouteEntry,
     RouteState,
+    _document,
     render_config,
     render_empty_config,
 )
@@ -145,3 +151,58 @@ def test_native_decision_policy_keeps_alias_quota_and_credential_reference() -> 
             upstream_model="d3-edge",
             upstream_provider="external-provider",  # type: ignore[arg-type]
         )
+
+
+def _reachable_models(root: type[BaseModel]) -> set[type[BaseModel]]:
+    found: set[type[BaseModel]] = set()
+    pending = [root]
+    while pending:
+        model = pending.pop()
+        if model in found:
+            continue
+        found.add(model)
+        for field in model.model_fields.values():
+            pending.extend(
+                arg
+                for arg in _annotation_types(field.annotation)
+                if isinstance(arg, type) and issubclass(arg, BaseModel)
+            )
+    return found
+
+
+def _annotation_types(annotation: object) -> list[object]:
+    args = get_args(annotation)
+    return [annotation] + [t for arg in args for t in _annotation_types(arg)]
+
+
+def test_every_nullable_config_field_has_a_default() -> None:
+    """``_document`` drops nulls, so a nullable field without a default cannot read back."""
+
+    missing = [
+        f"{model.__name__}.{name}"
+        for model in _reachable_models(LiteLlmConfig)
+        for name, field in model.model_fields.items()
+        if type(None) in _annotation_types(field.annotation) and field.is_required()
+    ]
+    assert missing == []
+
+
+def test_audio_route_without_a_duration_cap_survives_the_bundle_round_trip() -> None:
+    vectors = json.loads(
+        (Path(__file__).parent / "fixtures/route_model_info/vectors.json").read_text()
+    )
+    info = next(v for v in vectors if v["name"] == "transcription")["model_info"]
+    info["vonk_audio_transcription"]["max_audio_seconds"] = None
+    entry = LocalRouteEntry(
+        model_name="parakeet",
+        litellm_params=LiteLlmUpstreamParams(model="m", api_base="http://n:8000/v1"),
+        model_info=LiteLlmModelInfo.model_validate(info),
+    )
+
+    read = LiteLlmConfig.model_validate_json(_document([entry])).model_list[0]
+
+    assert isinstance(read, LocalRouteEntry)
+    assert read.model_info is not None
+    transcription = read.model_info.vonk_audio_transcription
+    assert transcription is not None
+    assert transcription.max_audio_seconds is None
