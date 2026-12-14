@@ -24,6 +24,7 @@ from vonk_control.fleet_profile_contract.effects import (
     FleetProfilePendingEffect,
 )
 from vonk_control.fleet_profile_contract.switch_state import (
+    FleetProfileSwitchAdapterState,
     FleetProfileSwitchChildState,
 )
 from vonk_control.fleet_profile_contract.vocabulary import (
@@ -235,6 +236,20 @@ def _adopted_application_scope(
     return tuple(link.node_ids)
 
 
+def _succeeded_stop_run_ids(
+    document: FleetProfileSwitchAdapterState | None,
+) -> set[str]:
+    """Runs whose Stop child already succeeded: nothing remains to replace."""
+    if document is None:
+        return set()
+    return {
+        document.queue[child.queue_index].id
+        for child in document.children
+        if child.kind == ProfileChildPhase.STOP.value
+        and child.state == LifecycleState.SUCCEEDED.value
+    }
+
+
 def _continuing_effects(
     session: Session,
     assignments: tuple[FleetProfileAssignment, ...],
@@ -298,7 +313,12 @@ def _continuing_effects(
         scope = {node.node_id for item in equivalent for node in item.nodes}
         # Stop/removal effects remain topology-atomic too. A cross-boundary
         # effect cannot be borrowed merely because one rank is unchanged.
-        for effect in (*plan.effects.runs, *plan.effects.installations):
+        # A stop whose child already succeeded has no work left to replace.
+        done_stops = _succeeded_stop_run_ids(progress.switch_adapter)
+        live_runs = [
+            effect for effect in plan.effects.runs if effect.run_id not in done_stops
+        ]
+        for effect in (*live_runs, *plan.effects.installations):
             members = set(effect.node_ids)
             if members & scope and not members <= scope:
                 scope -= members
