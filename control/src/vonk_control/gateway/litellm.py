@@ -13,6 +13,7 @@ from pydantic import Discriminator, Field, Tag, model_validator
 from vonk_forge_contracts import EndpointAlias
 from vonk_forge_contracts.api import (
     AudioInputFormat,
+    DetectionTask,
     EmbeddingEncodingFormat,
     Iso639_1,
     ReasoningDefault,
@@ -286,6 +287,19 @@ class VonkEmbedding(_ConfigModel):
     encoding_formats: list[EmbeddingEncodingFormat] = Field(min_length=1)
 
 
+class VonkDetection(_ConfigModel):
+    """What a detection route finds and at which sizes, as its recipe states it.
+
+    The route is ``POST /v1/detect`` with a JSON body (the image as a ``data:``
+    URI; ``vonk_forge_contracts.detection``); LiteLLM has no such mode or field.
+    """
+
+    task: DetectionTask
+    image_size: int = Field(ge=32, multiple_of=32)
+    max_image_size: int = Field(ge=32, multiple_of=32)
+    classes: list[str] = Field(min_length=1)
+
+
 class LiteLlmModelInfo(_ConfigModel):
     """The ``model_info`` of one route: LiteLLM v1.106.7 field names verbatim.
 
@@ -295,7 +309,12 @@ class LiteLlmModelInfo(_ConfigModel):
     """
 
     mode: Literal[
-        "chat", "decision", "audio_transcription", "audio_speech", "embedding"
+        "chat",
+        "decision",
+        "audio_transcription",
+        "audio_speech",
+        "embedding",
+        "detection",
     ]
     max_tokens: int | None = Field(default=None, ge=1)
     max_input_tokens: int | None = Field(default=None, ge=1)
@@ -323,6 +342,7 @@ class LiteLlmModelInfo(_ConfigModel):
     output_vector_size: int | None = Field(default=None, ge=1)
     supports_embedding_image_input: bool | None = None
     vonk_embedding: VonkEmbedding | None = None
+    vonk_detection: VonkDetection | None = None
     vonk_audio_transcription: VonkAudioTranscription | None = None
     vonk_audio_speech: VonkAudioSpeech | None = None
     vonk_thinking: VonkThinking | None = None
@@ -339,13 +359,13 @@ class LiteLlmModelInfo(_ConfigModel):
     def _the_mode_decides_which_fields_apply(self) -> LiteLlmModelInfo:
         """Token limits belong to text modes; each ``vonk_*`` key to its own mode."""
 
-        audio = self.mode in ("audio_transcription", "audio_speech")
-        if audio == (self.max_input_tokens is not None):
+        tokenless = self.mode in ("audio_transcription", "audio_speech", "detection")
+        if tokenless == (self.max_input_tokens is not None):
             raise ValueError(
-                "an audio mode has no token limits and every other mode requires "
-                "max_input_tokens"
+                "an audio or detection mode has no token limits and every other "
+                "mode requires max_input_tokens"
             )
-        if (audio or self.mode == "embedding") and (
+        if (tokenless or self.mode == "embedding") and (
             self.max_tokens is not None or self.max_output_tokens is not None
         ):
             raise ValueError("an audio or embedding mode has no output token limit")
@@ -353,6 +373,8 @@ class LiteLlmModelInfo(_ConfigModel):
             self.mode == "audio_transcription"
         ) or (self.vonk_audio_speech is not None) != (self.mode == "audio_speech"):
             raise ValueError("a vonk_audio_* key belongs to exactly its own mode")
+        if (self.vonk_detection is not None) != (self.mode == "detection"):
+            raise ValueError("vonk_detection belongs to exactly the detection mode")
         embedding_fields = (
             self.output_vector_size,
             self.supports_embedding_image_input,

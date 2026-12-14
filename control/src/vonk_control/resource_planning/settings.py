@@ -7,7 +7,11 @@ from collections.abc import Mapping
 
 from pydantic import ValidationError
 from vonk_forge_contracts import RecipeDefinition
-from vonk_forge_contracts.recipe import RecipeDecisionSettings, RecipeGenerationSettings
+from vonk_forge_contracts.recipe import (
+    RecipeDecisionSettings,
+    RecipeEmbeddingSettings,
+    RecipeGenerationSettings,
+)
 
 from vonk_agent_protocol.reason_codes.resources import ResourcePlanningCode
 from vonk_control.resource_planning.contract import ResourceRecipeProjection
@@ -23,6 +27,13 @@ from vonk_control.resource_planning.types import (
 )
 from vonk_control.run_switch_contract.evidence import EffectiveSettingsSelection
 from vonk_control.run_switch_contract.vocabulary import RunSwitchChangeEffect
+
+# The settings kinds that batch tokens; a job or detection route has no token batch.
+_TOKEN_BATCHED = (
+    RecipeGenerationSettings,
+    RecipeDecisionSettings,
+    RecipeEmbeddingSettings,
+)
 
 
 def resolve_effective_settings(value: object) -> SettingsResolution:
@@ -128,7 +139,8 @@ def resolve_effective_settings(value: object) -> SettingsResolution:
     )
     batch = (
         settings.max_batch_tokens.value
-        if settings.kind != "job" and settings.max_batch_tokens is not None
+        if isinstance(settings, _TOKEN_BATCHED)
+        and settings.max_batch_tokens is not None
         else None
     )
     knobs = {name: setting.value for name, setting in settings.knobs.items()}
@@ -139,7 +151,7 @@ def resolve_effective_settings(value: object) -> SettingsResolution:
         effects["context_tokens"] = settings.context_tokens.change_effect
     if settings.concurrency is not None:
         effects["concurrency"] = settings.concurrency.change_effect
-    if settings.kind != "job" and settings.max_batch_tokens is not None:
+    if isinstance(settings, _TOKEN_BATCHED) and settings.max_batch_tokens is not None:
         effects["max_batch_tokens"] = settings.max_batch_tokens.change_effect
     identity = {
         "kind": settings.kind,

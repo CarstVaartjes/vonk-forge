@@ -1080,5 +1080,39 @@
     "name": "embedding-fixed",
     "parameters": {},
     "recipe": "recipe-embedding.json"
+  },
+  {
+    "api": "recipe-api-detection.json",
+    "model_info": {
+      "mode": "detection",
+      "supported_endpoints": [
+        "/v1/detect"
+      ],
+      "supported_openai_params": [],
+      "supports_audio_input": false,
+      "supports_audio_output": false,
+      "supports_function_calling": false,
+      "supports_native_streaming": false,
+      "supports_parallel_function_calling": false,
+      "supports_pdf_input": false,
+      "supports_reasoning": false,
+      "supports_response_schema": false,
+      "supports_system_messages": false,
+      "supports_tool_choice": false,
+      "supports_video_input": false,
+      "supports_vision": true,
+      "thinking_always_on": false,
+      "vonk_detection": {
+        "classes": [
+          "person"
+        ],
+        "image_size": 640,
+        "max_image_size": 2048,
+        "task": "pose"
+      }
+    },
+    "name": "detection",
+    "parameters": {},
+    "recipe": "recipe-detection.json"
   }
 ]

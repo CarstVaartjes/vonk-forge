@@ -32,6 +32,14 @@ gateway does:
   are refused before the upstream, and a request with ``messages`` and no
   ``input`` is a 400 at the gateway (the LiteLLM v1.106.7 behaviour the image
   path waits on, pinned so a bump that changes it fails visibly);
+* the detection route works for a client key granted ``/vllm/detect`` (what
+  ``recipe_key_routes`` grants while a detection run serves): the contracts'
+  shared exchange (``api-vectors/detection-exchange.json``) posted as JSON to
+  ``/vllm/detect`` (the path Caddy rewrites ``/v1/detect`` to) reaches the
+  upstream once as ``POST /v1/detect`` with the same body (``model`` swapped to
+  the upstream name by the ``hosted_vllm`` passthrough), the engine's answer
+  comes back unchanged, and a key without the grant or outside the model's
+  scope is refused before the upstream;
 * a request with tools, a response format and sampling reaches the upstream
   identically through a route with facts and a route without them;
 * the two external entries ``render_external_entry`` renders (an ``openai/``
@@ -56,6 +64,7 @@ import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
@@ -76,7 +85,7 @@ from vonk_control.gateway.litellm import (
     render_external_entry,
 )
 from vonk_control.gateway.route_bundle_contract import RouteAcceptedModelPolicy
-from vonk_control.gateway.route_grants import GatewayInferenceRoute
+from vonk_control.gateway.route_grants import BASE_KEY_ROUTES, GatewayInferenceRoute
 
 ROOT = Path(__file__).resolve().parents[2]
 VECTORS = ROOT / "control/tests/fixtures/route_model_info/vectors.json"
@@ -87,6 +96,13 @@ POSTGRES_IMAGE = json.loads(
     (ROOT / "deploy/compose/images.lock.json").read_text(encoding="utf-8")
 )["images"]["postgres"]
 DB_PASSWORD = "model-info-proof"
+# The one detection exchange the contracts ship: the gateway's JSON request and
+# the answer tessera writes for it.
+DETECTION_EXCHANGE = json.loads(
+    files("vonk_forge_contracts")
+    .joinpath("examples/api-vectors/detection-exchange.json")
+    .read_text(encoding="utf-8")
+)
 
 
 def wav_bytes(seconds: float = 0.1, rate: int = 16000) -> bytes:
@@ -120,6 +136,8 @@ class Upstream(BaseHTTPRequestHandler):
     audio: ClassVar[list[tuple[str, str, dict[str, object]]]] = []
     # What the embedding route sent: (path, JSON body).
     embeddings: ClassVar[list[tuple[str, dict[str, object]]]] = []
+    # What the detection route sent: (path, JSON body).
+    detections: ClassVar[list[tuple[str, dict[str, object]]]] = []
 
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
@@ -138,6 +156,11 @@ class Upstream(BaseHTTPRequestHandler):
         if self.path.endswith("/embeddings"):
             Upstream.embeddings.append((self.path, body))
             self.reply(200, "application/json", embedding_answer(body))
+            return
+        if self.path == "/v1/detect":
+            Upstream.detections.append((self.path, body))
+            answer = json.dumps(DETECTION_EXCHANGE["response"]).encode()
+            self.reply(200, "application/json", answer)
             return
         Upstream.received.append(body)
         answer = json.dumps(
@@ -262,8 +285,11 @@ def render(upstream_host: str, upstream_port: int) -> bytes:
         info = LiteLlmModelInfo.model_validate_json(json.dumps(vector["model_info"]))
         models[alias_of(name)] = RouteAcceptedModelPolicy(
             upstream_model=name,
-            # The provider admission picks for an embedding run (it keeps `dimensions`).
-            upstream_provider="hosted_vllm" if info.mode == "embedding" else "openai",
+            # The provider admission picks for an embedding run (it keeps
+            # `dimensions`) and a detection run (the `/vllm` passthrough needs it).
+            upstream_provider=(
+                "hosted_vllm" if info.mode in ("embedding", "detection") else "openai"
+            ),
             model_info=info,
         )
     models[alias_of("plain")] = RouteAcceptedModelPolicy(upstream_model="plain")
@@ -330,16 +356,26 @@ CLIENT_SCOPE = [
 ]
 
 
-def generate_key(work: Path, key_alias: str) -> str:
-    """A virtual key, created by the Controller's own key service."""
+def generate_key(
+    work: Path,
+    key_alias: str,
+    models: tuple[str, ...] = tuple(CLIENT_SCOPE),
+    routes: tuple[str, ...] = BASE_KEY_ROUTES,
+) -> str:
+    """A virtual key, created by the Controller's own key service.
+
+    ``routes`` stands in for ``recipe_key_routes``: what the Controller grants
+    while the key's models serve.
+    """
     service = GatewayKeyService(
         base_url=f"http://127.0.0.1:{PORT}",
         master_key=lambda: MASTER_KEY,
         intent_root=work / "keys",
+        route_grants=lambda _models, _runs: list(routes),
     )
     deadline = time.monotonic() + 120
     while True:  # the key store is ready once the database migration finished
-        created = service.create(key_alias, models=CLIENT_SCOPE)
+        created = service.create(key_alias, models=list(models))
         if isinstance(created, GatewayKeyCreated):
             return created.key
         check(time.monotonic() < deadline, "the key service could not create a key")
@@ -584,6 +620,61 @@ def prove_embeddings(key: str) -> None:
     check(not Upstream.embeddings, "a refused embedding call reached the upstream")
 
 
+def post(path: str, body: dict[str, object], key: str) -> tuple[int, bytes]:
+    """A raw JSON POST, as any HTTP client sends one; the answer bytes unparsed."""
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{PORT}{path}",
+        data=json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+
+
+def prove_detection(work: Path, client_key: str) -> None:
+    """The detection route through LiteLLM's ``/vllm`` passthrough, by client keys."""
+    route = alias_of("detection")
+    native = GatewayInferenceRoute.DETECT.value
+    granted = generate_key(
+        work, "proof-detect", models=(route,), routes=(*BASE_KEY_ROUTES, native)
+    )
+    request = {**DETECTION_EXCHANGE["request"], "model": route}
+
+    Upstream.detections.clear()
+    status, answer = post(native, request, granted)
+    check(status == 200, f"the detection route answered {status}: {answer!r}")
+    check(
+        json.loads(answer) == DETECTION_EXCHANGE["response"],
+        "the engine's detection answer did not reach the client unchanged",
+    )
+    check(len(Upstream.detections) == 1, "the detection call was not forwarded once")
+    path, body = Upstream.detections[0]
+    check(
+        path == "/v1/detect" and body == {**request, "model": "detection"},
+        f"the upstream saw {path} {body}",
+    )
+
+    # No grant: the model in scope but only the base routes, and the ordinary
+    # client key; then the grant with the model outside the key's scope.
+    Upstream.detections.clear()
+    ungranted = generate_key(work, "proof-detect-ungranted", models=(route,))
+    for key in (ungranted, client_key):
+        status, _ = post(native, request, key)
+        check(status in (401, 403), f"a key without {native} got {status}")
+    other = generate_key(
+        work,
+        "proof-detect-other",
+        models=(alias_of("plain"),),
+        routes=(*BASE_KEY_ROUTES, native),
+    )
+    status, _ = post(native, request, other)
+    check(status in (401, 403), f"an out-of-scope detection call got {status}")
+    check(not Upstream.detections, "a refused detection call reached the upstream")
+
+
 def prove_external_entries(entries: dict[str, dict[str, Any]]) -> None:
     """Both external entries load, are listed as external and reveal no secret."""
     for index, alias in enumerate(EXTERNAL_ALIASES):
@@ -674,6 +765,7 @@ def prove(work: Path) -> None:
     )
     prove_audio(client_key)
     prove_embeddings(client_key)
+    prove_detection(work, client_key)
 
 
 def main() -> None:
