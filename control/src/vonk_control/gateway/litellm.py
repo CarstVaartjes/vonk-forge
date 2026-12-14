@@ -257,7 +257,7 @@ class VonkAudioTranscription(_ConfigModel):
 
     input_formats: list[AudioInputFormat] = Field(min_length=1)
     max_file_bytes: int = Field(ge=1)
-    max_audio_seconds: int | None = Field(ge=1)
+    max_audio_seconds: int | None = Field(default=None, ge=1)
     languages: list[Iso639_1] = Field(min_length=1)
     response_formats: list[TranscriptionResponseFormat] = Field(min_length=1)
     prompt: bool
