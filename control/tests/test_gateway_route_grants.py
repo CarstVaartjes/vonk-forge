@@ -4,8 +4,9 @@ import asyncio
 
 import httpx2
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, inspect
 from sqlalchemy.exc import SQLAlchemyError
+from vonk_forge_contracts import document_sha256
 
 from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.state_machines import RouteState
@@ -17,6 +18,8 @@ from vonk_control.gateway.route_grants import (
     recipe_key_routes,
     require_existing_recipe_routes,
 )
+from vonk_control.models.catalog import CatalogDocumentRevision
+from vonk_control.models.execution import RecipeInstallation
 from vonk_control.recipe_operations.operation_worker import RecipeOperationWorker
 from vonk_control.recipe_routes.shared import RecipeRouteNotReady
 
@@ -73,18 +76,60 @@ def test_native_grants_follow_published_accepted_recipe_and_public_alias(
     ]
 
 
-def test_a_detection_run_grants_the_detect_route_only(tmp_path, postgres_engine):
+def _clone(session, row, **changes):
+    """A copy of a row the test wrote, with a new id and the given changes."""
+    values = {
+        attribute.key: getattr(row, attribute.key)
+        for attribute in inspect(type(row)).column_attrs
+        if attribute.key != "id"
+    }
+    copy = type(row)(**{**values, **changes})
+    session.add(copy)
+    session.flush()
+    return copy
+
+
+def test_a_key_gets_every_native_route_its_running_models_serve(tmp_path):
     service, _, _, run_id = setup(
         tmp_path,
-        engine=postgres_engine,
-        run_alias="public-yolo",
-        settings={"kind": "detection"},
+        run_alias="public-d3",
+        settings={
+            "kind": "decision",
+            "context_tokens": {"value": 1024, "change_effect": "restart"},
+        },
     )
     with service.sessions.begin() as session:
-        _recipe_run(session, run_id).route_state = RouteState.PUBLISHED
+        decision = _recipe_run(session, run_id)
+        decision.route_state = RouteState.PUBLISHED
+        installation = session.get(RecipeInstallation, decision.installation_id)
+        assert installation is not None
+        revision = session.get(CatalogDocumentRevision, installation.recipe_revision_id)
+        assert revision is not None
+        document = {**revision.document, "settings": {"kind": "detection"}}
+        detection_revision = _clone(
+            session,
+            revision,
+            revision_number=2,
+            document=document,
+            content_digest=document_sha256(document),
+        )
+        detection_installation = _clone(
+            session, installation, recipe_revision_id=detection_revision.id
+        )
+        _clone(
+            session,
+            decision,
+            installation_id=detection_installation.id,
+            alias="public-yolo",
+        )
+    base = [GatewayInferenceRoute.OPENAI, GatewayInferenceRoute.MODEL_INFO]
     assert recipe_key_routes(service.sessions, ["public-yolo"]) == [
-        GatewayInferenceRoute.OPENAI,
-        GatewayInferenceRoute.MODEL_INFO,
+        *base,
+        GatewayInferenceRoute.DETECT,
+    ]
+    assert recipe_key_routes(service.sessions, ["public-d3", "public-yolo"]) == [
+        *base,
+        GatewayInferenceRoute.SYSTEMONE,
         GatewayInferenceRoute.DETECT,
     ]
 

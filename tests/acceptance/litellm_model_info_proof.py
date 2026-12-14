@@ -665,7 +665,10 @@ def prove_detection(work: Path, client_key: str) -> None:
         status, _ = post(native, request, key)
         check(status in (401, 403), f"a key without {native} got {status}")
     other = generate_key(
-        work, "proof-detect-other", models=(alias_of("plain"),), routes=(native,)
+        work,
+        "proof-detect-other",
+        models=(alias_of("plain"),),
+        routes=(*BASE_KEY_ROUTES, native),
     )
     status, _ = post(native, request, other)
     check(status in (401, 403), f"an out-of-scope detection call got {status}")
