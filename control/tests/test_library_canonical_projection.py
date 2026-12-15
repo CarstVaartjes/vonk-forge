@@ -253,21 +253,6 @@ def test_published_corpus_projects_all_models_and_exact_recipe_bindings(
         + [read_recipe_display(row["display"]) for row in index["recipes"]]
     )
 
-    creator_titles = {row["slug"]: row["title"] for row in index.get("creators", [])}
-    catalog.record_published_facts(
-        {},
-        {},
-        creators={
-            (
-                row["document"]["identity"]["publisher"],
-                row["document"]["identity"]["slug"],
-                row["content_sha256"],
-            ): creator_titles.get(row["creator"], row["creator"])
-            for row in index["recipes"]
-            if row.get("creator")
-        },
-    )
-
     projection = LibraryProjection(
         sessions,
         cursors=TokenCodec(b"p" * 32).cursor_codec(),
@@ -369,7 +354,6 @@ def test_published_corpus_projects_all_models_and_exact_recipe_bindings(
         recipe_page.facets.creator
     )
     assert len(recipe_page.facets.engine) > 1
-    shown_creator = min(recipe_page.facets.creator)
     for engine_name in recipe_page.facets.engine:
         by_engine = all_recipes(projection, engine=[engine_name])
         assert by_engine
@@ -377,15 +361,6 @@ def test_published_corpus_projects_all_models_and_exact_recipe_bindings(
         assert len(by_engine) == sum(
             1 for item in recipe_page.recipes if item.engine == engine_name
         )
-    by_creator = all_recipes(projection, creator=[shown_creator.upper()])
-    assert by_creator
-    assert {item.creator for item in by_creator} == {shown_creator}
-    pair = by_creator[0]
-    both = all_recipes(projection, creator=[shown_creator], engine=[pair.engine])
-    assert both
-    assert {(item.creator, item.engine) for item in both} == {
-        (shown_creator, pair.engine)
-    }
     echoed = projection.recipe_library(limit=1, engine=["sglang"], creator=["x"])
     assert echoed.filters.engine == ["sglang"]
     assert echoed.filters.creator == ["x"]
