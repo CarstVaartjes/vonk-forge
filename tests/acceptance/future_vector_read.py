@@ -11,10 +11,11 @@ path every signed index takes) and checks what that parser made of it:
   serving kind is withheld; every other Recipe and every Model is kept;
 - every capability word is kept: in each Model display, in each Recipe's
   ``served_capabilities`` and in the vocabulary;
-- no block is lost, except an API block whose own mode, reasoning placement or
-  remaining-context word is unknown: none has a cautious neutral (a guessed
-  placement sends a wrong request), so the parser withholds that block and
-  marks it withheld (``withheld_blocks``), which keeps the recorded value.
+- no block is lost, except an API block whose own mode, detection task,
+  reasoning placement or remaining-context word is unknown: none has a cautious
+  neutral (a guessed placement sends a wrong request, a guessed task promises
+  the wrong result shape), so the parser withholds that block and marks it
+  withheld (``withheld_blocks``), which keeps the recorded value.
 
 It stops at the snapshot. The vector's kept entries are rebound to new digests
 while their package archives are not, so no package is loaded from it.
@@ -48,6 +49,8 @@ KIND = "zz.future-kind"
 # the unknown word the vector puts there.
 NO_NEUTRAL_API_SITES = {
     ("mode",): WORD,
+    # A detection route's task: guessing one advertises a wrong result shape.
+    ("task",): WORD,
     ("reasoning", "via"): WORD,
     ("default_output_tokens", "remaining"): WORD,
 }

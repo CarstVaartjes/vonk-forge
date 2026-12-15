@@ -218,3 +218,11 @@ provider drops `dimensions` for a model name it does not know, which is why an
 embedding run uses `hosted_vllm`), a `base64` answer reaches the client as
 `base64`, and `/v1/embeddings` without `input` is a 400 at the gateway. A bump
 that changes one fails the proof; the last also reopens the image-embedding path.
+
+The detection route relies on the `/vllm/{endpoint}` passthrough of the pinned
+LiteLLM, which the same proof pins: with the `hosted_vllm` provider it forwards a
+JSON body once to `<api_base>/detect` with `model` swapped to the upstream name,
+returns the engine's answer unchanged, and refuses a key without the exact
+`/vllm/detect` grant or without the model in its scope before the upstream. It
+forwards JSON only (multipart and raw bodies are dropped), which is why the
+detection route carries the image as a data URI.
