@@ -664,3 +664,31 @@ def test_every_process_with_the_fleet_profile_service_counts_observations() -> N
         "assert 'vonk_control.waits.progress_stall' in sys.modules\n"
     )
     subprocess.run([sys.executable, "-c", probe], check=True, timeout=60)
+
+
+def test_a_start_whose_activity_stays_flat_is_stalled() -> None:
+    # The same start child as above, but its activity never rises: the window
+    # is not restarted by fresh samples alone.
+    start = ProfileChildPhase.START.value
+    starting = ProgressPhase.STARTING.value
+
+    def samples():
+        for minute in range(3 * 60):
+            at = START + timedelta(minutes=minute)
+            yield (
+                at,
+                _child_at(
+                    retry=None,
+                    operation_phase=starting,
+                    copied=0,
+                    executed=0,
+                    key="first",
+                    at=at,
+                    activity=5,
+                    phase=start,
+                ),
+            )
+
+    for at, stall in _follow(samples()):
+        assert stall is not None
+        assert is_stalled(stall, now=at) == (at >= START + PROGRESS_STALL_WINDOW)

@@ -501,6 +501,7 @@ def _project_recipe_operation_progress(
         by_node.setdefault(child.node_id, []).append(child)
     members: list[OperationMemberProgress] = []
     summary: list[OperationMemberProgress] = []
+    activity = 0
     for node in sorted(targets):
         node_children = by_node.get(node, [])
         candidates = (
@@ -540,6 +541,10 @@ def _project_recipe_operation_progress(
             kind=child.kind if child is not None else job.kind,
         )
         members.append(member)
+        if measured is not None and (current or not phases):
+            # Engine-start activity lives on the agent's sample, not on the
+            # member shape; the stall alarm reads it from the aggregate.
+            activity += measured.activity_sequence or 0
         # Preserve older terminal samples for inspection, without summing
         # sequential phases or carrying their rates into the latest phase.
         summary.append(
@@ -554,7 +559,9 @@ def _project_recipe_operation_progress(
             )
         )
     projected = aggregate_progress(summary)
-    return projected.model_copy(update={"members": members})
+    return projected.model_copy(
+        update={"members": members, "activity_sequence": activity or None}
+    )
 
 
 _RECIPE_WIRE_PAYLOAD_MODELS = {
