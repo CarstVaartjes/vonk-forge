@@ -164,6 +164,9 @@ class RecipeRevisionProjection(_CatalogRevisionProjection):
     # (the contracts' ``served_capabilities``); every surface shows exactly
     # these. None when the signed catalog publishes none.
     served_capabilities: list[str] | None = None
+    # The creator's display title as the signed catalog resolved it for this
+    # revision; every surface shows exactly this. None when it publishes none.
+    creator: str | None = None
 
 
 CatalogRevisionProjection = ModelRevisionProjection | RecipeRevisionProjection

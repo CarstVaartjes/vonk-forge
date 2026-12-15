@@ -48,6 +48,7 @@ KIND = "zz.future-kind"
 # the unknown word the vector puts there.
 NO_NEUTRAL_API_SITES = {
     ("mode",): WORD,
+    ("task",): WORD,
     ("reasoning", "via"): WORD,
     ("default_output_tokens", "remaining"): WORD,
 }
