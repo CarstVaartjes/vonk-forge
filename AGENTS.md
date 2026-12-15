@@ -209,6 +209,10 @@ before changing persistence. The full rules are in
   Integrity failures and revoked authority stay explicit blockers. Garbage
   collection coordinates with authoritative references; an unavailable database
   or failed scan does not prove an object unused.
+  Admission counts unused Spark copies as free, so the store-retention
+  projection also demands the pending runs' working space plus margin (sum per
+  application, max across applications); it reaches the agent with the next
+  inventory, so a start claim before it is a known gap (agent-side follow-up).
 - A refusal that reads only the request (the helper's `runtime_plan_refused`,
   the agent's own request rules, a plan it cannot project) ends the order on
   its first occurrence with that code; only answers that can change with host
@@ -257,6 +261,10 @@ text of this section:
   types on the staged files, plus Biome and the Rust checks when those change.
   New test files need no registration; pytest discovers them. Prefer a lint rule
   or a behaviour test over a new source-scanning guard.
+- A Controller document that is stored or validated again keeps its nulls: never add
+  `exclude_none=True` to such a `model_dump` (a nullable-but-required field then fails
+  with "Field required"). An output-only dump marks its line `# output-only`;
+  `scripts/test guards` refuses a new unmarked one (`tools/added_line_guards.py`).
 - One uv workspace owns every Python package, with the single root `uv.lock`
   and one environment. Never exact-sync a subset (`uv sync --package X`); use
   `uv sync --inexact --package X`, `uv run --package X` or
@@ -375,8 +383,13 @@ rules are in [Current contracts only](docs/agent-rules.md#current-contracts-only
   wait-owner word. Sets it decides by stay closed: a new `cli_states_generated`
   import outside `cli_render/` of a set a response field holds goes into
   `DECIDED_BY` in `control_client/shown_words.py` (the guard in
-  `tests/test_generated_contracts.py` says so). This is forward tolerance, not
-  a legacy shim; see [error reporting](docs/error-reporting.md).
+  `tests/test_generated_contracts.py` says so). The recipe catalog's documents
+  (`CATALOG_ROOTS`: a Recipe, its API facts, its settings selection) are only
+  shown, so their inline word sets (`Literal` fields) and discriminated unions
+  open too: a new recipes-contract word or settings/API alternative passes the
+  stable gate with no client release. Never make vonkctl decide by a catalog
+  word. This is forward tolerance, not a legacy shim; see
+  [error reporting](docs/error-reporting.md).
 - vonkctl reads Controller answers through the generated Python models; it
   never validates against the OpenAPI at runtime. A read names its answer's
   model with `parse=` (`client.request(..., parse=Model.from_dict)`, also on

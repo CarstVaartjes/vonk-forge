@@ -554,6 +554,8 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 // Its tail so far is read before the stop that ends it.
                 let evidence = if cancelled { None } else { capture(self) };
                 let stop_uncertain = end_cleanup(true);
+                // Stopped: what it wrote is judged under its own ending.
+                self.grant_agent_output_read(identity.runtime_id);
                 Ok(RuntimeRequestOutcome {
                     stop_uncertain,
                     ..ended_by_helper(evidence)

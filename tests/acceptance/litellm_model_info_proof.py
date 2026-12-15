@@ -286,9 +286,12 @@ def render(upstream_host: str, upstream_port: int) -> bytes:
         models[alias_of(name)] = RouteAcceptedModelPolicy(
             upstream_model=name,
             # The provider admission picks for an embedding run (it keeps
-            # `dimensions`) and a detection run (the `/vllm` passthrough needs it).
+            # `dimensions`) and a decision or detection run (the `/vllm`
+            # passthrough needs it).
             upstream_provider=(
-                "hosted_vllm" if info.mode in ("embedding", "detection") else "openai"
+                "hosted_vllm"
+                if info.mode in ("embedding", "decision", "detection")
+                else "openai"
             ),
             model_info=info,
         )

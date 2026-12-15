@@ -36,6 +36,30 @@ class StreamStatus:
     reason: str
 
 
+class PermitActivity:
+    """Per-operation count of streams queued for, or holding, a permit.
+
+    The transfer sampler reads it so that time spent queueing behind peers for
+    a local permit is not mistaken for silence from the source.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._waiting = 0
+        self._holding = 0
+
+    def _add(self, *, waiting: int = 0, holding: int = 0) -> None:
+        with self._lock:
+            self._waiting += waiting
+            self._holding += holding
+
+    @property
+    def queued_only(self) -> bool:
+        """True while a stream waits for a permit and none is being read."""
+        with self._lock:
+            return self._waiting > 0 and self._holding == 0
+
+
 class StreamGovernor:
     def __init__(
         self,
@@ -71,24 +95,38 @@ class StreamGovernor:
             return StreamStatus(self._limit, self._active, self._rate, self._reason)
 
     @contextmanager
-    def stream(self, should_stop: Callable[[], bool]) -> Generator[None]:
+    def stream(
+        self,
+        should_stop: Callable[[], bool],
+        activity: PermitActivity | None = None,
+    ) -> Generator[None]:
         """Hold one stream permit; raises InterruptedError if stopped while waiting."""
-        with self._cond:
-            while True:
-                if should_stop():
-                    raise InterruptedError(
-                        "model download stopped; partial files preserved"
-                    )
-                now = self._clock()
-                self._evaluate(now)
-                if self._active < self._limit:
-                    break
-                self._cond.wait(timeout=1.0)
-            self._active += 1
-            self._peak_active = max(self._peak_active, self._active)
+        if activity is not None:
+            activity._add(waiting=1)
+        try:
+            with self._cond:
+                while True:
+                    if should_stop():
+                        raise InterruptedError(
+                            "model download stopped; partial files preserved"
+                        )
+                    now = self._clock()
+                    self._evaluate(now)
+                    if self._active < self._limit:
+                        break
+                    self._cond.wait(timeout=1.0)
+                self._active += 1
+                self._peak_active = max(self._peak_active, self._active)
+        finally:
+            if activity is not None:
+                activity._add(waiting=-1)
+        if activity is not None:
+            activity._add(holding=1)
         try:
             yield
         finally:
+            if activity is not None:
+                activity._add(holding=-1)
             with self._cond:
                 self._active -= 1
                 self._cond.notify_all()

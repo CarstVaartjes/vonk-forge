@@ -530,7 +530,7 @@ class RecipeRouteService:
             )
         result.recovery_error = str(failure)[:512]
         recovery.job.state = LifecycleState.FAILED
-        recovery.job.result = result.model_dump(mode="json", exclude_none=True)
+        recovery.job.result = result.model_dump(mode="json")
         recovery.job.updated_at = self._clock()
         run.route_error = str(failure)[:512]
         run.updated_at = self._clock()

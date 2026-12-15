@@ -348,6 +348,7 @@ def _progress_view(
                     "smoothed_bytes_per_second": None,
                     "eta_seconds": None,
                     "activity": None,
+                    "activity_sequence": None,
                 }
             )
         else:

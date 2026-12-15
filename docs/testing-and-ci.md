@@ -73,7 +73,9 @@ answers 404), an outage, or an expired manifest, is a `::warning::` and the
 job passes. vonkctl's shipped OpenAPI copy opens response objects and lists
 (`additionalProperties: false` and `maxItems` are dropped, `open_shown_words`),
 so an added optional response field or a longer list is not reported as a
-break once a published copy carries the opening.
+break once a published copy carries the opening; nor is a new word or union
+alternative in the recipe catalog's documents, whose inline word sets and
+discriminated unions the copy opens (`CATALOG_ROOTS`).
 The same job compares the `vonkctl --json` schemas with the tested commit's
 first parent (checkout `fetch-depth: 2`): it generates the parent's schema set
 with the parent's own tool and fails on a kind that changed incompatibly without
@@ -829,6 +831,13 @@ behaviour test covers. `tests/guards/test_actions_pinned.py` requires every
 external `uses: owner/action@<sha>` under `.github/` to be a full commit SHA and
 the same SHA for the same action; Dependabot covers `/.github/actions/*` so a
 bump moves all sites together.
+
+`scripts/test guards` also runs the added-line guard `tools/added_line_guards.py` over the
+diff against the pull request's base (`VONK_GUARD_BASE`, set by CI for pull requests and merge groups only; locally `origin/main`, skipped with a message when absent): a newly added
+`exclude_none=True` under `control/src` is refused unless its line carries `# output-only`,
+stating that the dump is never read back. A document that is stored or validated again keeps
+its nulls, because a contract field can be nullable yet required; only API views, hash inputs
+and third-party documents drop them.
 
 A test module that grows past about 1,500 lines is split by topic into `test_<area>_<topic>.py`
 files next to it, never by line count. The helpers, constants and fixtures the files share live

@@ -84,11 +84,18 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         for entry in fs::read_dir(&outputs)? {
             let entry = entry?;
             if entry.file_type()?.is_file() {
-                OpenOptions::new()
+                match OpenOptions::new()
                     .read(true)
                     .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits().cast_signed())
-                    .open(entry.path())?
-                    .sync_all()?;
+                    .open(entry.path())
+                {
+                    Ok(file) => file.sync_all()?,
+                    // An output the agent is refused even after the helper's
+                    // grant is not a storage fault: collection refuses it by
+                    // name, so the exit account is still published.
+                    Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {}
+                    Err(error) => return Err(error.into()),
+                }
             }
         }
         File::open(outputs)?.sync_all()?;

@@ -385,7 +385,10 @@ closed response word sets it only shows as open, so an installed vonkctl keeps
 reading a newer Controller that adds a word there; it keeps one contract and one
 reading path, and nothing is kept for an older Controller. The sets it decides
 by stay closed (`cluster_profiles.control_client.shown_words.DECIDED_BY`,
-guarded by `tests/test_generated_contracts.py`).
+guarded by `tests/test_generated_contracts.py`). The recipe catalog's documents
+(`CATALOG_ROOTS`) are only shown, so their inline word sets and discriminated
+unions open as well: a new recipes-contract word or alternative needs no
+client release.
 
 Published Model and Recipe structures are defined by the canonical Pydantic
 package in vonk-forge-recipes. The Controller reads the signed catalog index
