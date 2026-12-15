@@ -1247,7 +1247,14 @@ For example, send this JSON with `Content-Type: application/json`:
 
 The response contains typed answers and probabilities in `answers`, rather
 than generated chat text. Native image and video inputs use the upstream
-`images` and `videos` fields. The gateway resolves the alias to the accepted
+`images` and `videos` fields. A request may name how the engine reads the
+context in `"read_kwargs": {"decision_attention_layout": ...}`:
+`state_sees_own_question` (the default, accurate read, once per question) or
+`state_sees_no_questions` (the fast, packed read, once for all questions). A
+route serves the default and the layouts its recipe lists; `/v1/model/info`
+shows them in `vonk_decision.attention_layouts`. The gateway answers any other
+layout with HTTP 400 and never forwards it, so a route never silently runs the
+default read in place of the fast one; omit `read_kwargs` for the default. The gateway resolves the alias to the accepted
 recipe's served model and uses its managed upstream credential; clients keep
 using their gateway key. This requires the Controller and gateway release
 with decision support as well as the recipe. Catalog presence alone does not

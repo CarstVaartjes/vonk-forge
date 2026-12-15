@@ -23,6 +23,7 @@ from vonk_forge_contracts.api import (
     VoiceName,
 )
 from vonk_forge_contracts.recipe import Scalar
+from vonk_forge_contracts.shown import DecisionAttentionLayout
 
 from vonk_control.gateway.external_contract import (
     ExternalDeploymentSpec,
@@ -286,6 +287,17 @@ class VonkEmbedding(_ConfigModel):
     encoding_formats: list[EmbeddingEncodingFormat] = Field(min_length=1)
 
 
+class VonkDecision(_ConfigModel):
+    """What a decision route serves, as its recipe states it (no LiteLLM field).
+
+    ``attention_layouts`` lists every layout the route serves, the default
+    included. The gateway forwards a ``read_kwargs.decision_attention_layout``
+    only when the route lists it, and answers any other with HTTP 400.
+    """
+
+    attention_layouts: list[DecisionAttentionLayout] = Field(min_length=1)
+
+
 class LiteLlmModelInfo(_ConfigModel):
     """The ``model_info`` of one route: LiteLLM v1.106.7 field names verbatim.
 
@@ -323,6 +335,7 @@ class LiteLlmModelInfo(_ConfigModel):
     output_vector_size: int | None = Field(default=None, ge=1)
     supports_embedding_image_input: bool | None = None
     vonk_embedding: VonkEmbedding | None = None
+    vonk_decision: VonkDecision | None = None
     vonk_audio_transcription: VonkAudioTranscription | None = None
     vonk_audio_speech: VonkAudioSpeech | None = None
     vonk_thinking: VonkThinking | None = None
@@ -349,10 +362,15 @@ class LiteLlmModelInfo(_ConfigModel):
             self.max_tokens is not None or self.max_output_tokens is not None
         ):
             raise ValueError("an audio or embedding mode has no output token limit")
-        if (self.vonk_audio_transcription is not None) != (
-            self.mode == "audio_transcription"
-        ) or (self.vonk_audio_speech is not None) != (self.mode == "audio_speech"):
-            raise ValueError("a vonk_audio_* key belongs to exactly its own mode")
+        if (
+            (self.vonk_audio_transcription is not None)
+            != (self.mode == "audio_transcription")
+            or (self.vonk_audio_speech is not None) != (self.mode == "audio_speech")
+            or (self.vonk_decision is not None and self.mode != "decision")
+        ):
+            raise ValueError(
+                "a vonk_audio_* or vonk_decision key belongs to its own mode"
+            )
         embedding_fields = (
             self.output_vector_size,
             self.supports_embedding_image_input,

@@ -114,6 +114,19 @@ declares a Matryoshka minimum. The Controller admits an embedding run with the
 `hosted_vllm` upstream provider (the `openai` provider drops `dimensions`), and
 `POST /v1/embeddings` gets the same large-body bound as the other inference POSTs.
 
+## Decision routes
+A recipe whose API block has `mode: decision` publishes `model_info` with
+`mode: decision`, `supported_endpoints` `/v1/systemone` and the custom
+`vonk_decision` key: `attention_layouts` lists every
+`read_kwargs.decision_attention_layout` the route serves, the default
+`state_sees_own_question` first, then the recipe's
+`decision_attention_layouts` (a word this Controller does not know is left
+out). The gateway's vLLM pass-through (`deploy/compose/litellm/decision_layout_gate.py`,
+installed by the image's patch) answers a request naming an unlisted layout
+with HTTP 400 before it reaches the engine: an engine that predates
+`read_kwargs` (the D3 recipes' vLLM) ignores the field and would silently run
+the default read. A route without facts serves only requests that name no layout.
+
 ## Development versus production
 
 The catalog index and recipe packages are not committed to the recipe

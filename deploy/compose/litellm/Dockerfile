@@ -45,6 +45,7 @@ ENV NODE_OPTIONS=--use-openssl-ca \
 COPY --from=upstream --chmod=0555 /vonk-prisma/query-engine /opt/vonk-litellm/prisma/query-engine
 
 COPY --chmod=0444 deploy/compose/litellm/patch-vllm-passthrough.py /opt/vonk-litellm/patch-vllm-passthrough.py
+COPY --chmod=0444 deploy/compose/litellm/decision_layout_gate.py /opt/vonk-litellm/decision_layout_gate.py
 RUN python /opt/vonk-litellm/patch-vllm-passthrough.py
 
 COPY --chmod=0444 agent_protocol/src/vonk_agent_protocol/route_activation.py /opt/vonk-litellm/route_activation.py
