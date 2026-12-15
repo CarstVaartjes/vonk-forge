@@ -382,7 +382,7 @@ export const recipeLibrary: RecipeLibrary = {
     alignment: entry.recipe_display?.alignment ?? null,
     node_count: entry.recipe_document.topology.node_count,
     engine: entry.recipe_document.runtime.engine,
-    creator: entry.recipe_document.provenance.source_reference?.split("/")[3] ?? null,
+    creator: "Fixture Creator",
     updated_at: libraryViewSnapshot.generated_at,
   })),
 };

@@ -512,8 +512,8 @@ Recipe names (`publisher/slug` or an unambiguous slug) and logical recipe IDs
 select the current accepted revision. Use an exact revision ID or content digest
 to address a retained revision explicitly.
 
-`--engine` (the runtime engine) and `--creator` (the upstream creator, the
-owner of the recipe's source reference) repeat and narrow the list; `--wide`
+`--engine` (the runtime engine) and `--creator` (the creator's display title, as the
+signed catalog index names it for the recipe) repeat and narrow the list; `--wide`
 and `recipe detail` show both. `recipe detail` also lists the other recipes for
 the same model with their engine, Spark count, creator, version, cache and
 fleet-fit state.

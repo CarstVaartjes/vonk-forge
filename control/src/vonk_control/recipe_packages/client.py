@@ -824,6 +824,7 @@ class RecipePackageClient:
             CatalogSection.RECIPES, envelope.recipes, reader.unknown
         )
         family_titles = {family.slug: family.title for family in envelope.families}
+        creator_titles = {creator.slug: creator.title for creator in envelope.creators}
         catalog_entities = tuple(
             CatalogModel(
                 entry=_with_family_title(entry, family_titles),
@@ -878,6 +879,7 @@ class RecipePackageClient:
                         if entry.served_capabilities is None
                         else tuple(str(word) for word in entry.served_capabilities)
                     ),
+                    creator=_creator_title(entry.creator, creator_titles),
                     withheld_blocks=recipe_withheld.get(key, frozenset()),
                 )
             )
@@ -1414,6 +1416,16 @@ def _with_family_title(
     return entry.model_copy(
         update={"display": display.model_copy(update={"family_title": title})}
     )
+
+
+def _creator_title(slug: str | None, creator_titles: Mapping[str, str]) -> str | None:
+    """The creator's display title from the release's ``creators``.
+
+    The entry's ``creator`` slug is the one source; a slug whose display the
+    index does not carry shows the slug itself.
+    """
+
+    return None if slug is None else creator_titles.get(slug, slug)
 
 
 def _catalog_uri(publisher: str, slug: str, digest: str) -> str:

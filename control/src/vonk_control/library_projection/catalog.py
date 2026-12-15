@@ -32,7 +32,6 @@ from vonk_control.library_projection.common import (
     _document_text,
     _model_identity,
     _readable_document,
-    _recipe_creator,
 )
 from vonk_control.model_cache.contract import CacheManifest, ModelStorageSnapshot
 from vonk_control.models.cache import ModelCacheSet, RecipeLibrarySyncRun
@@ -200,7 +199,7 @@ def _recipe_projection(
         alignment=None if text.recipe is None else text.recipe.alignment,
         node_count=document.topology.node_count,
         engine=projected.runtime_engine,
-        creator=_recipe_creator(document),
+        creator=projected.creator,
     )
 
 
