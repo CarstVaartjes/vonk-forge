@@ -40,6 +40,9 @@ class HostUnit(WireEnum):
     DGX_DASHBOARD = "dgx-dashboard.service"
     DGX_DASHBOARD_ADMIN = "dgx-dashboard-admin.service"
     FWUPD_REFRESH = "fwupd-refresh.timer"
+    AVAHI_DAEMON = "avahi-daemon.service"
+    AVAHI_DAEMON_SOCKET = "avahi-daemon.socket"
+    MODEM_MANAGER = "ModemManager.service"
 
 
 class InstalledUnit(WireModel):

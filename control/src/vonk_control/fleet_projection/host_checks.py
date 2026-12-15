@@ -34,6 +34,8 @@ class HostCheck(StrEnum):
     SNAPD = "snapd"
     DGX_DASHBOARD = "dgx-dashboard"
     FIRMWARE_REFRESH = "firmware-refresh"
+    NETWORK_DISCOVERY = "network-discovery"
+    MODEM_MANAGER = "modem-manager"
     WATERMARK_BOOST = "watermark-boost"
     PROACTIVE_COMPACTION = "proactive-compaction"
     BOOT_SPLASH = "boot-splash"
@@ -86,6 +88,8 @@ SERVICE_UNITS: dict[HostCheck, tuple[HostUnit, ...]] = {
     ),
     HostCheck.DGX_DASHBOARD: (HostUnit.DGX_DASHBOARD, HostUnit.DGX_DASHBOARD_ADMIN),
     HostCheck.FIRMWARE_REFRESH: (HostUnit.FWUPD_REFRESH,),
+    HostCheck.NETWORK_DISCOVERY: (HostUnit.AVAHI_DAEMON, HostUnit.AVAHI_DAEMON_SOCKET),
+    HostCheck.MODEM_MANAGER: (HostUnit.MODEM_MANAGER,),
 }
 
 _SERVICE_EXPLANATIONS: dict[HostCheck, str] = {
@@ -105,6 +109,15 @@ _SERVICE_EXPLANATIONS: dict[HostCheck, str] = {
         "It wakes fwupd in the background to refresh firmware metadata. Keep fwupd "
         "installed: it delivers the EC, UEFI, ConnectX-7 and NVMe firmware. Check "
         "by hand with: fwupdmgr refresh && fwupdmgr get-updates"
+    ),
+    HostCheck.NETWORK_DISCOVERY: (
+        "Avahi announces and browses mDNS/Bonjour services, which a Spark with a "
+        "fixed address does not use. Disabling it stops <hostname>.local resolving "
+        "from other machines: keep it if anything uses that name (the agent's "
+        "contact with the Controller is unaffected, it uses an /etc/hosts mapping)."
+    ),
+    HostCheck.MODEM_MANAGER: (
+        "A Spark has no mobile broadband modem to manage; the service only holds memory."
     ),
 }
 
