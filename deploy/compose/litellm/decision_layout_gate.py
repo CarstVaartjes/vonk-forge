@@ -5,15 +5,21 @@ unknown request field and only logs it, so a request for the fast, packed read
 would silently get the default one. The Controller publishes every layout a
 decision route serves in its ``model_info`` (``vonk_decision.attention_layouts``,
 the default included). A request that names a layout its route does not list is
-answered with HTTP 400 and never reaches the engine; a request that names none
-is forwarded unchanged. The image's patch installs this module beside LiteLLM's
-pass-through endpoints and calls it from the vLLM route (standard library only).
+answered with HTTP 400 and never reaches the engine. A request that names none,
+or names the default, is forwarded unchanged on every route: the default works
+everywhere, also on a route published without facts. The image's patch installs
+this module beside LiteLLM's pass-through endpoints and calls it from the vLLM
+route (standard library only).
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Protocol
+
+# The contract's DecisionAttentionLayout.STATE_SEES_OWN_QUESTION (the image has no
+# contracts wheel; test_vllm_passthrough binds the two).
+DEFAULT_LAYOUT = "state_sees_own_question"
 
 
 class _Router(Protocol):
@@ -41,6 +47,8 @@ def decision_layout_refusal(body: object, router: _Router | None) -> str | None:
     ):
         return None
     layout = read_kwargs["decision_attention_layout"]
+    if layout == DEFAULT_LAYOUT:
+        return None
     model = body.get("model")
     found = (
         router.get_model_list(model_name=model)

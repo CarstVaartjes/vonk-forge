@@ -125,7 +125,8 @@ out). The gateway's vLLM pass-through (`deploy/compose/litellm/decision_layout_g
 installed by the image's patch) answers a request naming an unlisted layout
 with HTTP 400 before it reaches the engine: an engine that predates
 `read_kwargs` (the D3 recipes' vLLM) ignores the field and would silently run
-the default read. A route without facts serves only requests that name no layout.
+the default read. A request that names no layout, or the default, is forwarded on
+every route, also on one without facts.
 
 ## Development versus production
 

@@ -124,7 +124,9 @@ def _body(model: str, layout: DecisionAttentionLayout | None) -> dict[str, objec
         ("default-only", DEFAULT, False),
         ("default-only", None, False),
         ("no-facts", FAST, True),
+        ("no-facts", DEFAULT, False),
         ("no-facts", None, False),
+        ("unknown", DEFAULT, False),
         ("unknown", FAST, True),
     ],
 )
@@ -136,6 +138,10 @@ def test_the_gate_forwards_only_a_layout_the_route_serves(
     )
     refusal = GATE["decision_layout_refusal"](_body(model, layout), router)
     assert (refusal is not None) == refused
+
+
+def test_the_gate_default_is_the_contract_default() -> None:
+    assert GATE["DEFAULT_LAYOUT"] == DEFAULT
 
 
 def test_a_changed_route_layout_fails_image_build_without_modifying_it(
