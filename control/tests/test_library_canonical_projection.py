@@ -354,7 +354,6 @@ def test_published_corpus_projects_all_models_and_exact_recipe_bindings(
         recipe_page.facets.creator
     )
     assert len(recipe_page.facets.engine) > 1
-    assert "MiaAI-Lab" in recipe_page.facets.creator
     for engine_name in recipe_page.facets.engine:
         by_engine = all_recipes(projection, engine=[engine_name])
         assert by_engine
@@ -362,12 +361,6 @@ def test_published_corpus_projects_all_models_and_exact_recipe_bindings(
         assert len(by_engine) == sum(
             1 for item in recipe_page.recipes if item.engine == engine_name
         )
-    by_creator = all_recipes(projection, creator=["miaai-lab"])
-    assert by_creator
-    assert {item.creator for item in by_creator} == {"MiaAI-Lab"}
-    both = all_recipes(projection, creator=["MiaAI-Lab"], engine=["sglang"])
-    assert both
-    assert {(item.creator, item.engine) for item in both} == {("MiaAI-Lab", "sglang")}
     echoed = projection.recipe_library(limit=1, engine=["sglang"], creator=["x"])
     assert echoed.filters.engine == ["sglang"]
     assert echoed.filters.creator == ["x"]

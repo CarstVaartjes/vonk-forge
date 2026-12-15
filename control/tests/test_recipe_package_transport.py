@@ -232,7 +232,7 @@ def _canonical_package_fixture(
                 },
             },
             "provenance": {
-                "source_reference": "fixture",
+                "source_reference": "https://github.com/MiaAI-Lab/spark-kit",
                 "attribution": [],
             },
             "settings": {
@@ -857,6 +857,36 @@ def test_an_unknown_served_capability_is_kept_by_name(
         (note,) = snapshot.display_notes
         assert "x" * 65 in note.detail
         assert "teleportation" not in note.detail
+    finally:
+        client.close()
+
+
+def test_an_entry_shows_the_title_of_the_creator_its_index_names(
+    tmp_path: Path, signed_releases: list[bytes]
+) -> None:
+    """The source owner (MiaAI-Lab) differs from the entry's ``creator``."""
+    index_bytes, _, package = _canonical_package_fixture()
+    index = json.loads(index_bytes)
+    index["recipes"][0]["creator"] = "drowzeys"
+    index["creators"] = [
+        {
+            "kind": "creator-display",
+            "slug": "drowzeys",
+            "title": "Drowzeys Lab",
+            "homepage": "https://github.com/drowzeys",
+            "owners": ["github.com/miaai-lab"],
+            "about": {
+                "summary": "A fixture creator for the package tests.",
+                "sources": ["https://github.com/drowzeys"],
+            },
+        }
+    ]
+    release = _release_for(_canonical(index) + b"\n", package)
+    client = _client(release, tmp_path / "packages")
+    try:
+        snapshot = client.list()
+        assert snapshot.problems == ()
+        assert snapshot.items[0].creator == "Drowzeys Lab"
     finally:
         client.close()
 

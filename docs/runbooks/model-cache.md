@@ -198,6 +198,15 @@ whose record or model store cannot be read, follows pressure only. Only per-run
 fallback scratch and stray entries use the 24-hour grace.
 Pressure can also remove younger unused Spark copies, installations or runtime images.
 
+Admission counts unused Spark copies as free disk. The retention projection
+therefore also demands the working space plus safety margin of the pending
+(not yet settled) runs on that Spark: summed within one application, the
+maximum across applications, folded into `required_free_bytes`. The demand
+reaches the agent with the next inventory verdict, so it frees those copies
+ahead of an install-then-start run. A start claim that begins before the next
+inventory (for example an already-installed recipe) is still a gap, to be
+closed agent-side by making room for the working bytes at start.
+
 The inventory response carries the current waiting load's disk target and the
 model objects and image addresses protected by live operations.
 The agent publishes this expiring reference scan for its LRU and the helper's

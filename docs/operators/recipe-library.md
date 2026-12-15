@@ -14,6 +14,7 @@ plane; the recipe repository owns the reviewed model and recipe material.
 | Catalog index and independent recipe packages | Signed `vonk-forge-recipes` GitHub release built from that commit |
 | Installed state, active runs, routes, and local acceptance evidence | Local control-plane PostgreSQL |
 | Weights, OCI layers, secrets, and fleet state | Never stored in the recipe repository |
+| A recipe's creator (`creator`, the `--creator` filter) | The signed catalog's per-entry `creator` slug, resolved once per snapshot to its `creators` display title and recorded beside the revision (like `served_capabilities`); never derived from `source_reference`. A display-only catalog release updates it; none when the entry names none |
 | What a recipe's launch serves (`usage`) | The signed catalog's `served_capabilities` key per recipe entry, derived once in the contracts (`served_capabilities`) and shown as-is; none when the catalog publishes none. The Model display only describes the Model itself |
 
 The library is public because recipes are declarative metadata and build input.
