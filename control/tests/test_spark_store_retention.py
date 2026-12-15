@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import timedelta
 
 import pytest
@@ -15,8 +16,12 @@ from vonk_agent_protocol.agent_words import ProfileDocumentState
 from vonk_agent_protocol.inventory import InventoryVerdict
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.resources import StorageDemandCode
+from vonk_control.catalog.revision_contract import read_shared_recipe
 from vonk_control.fleet_profile_contract.applications import (
     FleetProfileApplicationProgress,
+)
+from vonk_control.fleet_profile_contract.switch_state import (
+    FleetProfileSwitchChildState,
 )
 from vonk_control.jobs.documents import RecipeStopParent
 from vonk_control.model_cache.contract import CacheManifest
@@ -241,3 +246,96 @@ def test_missing_model_dependency_defers_collection_instead_of_authorizing_parti
     )
     with world.sessions() as session:
         assert store_retention_request(session, NODE, world.now) is None
+
+
+# The fixture recipe's first role: working_bytes + safety_margin_bytes.
+FIXTURE_WORKING_AND_MARGIN = 4096
+
+
+def _pending_run(world: Catalog, *, state: str) -> tuple[str, str]:
+    """An application with one queued run on NODE; returns it and the RUN item id."""
+    revision_id = world.revision("glm", 1, head="active")
+    with world.sessions() as session:
+        revision = session.get(CatalogDocumentRevision, revision_id)
+        assert revision is not None
+        role_name = read_shared_recipe(revision).topology.roles[0].name
+    assignment_id = str(uuid.uuid4())
+    progress: dict[str, object] = {
+        "switch_adapter": {
+            "child_id": str(uuid.uuid4()),
+            "scope_node_ids": [NODE],
+            "assignment_ids": [assignment_id],
+            "assignments": [
+                {
+                    "id": assignment_id,
+                    "recipe_revision_id": revision_id,
+                    "topology_name": "single",
+                    "desired_state": "running",
+                    "alias": "demand-test",
+                    "nodes": [
+                        {
+                            "node_id": NODE,
+                            "rank": 0,
+                            "role": role_name,
+                            "endpoint_owner": True,
+                        }
+                    ],
+                    "recipe_id": str(uuid.uuid4()),
+                    "recipe_title": "Demand test",
+                }
+            ],
+            "queue": [{"kind": "run", "id": assignment_id}],
+            "actor": "test",
+            "request_id": str(uuid.uuid4()),
+        }
+    }
+    application_id = _application(
+        world, {}, state=state, canonical=True, progress=progress
+    )
+    with world.sessions.begin() as session:
+        application = session.get(FleetProfileApplication, application_id)
+        assert application is not None
+        application.updated_at = world.now
+    return application_id, assignment_id
+
+
+def test_pending_run_demands_its_working_space_on_its_spark_only(world) -> None:
+    """Catches admission counting unused copies as free while retention never
+    frees them for a run that has not yet written its working space."""
+    application_id, _ = _pending_run(world, state=LifecycleState.RUNNING)
+    other = "spk_" + "2" * 32
+    with world.sessions() as session:
+        here = store_retention_request(session, NODE, NOW)
+        there = store_retention_request(session, other, NOW)
+    assert here is not None
+    assert there is not None
+    assert here.required_free_bytes == FIXTURE_WORKING_AND_MARGIN
+    assert there.required_free_bytes == 0
+    # A settled RUN child demands nothing while the application keeps running.
+    with world.sessions.begin() as session:
+        application = session.get(FleetProfileApplication, application_id)
+        assert application is not None
+        progress = FleetProfileApplicationProgress.model_validate(application.progress)
+        adapter = progress.switch_adapter
+        assert adapter is not None
+        adapter.children.append(
+            FleetProfileSwitchChildState(
+                queue_index=0,
+                operation_id=str(uuid.uuid4()),
+                kind="run",
+                state=LifecycleState.SUCCEEDED,
+            )
+        )
+        application.progress = progress.model_dump(mode="json")
+    with world.sessions() as session:
+        done = store_retention_request(session, NODE, NOW)
+    assert done is not None
+    assert done.required_free_bytes == 0
+    with world.sessions.begin() as session:
+        application = session.get(FleetProfileApplication, application_id)
+        assert application is not None
+        application.state = LifecycleState.SUCCEEDED
+    with world.sessions() as session:
+        settled = store_retention_request(session, NODE, NOW)
+    assert settled is not None
+    assert settled.required_free_bytes == 0
