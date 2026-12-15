@@ -440,7 +440,7 @@ def test_live_agent_progress_reaches_recipe_switch_and_profile(
     recipe = lifecycle.get(install_id)
     assert recipe.progress is not None
     assert recipe.progress.completed_bytes == 48
-    # Engine-start activity reaches the aggregate the stall alarm reads.
+    # Measured activity reaches the aggregate the stall alarm reads.
     assert recipe.progress.activity_sequence == 7
     assert [member.member_id for member in recipe.progress.members] == list(nodes)
     assert recipe.progress.total_bytes is None
