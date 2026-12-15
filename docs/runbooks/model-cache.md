@@ -199,10 +199,13 @@ fallback scratch and stray entries use the 24-hour grace.
 Pressure can also remove younger unused Spark copies, installations or runtime images.
 
 Admission counts unused Spark copies as free disk. The retention projection
-therefore also demands the working space plus safety margin of every admitted
-run on that Spark that has not completed (`required_free_bytes`), so the agent
-frees those copies before the claim writes. Relief during a start claim that is
-already writing is a known gap.
+therefore also demands the working space plus safety margin of the pending
+(not yet settled) runs on that Spark: summed within one application, the
+maximum across applications, folded into `required_free_bytes`. The demand
+reaches the agent with the next inventory verdict, so it frees those copies
+ahead of an install-then-start run. A start claim that begins before the next
+inventory (for example an already-installed recipe) is still a gap, to be
+closed agent-side by making room for the working bytes at start.
 
 The inventory response carries the current waiting load's disk target and the
 model objects and image addresses protected by live operations.

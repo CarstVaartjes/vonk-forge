@@ -20,6 +20,9 @@ from vonk_control.catalog.revision_contract import read_shared_recipe
 from vonk_control.fleet_profile_contract.applications import (
     FleetProfileApplicationProgress,
 )
+from vonk_control.fleet_profile_contract.switch_state import (
+    FleetProfileSwitchChildState,
+)
 from vonk_control.jobs.documents import RecipeStopParent
 from vonk_control.model_cache.contract import CacheManifest
 from vonk_control.model_primitives import Base
@@ -245,14 +248,17 @@ def test_missing_model_dependency_defers_collection_instead_of_authorizing_parti
         assert store_retention_request(session, NODE, world.now) is None
 
 
-def _unstarted_run(world: Catalog, *, state: str) -> tuple[str, int]:
-    """An application with one queued run on NODE; returns it and the role's need."""
+# The fixture recipe's first role: working_bytes + safety_margin_bytes.
+FIXTURE_WORKING_AND_MARGIN = 4096
+
+
+def _pending_run(world: Catalog, *, state: str) -> tuple[str, str]:
+    """An application with one queued run on NODE; returns it and the RUN item id."""
     revision_id = world.revision("glm", 1, head="active")
     with world.sessions() as session:
         revision = session.get(CatalogDocumentRevision, revision_id)
         assert revision is not None
-        role = read_shared_recipe(revision).topology.roles[0]
-    disk = role.resources.disk
+        role_name = read_shared_recipe(revision).topology.roles[0].name
     assignment_id = str(uuid.uuid4())
     progress: dict[str, object] = {
         "switch_adapter": {
@@ -270,7 +276,7 @@ def _unstarted_run(world: Catalog, *, state: str) -> tuple[str, int]:
                         {
                             "node_id": NODE,
                             "rank": 0,
-                            "role": role.name,
+                            "role": role_name,
                             "endpoint_owner": True,
                         }
                     ],
@@ -290,22 +296,41 @@ def _unstarted_run(world: Catalog, *, state: str) -> tuple[str, int]:
         application = session.get(FleetProfileApplication, application_id)
         assert application is not None
         application.updated_at = world.now
-    return application_id, disk.working_bytes + disk.safety_margin_bytes
+    return application_id, assignment_id
 
 
-def test_unstarted_run_demands_its_working_space_on_its_spark_only(world) -> None:
+def test_pending_run_demands_its_working_space_on_its_spark_only(world) -> None:
     """Catches admission counting unused copies as free while retention never
     frees them for a run that has not yet written its working space."""
-    application_id, need = _unstarted_run(world, state=LifecycleState.RUNNING)
-    assert need > 0
+    application_id, _ = _pending_run(world, state=LifecycleState.RUNNING)
     other = "spk_" + "2" * 32
     with world.sessions() as session:
         here = store_retention_request(session, NODE, NOW)
         there = store_retention_request(session, other, NOW)
     assert here is not None
     assert there is not None
-    assert here.required_free_bytes >= need
+    assert here.required_free_bytes == FIXTURE_WORKING_AND_MARGIN
     assert there.required_free_bytes == 0
+    # A settled RUN child demands nothing while the application keeps running.
+    with world.sessions.begin() as session:
+        application = session.get(FleetProfileApplication, application_id)
+        assert application is not None
+        progress = FleetProfileApplicationProgress.model_validate(application.progress)
+        adapter = progress.switch_adapter
+        assert adapter is not None
+        adapter.children.append(
+            FleetProfileSwitchChildState(
+                queue_index=0,
+                operation_id=str(uuid.uuid4()),
+                kind="run",
+                state=LifecycleState.SUCCEEDED,
+            )
+        )
+        application.progress = progress.model_dump(mode="json")
+    with world.sessions() as session:
+        done = store_retention_request(session, NODE, NOW)
+    assert done is not None
+    assert done.required_free_bytes == 0
     with world.sessions.begin() as session:
         application = session.get(FleetProfileApplication, application_id)
         assert application is not None

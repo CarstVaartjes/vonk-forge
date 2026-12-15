@@ -45,38 +45,37 @@ RETENTION_MAX_AGE = STORE_RETENTION_MAX_AGE
 _LOGGER = logging.getLogger(__name__)
 
 
-def _unstarted_working_demand(
+def _pending_run_working_demand(
     session: Session, progress: FleetProfileApplicationProgress, node_id: str
 ) -> int:
-    """Working space plus safety margin of this Spark's runs not yet completed.
+    """Working space plus safety margin of one application's pending runs here.
 
-    Admission counts unused copies as free on the premise that the agent removes
-    them before a claim writes, so the run's working space must be demanded
-    through this projection. Anything unreadable demands nothing (self-heal).
+    Sums over the application's RUN queue items that are not settled and place a
+    role on this Spark. Admission counts unused copies as free on the premise
+    that the agent removes them before a claim writes, so the working space is
+    demanded through this projection. No switch adapter demands nothing.
     """
     adapter = progress.switch_adapter
     if adapter is None:
         return 0
-    finished = {child.queue_index for child in adapter.children}
-    finished.update(adapter.skipped_indices)
+    settled = adapter.settled_indices()
     assignments = {assignment.id: assignment for assignment in adapter.assignments}
     demand = 0
     for index, item in enumerate(adapter.queue):
         assignment = assignments.get(item.id)
         if (
             item.kind != ProfileSwitchChildKind.RUN.value
-            or index in finished
+            or index in settled
             or assignment is None
         ):
             continue
         roles = {node.role for node in assignment.nodes if node.node_id == node_id}
+        if not roles:
+            continue
         revision = session.get(CatalogDocumentRevision, assignment.recipe_revision_id)
-        if not roles or revision is None:
+        if revision is None:
             continue
-        try:
-            recipe = read_shared_recipe(revision)
-        except ValueError:
-            continue
+        recipe = read_shared_recipe(revision)
         demand += sum(
             role.resources.disk.working_bytes + role.resources.disk.safety_margin_bytes
             for role in recipe.topology.roles
@@ -120,7 +119,9 @@ def _store_retention_request(
         )
         if progress.cancellation is not None:
             continue
-        required = max(required, _unstarted_working_demand(session, progress, node_id))
+        required = max(
+            required, _pending_run_working_demand(session, progress, node_id)
+        )
         for blocker in progress.blockers:
             if (
                 node_id in blocker.node_ids

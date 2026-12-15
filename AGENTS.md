@@ -203,8 +203,9 @@ before changing persistence. The full rules are in
   collection coordinates with authoritative references; an unavailable database
   or failed scan does not prove an object unused.
   Admission counts unused Spark copies as free, so the store-retention
-  projection also demands each admitted, not-yet-completed run's working space
-  plus margin; relief during a start claim is a known gap.
+  projection also demands the pending runs' working space plus margin (sum per
+  application, max across applications); it reaches the agent with the next
+  inventory, so a start claim before it is a known gap (agent-side follow-up).
 - A refusal that reads only the request (the helper's `runtime_plan_refused`,
   the agent's own request rules, a plan it cannot project) ends the order on
   its first occurrence with that code; only answers that can change with host
