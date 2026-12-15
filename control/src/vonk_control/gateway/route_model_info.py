@@ -42,6 +42,7 @@ from vonk_forge_contracts.recipe import (
     RecipeOptionError,
     Scalar,
 )
+from vonk_forge_contracts.shown import DecisionAttentionLayout
 
 from vonk_control.catalog.revision_contract import (
     CatalogRevisionContractError,
@@ -53,6 +54,7 @@ from vonk_control.gateway.litellm import (
     OpenAiRequestParameter,
     VonkAudioSpeech,
     VonkAudioTranscription,
+    VonkDecision,
     VonkEmbedding,
     VonkReasoningEffortLevels,
     VonkReasoningEffortText,
@@ -238,6 +240,17 @@ def build_model_info(
             supports_native_streaming=False,
             supported_endpoints=[_DECISION_ENDPOINT],
             supported_openai_params=[],
+            vonk_decision=VonkDecision(
+                attention_layouts=[
+                    DecisionAttentionLayout.STATE_SEES_OWN_QUESTION,
+                    # A word a newer contract added is never acted on.
+                    *(
+                        DecisionAttentionLayout(layout)
+                        for layout in block.decision_attention_layouts
+                        if not isinstance(layout, UnrecognisedWord)
+                    ),
+                ]
+            ),
         )
     assert isinstance(block, ChatApi)
     output = (

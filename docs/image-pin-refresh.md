@@ -218,3 +218,11 @@ provider drops `dimensions` for a model name it does not know, which is why an
 embedding run uses `hosted_vllm`), a `base64` answer reaches the client as
 `base64`, and `/v1/embeddings` without `input` is a 400 at the gateway. A bump
 that changes one fails the proof; the last also reopens the image-embedding path.
+
+The decision layout gate relies on the pinned LiteLLM's vLLM pass-through route
+(`vllm_proxy_route` in `litellm/proxy/pass_through_endpoints/llm_passthrough_endpoints.py`):
+`deploy/compose/litellm/patch-vllm-passthrough.py` inserts the
+`decision_layout_gate` call after the route reads the request body, before the
+router forwards it, and fails the image build when its anchors are gone. The
+proof sends a fast layout through a client key to a route that lists it (forwarded
+intact), to one that does not (400, no upstream call) and the default read after it.

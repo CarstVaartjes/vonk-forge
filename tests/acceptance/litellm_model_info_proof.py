@@ -11,7 +11,11 @@ gateway does:
 * a CLIENT key created as the Controller creates them (its own models and
   ``allowed_routes``) reads ``/v1/model/info`` and sees only its own models,
   while key, user and ``/v2`` information stay refused;
-* a ``mode: "decision"`` route loads;
+* a ``mode: "decision"`` route loads, and a CLIENT key holding the native
+  ``/vllm/systemone`` route (as the Controller grants it beside a running
+  decision recipe) gets the fast ``read_kwargs.decision_attention_layout``
+  forwarded intact to a route that lists it, a 400 with no upstream call from a
+  route that does not, and that route still serves the default read at once;
 * a prompt far beyond a route's ``max_input_tokens`` is forwarded, not rejected
   by the gateway (the engine is the one gate);
 * the audio routes work for an ordinary client key through the official
@@ -60,6 +64,7 @@ from pathlib import Path
 from typing import Any, ClassVar, cast
 
 import openai
+from vonk_forge_contracts.shown import DecisionAttentionLayout
 
 from vonk_control.gateway.external_contract import (
     ExternalDeploymentSpec,
@@ -72,11 +77,12 @@ from vonk_control.gateway.litellm import (
     LiteLlmModelInfo,
     LiteLlmPolicy,
     RouteState,
+    VonkDecision,
     render_config,
     render_external_entry,
 )
 from vonk_control.gateway.route_bundle_contract import RouteAcceptedModelPolicy
-from vonk_control.gateway.route_grants import GatewayInferenceRoute
+from vonk_control.gateway.route_grants import BASE_KEY_ROUTES, GatewayInferenceRoute
 
 ROOT = Path(__file__).resolve().parents[2]
 VECTORS = ROOT / "control/tests/fixtures/route_model_info/vectors.json"
@@ -120,6 +126,8 @@ class Upstream(BaseHTTPRequestHandler):
     audio: ClassVar[list[tuple[str, str, dict[str, object]]]] = []
     # What the embedding route sent: (path, JSON body).
     embeddings: ClassVar[list[tuple[str, dict[str, object]]]] = []
+    # What the decision routes sent: the JSON body.
+    decisions: ClassVar[list[dict[str, object]]] = []
 
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
@@ -138,6 +146,10 @@ class Upstream(BaseHTTPRequestHandler):
         if self.path.endswith("/embeddings"):
             Upstream.embeddings.append((self.path, body))
             self.reply(200, "application/json", embedding_answer(body))
+            return
+        if self.path.endswith("/systemone"):
+            Upstream.decisions.append(body)
+            self.reply(200, "application/json", b'{"object":"structured_decision"}')
             return
         Upstream.received.append(body)
         answer = json.dumps(
@@ -262,11 +274,29 @@ def render(upstream_host: str, upstream_port: int) -> bytes:
         info = LiteLlmModelInfo.model_validate_json(json.dumps(vector["model_info"]))
         models[alias_of(name)] = RouteAcceptedModelPolicy(
             upstream_model=name,
-            # The provider admission picks for an embedding run (it keeps `dimensions`).
-            upstream_provider="hosted_vllm" if info.mode == "embedding" else "openai",
+            # The provider admission picks (runs/admission.py _HOSTED_VLLM_KINDS):
+            # an embedding run keeps `dimensions`; a decision run needs the vLLM
+            # pass-through, which LiteLLM has no `openai` config for.
+            upstream_provider=(
+                "hosted_vllm" if info.mode in ("embedding", "decision") else "openai"
+            ),
             model_info=info,
         )
     models[alias_of("plain")] = RouteAcceptedModelPolicy(upstream_model="plain")
+    # A decision route that serves only the default layout (a D3 launch).
+    decision = models[alias_of("decision")].model_info
+    assert decision is not None
+    models[alias_of("decision-default")] = RouteAcceptedModelPolicy(
+        upstream_model="decision-default",
+        upstream_provider="hosted_vllm",
+        model_info=decision.model_copy(
+            update={
+                "vonk_decision": VonkDecision(
+                    attention_layouts=[DecisionAttentionLayout.STATE_SEES_OWN_QUESTION]
+                )
+            }
+        ),
+    )
     base = f"http://{upstream_host}:{upstream_port}/v1"
     return render_config(
         RouteState(dict.fromkeys(models, base), "0" * 64),
@@ -330,16 +360,26 @@ CLIENT_SCOPE = [
 ]
 
 
-def generate_key(work: Path, key_alias: str) -> str:
-    """A virtual key, created by the Controller's own key service."""
+def generate_key(
+    work: Path,
+    key_alias: str,
+    models: list[str] = CLIENT_SCOPE,
+    routes: list[str] | None = None,
+) -> str:
+    """A virtual key, created by the Controller's own key service.
+
+    ``routes`` are the grants the Controller resolves for the key's models
+    (``recipe_key_routes``); none means the base routes every key holds.
+    """
     service = GatewayKeyService(
         base_url=f"http://127.0.0.1:{PORT}",
         master_key=lambda: MASTER_KEY,
         intent_root=work / "keys",
+        route_grants=None if routes is None else lambda _models, _runs: routes,
     )
     deadline = time.monotonic() + 120
     while True:  # the key store is ready once the database migration finished
-        created = service.create(key_alias, models=CLIENT_SCOPE)
+        created = service.create(key_alias, models=models)
         if isinstance(created, GatewayKeyCreated):
             return created.key
         check(time.monotonic() < deadline, "the key service could not create a key")
@@ -584,6 +624,45 @@ def prove_embeddings(key: str) -> None:
     check(not Upstream.embeddings, "a refused embedding call reached the upstream")
 
 
+def prove_decision_layouts(work: Path) -> None:
+    """The gateway forwards a decision layout only to a route that serves it."""
+    served, default_only = alias_of("decision"), alias_of("decision-default")
+    key = generate_key(
+        work,
+        "proof-decision-client",
+        models=[served, default_only],
+        routes=[*BASE_KEY_ROUTES, GatewayInferenceRoute.SYSTEMONE.value],
+    )
+    fast = {
+        "decision_attention_layout": DecisionAttentionLayout.STATE_SEES_NO_QUESTIONS
+    }
+    request: dict[str, object] = {
+        "state": "A customer asks for a copy of their invoice.",
+        "questions": {"urgent": {"type": "noul", "instructions": "Is it urgent?"}},
+    }
+    path = GatewayInferenceRoute.SYSTEMONE.value
+    Upstream.decisions.clear()
+    status, answer = call(
+        path, {"model": served, **request, "read_kwargs": fast}, key=key
+    )
+    check(status == 200, f"the fast read was refused on its route: {status} {answer}")
+    check(
+        len(Upstream.decisions) == 1 and Upstream.decisions[0]["read_kwargs"] == fast,
+        "the fast read did not reach the engine intact",
+    )
+    status, answer = call(
+        path, {"model": default_only, **request, "read_kwargs": fast}, key=key
+    )
+    check(status == 400, f"a route without the fast read answered {status}: {answer}")
+    check(len(Upstream.decisions) == 1, "a refused fast read reached the engine")
+    status, answer = call(path, {"model": default_only, **request}, key=key)
+    check(status == 200, f"the default read failed after a refusal: {status} {answer}")
+    check(
+        len(Upstream.decisions) == 2 and "read_kwargs" not in Upstream.decisions[1],
+        "the default read did not reach the engine unchanged",
+    )
+
+
 def prove_external_entries(entries: dict[str, dict[str, Any]]) -> None:
     """Both external entries load, are listed as external and reveal no secret."""
     for index, alias in enumerate(EXTERNAL_ALIASES):
@@ -674,6 +753,7 @@ def prove(work: Path) -> None:
     )
     prove_audio(client_key)
     prove_embeddings(client_key)
+    prove_decision_layouts(work)
 
 
 def main() -> None:

@@ -778,7 +778,13 @@
       "supports_tool_choice": false,
       "supports_video_input": false,
       "supports_vision": true,
-      "thinking_always_on": false
+      "thinking_always_on": false,
+      "vonk_decision": {
+        "attention_layouts": [
+          "state_sees_own_question",
+          "state_sees_no_questions"
+        ]
+      }
     },
     "name": "decision",
     "parameters": {},
