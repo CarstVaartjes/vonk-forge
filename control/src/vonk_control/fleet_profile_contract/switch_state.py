@@ -117,6 +117,12 @@ class FleetProfileSwitchAdapterState(StrictModel):
     stop_reissue_attempt: int = Field(default=0, ge=0, le=32)
     result: FleetProfileSwitchAdapterResult | None = None
 
+    def settled_indices(self) -> set[int]:
+        """Queue indices whose child has a terminal result or was skipped."""
+        return {child.queue_index for child in self.children} | set(
+            self.skipped_indices
+        )
+
     @model_validator(mode="after")
     def identities_are_consistent(self) -> FleetProfileSwitchAdapterState:
         if self.scope_node_ids != sorted(set(self.scope_node_ids)):
