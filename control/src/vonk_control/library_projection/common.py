@@ -8,7 +8,6 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
-from urllib.parse import urlsplit
 
 from fastapi import HTTPException
 from pydantic import BaseModel
@@ -23,7 +22,6 @@ from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.state_machines import AssetAvailability, RunState
 from vonk_control.catalog.revision_contract import (
     ModelRevisionProjection,
-    RecipeRevisionProjection,
     read_catalog_document,
 )
 from vonk_control.control_limits import MAX_CONTROL_DOCUMENT_BYTES
@@ -396,28 +394,6 @@ def _model_identity(
         slug=document.identity.slug,
         content_sha256=revision.content_digest,
     )
-
-
-def _recipe_creator(
-    document: RecipeDefinition | RecipeRevisionProjection,
-) -> str | None:
-    """The upstream creator: the owner in the source reference, else attribution.
-
-    The contract has no creator field and every recipe is published by the
-    platform, so the owner of the source repository (for example
-    ``MiaAI-Lab`` or ``nvidia``) is the creator; attribution is the fallback.
-    """
-
-    reference = document.provenance.source_reference
-    if reference:
-        parts = urlsplit(reference)
-        owner = parts.path.strip("/").split("/", 1)[0]
-        if parts.scheme in {"http", "https"} and owner:
-            return owner[:128]
-    for name in document.provenance.attribution:
-        if name.strip():
-            return name.strip()[:128]
-    return None
 
 
 def _canonical_recipe_summary(

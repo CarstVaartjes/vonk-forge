@@ -463,9 +463,15 @@ class CatalogService:
         served_capabilities: Mapping[
             tuple[str, str, str], list[str] | None
         ] = MappingProxyType({}),
+        creators: Mapping[tuple[str, str, str], str | None] = MappingProxyType({}),
     ) -> None:
         CatalogEntityService(self._sessions, clock=self._clock).record_published_facts(
-            images, qualifications, apis, measured_memories, served_capabilities
+            images,
+            qualifications,
+            apis,
+            measured_memories,
+            served_capabilities,
+            creators,
         )
 
     def import_recipe_library(

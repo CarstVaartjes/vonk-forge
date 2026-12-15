@@ -78,6 +78,7 @@ class PublishedFacts(TypedDict, total=False):
     measured_memory: PublishedMeasuredMemory | None
     api: RecipeApi | None
     served_capabilities: list[str] | None
+    creator: str | None
 
 
 class CatalogError(RuntimeError):
@@ -314,6 +315,7 @@ class CatalogEntityService:
         served_capabilities: Mapping[RevisionKey, list[str] | None] = MappingProxyType(
             {}
         ),
+        creators: Mapping[RevisionKey, str | None] = MappingProxyType({}),
     ) -> None:
         """Record what the signed catalog publishes beside each active revision.
 
@@ -341,6 +343,8 @@ class CatalogEntityService:
                 facts["measured_memory"] = measured_memories[key]
             if key in served_capabilities:
                 facts["served_capabilities"] = served_capabilities[key]
+            if key in creators:
+                facts["creator"] = creators[key]
             if not facts or _published_facts_current(revision, facts):
                 continue
             with self._write() as session:

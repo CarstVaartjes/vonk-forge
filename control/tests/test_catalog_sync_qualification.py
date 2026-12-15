@@ -324,3 +324,58 @@ def test_the_library_shows_exactly_the_capabilities_the_index_says_it_serves():
     assert shown(("chat",)) == ["chat"]
     assert shown(("chat", "image-understanding")) == ["chat", "image-understanding"]
     assert shown(None) == []
+
+
+# One vector for both halves: an entry whose source account differs from the
+# creator the signed index names (the index's ``creators`` title wins).
+SOURCE_OWNER_VECTOR = "https://github.com/MiaAI-Lab/spark-kit"
+CREATOR_VECTOR = "drowzeys"
+
+
+def test_the_library_shows_the_creator_the_index_names_not_the_source_owner():
+    """Catches the Controller deriving the creator from ``source_reference``."""
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(engine, expire_on_commit=False)
+    now = datetime.now(UTC)
+    catalog = CatalogService(
+        sessions, clock=lambda: now, cursors=CursorCodec(b"c" * 32)
+    )
+    document = _recipe(_model())
+    document["provenance"] = {
+        "source_reference": SOURCE_OWNER_VECTOR,
+        "attribution": [],
+    }
+    item = replace(_item(document), dependencies=(_model(),), creator=CREATOR_VECTOR)
+
+    class Reader:
+        snapshot = RecipeLibrarySnapshot("c" * 40, (item,))
+
+        def list(self):
+            return self.snapshot
+
+        def prepare(self, snapshot) -> None:
+            return None
+
+        def fetch(self, uri):
+            return self.snapshot.items[0]
+
+    sync = ManagedRecipeCatalogSyncService(
+        sessions, catalog=catalog, reader=Reader(), clock=lambda: now
+    )
+    sync.sync(
+        ManagedCatalogSyncRequest(
+            request_key=str(uuid.uuid4()),
+            trigger=CatalogSyncTrigger.AUTOMATIC,
+            actor="test",
+        )
+    )
+    projection = LibraryProjection(
+        sessions, cursors=TokenCodec(b"p" * 32).cursor_codec(), clock=lambda: now
+    )
+    (recipe,) = projection.recipe_library(limit=10).recipes
+    assert recipe.creator == CREATOR_VECTOR
+    shown = projection.recipe_library(limit=10, creator=["DrowZeys"]).recipes
+    assert [entry.creator for entry in shown] == [CREATOR_VECTOR]
+    assert not projection.recipe_library(limit=10, creator=["MiaAI-Lab"]).recipes

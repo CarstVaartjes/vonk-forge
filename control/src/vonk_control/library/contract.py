@@ -443,7 +443,7 @@ class LibraryRecipeProjection(StrictModel):
     alignment: Text64 | None = None
     node_count: int = Field(ge=1)
     engine: Text64
-    # The upstream creator: owner of the source reference, else first attribution.
+    # The creator's display title from the signed catalog; none when it names none.
     creator: Text128 | None = None
     assessment: RecipeReadiness | None = None
     prebuilt_image: PrebuiltImage | None = None
