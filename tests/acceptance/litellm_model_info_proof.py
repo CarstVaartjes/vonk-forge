@@ -274,8 +274,12 @@ def render(upstream_host: str, upstream_port: int) -> bytes:
         info = LiteLlmModelInfo.model_validate_json(json.dumps(vector["model_info"]))
         models[alias_of(name)] = RouteAcceptedModelPolicy(
             upstream_model=name,
-            # The provider admission picks for an embedding run (it keeps `dimensions`).
-            upstream_provider="hosted_vllm" if info.mode == "embedding" else "openai",
+            # The provider admission picks (runs/admission.py _HOSTED_VLLM_KINDS):
+            # an embedding run keeps `dimensions`; a decision run needs the vLLM
+            # pass-through, which LiteLLM has no `openai` config for.
+            upstream_provider=(
+                "hosted_vllm" if info.mode in ("embedding", "decision") else "openai"
+            ),
             model_info=info,
         )
     models[alias_of("plain")] = RouteAcceptedModelPolicy(upstream_model="plain")
@@ -284,6 +288,7 @@ def render(upstream_host: str, upstream_port: int) -> bytes:
     assert decision is not None
     models[alias_of("decision-default")] = RouteAcceptedModelPolicy(
         upstream_model="decision-default",
+        upstream_provider="hosted_vllm",
         model_info=decision.model_copy(
             update={
                 "vonk_decision": VonkDecision(

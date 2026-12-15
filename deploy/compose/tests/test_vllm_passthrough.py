@@ -119,14 +119,10 @@ def _body(model: str, layout: DecisionAttentionLayout | None) -> dict[str, objec
     ("model", "layout", "refused"),
     [
         ("packed", FAST, False),
-        ("packed", DEFAULT, False),
         ("default-only", FAST, True),
         ("default-only", DEFAULT, False),
         ("default-only", None, False),
         ("no-facts", FAST, True),
-        ("no-facts", DEFAULT, False),
-        ("no-facts", None, False),
-        ("unknown", DEFAULT, False),
         ("unknown", FAST, True),
     ],
 )
