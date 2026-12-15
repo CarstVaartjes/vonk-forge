@@ -8,10 +8,12 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from vonk_agent_protocol.agent_words import ProfileSwitchChildKind
 from vonk_agent_protocol.inventory import StoreRetentionRequest
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.reason_codes.resources import StorageDemandCode
 from vonk_control.agent_operation_facts import aware
+from vonk_control.catalog.revision_contract import read_shared_recipe
 from vonk_control.fleet_profile_contract.applications import (
     FleetProfileApplicationProgress,
 )
@@ -29,6 +31,7 @@ from vonk_control.models.cache import (
     ModelCacheOperation,
     RecipeBuild,
 )
+from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.strict_json import read_stored_model
 from vonk_control.unused_storage_collection.evidence import _Evidence
@@ -40,6 +43,46 @@ from vonk_control.unused_storage_collection.protected_objects import (
 # space or authorizing deletion indefinitely.
 RETENTION_MAX_AGE = STORE_RETENTION_MAX_AGE
 _LOGGER = logging.getLogger(__name__)
+
+
+def _unstarted_working_demand(
+    session: Session, progress: FleetProfileApplicationProgress, node_id: str
+) -> int:
+    """Working space plus safety margin of this Spark's runs not yet completed.
+
+    Admission counts unused copies as free on the premise that the agent removes
+    them before a claim writes, so the run's working space must be demanded
+    through this projection. Anything unreadable demands nothing (self-heal).
+    """
+    adapter = progress.switch_adapter
+    if adapter is None:
+        return 0
+    finished = {child.queue_index for child in adapter.children}
+    finished.update(adapter.skipped_indices)
+    assignments = {assignment.id: assignment for assignment in adapter.assignments}
+    demand = 0
+    for index, item in enumerate(adapter.queue):
+        assignment = assignments.get(item.id)
+        if (
+            item.kind != ProfileSwitchChildKind.RUN.value
+            or index in finished
+            or assignment is None
+        ):
+            continue
+        roles = {node.role for node in assignment.nodes if node.node_id == node_id}
+        revision = session.get(CatalogDocumentRevision, assignment.recipe_revision_id)
+        if not roles or revision is None:
+            continue
+        try:
+            recipe = read_shared_recipe(revision)
+        except ValueError:
+            continue
+        demand += sum(
+            role.resources.disk.working_bytes + role.resources.disk.safety_margin_bytes
+            for role in recipe.topology.roles
+            if role.name in roles
+        )
+    return demand
 
 
 def _store_retention_request(
@@ -77,6 +120,7 @@ def _store_retention_request(
         )
         if progress.cancellation is not None:
             continue
+        required = max(required, _unstarted_working_demand(session, progress, node_id))
         for blocker in progress.blockers:
             if (
                 node_id in blocker.node_ids

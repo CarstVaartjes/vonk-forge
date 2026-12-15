@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import timedelta
 
 import pytest
@@ -15,6 +16,7 @@ from vonk_agent_protocol.agent_words import ProfileDocumentState
 from vonk_agent_protocol.inventory import InventoryVerdict
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.resources import StorageDemandCode
+from vonk_control.catalog.revision_contract import read_shared_recipe
 from vonk_control.fleet_profile_contract.applications import (
     FleetProfileApplicationProgress,
 )
@@ -241,3 +243,74 @@ def test_missing_model_dependency_defers_collection_instead_of_authorizing_parti
     )
     with world.sessions() as session:
         assert store_retention_request(session, NODE, world.now) is None
+
+
+def _unstarted_run(world: Catalog, *, state: str) -> tuple[str, int]:
+    """An application with one queued run on NODE; returns it and the role's need."""
+    revision_id = world.revision("glm", 1, head="active")
+    with world.sessions() as session:
+        revision = session.get(CatalogDocumentRevision, revision_id)
+        assert revision is not None
+        role = read_shared_recipe(revision).topology.roles[0]
+    disk = role.resources.disk
+    assignment_id = str(uuid.uuid4())
+    progress: dict[str, object] = {
+        "switch_adapter": {
+            "child_id": str(uuid.uuid4()),
+            "scope_node_ids": [NODE],
+            "assignment_ids": [assignment_id],
+            "assignments": [
+                {
+                    "id": assignment_id,
+                    "recipe_revision_id": revision_id,
+                    "topology_name": "single",
+                    "desired_state": "running",
+                    "alias": "demand-test",
+                    "nodes": [
+                        {
+                            "node_id": NODE,
+                            "rank": 0,
+                            "role": role.name,
+                            "endpoint_owner": True,
+                        }
+                    ],
+                    "recipe_id": str(uuid.uuid4()),
+                    "recipe_title": "Demand test",
+                }
+            ],
+            "queue": [{"kind": "run", "id": assignment_id}],
+            "actor": "test",
+            "request_id": str(uuid.uuid4()),
+        }
+    }
+    application_id = _application(
+        world, {}, state=state, canonical=True, progress=progress
+    )
+    with world.sessions.begin() as session:
+        application = session.get(FleetProfileApplication, application_id)
+        assert application is not None
+        application.updated_at = world.now
+    return application_id, disk.working_bytes + disk.safety_margin_bytes
+
+
+def test_unstarted_run_demands_its_working_space_on_its_spark_only(world) -> None:
+    """Catches admission counting unused copies as free while retention never
+    frees them for a run that has not yet written its working space."""
+    application_id, need = _unstarted_run(world, state=LifecycleState.RUNNING)
+    assert need > 0
+    other = "spk_" + "2" * 32
+    with world.sessions() as session:
+        here = store_retention_request(session, NODE, NOW)
+        there = store_retention_request(session, other, NOW)
+    assert here is not None
+    assert there is not None
+    assert here.required_free_bytes >= need
+    assert there.required_free_bytes == 0
+    with world.sessions.begin() as session:
+        application = session.get(FleetProfileApplication, application_id)
+        assert application is not None
+        application.state = LifecycleState.SUCCEEDED
+    with world.sessions() as session:
+        settled = store_retention_request(session, NODE, NOW)
+    assert settled is not None
+    assert settled.required_free_bytes == 0
