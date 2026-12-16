@@ -76,6 +76,7 @@ from vonk_control.host_authority.helper import (
     HostRuntimeAuthorityService,
     HostRuntimeEvidenceUnavailable,
     HostRuntimeGrantUnsatisfiable,
+    HostRuntimeLeaseLapsed,
     OrphanStopRunOwned,
 )
 from vonk_control.http_errors import SecurityHTTPError
@@ -215,6 +216,13 @@ def install_authority_routes(
                     status_code=409,
                     detail="grant authority can never bind this attempt",
                     headers={"x-vonk-error-code": refused.reason.value},
+                ) from None
+            except HostRuntimeLeaseLapsed:
+                # Not an evidence gap a re-read closes: the heartbeat renews the
+                # lease. Answer at once; the agent asks again afterwards.
+                raise UnknownOutcomeError(
+                    "grant authority awaits attempt lease renewal",
+                    reason=WaitReason.LEASE_LAPSED,
                 ) from None
             except HostRuntimeEvidenceUnavailable:
                 # Evidence not readable yet: observe again, then retry later.

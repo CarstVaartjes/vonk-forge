@@ -311,15 +311,19 @@ Bootstrap also has one response: the helper authority key is required, and the
 address and hostname list are explicit even when they are `null` and `[]`.
 There is no setup-schema selector or older bootstrap variant.
 
-A host runtime grant request (`/agent/host-runtime/grant`) and an agent
-upgrade grant request have three answers,
-decided in this order. A wrong identity (certificate, node, operation, action
-kind, fence) is a 403 security refusal. An attempt that no longer stands (not
-running, superseded, cancelled, parent not in flight) is a typed 409 the agent
-settles on. A lapsed lease on the otherwise current attempt (a frozen host
-missed its heartbeats) is the wait path: no grant is issued, the agent renews
-the lease and asks again. `HostHelperAuthorityError` requires its reason, so no
-raise site inherits a security reason by default.
+Host runtime grants and agent upgrade grants (`/agent/host-runtime/grant`,
+the agent upgrade and package activation grants) answer three ways. A wrong
+identity (certificate, node, operation, action kind, package digest) is a 403
+security refusal. A lifecycle condition (attempt or operation not running,
+superseded, cancelled, parent not in flight, an expired activation deadline) is
+a typed 409 (`superseded`) the agent settles on. A lapsed attempt lease is a
+wait: `observe_grant` answers at once with `WaitReason.LEASE_LAPSED`, with no
+in-process re-reads. Some 403s still run after these steps (plan binding,
+installation identity, delivery-only job orders); they are identity refusals.
+The agent does not re-ask within one execution. Lapsed-lease renewal exists only
+for operations with a start budget; other kinds heal by attempt expiry and
+re-dispatch. There is no structural guard against a lifecycle condition written
+inside an identity refusal; review keeps the split.
 
 Certificate activation atomically carries a live operation's credential binding
 from its valid active source certificate to the replacement. Its attempt, fence,

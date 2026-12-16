@@ -96,7 +96,7 @@ class HostHelperAuthorityError(RuntimeError):
         self,
         message: str,
         *,
-        reason: SecurityRefusalReason,
+        reason: SecurityRefusalReason = SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
     ) -> None:
         super().__init__(message)
         self.denial_reason = reason
@@ -106,10 +106,7 @@ class HostRuntimeGrantUnsatisfiable(HostHelperAuthorityError):
     """This attempt's plan can never be granted: a definite, typed answer."""
 
     def __init__(self, reason: InvalidRequestReason) -> None:
-        super().__init__(
-            "container runtime lifecycle authority can never bind",
-            reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
-        )
+        super().__init__("container runtime lifecycle authority can never bind")
         self.reason = reason
 
 
@@ -121,9 +118,14 @@ class HostRuntimeEvidenceUnavailable(HostHelperAuthorityError):
 
     def __init__(self, message: str) -> None:
         # Never reported as a denial: ``observe_grant`` waits on this type.
-        super().__init__(
-            message, reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED
-        )
+        super().__init__(message)
+
+
+class HostRuntimeLeaseLapsed(HostRuntimeEvidenceUnavailable):
+    """The current attempt's lease lapsed or ends before the grant would.
+
+    The agent's heartbeat renews the lease; the grant is asked for again after.
+    """
 
 
 class OrphanStopRunOwned(HostHelperAuthorityError):
@@ -134,10 +136,7 @@ class OrphanStopRunOwned(HostHelperAuthorityError):
     """
 
     def __init__(self) -> None:
-        super().__init__(
-            "run is owned; no orphan stop grant",
-            reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
-        )
+        super().__init__("run is owned; no orphan stop grant")
 
 
 def _node_certificate_live(
@@ -178,10 +177,7 @@ def _load_private_key(path: Path) -> ed25519.Ed25519PrivateKey:
             or stat.S_IMODE(before.st_mode) & 0o077
             or not 1 <= before.st_size <= 16 * 1024
         ):
-            raise HostHelperAuthorityError(
-                "host helper private key is unsafe",
-                reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
-            )
+            raise HostHelperAuthorityError("host helper private key is unsafe")
         raw = os.read(descriptor, 16 * 1024 + 1)
         after = os.fstat(descriptor)
 
@@ -195,16 +191,12 @@ def _load_private_key(path: Path) -> ed25519.Ed25519PrivateKey:
             )
 
         if len(raw) > 16 * 1024 or identity(before) != identity(after):
-            raise HostHelperAuthorityError(
-                "host helper private key changed while read",
-                reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
-            )
+            raise HostHelperAuthorityError("host helper private key changed while read")
     except HostHelperAuthorityError:
         raise
     except OSError as error:
         raise HostHelperAuthorityError(
-            "host helper private key is unavailable",
-            reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
+            "host helper private key is unavailable"
         ) from error
     finally:
         if descriptor >= 0:
@@ -212,15 +204,9 @@ def _load_private_key(path: Path) -> ed25519.Ed25519PrivateKey:
     try:
         key = serialization.load_pem_private_key(raw, password=None)
     except (TypeError, ValueError) as error:
-        raise HostHelperAuthorityError(
-            "host helper private key is invalid",
-            reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
-        ) from error
+        raise HostHelperAuthorityError("host helper private key is invalid") from error
     if not isinstance(key, ed25519.Ed25519PrivateKey):
-        raise HostHelperAuthorityError(
-            "host helper private key must be Ed25519",
-            reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
-        )
+        raise HostHelperAuthorityError("host helper private key must be Ed25519")
     return key
 
 
@@ -289,25 +275,16 @@ class HostHelperGrantIssuer:
                 ConfirmPackageActivationOperation,
             ),
         ):
-            raise HostHelperAuthorityError(
-                "host helper operation is invalid",
-                reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
-            )
+            raise HostHelperAuthorityError("host helper operation is invalid")
         if (
             not isinstance(expires_in_seconds, int)
             or isinstance(expires_in_seconds, bool)
             or not 1 <= expires_in_seconds <= MAX_HOST_HELPER_GRANT_SECONDS
         ):
-            raise HostHelperAuthorityError(
-                "host helper grant expiry is invalid",
-                reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
-            )
+            raise HostHelperAuthorityError("host helper grant expiry is invalid")
         now = self._now()
         if not isinstance(node_id, str):
-            raise HostHelperAuthorityError(
-                "host helper grant binding is invalid",
-                reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
-            )
+            raise HostHelperAuthorityError("host helper grant binding is invalid")
         try:
             claims = HostHelperGrantClaims(
                 schema_version=1,
@@ -326,8 +303,7 @@ class HostHelperGrantIssuer:
             )
         except (AgentProtocolError, TypeError, ValueError) as error:
             raise HostHelperAuthorityError(
-                "host helper grant binding is invalid",
-                reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
+                "host helper grant binding is invalid"
             ) from error
         return SignedHostHelperGrant(
             schema_version=1,
@@ -346,13 +322,11 @@ class HostHelperGrantIssuer:
             now = self._clock()
         except Exception as error:
             raise HostHelperAuthorityError(
-                "host helper authority clock is unavailable",
-                reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
+                "host helper authority clock is unavailable"
             ) from error
         if now.tzinfo is None or now.utcoffset() is None:
             raise HostHelperAuthorityError(
-                "host helper authority clock must be timezone-aware",
-                reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
+                "host helper authority clock must be timezone-aware"
             )
         return int(now.astimezone(UTC).timestamp())
 
@@ -445,10 +419,7 @@ class HostRuntimeAuthorityService:
         expires_in_seconds: int = 30,
     ) -> SignedHostHelperGrant:
         if type(action) is not ContainerRuntimeAction:
-            raise HostHelperAuthorityError(
-                "container runtime action is invalid",
-                reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
-            )
+            raise HostHelperAuthorityError("container runtime action is invalid")
         lease_deadline, plan_binding, intent_ordinal = self._check_attempt(
             node_id=node_id,
             fence=fence,
@@ -485,7 +456,7 @@ class HostRuntimeAuthorityService:
             expires_in_seconds=expires_in_seconds,
         )
         if grant.claims.expires_at > int(lease_deadline.timestamp()):
-            raise HostRuntimeEvidenceUnavailable(
+            raise HostRuntimeLeaseLapsed(
                 "host runtime grant awaits active attempt lease renewal"
             )
         return grant
@@ -517,10 +488,7 @@ class HostRuntimeAuthorityService:
             if not _node_certificate_live(
                 session, node_id, certificate_serial, self._clock()
             ):
-                raise HostHelperAuthorityError(
-                    "orphan stop node identity is invalid",
-                    reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
-                )
+                raise HostHelperAuthorityError("orphan stop node identity is invalid")
             if run_wanted_here(session, node_id, run_id) or run_has_live_operation(
                 session, run_id
             ):
@@ -588,10 +556,7 @@ class HostRuntimeAuthorityService:
                 or operation.payload.get("package_signature") != package_signature
                 or current.agent_certificate_serial != certificate_serial
             ):
-                raise HostHelperAuthorityError(
-                    "agent upgrade identity is invalid",
-                    reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
-                )
+                raise HostHelperAuthorityError("agent upgrade identity is invalid")
             if (
                 operation.state != LifecycleState.RUNNING
                 or operation.current_attempt != current.attempt
@@ -599,7 +564,7 @@ class HostRuntimeAuthorityService:
             ):
                 raise HostRuntimeGrantUnsatisfiable(InvalidRequestReason.SUPERSEDED)
             if lease_deadline is None or lease_deadline <= now:
-                raise HostRuntimeEvidenceUnavailable(
+                raise HostRuntimeLeaseLapsed(
                     "agent upgrade grant awaits active attempt lease renewal"
                 )
             payload = read_stored_model(AgentUpgradePayload, operation.payload)
@@ -607,10 +572,7 @@ class HostRuntimeAuthorityService:
                 payload.rollback.activation_deadline
                 <= int(now.timestamp()) + expires_in_seconds
             ):
-                raise HostHelperAuthorityError(
-                    "package activation deadline has expired",
-                    reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
-                )
+                raise HostRuntimeGrantUnsatisfiable(InvalidRequestReason.SUPERSEDED)
         grant = self._issuer.issue_grant(
             node_id=node_id,
             operation=InstallVonkDebOperation(
@@ -622,7 +584,7 @@ class HostRuntimeAuthorityService:
             expires_in_seconds=expires_in_seconds,
         )
         if grant.claims.expires_at > int(lease_deadline.timestamp()):
-            raise HostRuntimeEvidenceUnavailable(
+            raise HostRuntimeLeaseLapsed(
                 "agent upgrade grant awaits active attempt lease renewal"
             )
         return grant
@@ -647,10 +609,7 @@ class HostRuntimeAuthorityService:
                 or certificate.node_id != node_id
                 or certificate.revoked_at is not None
             ):
-                raise HostHelperAuthorityError(
-                    "activation node identity is invalid",
-                    reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
-                )
+                raise HostHelperAuthorityError("activation node identity is invalid")
             operations = session.scalars(
                 select(StoredAgentOperation).where(
                     StoredAgentOperation.node_id == node_id,
@@ -667,21 +626,20 @@ class HostRuntimeAuthorityService:
                     matching.append(payload)
             if len(matching) != 1:
                 raise HostHelperAuthorityError(
-                    "activation receipt has no unique upgrade authority",
-                    reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
+                    "activation receipt has no unique upgrade authority"
                 )
             payload = matching[0]
             if (
                 receipt.phase != "armed"
-                or payload.rollback.activation_deadline <= int(now.timestamp()) + 30
                 or runtime_identity.binary_digest != payload.target_binary_digest
                 or runtime_identity.build_digest != payload.target_build_digest
                 or runtime_identity.architecture != payload.architecture
             ):
                 raise HostHelperAuthorityError(
-                    "candidate activation identity is invalid",
-                    reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
+                    "candidate activation identity is invalid"
                 )
+            if payload.rollback.activation_deadline <= int(now.timestamp()) + 30:
+                raise HostRuntimeGrantUnsatisfiable(InvalidRequestReason.SUPERSEDED)
         return self._issuer.issue_grant(
             node_id=node_id,
             operation=ConfirmPackageActivationOperation(
@@ -770,8 +728,7 @@ class HostRuntimeAuthorityService:
                 )
             ):
                 raise HostHelperAuthorityError(
-                    "container runtime action identity is invalid",
-                    reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
+                    "container runtime action identity is invalid"
                 )
             if (
                 (
@@ -792,15 +749,14 @@ class HostRuntimeAuthorityService:
             ):
                 raise HostRuntimeGrantUnsatisfiable(InvalidRequestReason.SUPERSEDED)
             if lease_deadline is None or lease_deadline <= now:
-                raise HostRuntimeEvidenceUnavailable(
+                raise HostRuntimeLeaseLapsed(
                     "host runtime grant awaits active attempt lease renewal"
                 )
             if operation.kind == AgentOperation.RECIPE_JOB_RUN.value and not cleanup:
                 job_request = read_stored_model(RecipeJobRunRequest, operation.payload)
                 if job_request.output_delivery_only:
                     raise HostHelperAuthorityError(
-                        "delivery-only job order cannot authorize runtime effects",
-                        reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
+                        "delivery-only job order cannot authorize runtime effects"
                     )
             if action is ContainerRuntimeAction.INSTALLATION_CLEANUP:
                 try:
@@ -842,18 +798,15 @@ class HostRuntimeAuthorityService:
                         }
                 except (TypeError, ValueError) as error:
                     raise HostHelperAuthorityError(
-                        "container runtime cleanup authority is invalid",
-                        reason=SecurityRefusalReason.HELPER_REQUEST_INSTALLATION_IDENTITY_INVALID,
+                        "container runtime cleanup authority is invalid"
                     ) from error
                 if installation_id is None or installation_id not in authorized:
                     raise HostHelperAuthorityError(
-                        "container runtime cleanup installation is unauthorized",
-                        reason=SecurityRefusalReason.HELPER_REQUEST_INSTALLATION_IDENTITY_INVALID,
+                        "container runtime cleanup installation is unauthorized"
                     )
             elif installation_id is not None or reconciliation_identity is not None:
                 raise HostHelperAuthorityError(
-                    "container runtime installation binding is invalid",
-                    reason=SecurityRefusalReason.HELPER_REQUEST_INSTALLATION_IDENTITY_INVALID,
+                    "container runtime installation binding is invalid"
                 )
             try:
                 binding = derive_runtime_plan_binding(
