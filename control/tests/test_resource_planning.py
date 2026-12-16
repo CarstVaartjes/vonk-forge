@@ -21,7 +21,6 @@ from vonk_control.resource_planning.memory import (
     memory_capacity_snapshot,
     memory_requirement,
 )
-from vonk_control.resource_planning.preflight import plan_resource_preflight
 from vonk_control.resource_planning.role_memory import launch_role_memory
 from vonk_control.resource_planning.settings import (
     classify_preparation_effects,
@@ -33,7 +32,6 @@ from vonk_control.resource_planning.types import (
     MemoryClaimHolder,
     MemoryReservationTotals,
     ParallelismSettings,
-    PlannedStopRelease,
     ResourceEvidence,
     UnknownRunMemoryResidual,
 )
@@ -165,37 +163,6 @@ def test_dimension_product_must_match_node_count() -> None:
     repaired = resolve_effective_settings(_recipe_document(_recipe_settings()))
     assert repaired.allowed
     assert repaired.settings is not None
-
-
-def test_capacity_only_uses_explicit_planned_stop_release() -> None:
-    settings = EffectiveResourceSettings(
-        "generation", 32_768, 1, None, ParallelismSettings(1, 1, 1, 1, "local")
-    )
-    demand = resource_demand(settings, _evidence())
-    capacity = [
-        CapacitySnapshot(
-            "rank-0",
-            "unified",
-            1_000,
-            600,
-            100,
-            "measured",
-            "b" * 64,
-            unmaterialized_bytes=100,
-        )
-    ]
-    without = plan_capacity({"rank-0": demand}, capacity, memory_floor_bytes=200)
-    with_stop = plan_capacity(
-        {"rank-0": demand},
-        capacity,
-        [PlannedStopRelease("old", "rank-0", "unified-memory", 100, True, "c" * 64)],
-        memory_floor_bytes=200,
-    )
-    assert not without.allowed
-    assert with_stop.allowed
-    assert with_stop.stop_before_prepare
-    assert with_stop.nodes[0].current_free_after_bytes == 180
-    assert with_stop.nodes[0].after_stop_free_after_bytes == 280
 
 
 def test_unknown_run_residual_uses_full_upper_bound_and_warns_when_safe() -> None:
@@ -474,16 +441,6 @@ def test_a_shortfall_nothing_vonk_holds_can_clear_is_tried() -> None:
     assert not held.allowed
     assert ResourceBlockerCode.DEMAND_EXCEEDS_CAPACITY not in _blocker_codes(held)
 
-    # So is one while a planned stop may free it, even of unknown size.
-    stopping = plan_capacity(
-        {"rank-0": _declared_demand(peak)},
-        [_idle_capacity(_SPARK_POOL, free)],
-        [PlannedStopRelease("old", "rank-0", "unified-memory", None, True)],
-        memory_floor_bytes=PLATFORM_MEMORY_FLOOR_BYTES,
-    )
-    assert not stopping.allowed
-    assert ResourceBlockerCode.DEMAND_EXCEEDS_CAPACITY not in _blocker_codes(stopping)
-
 
 def test_a_host_shortfall_inside_its_recent_noise_stays_a_wait() -> None:
     # spark-bbbb's idle free moved by about 0.5e9 within the hour (125.17e9 to
@@ -650,18 +607,6 @@ def test_missing_changed_text_evidence_blocks_and_effect_does_not_rebuild_image(
     assert decision.effect == "reprepare"
     assert decision.requires_reprepare
     assert not decision.requires_rebuild
-
-
-def test_composed_preflight_returns_settings_demand_and_capacity() -> None:
-    result = plan_resource_preflight(
-        _recipe_document(_recipe_settings()),
-        {"rank-0": _evidence()},
-        [CapacitySnapshot("rank-0", "unified", 1_000, 600, 100, "measured", "b" * 64)],
-        memory_floor_bytes=100,
-    )
-    assert result.allowed
-    assert result.settings is not None
-    assert result.demands["rank-0"].total_bytes == 120
 
 
 def test_production_services_use_exactly_the_platform_memory_floor() -> None:

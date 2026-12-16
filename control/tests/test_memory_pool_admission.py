@@ -17,13 +17,6 @@ from vonk_control.models.telemetry import NodeInventorySnapshot
 from vonk_control.recipe_builds.service import RecipeBuildService
 from vonk_control.recipe_operations.execution_contract import parse_stored_build_plan
 from vonk_control.recipe_operations.service import RecipeOperationService
-from vonk_control.resource_planning.capacity import plan_capacity
-from vonk_control.resource_planning.memory import memory_capacity_snapshot
-from vonk_control.resource_planning.types import (
-    MemoryReservationTotals,
-    PlannedStopRelease,
-    ResourceDemand,
-)
 from vonk_control.runs.admission import (
     RunAdmissionService,
 )
@@ -239,33 +232,6 @@ def test_unified_demand_checks_each_separate_pool_without_adding_independent_cla
     assert plan.allowed == (pool == "separate")
     if plan.allowed:
         runs.accept_run(plan, actor="admin", now=now)
-
-
-def test_separate_pools_recheck_the_other_constraint_after_a_planned_stop():
-    node = "spk_" + "1" * 32
-    capacity = memory_capacity_snapshot(
-        node,
-        "unified",
-        host=(100, 80),
-        accelerator=(100, 60),
-        reservations=MemoryReservationTotals(
-            {"host-memory": 50, "gpu-memory": 10},
-            {"host-memory": 50, "gpu-memory": 10},
-        ),
-        memory_pool="separate",
-        evidence_state="fresh",
-    )
-    demand = ResourceDemand(None, None, None, None, None, 40, "declared")
-    plan = plan_capacity(
-        {node: demand},
-        [capacity],
-        [PlannedStopRelease("old-host", node, "host-memory", 50, True)],
-        memory_floor_bytes=20,
-    )
-    # The host becomes roomy after stopping, but the GPU still misses reserve.
-    # Reusing only the original limiting constraint would wrongly allow this.
-    assert not plan.allowed
-    assert plan.nodes[0].after_stop_free_after_bytes == 10
 
 
 def test_changed_physical_pool_loads_against_the_current_plan(

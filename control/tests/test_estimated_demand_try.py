@@ -23,7 +23,6 @@ from vonk_control.resource_planning.capacity import plan_capacity
 from vonk_control.resource_planning.memory import memory_capacity_snapshot
 from vonk_control.resource_planning.types import (
     MemoryReservationTotals,
-    PlannedStopRelease,
     SwapCapacity,
     SwapHolder,
 )
@@ -43,10 +42,8 @@ _FREE = 125_650_657_280
 _OVER_MAX = _FREE - _FLOOR + 1_000_000_000
 
 
-def _plan(demand, capacity, stops=()):
-    return plan_capacity(
-        {"rank-0": demand}, [capacity], stops, memory_floor_bytes=_FLOOR
-    )
+def _plan(demand, capacity):
+    return plan_capacity({"rank-0": demand}, [capacity], memory_floor_bytes=_FLOOR)
 
 
 def test_an_estimate_above_the_idle_maximum_is_tried_on_an_empty_spark() -> None:
@@ -93,16 +90,6 @@ def test_an_estimate_waits_while_the_spark_holds_anything() -> None:
     assert not held.allowed
     assert _blocker_codes(held)
     assert ResourceBlockerCode.DEMAND_EXCEEDS_CAPACITY not in _codes(held)
-
-    stopping = _plan(
-        _declared_demand(_OVER_MAX),
-        _idle_capacity(_SPARK_POOL, _FREE),
-        [PlannedStopRelease("old", "rank-0", "unified-memory", 100_000_000, True)],
-    )
-    assert not stopping.allowed
-    assert _blocker_codes(stopping) == [
-        ResourceBlockerCode.INSUFFICIENT_CAPACITY_AFTER_STOP
-    ]
 
 
 def test_an_estimate_waits_when_the_host_leaves_nothing_free() -> None:
