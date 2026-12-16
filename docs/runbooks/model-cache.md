@@ -206,11 +206,12 @@ the retention projection it holds does not protect them). A load cannot count
 its own files among those bytes, because the agent never removes them for it:
 each object of the store scan (`model_objects`) carries `unused`, whether the
 same report's unused bytes count it, and only the load's files flagged so are
-taken off. A load's own files are protected once its plan reaches the agent,
-one report after it is queued, so they are usually not counted at all; before
-that they are, and the deduction keeps the result the same. An object without
-the flag (an older agent), or a load whose scan or set manifest is unknown,
-counts every unused byte as the load's own. The collector measures raw free
+taken off. A load's files are those its plan protects (the set's manifest and
+its Models' definitions). They are protected once the plan reaches the agent,
+one report after the load is queued, so they are usually not counted at all;
+before that they are, and the deduction keeps the result the same. A file
+without the flag (an older agent) counts as counted; with the scan or the
+files unknown, all the load's reused bytes do. The collector measures raw free
 plus unused bytes; `StorageReliefEvidence.required_free_bytes` stays the
 load's absolute need, which the agent compares with its raw free disk.
 

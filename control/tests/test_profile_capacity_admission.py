@@ -13,7 +13,6 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import event, select, text
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session
 
 from cluster_profiles.cli_render.dispatch import render_payload
 from vonk_agent_protocol.inventory import ModelStoreObject
@@ -67,7 +66,6 @@ from .recipe_operations_support import installed_recipe, setup_services, started
 from .run_switch_operations_support import (
     MODEL_ARTIFACT,
     CompleteArtifactInspector,
-    cache_model_set,
 )
 from .test_fleet_profile_api import _client, _headers
 from .test_profile_installed_execution import _profile_service
@@ -1355,7 +1353,7 @@ def _load_short_of_disk(
     relief: _Relief | None,
     engine=None,
     *,
-    store: Callable[[Session, NodeInventorySnapshot], None] | None = None,
+    store: Callable[[NodeInventorySnapshot], None] | None = None,
 ):
     """A load whose Spark loses its free disk after the review accepted it;
     ``store`` then also changes what that Spark reports of its model store."""
@@ -1384,7 +1382,7 @@ def _load_short_of_disk(
             assert snapshot is not None
             snapshot.disk_free_bytes = 0
             if store is not None:
-                store(session, snapshot)
+                store(snapshot)
         return original_queue(service, reviewed, **kwargs)
 
     monkeypatch.setattr(FleetProfileService, "_queue_application", lose_disk)
@@ -1421,8 +1419,9 @@ def test_admission_deducts_only_own_files_the_unused_bytes_count(
     # object: room for the load's few dozen bytes, or only 10 bytes.
     other = 10 if own_file_unused else 500
 
-    def store(session: Session, snapshot: NodeInventorySnapshot) -> None:
-        cache_model_set(session, snapshot.received_at)
+    def store(snapshot: NodeInventorySnapshot) -> None:
+        # The NAS cache does not hold the set: its files resolve from the
+        # Model's definition, as the agent's projection resolves them.
         snapshot.model_objects = [
             ModelStoreObject(sha256=MODEL_ARTIFACT, bytes=1024, unused=own_file_unused),
             ModelStoreObject(sha256=_OTHER_OBJECT, bytes=other, unused=True),

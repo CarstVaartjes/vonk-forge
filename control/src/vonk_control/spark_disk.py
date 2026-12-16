@@ -16,7 +16,7 @@ older agent) counts as included.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Iterable
 
 from vonk_agent_protocol.inventory import ModelStoreObject
 
@@ -25,21 +25,12 @@ def spark_free_bytes(
     free: int,
     unused_model_bytes: int | None,
     *,
-    store: Mapping[str, ModelStoreObject] | None = None,
-    kept: Collection[str] | None = (),
+    own: Iterable[ModelStoreObject] = (),
 ) -> int:
-    """``free`` plus the Spark's unused model bytes, less those of the objects
-    named in ``kept`` (the claim's own files) that ``store`` (the agent's
-    store scan, by digest) says the unused bytes count. Without the scan or
-    the claim's files (``kept`` None), any unused byte may be the claim's own:
-    none count."""
+    """``free`` plus the Spark's unused model bytes, less those of the claim's
+    own files (``own``, as the agent's store scan reports them) the unused
+    bytes count. A file that does not say counts as counted."""
 
-    if kept is None or (kept and store is None):
-        return free
-    counted = sum(
-        item.bytes
-        for digest in kept
-        if (item := (store or {}).get(digest)) is not None and item.unused is not False
-    )
-    # Only objects of unknown standing can count more than the unused bytes.
+    counted = sum(item.bytes for item in own if item.unused is not False)
+    # Only files that do not say can count more than the unused bytes.
     return free + max(0, (unused_model_bytes or 0) - counted)
