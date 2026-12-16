@@ -799,6 +799,7 @@ def build(
             "vonk-forge-package-helper.service",
             "vonk-forge-package-helper.socket",
             "vonk-forge-package-rollback.service",
+            "vonk-forge.slice",
         ):
             install_file(
                 stage,

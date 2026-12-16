@@ -32,6 +32,15 @@ def test_control_services_keep_memory_and_survive_workload_oom(name: str) -> Non
     assert service.getint("OOMScoreAdjust") == -900
     assert service["MemoryMin"] == "512M"
     assert service["MemoryLow"] == "512M"
+    # The protection only holds when no ancestor caps it (cgroup v2).
+    assert service["Slice"] == "vonk-forge.slice"
+
+
+def test_control_slice_carries_the_memory_protection() -> None:
+    # Catches a slice that no longer protects what its member services request.
+    unit = ConfigParser(strict=False)
+    unit.read(ROOT / "packaging/systemd/vonk-forge.slice")
+    assert unit["Slice"]["MemoryMin"] == "1G"
 
 
 def test_monitor_unit_allows_clean_start_before_agent_state_exists() -> None:

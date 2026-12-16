@@ -8,6 +8,7 @@ After=network-online.target vonk-forge-package-helper.socket vonk-forge-package-
 StartLimitIntervalSec=0
 
 [Service]
+Slice=vonk-forge.slice
 OOMScoreAdjust=-900
 MemoryMin=512M
 MemoryLow=512M
