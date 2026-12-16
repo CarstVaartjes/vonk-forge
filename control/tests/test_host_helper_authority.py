@@ -30,6 +30,7 @@ from vonk_agent_protocol.host_helper import (
     host_helper_grant_signing_bytes,
 )
 from vonk_agent_protocol.job_inputs import RecipeJobInputManifest
+from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason
 from vonk_agent_protocol.package_upgrade import (
     PackageActivationOutcome,
     PackageActivationPhase,
@@ -54,6 +55,7 @@ from vonk_control.host_authority.helper import (
     HostHelperGrantIssuer,
     HostRuntimeAuthorityService,
     HostRuntimeEvidenceUnavailable,
+    HostRuntimeGrantUnsatisfiable,
 )
 from vonk_control.host_authority.runtime_plan import (
     RuntimePlanUnsatisfiable,
@@ -1852,3 +1854,36 @@ def test_every_distributed_start_carries_every_rank_fabric_address():
     assert "peer_addresses" not in _dual_start_placement(())
     with pytest.raises(RecipeStartPayloadError):
         start_peer_addresses(2, {0: "192.0.2.10", 1: None})
+
+
+@pytest.mark.parametrize(
+    ("service_arguments", "grant_arguments", "answer"),
+    [
+        # A frozen host missed its heartbeats: wait, renew and ask again.
+        ({"lease_seconds": -114}, {}, HostRuntimeEvidenceUnavailable),
+        # The attempt no longer stands: a typed conflict the agent settles on.
+        ({"node_intent": 2}, {}, HostRuntimeGrantUnsatisfiable),
+        ({"cancel_requested": True}, {}, HostRuntimeGrantUnsatisfiable),
+        # Another certificate asks: the only security refusal.
+        ({}, {"certificate_serial": "certificate-2"}, HostHelperAuthorityError),
+    ],
+)
+def test_each_refusal_category_has_its_own_answer(
+    service_arguments: dict[str, Any],
+    grant_arguments: dict[str, Any],
+    answer: type[HostHelperAuthorityError],
+) -> None:
+    service = runtime_service(**service_arguments)
+    arguments = {
+        "node_id": "spk_" + "1" * 32,
+        "fence": "40000000-0000-4000-8000-000000000004",
+        "action": ContainerRuntimeAction.START,
+        "request_sha256": "e" * 64,
+        "certificate_serial": "certificate-1",
+        **runtime_plan_binding(service, ContainerRuntimeAction.START),
+    } | grant_arguments
+    with pytest.raises(HostHelperAuthorityError) as refused:
+        service.issue_grant(**arguments)
+    assert type(refused.value) is answer
+    if isinstance(refused.value, HostRuntimeGrantUnsatisfiable):
+        assert refused.value.reason is InvalidRequestReason.SUPERSEDED

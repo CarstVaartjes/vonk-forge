@@ -182,7 +182,10 @@ def test_unreadable_contact_evidence_does_not_block_command_history(
 
 class _RefusingAuthority:
     def issue_grant(self, **_arguments: object) -> object:
-        raise HostHelperAuthorityError("container runtime action authority is stale")
+        raise HostHelperAuthorityError(
+            "container runtime action identity is invalid",
+            reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
+        )
 
 
 def test_a_runtime_grant_refused_on_every_ask_is_attention(tmp_path) -> None:

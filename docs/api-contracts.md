@@ -311,6 +311,15 @@ Bootstrap also has one response: the helper authority key is required, and the
 address and hostname list are explicit even when they are `null` and `[]`.
 There is no setup-schema selector or older bootstrap variant.
 
+A host runtime grant request (`/agent/host-runtime/grant`) has three answers,
+decided in this order. A wrong identity (certificate, node, operation, action
+kind, fence) is a 403 security refusal. An attempt that no longer stands (not
+running, superseded, cancelled, parent not in flight) is a typed 409 the agent
+settles on. A lapsed lease on the otherwise current attempt (a frozen host
+missed its heartbeats) is the wait path: no grant is issued, the agent renews
+the lease and asks again. `HostHelperAuthorityError` requires its reason, so no
+raise site inherits a security reason by default.
+
 Certificate activation atomically carries a live operation's credential binding
 from its valid active source certificate to the replacement. Its attempt, fence,
 and lease deadline do not change. Expired, superseded, completed, or revoked
