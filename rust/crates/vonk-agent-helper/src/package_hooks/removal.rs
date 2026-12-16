@@ -1,7 +1,7 @@
 //! `prerm remove`: stop what the package runs and take it out of boot, so a
 //! removed package leaves no service behind. Best effort throughout: removal
 //! never fails, whatever state the machine is in.
-use super::account::USER;
+use super::account::{self, USER};
 use super::units::{ENABLE, FINISHER_UNIT, SYSTEMCTL, UNITS};
 use super::{Host, best_effort};
 
@@ -25,6 +25,10 @@ pub(super) fn run(host: &mut impl Host) {
     }
     for unit in UNITS.iter().filter(|unit| unit.enablement.is_some()) {
         best_effort(host, ENABLE, &["disable", unit.name]);
+    }
+    if let Some(ids) = account::ids(host) {
+        account::remove_user_manager_restart(host, ids.uid);
+        best_effort(host, SYSTEMCTL, &["--system", "daemon-reload"]);
     }
     // The clock ceiling holds to the next boot: no workload is disturbed.
     best_effort(host, "/usr/bin/loginctl", &["disable-linger", USER]);
