@@ -206,13 +206,14 @@ existing wait/recovery path; fresh capacity can make a later attempt admissible.
 Existing claims still constrain co-location, and planned stops need exact
 release evidence. Never overlap or evict another workload on a guess.
 
-The agent and helper each receive `MemoryMin=512M`, `MemoryLow=512M` and
-`OOMScoreAdjust=-900` to protect the node control processes under memory
-pressure. Both run in the top-level `vonk-forge.slice` (`MemoryMin=1G`): cgroup v2
-caps a child's protection by its ancestors and `system.slice` has none. The slice
-is a package payload file, so dpkg removes it with the package; the helper
-reloads systemd on configure and the upgrade finisher restarts the helper and
-agent, which is when `Slice=` applies. Workload containers (`--oom-score-adj=1000`, set by the helper) and
+The agent and helper each receive `OOMScoreAdjust=-900` and run in the
+top-level `vonkforge.slice` (`MemoryMin=1G`), which protects the node control
+processes under memory pressure. The slice name has no dash: systemd reads a
+dash as nesting under an implicit parent slice whose `memory.min=0` would cap
+the protection (cgroup v2 caps a child by its ancestors). The slice is a
+package payload file, so dpkg removes it with the package; configure reloads
+systemd and the upgrade finisher restarts the helper and agent, which is when
+`Slice=` applies. Workload containers (`--oom-score-adj=1000`, set by the helper) and
 build units (`OOMScoreAdjust=1000`) are the kernel OOM killer's first choice,
 whatever share of their unified memory shows as RSS. Recipe peaks must include workload overhead; the platform floor
 protects host headroom, and the existing host-pressure guard remains the

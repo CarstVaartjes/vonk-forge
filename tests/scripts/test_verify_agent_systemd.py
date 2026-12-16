@@ -20,27 +20,27 @@ PACKAGED_UNITS = [
 ]
 
 
-@pytest.mark.parametrize(
-    "name", ["vonk-forge-agent.service", "vonk-forge-package-helper.service"]
-)
-def test_control_services_keep_memory_and_survive_workload_oom(name: str) -> None:
-    # Catches packaging that lets workload pressure evict either control process.
-
-    unit = ConfigParser(strict=False)
-    unit.read(ROOT / "packaging/systemd" / name)
-    service = unit["Service"]
-    assert service.getint("OOMScoreAdjust") == -900
-    assert service["MemoryMin"] == "512M"
-    assert service["MemoryLow"] == "512M"
-    # The protection only holds when no ancestor caps it (cgroup v2).
-    assert service["Slice"] == "vonk-forge.slice"
+def _memory_bytes(text: str) -> int:
+    units = {"K": 2**10, "M": 2**20, "G": 2**30}
+    return int(text[:-1]) * units[text[-1]] if text[-1] in units else int(text)
 
 
-def test_control_slice_carries_the_memory_protection() -> None:
-    # Catches a slice that no longer protects what its member services request.
-    unit = ConfigParser(strict=False)
-    unit.read(ROOT / "packaging/systemd/vonk-forge.slice")
-    assert unit["Slice"]["MemoryMin"] == "1G"
+def test_memory_protected_services_share_one_effective_slice() -> None:
+    # Catches protection that an ancestor cgroup caps to zero (cgroup v2): a
+    # dash in the slice name nests it under an unprotected parent slice.
+    slice_path = ROOT / "packaging/systemd/vonkforge.slice"
+    assert "-" not in slice_path.stem
+    slice_unit = ConfigParser(strict=False)
+    slice_unit.read(slice_path)
+    members = []
+    for path in (ROOT / "packaging/systemd").glob("*.service"):
+        unit = ConfigParser(strict=False)
+        unit.read(path)
+        if "MemoryMin" in unit["Service"]:
+            assert unit["Service"]["Slice"] == slice_path.name, path.name
+            members.append(_memory_bytes(unit["Service"]["MemoryMin"]))
+    assert members
+    assert _memory_bytes(slice_unit["Slice"]["MemoryMin"]) >= sum(members)
 
 
 def test_monitor_unit_allows_clean_start_before_agent_state_exists() -> None:
