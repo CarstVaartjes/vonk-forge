@@ -586,16 +586,21 @@ class HostRuntimeAuthorityService:
                 or operation.kind != "agent.upgrade.v1"
                 or operation.payload.get("package_sha256") != package_sha256
                 or operation.payload.get("package_signature") != package_signature
-                or operation.state != LifecycleState.RUNNING
-                or operation.current_attempt != current.attempt
-                or current.state != LifecycleState.RUNNING
                 or current.agent_certificate_serial != certificate_serial
-                or lease_deadline is None
-                or lease_deadline <= now
             ):
                 raise HostHelperAuthorityError(
-                    "agent upgrade authority is stale",
+                    "agent upgrade identity is invalid",
                     reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
+                )
+            if (
+                operation.state != LifecycleState.RUNNING
+                or operation.current_attempt != current.attempt
+                or current.state != LifecycleState.RUNNING
+            ):
+                raise HostRuntimeGrantUnsatisfiable(InvalidRequestReason.SUPERSEDED)
+            if lease_deadline is None or lease_deadline <= now:
+                raise HostRuntimeEvidenceUnavailable(
+                    "agent upgrade grant awaits active attempt lease renewal"
                 )
             payload = read_stored_model(AgentUpgradePayload, operation.payload)
             if (
@@ -617,9 +622,8 @@ class HostRuntimeAuthorityService:
             expires_in_seconds=expires_in_seconds,
         )
         if grant.claims.expires_at > int(lease_deadline.timestamp()):
-            raise HostHelperAuthorityError(
-                "agent upgrade grant exceeds the active attempt lease",
-                reason=SecurityRefusalReason.HOST_HELPER_AUTHORITY_DENIED,
+            raise HostRuntimeEvidenceUnavailable(
+                "agent upgrade grant awaits active attempt lease renewal"
             )
         return grant
 

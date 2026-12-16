@@ -1856,34 +1856,77 @@ def test_every_distributed_start_carries_every_rank_fabric_address():
         start_peer_addresses(2, {0: "192.0.2.10", 1: None})
 
 
+def _ask_grant(kind: str, service_arguments: dict[str, Any], serial: str):
+    """Ask for a runtime or an agent upgrade grant, as the Spark would."""
+    node_id = "spk_" + "1" * 32
+    fence = "40000000-0000-4000-8000-000000000004"
+    if kind == "upgrade":
+        package = upgrade_payload()
+        service = runtime_service(
+            operation_kind="agent.upgrade.v1",
+            operation_payload=package,
+            **{
+                key: value
+                for key, value in service_arguments.items()
+                if key == "lease_seconds"
+            },
+        )
+        if "superseded" in service_arguments:
+            with service._sessions.begin() as session:
+                operation = session.get(
+                    AgentOperation, "30000000-0000-4000-8000-000000000003"
+                )
+                assert operation is not None
+                operation.current_attempt = 3
+        return service.issue_agent_upgrade_grant(
+            node_id=node_id,
+            fence=fence,
+            package_sha256=package["package_sha256"],
+            package_signature=package["package_signature"],
+            certificate_serial=serial,
+        )
+    service = runtime_service(
+        **{k: v for k, v in service_arguments.items() if k != "superseded"}
+    )
+    return service.issue_grant(
+        node_id=node_id,
+        fence=fence,
+        action=ContainerRuntimeAction.START,
+        request_sha256="e" * 64,
+        certificate_serial=serial,
+        **runtime_plan_binding(service, ContainerRuntimeAction.START),
+    )
+
+
+@pytest.mark.parametrize("kind", ["runtime", "upgrade"])
 @pytest.mark.parametrize(
-    ("service_arguments", "grant_arguments", "answer"),
+    ("service_arguments", "serial", "answer"),
     [
         # A frozen host missed its heartbeats: wait, renew and ask again.
-        ({"lease_seconds": -114}, {}, HostRuntimeEvidenceUnavailable),
+        ({"lease_seconds": -114}, "certificate-1", HostRuntimeEvidenceUnavailable),
         # The attempt no longer stands: a typed conflict the agent settles on.
-        ({"node_intent": 2}, {}, HostRuntimeGrantUnsatisfiable),
-        ({"cancel_requested": True}, {}, HostRuntimeGrantUnsatisfiable),
+        (
+            {"superseded": True, "node_intent": 2},
+            "certificate-1",
+            HostRuntimeGrantUnsatisfiable,
+        ),
         # Another certificate asks: the only security refusal.
-        ({}, {"certificate_serial": "certificate-2"}, HostHelperAuthorityError),
+        ({}, "certificate-2", HostHelperAuthorityError),
     ],
 )
 def test_each_refusal_category_has_its_own_answer(
+    kind: str,
     service_arguments: dict[str, Any],
-    grant_arguments: dict[str, Any],
+    serial: str,
     answer: type[HostHelperAuthorityError],
 ) -> None:
-    service = runtime_service(**service_arguments)
-    arguments = {
-        "node_id": "spk_" + "1" * 32,
-        "fence": "40000000-0000-4000-8000-000000000004",
-        "action": ContainerRuntimeAction.START,
-        "request_sha256": "e" * 64,
-        "certificate_serial": "certificate-1",
-        **runtime_plan_binding(service, ContainerRuntimeAction.START),
-    } | grant_arguments
     with pytest.raises(HostHelperAuthorityError) as refused:
-        service.issue_grant(**arguments)
+        _ask_grant(kind, service_arguments, serial)
     assert type(refused.value) is answer
     if isinstance(refused.value, HostRuntimeGrantUnsatisfiable):
         assert refused.value.reason is InvalidRequestReason.SUPERSEDED
+
+
+def test_a_cancelled_runtime_attempt_is_a_typed_conflict() -> None:
+    with pytest.raises(HostRuntimeGrantUnsatisfiable):
+        _ask_grant("runtime", {"cancel_requested": True}, "certificate-1")
