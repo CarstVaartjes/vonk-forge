@@ -67,10 +67,10 @@ is about zero (always, on a host without swap), held for 2 s like R1 (never one
 sample); a load whose host pages are swapping out is absorbed, not killed. R6 (owner approved 2026-12-16) stops in both phases when
 MemAvailable < 1 GiB and the memory PSI `full` stall fraction is >= 90% over the last 2 s (the
 delta of the `full` line's cumulative `total=` microseconds over wall-clock, not the lagging
-avg10); swap plays no part, so steady swapping loads (30-60%) never trip it. There is no per-sample MemAvailable bar.
+avg10); swap plays no part, so steady swapping loads (30-60%) never trip it. Apart from R6's single-sample MemAvailable check (backed by its 2 s stall window), there is no per-sample MemAvailable bar.
 Every stop's evidence carries, within the eight failure properties the agent
 keeps: the trigger, MemAvailable and full avg10, `pressure_readings` (MemFree,
-swap, full avg60, swap and refault rates, R6's stall percent), `sustained_ms`, `recent_samples`
+swap, full avg60, swap and refault rates), `sustained_ms`, `recent_samples`
 (the last six samples, one per second) and `observed_at`. The thresholds live in
 `host_memory_guard_policy.rs`, marked calibratable; the evidence is the
 2026-10-07 freeze of a GB10 Spark, the 2026-10-08 GB10 OOM research and the

@@ -6,7 +6,7 @@ use crate::swap::{GIB, SWAP_POLICY};
 // spark-bbbb froze 2026-10-07 after NVRM NV_ERR_NO_MEMORY without kernel OOM.
 // gb10-oom-research-2026-10-08: GPU allocations bypass cgroup accounting.
 //
-// Swap-aware policy R1-R6 (owner approved 2026-10-28). A load that swaps
+// Swap-aware policy R1-R5 (owner approved 2026-10-28; R6, 2026-12-16, below). A load that swaps
 // steadily is a cushion working, not a wedge: MemAvailable leaves out free
 // swap, and kswapd reclaim alone raises full PSI past 30%. The shapes follow
 // systemd-oomd (full avg10 60% for 30 s; memory AND swap low, R3 and R5 keep that shape), Meta oomd
@@ -67,11 +67,10 @@ pub const PSI_FALLING_RATIO: f64 = 0.85;
 // other rule fires there (R1 and R2 need low swap, R3 needs headroom < 8 GiB
 // and refaults, R4 needs 30-60 s, R5 needs MemFree < 512 MiB, which the DMA
 // zone's lowmem_reserve prevents on a Spark). CALIBRATABLE. The window is the
-// sustain, so STALL_SUSTAIN adds none.
+// sustain: no further hold applies.
 pub const STALL_AVAILABLE_BYTES: u64 = 1024 * 1024 * 1024;
 pub const STALL_FULL_PERCENT: f64 = 90.0;
 pub const STALL_WINDOW: Duration = Duration::from_secs(2);
-pub const STALL_SUSTAIN: Duration = Duration::ZERO;
 // R5: the NVRM NV_ERR_NO_MEMORY line is non-fatal on GB10 (once per normal
 // load); it kills within SUSTAINED_PRESSURE of the line only together with
 // R1's condition, R3's condition, or MemFree below this while no reclaim is
@@ -102,20 +101,19 @@ pub const RECENT_SAMPLE_SPACING: Duration = Duration::from_secs(1);
 pub const PRESSURE_PROPERTY: &str = "pressure_readings";
 pub const RECENT_PROPERTY: &str = "recent_samples";
 /// The readings `PRESSURE_PROPERTY` packs, in order.
-pub const PRESSURE_FIELDS: [&str; 13] = [
+pub const PRESSURE_FIELDS: [&str; 12] = [
     "loading",
-    "free_mib",
+    "mem_free_mib",
     "swap_total_mib",
     "swap_free_mib",
     "anon_mib",
     "shmem_mib",
-    "act_anon_mib",
-    "inact_anon_mib",
-    "full_avg60",
+    "active_anon_mib",
+    "inactive_anon_mib",
+    "memory_full_avg60",
     "swapin_per_s",
     "swapout_per_s",
     "refault_per_s",
-    "stall_pct",
 ];
 /// The series `RECENT_PROPERTY` packs (each series' samples joined by `:`,
 /// oldest first).

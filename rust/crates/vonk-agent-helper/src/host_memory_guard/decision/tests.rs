@@ -684,7 +684,6 @@ fn the_kernel_files_are_read_into_one_sample_and_the_evidence_names_swap() {
             swap_out: 2.0,
             refault: 3.0,
         }),
-        Some(95.0),
         true,
     );
     assert_eq!(text.0, PRESSURE_PROPERTY);
@@ -696,17 +695,16 @@ fn the_kernel_files_are_read_into_one_sample_and_the_evidence_names_swap() {
         "swap_free_mib:32768",
         "anon_mib:6",
         "shmem_mib:2",
-        "act_anon_mib:4",
-        "inact_anon_mib:1",
+        "active_anon_mib:4",
+        "inactive_anon_mib:1",
         "swapin_per_s:1",
         "swapout_per_s:2",
         "refault_per_s:3",
-        "stall_pct:95",
     ] {
         assert!(text.1.contains(field), "{field} in {text:?}");
     }
     assert!(
-        readings(&Sample::default(), None, None, false)
+        readings(&Sample::default(), None, false)
             .1
             .contains(&format!(
                 "swapin_per_s:{}",
@@ -1101,78 +1099,123 @@ fn r5_ignores_low_memfree_while_mem_available_is_plentiful() {
 }
 
 /// spark-2297 2026-12-15: unswappable driver memory, `MemAvailable` gone in
-/// seconds, the host stalled with swap free. No other rule can fire.
+/// seconds, the host stalled with swap free (`MemFree` held up by the DMA zone's
+/// reserve). No other rule can fire.
 fn stalled_with_swap_free() -> Host {
     Host {
         available: 0,
-        free: 600 * 1024 * 1024,
+        free: 535 * 1024 * 1024,
         stall: 1.0,
         ..Host::serving()
     }
 }
 
 #[test]
-fn r6_a_total_stall_with_memavailable_gone_kills_within_two_seconds_in_both_phases() {
+fn r6_a_total_stall_with_memavailable_gone_kills_within_the_window_in_both_phases() {
     for loading in [false, true] {
         let start = Instant::now();
         let mut decision = Decision::default();
         let mut host = Host::serving();
-        assert_eq!(
-            run(&mut host, &mut decision, start, 0..8, loading),
-            None,
-            "a healthy host warms the window"
-        );
-        host.available = 0;
-        host.stall = 1.0;
+        assert_eq!(run(&mut host, &mut decision, start, 0..8, loading), None);
+        host = stalled_with_swap_free();
         let (tick, trigger) = run(&mut host, &mut decision, start, 8..80, loading).unwrap();
         assert_eq!(trigger, Trigger::MemoryStall);
         assert!(tick - 8 <= ticks(STALL_WINDOW) + 1, "killed at tick {tick}");
-        assert!(decision.stall_percent().unwrap() >= 90.0);
+        let now = start + SAMPLE_INTERVAL * tick;
+        assert!(decision.pressure_duration(now, trigger) >= STALL_WINDOW);
     }
 }
 
 #[test]
-fn r6_ignores_a_steady_swapping_load_a_short_spike_and_a_healthy_edge() {
-    let start = Instant::now();
-    let ten_minutes = ticks(Duration::from_secs(600));
-    // MemAvailable 0.8 GiB, full stall 50%.
-    let mut swapping = Host {
+fn r6_ignores_a_steady_swapping_load() {
+    let mut host = Host {
         available: 800 * 1024 * 1024,
         stall: 0.5,
         ..Host::serving()
     };
+    let ticks = ticks(Duration::from_secs(600));
     assert_eq!(
         run(
-            &mut swapping,
+            &mut host,
             &mut Decision::default(),
-            start,
-            0..ten_minutes,
+            Instant::now(),
+            0..ticks,
             false
         ),
         None
     );
-    // 100% stall for 1 s, then recovery.
+}
+
+#[test]
+fn r6_ignores_a_one_second_spike() {
+    let start = Instant::now();
     let mut decision = Decision::default();
-    let mut spike = Host {
+    let mut host = Host {
         available: 0,
-        ..stalled_with_swap_free()
+        ..Host::serving()
     };
-    assert_eq!(run(&mut spike, &mut decision, start, 0..4, false), None);
-    spike.stall = 0.0;
-    assert_eq!(run(&mut spike, &mut decision, start, 4..40, false), None);
-    // MemAvailable 0.9 GiB, no stall; and a total stall with MemAvailable at 1 GiB.
-    let mut edge = Host {
+    assert_eq!(run(&mut host, &mut decision, start, 0..8, false), None);
+    host.stall = 1.0;
+    assert_eq!(run(&mut host, &mut decision, start, 8..12, false), None);
+    host.stall = 0.0;
+    assert_eq!(run(&mut host, &mut decision, start, 12..40, false), None);
+}
+
+#[test]
+fn r6_ignores_low_memavailable_without_a_stall() {
+    let mut host = Host {
         available: GIB / 10 * 9,
         ..Host::serving()
     };
     assert_eq!(
-        run(&mut edge, &mut Decision::default(), start, 0..40, true),
+        run(
+            &mut host,
+            &mut Decision::default(),
+            Instant::now(),
+            0..40,
+            true
+        ),
         None
     );
-    edge.available = GIB;
-    edge.stall = 1.0;
+}
+
+#[test]
+fn r6_ignores_a_total_stall_while_memavailable_is_at_the_bar() {
+    let mut host = Host {
+        available: GIB,
+        stall: 1.0,
+        ..Host::serving()
+    };
     assert_eq!(
-        run(&mut edge, &mut Decision::default(), start, 0..40, true),
+        run(
+            &mut host,
+            &mut Decision::default(),
+            Instant::now(),
+            0..40,
+            true
+        ),
         None
+    );
+}
+
+#[test]
+fn r6_measures_the_real_elapsed_time_across_a_frozen_sampler_gap() {
+    let start = Instant::now();
+    let mut decision = Decision::default();
+    let mut sample = stalled_with_swap_free().tick();
+    // The sampler freezes for 10 s and the host stalls for 5 s of it: 50% of
+    // the real gap, never 100% of one sample's spacing.
+    sample.full_total_us = Some(0);
+    assert_eq!(decision.observe(start, sample, false, true, false), None);
+    sample.full_total_us = Some(5_000_000);
+    assert_eq!(
+        decision.observe(start + Duration::from_secs(10), sample, false, true, false),
+        None
+    );
+    // A gap stalled throughout trips on the first sample after it.
+    sample.full_total_us = Some(15_000_000);
+    assert_eq!(
+        decision.observe(start + Duration::from_secs(20), sample, false, true, false),
+        Some(Trigger::MemoryStall)
     );
 }

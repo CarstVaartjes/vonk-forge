@@ -552,6 +552,9 @@ pub fn spawn(data_root: DataRoot, xids: XidLog) {
         let mut driver_failure: Option<(Instant, Vec<String>)> = None;
         let mut reported = BTreeSet::new();
         loop {
+            // The sample's own time: the PSI total's delta and the clock's delta
+            // must cover the same interval, so `now` is taken right after the read.
+            let sample = read_sample(|path| fs::read_to_string(path));
             let now = Instant::now();
             let known = active.lock().map_or_default(|known| known.clone());
             let ids: Vec<String> = known.keys().cloned().collect();
@@ -573,7 +576,6 @@ pub fn spawn(data_root: DataRoot, xids: XidLog) {
                         .cloned()
                         .collect::<Vec<_>>()
                 });
-            let sample = read_sample(|path| fs::read_to_string(path));
             let loading = crate::page_cache::loading(now);
             if let Some(trigger) = decision.observe(
                 now,
@@ -591,12 +593,7 @@ pub fn spawn(data_root: DataRoot, xids: XidLog) {
                     sample,
                     trigger,
                     decision.pressure_duration(now, trigger),
-                    decision::readings(
-                        &sample,
-                        decision.rates(),
-                        decision.stall_percent(),
-                        loading,
-                    ),
+                    decision::readings(&sample, decision.rates(), loading),
                     decision.recent(),
                     chrono::Utc::now(),
                 );

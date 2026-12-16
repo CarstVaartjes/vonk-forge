@@ -11,8 +11,8 @@ use vonk_agent_protocol::host_memory_guard_policy::{
     DRIVER_LINE_WINDOW, EXHAUSTED_BYTES, LOADING_FULL_AVG60_PERCENT, LOADING_PRESSURE_SUSTAIN,
     PRESSURE_AVAILABLE_BYTES, PRESSURE_FIELDS, PRESSURE_PROPERTY, PSI_FALLING_RATIO, RECENT_FIELDS,
     RECENT_PROPERTY, RECENT_SAMPLE_SPACING, RECENT_SAMPLES, SERVING_FULL_PSI_PERCENT,
-    SERVING_PRESSURE_SUSTAIN, STALL_AVAILABLE_BYTES, STALL_FULL_PERCENT, STALL_SUSTAIN,
-    STALL_WINDOW, SUSTAINED_PRESSURE, SWAP_EXHAUSTED_FREE_FLOOR_BYTES, SWAP_EXHAUSTED_FREE_PERCENT,
+    SERVING_PRESSURE_SUSTAIN, STALL_AVAILABLE_BYTES, STALL_FULL_PERCENT, STALL_WINDOW,
+    SUSTAINED_PRESSURE, SWAP_EXHAUSTED_FREE_FLOOR_BYTES, SWAP_EXHAUSTED_FREE_PERCENT,
     SWAP_EXHAUSTED_MEMORY_BYTES, SWAP_EXHAUSTED_SUSTAIN, SWAP_FILLING_MEMORY_BYTES,
     SWAP_FILLING_SUSTAIN, SWAP_FILLING_USED_PERCENT, THRASH_FULL_PSI_PERCENT,
     THRASH_HEADROOM_BYTES, THRASH_PAGES_PER_SECOND, THRASH_SUSTAIN,
@@ -58,7 +58,7 @@ impl Trigger {
             Self::Thrashing => "swap_and_refault_thrashing",
             Self::SustainedPressure => "sustained_full_psi",
             Self::DriverAllocationFailure => "nvidia_allocation_failure",
-            Self::MemoryStall => "r6_memory_stall",
+            Self::MemoryStall => "memory_stall",
         }
     }
 }
@@ -292,7 +292,6 @@ pub struct Decision {
     pressure_since: Option<Instant>,
     // The phase the pressure window was measured in; a flip starts it over.
     pressure_loading: bool,
-    stalled_since: Option<Instant>,
     // `full` stall totals, newest last; the first is the newest at or before
     // `STALL_WINDOW` ago.
     stall_totals: VecDeque<(Instant, u64)>,
@@ -307,11 +306,6 @@ impl Decision {
     /// The page rates between the last two samples, for evidence.
     pub fn rates(&self) -> Option<Rates> {
         self.rates
-    }
-
-    /// The `full` stall percent over the last `STALL_WINDOW`, for evidence.
-    pub fn stall_percent(&self) -> Option<f64> {
-        self.stall_percent
     }
 
     #[expect(
@@ -433,7 +427,6 @@ impl Decision {
                 SERVING_PRESSURE_SUSTAIN
             },
         );
-        let stalled = sustained(&mut self.stalled_since, condition.stalled, STALL_SUSTAIN);
         // R5: the line alone is non-fatal on GB10; it counts only with R1's or
         // R3's condition, or MemFree exhausted while no swap-out is reclaiming
         // (always, without swap), sustained like R1.
@@ -454,7 +447,7 @@ impl Decision {
             Some(Trigger::SwapFilling)
         } else if thrashing {
             Some(Trigger::Thrashing)
-        } else if stalled {
+        } else if condition.stalled {
             Some(Trigger::MemoryStall)
         } else if pressure {
             Some(Trigger::SustainedPressure)
@@ -470,7 +463,8 @@ impl Decision {
             Trigger::Thrashing => self.thrashing_since,
             Trigger::SustainedPressure => self.pressure_since,
             Trigger::DriverAllocationFailure => self.corroborated_since,
-            Trigger::MemoryStall => self.stalled_since,
+            // The window is R6's sustain: how long it has been measuring.
+            Trigger::MemoryStall => self.stall_totals.front().map(|(then, _)| *then),
         };
         since.map_or(Duration::ZERO, |since| now.duration_since(since))
     }
@@ -498,12 +492,7 @@ fn packed(fields: &[&str], readings: &[String]) -> String {
 
 /// The readings behind a kill (Step 0) as one evidence property,
 /// `PRESSURE_PROPERTY`, its value packing every `PRESSURE_FIELDS` reading.
-pub(super) fn readings(
-    sample: &Sample,
-    rates: Option<Rates>,
-    stall_percent: Option<f64>,
-    loading: bool,
-) -> (String, String) {
+pub(super) fn readings(sample: &Sample, rates: Option<Rates>, loading: bool) -> (String, String) {
     let rate = |value: Option<f64>| value.map_or_else(unknown, |v| format!("{v:.0}"));
     let values = [
         loading.to_string(),
@@ -518,7 +507,6 @@ pub(super) fn readings(
         rate(rates.map(|r| r.swap_in)),
         rate(rates.map(|r| r.swap_out)),
         rate(rates.map(|r| r.refault)),
-        rate(stall_percent),
     ];
     (
         PRESSURE_PROPERTY.to_owned(),

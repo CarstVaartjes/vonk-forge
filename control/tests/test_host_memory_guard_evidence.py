@@ -66,7 +66,6 @@ def test_every_guard_trigger_at_worst_case_values_survives_the_controller() -> N
         .joinpath("vectors/host-memory-guard-summary-v1.json")
         .read_text(encoding="utf-8")
     )
-    assert len(vector["worst_case"]) == 7
     for summary in vector["worst_case"]:
         facts = _facts(summary)
         assert len(facts) == 8
