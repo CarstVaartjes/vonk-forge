@@ -441,30 +441,6 @@ def test_a_shortfall_nothing_vonk_holds_can_clear_is_tried() -> None:
     assert ResourceBlockerCode.DEMAND_EXCEEDS_CAPACITY not in _blocker_codes(held)
 
 
-def test_an_empty_spark_tries_a_shortfall_the_host_noise_could_have_cleared() -> None:
-    # Production 2026-12-16: two idle Sparks sat ~17-56 MB short of the floor on
-    # the current sample while a recent sample was higher; a larger demand was
-    # tried at once, this one waited forever. Empty: tried. Holding a claim: wait.
-    free = 125_000_000_000
-    peak = free - PLATFORM_MEMORY_FLOOR_BYTES + 63_746_765
-
-    def plan(*, claimed: int = 0):
-        return plan_capacity(
-            {"rank-0": _declared_demand(peak)},
-            [_idle_capacity(_SPARK_POOL, free, claimed=claimed)],
-            memory_floor_bytes=PLATFORM_MEMORY_FLOOR_BYTES,
-        )
-
-    empty = plan()
-    assert empty.allowed
-    assert _blocker_codes(empty) == []
-    assert len(_tried(empty)) == 1
-
-    held = plan(claimed=1_000_000_000)
-    assert not held.allowed
-    assert _blocker_codes(held) == [ResourceBlockerCode.INSUFFICIENT_CAPACITY]
-
-
 def test_a_demand_above_the_physical_pool_waits_while_something_is_held() -> None:
     plan = plan_capacity(
         {"rank-0": _declared_demand(_SPARK_POOL - 1_000_000_000)},

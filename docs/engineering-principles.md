@@ -204,8 +204,8 @@ The declared peak must fit observed available memory minus the platform floor
 beside the claims already on a Spark; a shortfall there is a typed capacity
 refusal through the existing wait/recovery path. A Spark that holds nothing (no
 run, claim or reservation) tries a demand that fails the current sample as its
-only claim, at available less occupied less the floor, however small the
-shortfall: a declared peak is an estimate until tried, and the host memory
+only claim, at the lesser of its declared peak and the pool less the floor,
+however small the shortfall: a declared peak is an estimate until tried, and the host memory
 guard is the backstop. Existing claims still constrain co-location, and planned
 stops need exact release evidence. Never overlap or evict another workload on a guess.
 
