@@ -434,7 +434,7 @@ class InstallPlanningService:
             # The agent's store scan in the inventory read above, under its
             # freshness rule; unknown or stale counts as nothing held.
             held_objects = (
-                {item.sha256: item.bytes for item in snapshot.model_objects}
+                {item.sha256: item for item in snapshot.model_objects}
                 if snapshot is not None
                 and not snapshot.stale
                 and snapshot.model_objects is not None
@@ -447,14 +447,17 @@ class InstallPlanningService:
                 compiled_plan is not None
                 and compiled_plan.identity.model_artifact_set_sha256 in stored_sets
             )
-            reused_artifacts = sum(
-                size
-                for digest, size in artifact_sizes.items()
-                if set_stored or held_objects.get(digest) == size
+            reused_digests = (
+                set(artifact_sizes)
+                if set_stored
+                else {
+                    digest
+                    for digest, size in artifact_sizes.items()
+                    if (item := held_objects.get(digest)) is not None
+                    and item.bytes == size
+                }
             )
-            # Unused files this install keeps: only scan-reported ones. A held
-            # set's files are linked by its installation, so never unused.
-            reused_unused = 0 if set_stored else reused_artifacts
+            reused_artifacts = sum(artifact_sizes[digest] for digest in reused_digests)
             reused = reused_image + reused_artifacts
             # ``image_bytes`` is the stored image's layers, what a pull moves
             # (less when the Spark already holds shared layers). Docker keeps
@@ -471,12 +474,14 @@ class InstallPlanningService:
             required = disk_need.required_bytes
             floor = disk_need.floor_bytes
             # Free disk plus the unused model files the agent removes before
-            # it writes, less those this install reuses.
+            # it writes, less those this install reuses. A held set's files are
+            # linked by its installation, so never unused.
             free = (
                 spark_free_bytes(
                     snapshot.disk_free_bytes,
                     snapshot.unused_model_bytes,
-                    reused_model_bytes=reused_unused,
+                    store=held_objects,
+                    kept=() if set_stored else reused_digests,
                 )
                 if snapshot
                 else None

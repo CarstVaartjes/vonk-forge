@@ -13,6 +13,14 @@ image was deleted by hand: every Start finds it gone, as the agent reports it,
 until an install puts it back; an old agent reports it as unknown). A test may model a
 Spark's memory: it then reports free memory less what its runs hold.
 
+A test may model a Spark's model store as the agent judges it
+(``store_retention``): an object is unused unless an installation there links
+it or the retention projection the last inventory verdict carried protects it,
+so a report shows a newly protected object one report later. Each report
+carries the unused bytes and every object flagged by that judgement; the
+verdict's projection then drives the agent's low-space relief, which removes
+unused objects, least recently used first, against the raw free disk.
+
 A result that is lost in transit is the same, to the Controller, as a late one:
 the Spark reports it again when it next reaches the Controller. The agent's
 claim and lease path is not modelled here.
@@ -26,6 +34,7 @@ from types import SimpleNamespace
 from sqlalchemy import select
 
 from vonk_agent_protocol.agent_operations import AgentFailureKind
+from vonk_agent_protocol.inventory import ModelStoreObject, StoreRetentionRequest
 from vonk_agent_protocol.lifecycle_vocabulary import (
     AgentResultState,
     FailureCode,
@@ -48,7 +57,17 @@ from vonk_control.models.operations import AgentOperation
 from vonk_control.recipe_operations.observation_helpers import (
     prepare_exact_recipe_run_observation_nodes,
 )
+from vonk_control.reservations.disk import model_sets_stored_on_nodes
 from vonk_control.reservations.memory import MEMORY_RESERVATION_KINDS
+from vonk_control.settings import (
+    STORAGE_EVICTION_RESERVE_FLOOR_BYTES,
+    STORAGE_EVICTION_RESERVE_FRACTION,
+    STORAGE_LOW_FREE_FRACTION,
+)
+from vonk_control.spark_store_retention import store_retention_request
+from vonk_control.unused_storage_collection.protected_objects import (
+    protected_model_objects,
+)
 
 from ..node_contacts import contact_row
 from ..recipe_operations_support import start_evidence
@@ -81,6 +100,19 @@ class Memory:
 
 
 @dataclass
+class ModelStore:
+    """A Spark's model store, when a test models it."""
+
+    disk_total: int
+    #: Object digest -> bytes, least recently used first.
+    objects: dict[str, int]
+    #: The retention projection of the last inventory verdict.
+    projection: StoreRetentionRequest | None = None
+    #: What the agent's relief removed, in order.
+    removed: list[str] = field(default_factory=list)
+
+
+@dataclass
 class Spark:
     node_id: str
     down_steps: int = 0
@@ -96,6 +128,7 @@ class Spark:
     image_missing_starts: int = 0
     serving: set[str] = field(default_factory=set)
     memory: Memory | None = None
+    store: ModelStore | None = None
 
     @property
     def down(self) -> bool:
@@ -191,6 +224,17 @@ class Sparks:
             # One shared pool: host and accelerator report the same bytes.
             memory_free = spark.memory.idle_free - self._held(spark)
             memory = (spark.memory.total, memory_free, spark.memory.total, memory_free)
+        store = {}
+        if spark.store is not None:
+            unused = self._unused(spark.node_id, spark.store)
+            store = {
+                "disk_total_bytes": spark.store.disk_total,
+                "unused_model_bytes": sum(unused.values()),
+                "model_objects": [
+                    ModelStoreObject(sha256=digest, bytes=size, unused=digest in unused)
+                    for digest, size in sorted(spark.store.objects.items())
+                ],
+            }
         self.inventory.record(
             NodeInventoryReport.model_validate_json(
                 canonical_message(
@@ -204,10 +248,13 @@ class Sparks:
                         "host_memory_free_bytes": memory[1],
                         "gpu_memory_total_bytes": memory[2],
                         "gpu_memory_free_bytes": memory[3],
+                        **store,
                     }
                 )
             )
         )
+        if spark.store is not None:
+            self._relieve(spark.node_id, spark.store)
         self.reported[spark.node_id] = latest.model_copy(
             update={"observed_at": now, "disk_free_bytes": free}
         )
@@ -215,6 +262,57 @@ class Sparks:
             presence = session.get(AgentNode, spark.node_id)
             if presence is not None:
                 contact_row(presence).management_observed_at = now
+
+    def _unused(self, node_id: str, store: ModelStore) -> dict[str, int]:
+        """The objects the agent removes when space is needed, oldest first:
+        neither linked by an installation there nor protected by the
+        projection it holds (``unused_model_objects``)."""
+
+        with self.world.sessions() as session:
+            linked = protected_model_objects(
+                session, model_sets_stored_on_nodes(session, (node_id,))[node_id]
+            )
+        protected = set(
+            store.projection.protected_model_objects if store.projection else ()
+        )
+        return {
+            digest: size
+            for digest, size in store.objects.items()
+            if digest not in linked and digest not in protected
+        }
+
+    def _relieve(self, node_id: str, store: ModelStore) -> None:
+        """The verdict's projection arrives; below the low-space line or its
+        required free bytes, the agent removes unused objects, least recently
+        used first, until the raw free disk is back (``Pass::relieve``)."""
+
+        with self.world.sessions() as session:
+            store.projection = store_retention_request(
+                session, node_id, self.world.clock()
+            )
+        required = store.projection.required_free_bytes if store.projection else 0
+        total = store.disk_total
+        line = int(total * STORAGE_LOW_FREE_FRACTION)
+        if self.disk_free[node_id] >= max(line, required):
+            return
+        target = (
+            max(
+                required,
+                line
+                + max(
+                    STORAGE_EVICTION_RESERVE_FLOOR_BYTES,
+                    int(total * STORAGE_EVICTION_RESERVE_FRACTION),
+                ),
+            )
+            if self.disk_free[node_id] < line
+            else required
+        )
+        for digest, size in self._unused(node_id, store).items():
+            if self.disk_free[node_id] >= target:
+                return
+            del store.objects[digest]
+            store.removed.append(digest)
+            self.disk_free[node_id] += size
 
     def _held(self, spark: Spark) -> int:
         """What the runs this Spark serves hold: a share of their declared peak."""

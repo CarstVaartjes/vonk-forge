@@ -198,6 +198,22 @@ whose record or model store cannot be read, follows pressure only. Only per-run
 fallback scratch and stray entries use the 24-hour grace.
 Pressure can also remove younger unused Spark copies, installations or runtime images.
 
+A Spark's free disk has one definition (`spark_disk.spark_free_bytes`), the
+same for admission, install admission and the storage collector: the raw free
+disk the agent reports plus its `unused_model_bytes`, the model objects it
+removes itself before a claim writes (no installation links or names them and
+the retention projection it holds does not protect them). A load cannot count
+its own files among those bytes, because the agent never removes them for it:
+each object of the store scan (`model_objects`) carries `unused`, whether the
+same report's unused bytes count it, and only the load's files flagged so are
+taken off. A load's own files are protected once its plan reaches the agent,
+one report after it is queued, so they are usually not counted at all; before
+that they are, and the deduction keeps the result the same. An object without
+the flag (an older agent), or a load whose scan or set manifest is unknown,
+counts every unused byte as the load's own. The collector measures raw free
+plus unused bytes; `StorageReliefEvidence.required_free_bytes` stays the
+load's absolute need, which the agent compares with its raw free disk.
+
 Admission counts unused Spark copies as free disk. The retention projection
 therefore also demands the working space plus safety margin of the pending
 (not yet settled) runs on that Spark: summed within one application, the

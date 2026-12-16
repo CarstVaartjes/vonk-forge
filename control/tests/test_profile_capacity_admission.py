@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import cast
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, select, text
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
 from cluster_profiles.cli_render.dispatch import render_payload
+from vonk_agent_protocol.inventory import ModelStoreObject
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.resources import StorageDemandCode
 from vonk_agent_protocol.wire_model import canonical_message
@@ -58,7 +62,13 @@ from vonk_control.storage_demands import (
 )
 from vonk_control.unused_storage_collection.service import UnusedStorageCollector
 
+from . import test_profile_installed_execution as installed_execution
 from .recipe_operations_support import installed_recipe, setup_services, started_recipe
+from .run_switch_operations_support import (
+    MODEL_ARTIFACT,
+    CompleteArtifactInspector,
+    cache_model_set,
+)
 from .test_fleet_profile_api import _client, _headers
 from .test_profile_installed_execution import _profile_service
 
@@ -1339,8 +1349,16 @@ class _Relief:
         )
 
 
-def _load_short_of_disk(tmp_path, monkeypatch, relief: _Relief | None, engine=None):
-    """A load whose Spark loses its free disk after the review accepted it."""
+def _load_short_of_disk(
+    tmp_path,
+    monkeypatch,
+    relief: _Relief | None,
+    engine=None,
+    *,
+    store: Callable[[Session, NodeInventorySnapshot], None] | None = None,
+):
+    """A load whose Spark loses its free disk after the review accepted it;
+    ``store`` then also changes what that Spark reports of its model store."""
 
     sessions, profiles, planner, profile, api, headers, _review, nodes = (
         _capacity_profile(tmp_path, engine)
@@ -1365,6 +1383,8 @@ def _load_short_of_disk(tmp_path, monkeypatch, relief: _Relief | None, engine=No
             snapshot = session.scalar(select(NodeInventorySnapshot))
             assert snapshot is not None
             snapshot.disk_free_bytes = 0
+            if store is not None:
+                store(session, snapshot)
         return original_queue(service, reviewed, **kwargs)
 
     monkeypatch.setattr(FleetProfileService, "_queue_application", lose_disk)
@@ -1376,6 +1396,49 @@ def _load_short_of_disk(tmp_path, monkeypatch, relief: _Relief | None, engine=No
     assert response.status_code == 202, response.text
     monkeypatch.setattr(FleetProfileService, "_queue_application", original_queue)
     return sessions, profiles, nodes, planner._lifecycle
+
+
+#: Another unused object on the Spark, besides the load's own file.
+_OTHER_OBJECT = "d" * 64
+
+
+@pytest.mark.parametrize("own_file_unused", [False, True])
+def test_admission_deducts_only_own_files_the_unused_bytes_count(
+    tmp_path, monkeypatch, own_file_unused: bool
+) -> None:
+    """Catches a phantom disk wait: the agent leaves a load's own files out of
+    its unused bytes while live work protects them, yet admission deducted
+    them again, so the load waited for bytes the collector never found
+    missing (live: 510 GB reused, 493 GB unused). Own files the unused bytes
+    do count are still deducted: no overcommit."""
+
+    monkeypatch.setattr(
+        installed_execution,
+        "CompleteArtifactInspector",
+        partial(CompleteArtifactInspector, held_on_sparks=True),
+    )
+    # Besides the load's own 1,024-byte file the store holds another unused
+    # object: room for the load's few dozen bytes, or only 10 bytes.
+    other = 10 if own_file_unused else 500
+
+    def store(session: Session, snapshot: NodeInventorySnapshot) -> None:
+        cache_model_set(session, snapshot.received_at)
+        snapshot.model_objects = [
+            ModelStoreObject(sha256=MODEL_ARTIFACT, bytes=1024, unused=own_file_unused),
+            ModelStoreObject(sha256=_OTHER_OBJECT, bytes=other, unused=True),
+        ]
+        snapshot.unused_model_bytes = other + (1024 if own_file_unused else 0)
+
+    sessions, profiles, _nodes, _lifecycle = _load_short_of_disk(
+        tmp_path, monkeypatch, None, store=store
+    )
+    admitted = _admitted_after(sessions, profiles, 30)
+    if own_file_unused:
+        assert admitted.state == LifecycleState.QUEUED
+        assert admitted.current_operation_id is None
+    else:
+        assert admitted.current_operation_id is not None, admitted.status_reason
+        assert admitted.progress["storage_wait_since"] is None
 
 
 def _only_application(sessions) -> FleetProfileApplication:

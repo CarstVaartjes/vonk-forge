@@ -22,6 +22,11 @@ const TOTAL: u64 = 4_000_000_000_000;
 const SHORT: Option<(u64, u64)> = Some((TOTAL / 20, TOTAL));
 const ROOMY: Option<(u64, u64)> = Some((TOTAL / 2, TOTAL));
 
+/// What the inventory reports as `unused_model_bytes`.
+fn unused_model_bytes(data_root: &DataRoot) -> Option<u64> {
+    super::unused_models(data_root).map(|unused| unused.bytes())
+}
+
 fn after_grace() -> SystemTime {
     SystemTime::now() + GRACE + Duration::from_secs(60)
 }
@@ -295,7 +300,7 @@ fn a_claim_makes_room_from_unused_model_files_least_recently_used_first() {
     std::thread::sleep(Duration::from_millis(20));
     let newest = file(&store.join(THIRD), b"new");
     assert_eq!(
-        super::unused_model_bytes(&DataRoot::new(StoreRoot::Agent, root.path())),
+        unused_model_bytes(&DataRoot::new(StoreRoot::Agent, root.path())),
         Some(9)
     );
     let free = super::disk_usage(&DataRoot::new(StoreRoot::Agent, root.path()))
@@ -322,7 +327,7 @@ fn a_claim_makes_room_from_unused_model_files_least_recently_used_first() {
     );
     assert!(!oldest.exists() && !newest.exists() && own.exists());
     assert_eq!(
-        super::unused_model_bytes(&DataRoot::new(StoreRoot::Agent, root.path())),
+        unused_model_bytes(&DataRoot::new(StoreRoot::Agent, root.path())),
         Some(3)
     );
 }
@@ -1215,7 +1220,7 @@ fn unavailable_projection_does_not_veto_locally_unreferenced_model_reclamation()
         fs::create_dir_all(&installation).unwrap();
         fs::hard_link(&shared, installation.join("model")).unwrap();
         assert_eq!(
-            super::unused_model_bytes(&DataRoot::new(StoreRoot::Agent, root.path())),
+            unused_model_bytes(&DataRoot::new(StoreRoot::Agent, root.path())),
             Some(11)
         );
         let _disk = super::fake_disk::FakeDisk::mount(
@@ -1297,7 +1302,7 @@ fn expired_projection_still_protects_content_but_cannot_order_removals() {
     );
     assert!(super::read_retention(&DataRoot::new(StoreRoot::Agent, root.path())).is_none());
     assert_eq!(
-        super::unused_model_bytes(&DataRoot::new(StoreRoot::Agent, root.path())),
+        unused_model_bytes(&DataRoot::new(StoreRoot::Agent, root.path())),
         Some(6)
     );
     let pass = |disk: &dyn Fn() -> Option<(u64, u64)>| {
@@ -1338,7 +1343,7 @@ fn requested_model_objects_leave_without_pressure_but_shared_and_protected_bytes
     assert!(shared.exists() && protected.exists());
     // The real inventory scanner confirms exact absence; replay removes no
     // extra files and never counts protected bytes as reclaimed.
-    let objects = super::model_objects(&DataRoot::new(StoreRoot::Agent, root.path())).unwrap();
+    let objects = super::model_objects(&DataRoot::new(StoreRoot::Agent, root.path()), None).unwrap();
     assert_eq!(objects.len(), 2);
     assert_eq!(
         swept_with(root.path(), SystemTime::now(), &verdict).bytes,
@@ -1354,7 +1359,7 @@ fn incomplete_object_inventory_is_unknown_instead_of_false_absence() {
     let store = root.path().join("distribution/models");
     file(&store.join(OBJECT), b"weights");
     std::os::unix::fs::symlink(root.path().join("missing"), store.join(OTHER)).unwrap();
-    assert!(super::model_objects(&DataRoot::new(StoreRoot::Agent, root.path())).is_none());
+    assert!(super::model_objects(&DataRoot::new(StoreRoot::Agent, root.path()), None).is_none());
 }
 
 #[test]
@@ -1639,7 +1644,7 @@ fn one_corrupt_plan_does_not_pin_unrelated_model_objects() {
     let live = file(&store.join(&plan.artifacts[0].sha256), b"primary");
     let unused = file(&store.join(THIRD), b"unused");
     assert_eq!(
-        super::unused_model_bytes(&DataRoot::new(StoreRoot::Agent, root.path())),
+        unused_model_bytes(&DataRoot::new(StoreRoot::Agent, root.path())),
         Some(6)
     );
     assert_eq!(
@@ -1882,5 +1887,52 @@ fn an_egress_unit_whose_build_is_gone_is_stopped_before_its_envelope() {
     assert!(
         stops_of(root.path(), &manager(&[&egress])).is_empty(),
         "unexpected content"
+    );
+}
+
+#[test]
+fn each_reported_object_says_whether_the_unused_bytes_count_it() {
+    // Catches the Controller being unable to tell which of a claim's own
+    // objects the unused bytes include: the flags and the bytes are one
+    // judgement, so linked and protected objects are never flagged.
+    let root = tempfile::tempdir().unwrap();
+    let store = root.path().join("distribution/models");
+    file(&store.join(OBJECT), b"unused");
+    let linked = file(&store.join(OTHER), b"linked object");
+    file(&store.join(THIRD), b"protected object");
+    let installation = root.path().join("installations").join(INSTALLATION);
+    fs::create_dir_all(&installation).unwrap();
+    fs::hard_link(&linked, installation.join("model")).unwrap();
+    let mut request = retention();
+    request.protected_model_objects = vec![THIRD.to_owned()];
+    file(
+        &root.path().join("store-retention.json"),
+        &serde_json::to_vec(&request).unwrap(),
+    );
+    let data_root = DataRoot::new(StoreRoot::Agent, root.path());
+
+    let unused = super::unused_models(&data_root).unwrap();
+    let objects = super::model_objects(&data_root, Some(&unused)).unwrap();
+    let flagged: Vec<_> = objects
+        .iter()
+        .filter(|item| item.unused == Some(true))
+        .map(|item| item.sha256.as_str())
+        .collect();
+    assert_eq!(flagged, [OBJECT]);
+    assert_eq!(
+        objects
+            .iter()
+            .filter(|item| item.unused == Some(true))
+            .map(|item| item.bytes)
+            .sum::<u64>(),
+        unused.bytes()
+    );
+    assert_eq!(unused.bytes(), 6);
+    // Unjudged objects are unknown, never reported as kept.
+    assert!(
+        super::model_objects(&data_root, None)
+            .unwrap()
+            .iter()
+            .all(|item| item.unused.is_none())
     );
 }

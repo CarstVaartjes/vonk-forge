@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
+from functools import cache
 from typing import (
     TYPE_CHECKING,
 )
@@ -28,6 +29,7 @@ from vonk_control.install_admission.contracts import (
     AGENT_UPGRADE_REQUIRED_DETAIL,
     IMAGE_PULL_CAPABILITY,
 )
+from vonk_control.inventory.repository import spark_model_objects
 from vonk_control.lifecycle.evidence import BookkeepingReason, retire_as_unknown
 from vonk_control.load_swap import swap_capacity
 from vonk_control.models.catalog import CatalogDocumentRevision
@@ -79,6 +81,9 @@ from vonk_control.runs.admission import (
 )
 from vonk_control.runs.observed_memory import observed_role_peaks
 from vonk_control.spark_disk import spark_free_bytes
+from vonk_control.unused_storage_collection.protected_objects import (
+    protected_model_objects,
+)
 from vonk_control.unused_storage_collection.service import spark_eviction_capacity
 
 if TYPE_CHECKING:
@@ -155,6 +160,16 @@ class ResourceFitMixin:
             roles, role_memory = (), {}
         role_by_name = {role.name: role for role in roles}
         excluded = set(excluded_run_ids)
+
+        @cache
+        def model_set_files(digest: str) -> frozenset[str] | None:
+            """The set's files (what the agent keeps for this load); None when
+            the NAS cache holds no manifest of it."""
+
+            return (
+                frozenset(protected_model_objects(session, {digest}) - {digest}) or None
+            )
+
         for item in group.nodes:
             snapshot, evidence = inventory.read(item.node_id)
             freshness.append(evidence)
@@ -471,9 +486,9 @@ class ResourceFitMixin:
                             else:
                                 node_blockers.append(projected)
                 disk_need = None
-                # Model bytes this load links from the Spark's store rather
-                # than writes; the agent never removes them as unused.
-                reused_model_bytes = 0
+                # The model files this load links from the Spark's store
+                # rather than writes; the agent never removes them as unused.
+                kept_files: frozenset[str] | None = frozenset()
                 try:
                     image_size = (
                         image_bytes if image_bytes is not None else disk.image_bytes
@@ -494,7 +509,8 @@ class ResourceFitMixin:
                         # the install links those files and writes none.
                         artifact_size = 0
                     elif (
-                        missing_artifact_bytes_by_node is not None
+                        artifact_set_sha256 is not None
+                        and missing_artifact_bytes_by_node is not None
                         and item.node_id in missing_artifact_bytes_by_node
                     ):
                         # Otherwise it writes only the files the agent's
@@ -504,7 +520,8 @@ class ResourceFitMixin:
                         # Those scan-reported files may be unused ones the
                         # agent could reclaim; this load keeps them. A held
                         # set's files are linked, so never counted unused.
-                        reused_model_bytes = max(0, set_bytes - artifact_size)
+                        if artifact_size < set_bytes:
+                            kept_files = model_set_files(artifact_set_sha256)
                     disk_need = installation_disk_requirement(
                         disk,
                         required_download_bytes=image_size + artifact_size,
@@ -549,7 +566,11 @@ class ResourceFitMixin:
                         spark_free_bytes(
                             snapshot.disk_free_bytes,
                             snapshot.unused_model_bytes,
-                            reused_model_bytes=reused_model_bytes,
+                            # The store scan is read only when it can matter.
+                            store=spark_model_objects(session, item.node_id, now=now)
+                            if kept_files and snapshot.unused_model_bytes
+                            else None,
+                            kept=kept_files,
                         )
                         if snapshot is not None
                         else None

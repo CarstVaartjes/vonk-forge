@@ -40,6 +40,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         format!("{i:064x}")
                     },
                     bytes: b"inventory weights".len() as u64,
+                    unused: Some(false),
                 })
                 .collect(),
         ),

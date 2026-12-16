@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from vonk_agent_protocol.inventory import ModelStoreObject
 from vonk_agent_protocol.reason_codes.catalog import LibraryAssessmentCode
 from vonk_agent_protocol.state_machines import NodeIdentityState
 from vonk_control.library.contract import (
@@ -124,7 +125,7 @@ class LibraryAssessment:
         def assess_in_order() -> None:
             # The Sparks' store scans are read once for this whole assessment,
             # and each exact artifact set is resolved once, not per placement.
-            held: dict[str, Mapping[str, int] | None] = {}
+            held: dict[str, Mapping[str, ModelStoreObject] | None] = {}
             try:
                 # Roster discovery shares the same observation deadline as cache
                 # and placement reads, rather than blocking before the timer.
@@ -302,7 +303,7 @@ class LibraryAssessment:
         self,
         recipe: LibraryRecipeProjection,
         nodes: tuple[str, ...],
-        held: dict[str, Mapping[str, int] | None],
+        held: dict[str, Mapping[str, ModelStoreObject] | None],
         now: datetime,
     ) -> list[tuple[tuple[str, ...], int | None]]:
         """Candidate groups with the model bytes their Sparks lack, least first.
@@ -337,7 +338,7 @@ class LibraryAssessment:
         self,
         recipe: LibraryRecipeProjection,
         nodes: tuple[str, ...],
-        held: dict[str, Mapping[str, int] | None],
+        held: dict[str, Mapping[str, ModelStoreObject] | None],
         deadline: float,
     ) -> RecipeReadiness:
         observed = self._clock()
