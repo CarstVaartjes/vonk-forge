@@ -350,7 +350,7 @@ def test_child_retry_preserves_plan_and_per_node_relief_through_progress_api(
         assert node.disk_free_bytes is not None
         found = collector.relief_for_spark(
             node.node_id,
-            node.disk_required_bytes,
+            node.disk_required_bytes - node.disk_free_bytes,
             source="profile-load",
             subject=profile.id,
             reason=RunSwitchCode.INSUFFICIENT_DISK,
@@ -908,7 +908,11 @@ def test_a_load_waiting_for_eviction_is_admitted_when_space_arrives(
 
     def evicting(node_id, required, *, source, subject, reason):
         return StorageRelief(
-            STORAGE_EVICTING, required, required, "Removing unused installations."
+            STORAGE_EVICTING,
+            required,
+            required,
+            "Removing unused installations.",
+            required_free_bytes=required,
         )
 
     sessions, lifecycle, service, planner, waiting, _nodes = _disk_starved_load(

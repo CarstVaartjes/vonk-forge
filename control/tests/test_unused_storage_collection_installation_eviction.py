@@ -29,6 +29,7 @@ from vonk_control.models.fleet import (
 )
 from vonk_control.recipe_update_batches.notice import recipe_update_notice
 from vonk_control.storage_demands import (
+    STORAGE_EVICTING,
     StorageDemands,
     spark_scope,
 )
@@ -136,18 +137,35 @@ def test_unused_model_files_the_spark_frees_itself_are_not_uninstalled_for(
     assert lifecycle.removed == [oldest]
 
 
-def test_a_load_is_told_its_space_is_there_when_unused_model_files_cover_it(
+def test_a_load_whose_own_files_are_the_unused_pool_still_gets_the_removal_it_needs(
     world: Catalog,
 ) -> None:
-    _three_idle(world, newest_age=timedelta(days=2))
-    collector = _collector(world, free=90 * GIB, unused_models=40 * GIB)
+    """Catches the deadlock where admission, which does not count the load's own
+    reused files as free, finds a gap and plans an eviction, while the collector,
+    which counts them, sees room and removes nothing."""
 
-    relief = collector.relief_for_spark(
-        NODE, 120 * GIB, source="test", subject="load", reason="install"
+    oldest, middle, newest = _three_idle(world, newest_age=timedelta(days=2))
+    lifecycle = FakeLifecycle(world.sessions)
+    demands = StorageDemands(lambda: world.now)
+    _within_grace(world)
+    # 90 GiB free plus 40 GiB of unused model files, all of them the load's own:
+    # the collector sees 130 GiB, above the 100 GiB line, while the load is
+    # 5 GiB short of what its admission counts as free.
+    collector = _collector(
+        world, lifecycle, free=90 * GIB, unused_models=40 * GIB, demands=demands
     )
 
-    # Nothing to wait for: admission counts the same bytes.
-    assert relief is None
+    relief = collector.relief_for_spark(
+        NODE, 5 * GIB, source="profile-load", subject="p", reason="x"
+    )
+    collector.collect()
+
+    assert relief is not None
+    assert relief.code == STORAGE_EVICTING
+    assert relief.needed_bytes == 5 * GIB
+    assert lifecycle.removed == [oldest]
+    assert middle not in lifecycle.removed
+    assert newest not in lifecycle.removed
 
 
 def test_items_used_in_the_last_day_go_only_after_everything_older(
@@ -658,7 +676,7 @@ def test_a_shared_file_a_staying_installation_links_is_not_counted_as_freed(
     # removing M1 really frees (the naive estimate promised 550): nothing is
     # removed for it, and it is told how much could be freed.
     relief = collector.relief_for_spark(
-        NODE, 500 * GIB, source="profile-load", subject="p", reason="x"
+        NODE, 100 * GIB, source="profile-load", subject="p", reason="x"
     )
     result = collector.collect()
     assert relief is not None

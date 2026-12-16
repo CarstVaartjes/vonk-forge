@@ -27,7 +27,6 @@ from vonk_control.fleet_profiles.contracts import (
     PreparationCanceller,
     PreparationProgress,
     PreparationStarter,
-    StorageReliefProvider,
     _AssessmentProvider,
 )
 from vonk_control.fleet_profiles.deletion import FleetProfileService as _Deletion
@@ -64,6 +63,7 @@ from vonk_control.fleet_profiles.selection import FleetProfileService as _Select
 from vonk_control.inventory.repository import INVENTORY_MAX_AGE_SECONDS
 from vonk_control.lifecycle.fleet_profile import FleetProfileAdapter
 from vonk_control.model_cache.contract import CacheResolution
+from vonk_control.storage_demands import StorageReliefProvider
 
 
 class FleetProfileService(

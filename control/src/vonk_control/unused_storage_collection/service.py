@@ -329,7 +329,7 @@ class UnusedStorageCollector:
     def relief_for_spark(
         self,
         node_id: str,
-        required_free_bytes: int,
+        shortfall: int,
         *,
         source: str,
         subject: str,
@@ -337,13 +337,27 @@ class UnusedStorageCollector:
     ) -> StorageRelief | None:
         """Ask for free space on a Spark for work that was refused for lack of it.
 
+        ``shortfall`` is the work's own shortfall, measured by its admission
+        (which counts the files it reuses). The collector anchors it to the free
+        space it measures itself: the demand's target is ``free + gap``, so both
+        sides agree on what is missing however each one counts free space.
+
         Returns what to tell the waiting work: that unused installations are
         being removed (``storage.evicting``), or that all of them together would
         not be enough (``storage.insufficient_after_eviction``). ``None`` when
-        the Spark's free space cannot be read or already covers the request.
+        the Spark's free space cannot be read or there is no gap.
         """
 
         scope = spark_scope(node_id)
+        now = self._clock()
+        try:
+            with self._sessions() as session:
+                snapshot = _latest_snapshots(session, node_id).get(node_id)
+        except SQLAlchemyError:
+            return None
+        if snapshot is None or now - snapshot[2] > INVENTORY_MAX_AGE or shortfall <= 0:
+            return None
+        required_free_bytes = snapshot[0] + shortfall
         if self._demands is not None:
             self._demands.request(
                 scope,
@@ -352,15 +366,8 @@ class UnusedStorageCollector:
                 subject=subject,
                 reason=reason,
             )
-        now = self._clock()
         try:
             with self._sessions() as session:
-                snapshot = _latest_snapshots(session, node_id).get(node_id)
-                if snapshot is None or now - snapshot[2] > INVENTORY_MAX_AGE:
-                    return None
-                shortfall = required_free_bytes - snapshot[0]
-                if shortfall <= 0:
-                    return None
                 evidence = _Evidence.read(session, now)
                 kept_bytes: Counter[str] = Counter()
                 items = self._spark_items(
@@ -412,6 +419,7 @@ class UnusedStorageCollector:
             shortfall,
             freeable,
             detail,
+            required_free_bytes=required_free_bytes,
             paused=paused is not None,
             inventory_observed_at=None if settling else snapshot[2],
         )

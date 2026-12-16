@@ -223,6 +223,10 @@ A Spark or the NAS counts as low when its free space is below the larger of 10 %
 of its capacity and the largest install (Spark) or model set (NAS) it has held,
 at most 25 % of its capacity (`STORAGE_LOW_FREE_*` in `settings.py`; these are
 tuning constants, not `.env` values). A refused request asks for more than that.
+A refused load or install hands the collector its own gap (what its admission,
+which leaves out the files it reuses, finds missing). The collector anchors the
+gap to the free space it measures itself: the demand targets that free plus the
+gap, so a request is never judged against a second definition of free space.
 For pressure relief the worker frees the shortfall plus a reserve (2 % of the capacity, at
 least 5 GiB) and stops; independent age expiry continues:
 

@@ -44,7 +44,6 @@ from vonk_control.operations.blockers import OperationBlocker, make_blocker
 from vonk_control.preparation_contract import RuntimeImageIdentity
 from vonk_control.run_switch_contract.plans import RunSwitchAssessment
 from vonk_control.run_switch_operations.errors import RunSwitchOperationConflict
-from vonk_control.storage_demands import StorageRelief
 from vonk_control.waits.contract import QueueWait
 
 
@@ -71,24 +70,6 @@ class PreparationProgress(Protocol):
     def __call__(
         self, recipe_revision_id: str, *, application_id: str | None = None
     ) -> datetime | None: ...
-
-
-class StorageReliefProvider(Protocol):
-    """Ask for free disk on one Spark for a load that was refused for lack of it.
-
-    Returns the named reason to show on the waiting load, or ``None`` when the
-    Spark's free space cannot be read or already covers the request.
-    """
-
-    def __call__(
-        self,
-        node_id: str,
-        required_free_bytes: int,
-        *,
-        source: str,
-        subject: str,
-        reason: str,
-    ) -> StorageRelief | None: ...
 
 
 class PreparationCanceller(Protocol):

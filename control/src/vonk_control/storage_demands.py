@@ -16,6 +16,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Protocol
 
 from vonk_agent_protocol.reason_codes.resources import StorageDemandCode
 from vonk_control.settings import STORAGE_DEMAND_TTL_SECONDS
@@ -50,12 +51,33 @@ class StorageRelief:
     needed_bytes: int
     freeable_bytes: int
     detail: str
+    #: The free space the demand was registered for: the collector's own free
+    #: plus the work's gap (``needed_bytes``).
+    required_free_bytes: int
     #: Eviction is paused after removals that freed far less than promised: a
     #: wait that ends by itself, not a final answer.
     paused: bool = False
     #: Fresh capacity report after any removal has settled. None means the
     #: collector cannot yet certify a final measured capacity verdict.
     inventory_observed_at: datetime | None = None
+
+
+class StorageReliefProvider(Protocol):
+    """Ask for free disk on one Spark for a load that was refused for lack of it.
+
+    Returns the named reason to show on the waiting load, or ``None`` when the
+    Spark's free space cannot be read or there is no gap.
+    """
+
+    def __call__(
+        self,
+        node_id: str,
+        shortfall: int,
+        *,
+        source: str,
+        subject: str,
+        reason: str,
+    ) -> StorageRelief | None: ...
 
 
 STORAGE_EVICTING = StorageDemandCode.EVICTING

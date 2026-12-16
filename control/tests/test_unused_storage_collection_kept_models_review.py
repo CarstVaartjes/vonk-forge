@@ -699,7 +699,7 @@ def test_a_request_everything_removable_could_not_meet_removes_nothing_and_says_
     collector = _collector(world, lifecycle, free=400 * GIB, demands=demands)
 
     relief = collector.relief_for_spark(
-        NODE, 800 * GIB, source="profile-load", subject="p", reason="x"
+        NODE, 400 * GIB, source="profile-load", subject="p", reason="x"
     )
     result = collector.collect()
 
@@ -718,7 +718,7 @@ def test_a_request_that_removal_can_meet_is_reported_as_evicting(
     )
 
     relief = collector.relief_for_spark(
-        NODE, 450 * GIB, source="profile-load", subject="p", reason="x"
+        NODE, 50 * GIB, source="profile-load", subject="p", reason="x"
     )
 
     assert relief is not None
@@ -758,7 +758,7 @@ def test_a_waiting_load_is_told_evicting_only_while_the_removal_can_happen(
 
     def relief():
         found = collector.relief_for_spark(
-            NODE, 450 * GIB, source="profile-load", subject="p", reason="x"
+            NODE, 50 * GIB, source="profile-load", subject="p", reason="x"
         )
         assert found is not None
         return found
@@ -791,7 +791,7 @@ def test_no_relief_is_offered_when_the_free_space_is_unknown_or_enough(
 
     assert (
         collector.relief_for_spark(
-            NODE, 300 * GIB, source="profile-load", subject="p", reason="x"
+            NODE, 0, source="profile-load", subject="p", reason="x"
         )
         is None
     )
@@ -799,7 +799,7 @@ def test_no_relief_is_offered_when_the_free_space_is_unknown_or_enough(
     world.now = NOW + timedelta(hours=1)
     assert (
         collector.relief_for_spark(
-            NODE, 900 * GIB, source="profile-load", subject="p", reason="x"
+            NODE, 500 * GIB, source="profile-load", subject="p", reason="x"
         )
         is None
     )
@@ -979,7 +979,7 @@ def test_a_refusal_says_what_stays_and_why(world: Catalog) -> None:
     )
 
     relief = collector.relief_for_spark(
-        NODE, 800 * GIB, source="profile-load", subject="p", reason="x"
+        NODE, 400 * GIB, source="profile-load", subject="p", reason="x"
     )
 
     assert relief is not None

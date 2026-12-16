@@ -373,7 +373,7 @@ def test_live_two_spark_owner_does_not_pin_unrelated_installations(
         _required(
             collector.relief_for_spark(
                 NODE,
-                50 * GIB,
+                49 * GIB,
                 source="profile-load",
                 subject="second-load",
                 reason="disk",
@@ -386,7 +386,7 @@ def test_live_two_spark_owner_does_not_pin_unrelated_installations(
     _report_disk(world.sessions, 81 * GIB, at=NOW + timedelta(seconds=1))
     assert (
         collector.relief_for_spark(
-            NODE, 50 * GIB, source="profile-load", subject="second-load", reason="disk"
+            NODE, 0, source="profile-load", subject="second-load", reason="disk"
         )
         is None
     )

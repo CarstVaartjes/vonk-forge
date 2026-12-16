@@ -38,7 +38,6 @@ from vonk_control.fleet_profiles.contracts import (
     PreparationCanceller,
     PreparationProgress,
     PreparationStarter,
-    StorageReliefProvider,
 )
 from vonk_control.fleet_profiles.dependencies import (
     _CHILD_PENDING_STATES,
@@ -57,7 +56,7 @@ from vonk_control.fleet_profiles.projection_support import _aware
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.operations.blockers import OperationBlocker, make_blocker
-from vonk_control.storage_demands import StorageRelief
+from vonk_control.storage_demands import StorageRelief, StorageReliefProvider
 from vonk_control.waits.stall_window import latest_progress
 
 if TYPE_CHECKING:
@@ -384,11 +383,11 @@ class FleetProfileService:
             for node_id, needed in _disk_shortfalls(item.assessment):
                 found = self._ask_storage_relief(node_id, needed, preview.profile_id)
                 if found is not None:
-                    blockers.append(_relief_blocker(node_id, found, needed))
+                    blockers.append(_relief_blocker(node_id, found))
         return blockers
 
     def _ask_storage_relief(
-        self, node_id: str, required_free_bytes: int, profile_id: str
+        self, node_id: str, shortfall: int, profile_id: str
     ) -> StorageRelief | None:
         """Register the demand on one Spark and read what eviction can do."""
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
@@ -399,7 +398,7 @@ class FleetProfileService:
         try:
             return relief(
                 node_id,
-                required_free_bytes,
+                shortfall,
                 source="profile-load",
                 subject=profile_id,
                 reason=RunSwitchCode.INSUFFICIENT_DISK,
@@ -416,7 +415,7 @@ class FleetProfileService:
         if not isinstance(error, FleetProfileChildPlanBlocked):
             return ()
         blockers = [
-            _relief_blocker(node_id, found, needed)
+            _relief_blocker(node_id, found)
             for node_id, needed in error.shortfalls
             if (found := self._ask_storage_relief(node_id, needed, profile_id))
             is not None

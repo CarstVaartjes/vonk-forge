@@ -217,8 +217,8 @@ def _profile_preview_is_waitable(preview: FleetProfilePreview) -> bool:
 
 
 def _disk_shortfalls(assessment: Any) -> tuple[tuple[str, int], ...]:
-    """``(node_id, free_bytes_needed)`` for every Spark an assessment refuses
-    (or plans an eviction) for lack of disk."""
+    """``(node_id, missing_bytes)`` for every Spark an assessment refuses
+    (or plans an eviction) for lack of disk: the gap in admission's own free."""
 
     refused = {
         node_id
@@ -228,10 +228,9 @@ def _disk_shortfalls(assessment: Any) -> tuple[tuple[str, int], ...]:
     }
     fit = assessment.fit_after_stop or assessment.fit_current
     return tuple(
-        (node.node_id, node.disk_free_bytes - node.disk_free_after_bytes)
+        (node.node_id, -node.disk_free_after_bytes)
         for node in fit.nodes
         if node.node_id in refused
-        and node.disk_free_bytes is not None
         and node.disk_free_after_bytes is not None
         and node.disk_free_after_bytes < 0
     )
@@ -263,9 +262,7 @@ def _storage_wait_of(error: BaseException) -> FleetProfileAdmissionEffectBusy | 
     return None
 
 
-def _relief_blocker(
-    node_id: str, found: StorageRelief, required_free_bytes: int
-) -> OperationBlocker:
+def _relief_blocker(node_id: str, found: StorageRelief) -> OperationBlocker:
     blocker = make_blocker(
         found.code,
         found.detail,
@@ -275,8 +272,8 @@ def _relief_blocker(
         node_ids=(node_id,),
     )
     blocker.storage = StorageReliefEvidence(
-        required_free_bytes=required_free_bytes,
-        available_bytes=required_free_bytes - found.needed_bytes,
+        required_free_bytes=found.required_free_bytes,
+        available_bytes=found.required_free_bytes - found.needed_bytes,
         reclaimable_bytes=found.freeable_bytes,
     )
     return blocker

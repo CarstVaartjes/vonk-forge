@@ -342,7 +342,7 @@ class FleetProfileService:
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
 
         now = _aware(self._clock())
-        relieved: list[tuple[str, StorageRelief, int]] = []
+        relieved: list[tuple[str, StorageRelief]] = []
         if storage is not None:
             with self._sessions() as session:
                 row = session.get(FleetProfileApplication, application_id)
@@ -350,11 +350,10 @@ class FleetProfileService:
             for node_id, needed in storage.shortfalls:
                 found = self._ask_storage_relief(node_id, needed, profile_id)
                 if found is not None:
-                    relieved.append((node_id, found, needed))
+                    relieved.append((node_id, found))
             if relieved:
                 relief_blockers = [
-                    _relief_blocker(node_id, item, needed)
-                    for node_id, item, needed in relieved
+                    _relief_blocker(node_id, item) for node_id, item in relieved
                 ]
                 if blockers is None or not wait_for_space:
                     blockers = relief_blockers
@@ -399,8 +398,8 @@ class FleetProfileService:
                 ):
                     since = now
                 exhausted = [
-                    _relief_blocker(node_id, item, needed)
-                    for node_id, item, needed in relieved
+                    _relief_blocker(node_id, item)
+                    for node_id, item in relieved
                     if item.code == STORAGE_INSUFFICIENT
                     and not item.paused
                     and item.inventory_observed_at is not None
