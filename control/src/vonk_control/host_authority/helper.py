@@ -111,7 +111,21 @@ class HostRuntimeGrantUnsatisfiable(HostHelperAuthorityError):
 
 
 class HostRuntimeEvidenceUnavailable(HostHelperAuthorityError):
-    """The evidence that would authorize the plan is not readable now."""
+    """The evidence that would authorize the plan is not readable now.
+
+    Also a lapsed lease on the current attempt: the agent renews and asks again.
+    """
+
+    def __init__(self, message: str) -> None:
+        # Never reported as a denial: ``observe_grant`` waits on this type.
+        super().__init__(message)
+
+
+class HostRuntimeLeaseLapsed(HostRuntimeEvidenceUnavailable):
+    """The current attempt's lease lapsed or ends before the grant would.
+
+    The agent's heartbeat renews the lease; the grant is asked for again after.
+    """
 
 
 class OrphanStopRunOwned(HostHelperAuthorityError):
@@ -442,7 +456,7 @@ class HostRuntimeAuthorityService:
             expires_in_seconds=expires_in_seconds,
         )
         if grant.claims.expires_at > int(lease_deadline.timestamp()):
-            raise HostRuntimeEvidenceUnavailable(
+            raise HostRuntimeLeaseLapsed(
                 "host runtime grant awaits active attempt lease renewal"
             )
         return grant
@@ -540,22 +554,25 @@ class HostRuntimeAuthorityService:
                 or operation.kind != "agent.upgrade.v1"
                 or operation.payload.get("package_sha256") != package_sha256
                 or operation.payload.get("package_signature") != package_signature
-                or operation.state != LifecycleState.RUNNING
+                or current.agent_certificate_serial != certificate_serial
+            ):
+                raise HostHelperAuthorityError("agent upgrade identity is invalid")
+            if (
+                operation.state != LifecycleState.RUNNING
                 or operation.current_attempt != current.attempt
                 or current.state != LifecycleState.RUNNING
-                or current.agent_certificate_serial != certificate_serial
-                or lease_deadline is None
-                or lease_deadline <= now
             ):
-                raise HostHelperAuthorityError("agent upgrade authority is stale")
+                raise HostRuntimeGrantUnsatisfiable(InvalidRequestReason.SUPERSEDED)
+            if lease_deadline is None or lease_deadline <= now:
+                raise HostRuntimeLeaseLapsed(
+                    "agent upgrade grant awaits active attempt lease renewal"
+                )
             payload = read_stored_model(AgentUpgradePayload, operation.payload)
             if (
                 payload.rollback.activation_deadline
                 <= int(now.timestamp()) + expires_in_seconds
             ):
-                raise HostHelperAuthorityError(
-                    "package activation deadline has expired"
-                )
+                raise HostRuntimeGrantUnsatisfiable(InvalidRequestReason.SUPERSEDED)
         grant = self._issuer.issue_grant(
             node_id=node_id,
             operation=InstallVonkDebOperation(
@@ -567,8 +584,8 @@ class HostRuntimeAuthorityService:
             expires_in_seconds=expires_in_seconds,
         )
         if grant.claims.expires_at > int(lease_deadline.timestamp()):
-            raise HostHelperAuthorityError(
-                "agent upgrade grant exceeds the active attempt lease"
+            raise HostRuntimeLeaseLapsed(
+                "agent upgrade grant awaits active attempt lease renewal"
             )
         return grant
 
@@ -614,7 +631,6 @@ class HostRuntimeAuthorityService:
             payload = matching[0]
             if (
                 receipt.phase != "armed"
-                or payload.rollback.activation_deadline <= int(now.timestamp()) + 30
                 or runtime_identity.binary_digest != payload.target_binary_digest
                 or runtime_identity.build_digest != payload.target_build_digest
                 or runtime_identity.architecture != payload.architecture
@@ -622,6 +638,8 @@ class HostRuntimeAuthorityService:
                 raise HostHelperAuthorityError(
                     "candidate activation identity is invalid"
                 )
+            if payload.rollback.activation_deadline <= int(now.timestamp()) + 30:
+                raise HostRuntimeGrantUnsatisfiable(InvalidRequestReason.SUPERSEDED)
         return self._issuer.issue_grant(
             node_id=node_id,
             operation=ConfirmPackageActivationOperation(
@@ -680,27 +698,20 @@ class HostRuntimeAuthorityService:
                 if current.lease_deadline.tzinfo is not None
                 else current.lease_deadline.replace(tzinfo=UTC)
             )
+            # Three answers, never one: who is asking (identity: a security
+            # refusal), whether the attempt still stands (lifecycle: a typed
+            # 409 the agent settles on), and whether its lease has lapsed (a
+            # frozen host missed heartbeats: the wait path, renewed and retried).
             if (
                 operation is None
                 or current is None
                 or parent is None
                 or node is None
                 or not _node_certificate_live(session, node_id, certificate_serial, now)
-                or (
-                    parent.state not in job_states.IN_FLIGHT
-                    and not is_deferred_stop(parent, operation)
-                )
                 or node_id not in parent.targets
                 or operation.node_id != node_id
-                or operation.authority_revision != parent.authority_revision
                 or operation.kind not in self._ACTION_KINDS[action]
-                or operation.state != LifecycleState.RUNNING
-                or operation.current_attempt != current.attempt
-                or current.state != LifecycleState.RUNNING
                 or current.agent_certificate_serial != certificate_serial
-                or lease_deadline is None
-                or lease_deadline <= now
-                or (cancellation_requested and not cleanup)
                 or (
                     operation.kind in _WORKLOAD_INTENT_OPERATIONS
                     and (
@@ -708,11 +719,6 @@ class HostRuntimeAuthorityService:
                         or operation.workload_intent_ordinal < 1
                         or operation.workload_intent_ordinal
                         != parent.payload.get("workload_intent_ordinal")
-                        or (
-                            operation.workload_intent_ordinal
-                            != node.workload_intent_ordinal
-                            and not cleanup
-                        )
                     )
                 )
                 or (
@@ -722,7 +728,29 @@ class HostRuntimeAuthorityService:
                 )
             ):
                 raise HostHelperAuthorityError(
-                    "container runtime action authority is stale"
+                    "container runtime action identity is invalid"
+                )
+            if (
+                (
+                    parent.state not in job_states.IN_FLIGHT
+                    and not is_deferred_stop(parent, operation)
+                )
+                or operation.authority_revision != parent.authority_revision
+                or operation.state != LifecycleState.RUNNING
+                or operation.current_attempt != current.attempt
+                or current.state != LifecycleState.RUNNING
+                or (cancellation_requested and not cleanup)
+                or (
+                    operation.kind in _WORKLOAD_INTENT_OPERATIONS
+                    and operation.workload_intent_ordinal
+                    != node.workload_intent_ordinal
+                    and not cleanup
+                )
+            ):
+                raise HostRuntimeGrantUnsatisfiable(InvalidRequestReason.SUPERSEDED)
+            if lease_deadline is None or lease_deadline <= now:
+                raise HostRuntimeLeaseLapsed(
+                    "host runtime grant awaits active attempt lease renewal"
                 )
             if operation.kind == AgentOperation.RECIPE_JOB_RUN.value and not cleanup:
                 job_request = read_stored_model(RecipeJobRunRequest, operation.payload)
