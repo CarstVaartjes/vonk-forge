@@ -1,4 +1,4 @@
-//! Policy R1-R5 over one host sample; every threshold lives in
+//! Policy R1-R6 over one host sample; every threshold lives in
 //! `vonk_agent_protocol::host_memory_guard_policy`.
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -11,10 +11,11 @@ use vonk_agent_protocol::host_memory_guard_policy::{
     DRIVER_LINE_WINDOW, EXHAUSTED_BYTES, LOADING_FULL_AVG60_PERCENT, LOADING_PRESSURE_SUSTAIN,
     PRESSURE_AVAILABLE_BYTES, PRESSURE_FIELDS, PRESSURE_PROPERTY, PSI_FALLING_RATIO, RECENT_FIELDS,
     RECENT_PROPERTY, RECENT_SAMPLE_SPACING, RECENT_SAMPLES, SERVING_FULL_PSI_PERCENT,
-    SERVING_PRESSURE_SUSTAIN, SUSTAINED_PRESSURE, SWAP_EXHAUSTED_FREE_FLOOR_BYTES,
-    SWAP_EXHAUSTED_FREE_PERCENT, SWAP_EXHAUSTED_MEMORY_BYTES, SWAP_EXHAUSTED_SUSTAIN,
-    SWAP_FILLING_MEMORY_BYTES, SWAP_FILLING_SUSTAIN, SWAP_FILLING_USED_PERCENT,
-    THRASH_FULL_PSI_PERCENT, THRASH_HEADROOM_BYTES, THRASH_PAGES_PER_SECOND, THRASH_SUSTAIN,
+    SERVING_PRESSURE_SUSTAIN, STALL_AVAILABLE_BYTES, STALL_FULL_PERCENT, STALL_SUSTAIN,
+    STALL_WINDOW, SUSTAINED_PRESSURE, SWAP_EXHAUSTED_FREE_FLOOR_BYTES, SWAP_EXHAUSTED_FREE_PERCENT,
+    SWAP_EXHAUSTED_MEMORY_BYTES, SWAP_EXHAUSTED_SUSTAIN, SWAP_FILLING_MEMORY_BYTES,
+    SWAP_FILLING_SUSTAIN, SWAP_FILLING_USED_PERCENT, THRASH_FULL_PSI_PERCENT,
+    THRASH_HEADROOM_BYTES, THRASH_PAGES_PER_SECOND, THRASH_SUSTAIN,
 };
 
 /// Why the guard stopped the managed workloads; the evidence's `trigger`.
@@ -32,16 +33,19 @@ pub enum Trigger {
     SustainedPressure,
     /// R5: an NVRM allocation failure with corroborating exhaustion.
     DriverAllocationFailure,
+    /// R6: the host is stalled almost totally while `MemAvailable` is gone.
+    MemoryStall,
 }
 
 impl Trigger {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::MemoryExhausted,
         Self::MemoryAndSwapExhausted,
         Self::SwapFilling,
         Self::Thrashing,
         Self::SustainedPressure,
         Self::DriverAllocationFailure,
+        Self::MemoryStall,
     ];
 
     /// The evidence token. `trigger=<token>` stays under the sanitizers'
@@ -54,6 +58,7 @@ impl Trigger {
             Self::Thrashing => "swap_and_refault_thrashing",
             Self::SustainedPressure => "sustained_full_psi",
             Self::DriverAllocationFailure => "nvidia_allocation_failure",
+            Self::MemoryStall => "r6_memory_stall",
         }
     }
 }
@@ -86,6 +91,8 @@ pub struct Sample {
     pub resident: Resident,
     pub full_avg10: Option<f64>,
     pub full_avg60: Option<f64>,
+    /// Cumulative `total=` microseconds of the `full` line (R6 differences it).
+    pub full_total_us: Option<u64>,
     pub counters: Option<Counters>,
 }
 
@@ -122,6 +129,19 @@ fn full_pressure(text: &str, window: &str) -> Option<f64> {
             .parse::<f64>()
             .ok()?;
         (value.is_finite() && (0.0..=100.0).contains(&value)).then_some(value)
+    })
+}
+
+fn full_total_us(text: &str) -> Option<u64> {
+    text.lines().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        if fields.next()? != "full" {
+            return None;
+        }
+        fields
+            .find_map(|field| field.strip_prefix("total="))?
+            .parse()
+            .ok()
     })
 }
 
@@ -169,6 +189,7 @@ pub fn read_sample(mut read: impl FnMut(&str) -> std::io::Result<String>) -> Sam
         },
         full_avg10: full("avg10="),
         full_avg60: full("avg60="),
+        full_total_us: pressure.as_deref().ok().and_then(full_total_us),
         counters,
     }
 }
@@ -188,13 +209,19 @@ struct Conditions {
     thrashing: bool,
     pressure: bool,
     driver_free_low: bool,
+    stalled: bool,
 }
 
 #[expect(
     clippy::cast_precision_loss,
     reason = "a rate or ratio in floating point, not an exact count; f64 precision is ample"
 )]
-fn conditions(sample: &Sample, rates: Option<Rates>, loading: bool) -> Conditions {
+fn conditions(
+    sample: &Sample,
+    rates: Option<Rates>,
+    stall_percent: Option<f64>,
+    loading: bool,
+) -> Conditions {
     let available = sample.available_bytes;
     let below = |value: Option<u64>, bar: u64| value.is_some_and(|value| value < bar);
     let swap_total = sample.swap_total_bytes.filter(|total| *total > 0);
@@ -234,12 +261,17 @@ fn conditions(sample: &Sample, rates: Option<Rates>, loading: bool) -> Condition
                 .full_avg10
                 .is_some_and(|psi| psi > SERVING_FULL_PSI_PERCENT)
         };
+    // R6 applies in both phases: a 2 s near-total stall is never healthy, and
+    // swap plays no part (steady swapping loads stall 30-60%).
+    let stalled = below(available, STALL_AVAILABLE_BYTES)
+        && stall_percent.is_some_and(|percent| percent >= STALL_FULL_PERCENT);
     Conditions {
         swap,
         exhausted,
         filling,
         thrashing,
         pressure,
+        stalled,
         // With swap, low MemFree while pages are swapping out is reclaim
         // absorbing the load; it counts only once swap-out has stopped.
         // Low MemFree alone is page cache; real pressure also leaves
@@ -260,6 +292,11 @@ pub struct Decision {
     pressure_since: Option<Instant>,
     // The phase the pressure window was measured in; a flip starts it over.
     pressure_loading: bool,
+    stalled_since: Option<Instant>,
+    // `full` stall totals, newest last; the first is the newest at or before
+    // `STALL_WINDOW` ago.
+    stall_totals: VecDeque<(Instant, u64)>,
+    stall_percent: Option<f64>,
     corroborated_since: Option<Instant>,
     previous: Option<(Instant, Counters)>,
     rates: Option<Rates>,
@@ -270,6 +307,44 @@ impl Decision {
     /// The page rates between the last two samples, for evidence.
     pub fn rates(&self) -> Option<Rates> {
         self.rates
+    }
+
+    /// The `full` stall percent over the last `STALL_WINDOW`, for evidence.
+    pub fn stall_percent(&self) -> Option<f64> {
+        self.stall_percent
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a rate or ratio in floating point, not an exact count; f64 precision is ample"
+    )]
+    fn update_stall(&mut self, now: Instant, total: Option<u64>) {
+        let Some(total) = total else {
+            self.stall_totals.clear();
+            self.stall_percent = None;
+            return;
+        };
+        // A counter that went backwards (reset) starts the window over.
+        if self
+            .stall_totals
+            .back()
+            .is_some_and(|(_, last)| total < *last)
+        {
+            self.stall_totals.clear();
+        }
+        self.stall_totals.push_back((now, total));
+        while self
+            .stall_totals
+            .get(1)
+            .is_some_and(|(then, _)| now.saturating_duration_since(*then) >= STALL_WINDOW)
+        {
+            self.stall_totals.pop_front();
+        }
+        self.stall_percent = self.stall_totals.front().and_then(|(then, before)| {
+            let elapsed = now.saturating_duration_since(*then);
+            (elapsed >= STALL_WINDOW)
+                .then(|| (total - before) as f64 / elapsed.as_micros() as f64 * 100.0)
+        });
     }
 
     #[expect(
@@ -307,6 +382,7 @@ impl Decision {
             return None;
         }
         self.update_rates(now, sample.counters);
+        self.update_stall(now, sample.full_total_us);
         if self
             .recent
             .back()
@@ -321,7 +397,7 @@ impl Decision {
             self.pressure_loading = loading;
             self.pressure_since = None;
         }
-        let condition = conditions(&sample, self.rates, loading);
+        let condition = conditions(&sample, self.rates, self.stall_percent, loading);
         let sustained = |since: &mut Option<Instant>, active: bool, bound: Duration| {
             if !active {
                 *since = None;
@@ -357,6 +433,7 @@ impl Decision {
                 SERVING_PRESSURE_SUSTAIN
             },
         );
+        let stalled = sustained(&mut self.stalled_since, condition.stalled, STALL_SUSTAIN);
         // R5: the line alone is non-fatal on GB10; it counts only with R1's or
         // R3's condition, or MemFree exhausted while no swap-out is reclaiming
         // (always, without swap), sustained like R1.
@@ -377,6 +454,8 @@ impl Decision {
             Some(Trigger::SwapFilling)
         } else if thrashing {
             Some(Trigger::Thrashing)
+        } else if stalled {
+            Some(Trigger::MemoryStall)
         } else if pressure {
             Some(Trigger::SustainedPressure)
         } else {
@@ -391,6 +470,7 @@ impl Decision {
             Trigger::Thrashing => self.thrashing_since,
             Trigger::SustainedPressure => self.pressure_since,
             Trigger::DriverAllocationFailure => self.corroborated_since,
+            Trigger::MemoryStall => self.stalled_since,
         };
         since.map_or(Duration::ZERO, |since| now.duration_since(since))
     }
@@ -418,7 +498,12 @@ fn packed(fields: &[&str], readings: &[String]) -> String {
 
 /// The readings behind a kill (Step 0) as one evidence property,
 /// `PRESSURE_PROPERTY`, its value packing every `PRESSURE_FIELDS` reading.
-pub(super) fn readings(sample: &Sample, rates: Option<Rates>, loading: bool) -> (String, String) {
+pub(super) fn readings(
+    sample: &Sample,
+    rates: Option<Rates>,
+    stall_percent: Option<f64>,
+    loading: bool,
+) -> (String, String) {
     let rate = |value: Option<f64>| value.map_or_else(unknown, |v| format!("{v:.0}"));
     let values = [
         loading.to_string(),
@@ -433,6 +518,7 @@ pub(super) fn readings(sample: &Sample, rates: Option<Rates>, loading: bool) -> 
         rate(rates.map(|r| r.swap_in)),
         rate(rates.map(|r| r.swap_out)),
         rate(rates.map(|r| r.refault)),
+        rate(stall_percent),
     ];
     (
         PRESSURE_PROPERTY.to_owned(),

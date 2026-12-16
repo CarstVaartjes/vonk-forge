@@ -83,7 +83,7 @@ fn stop_path_records_hardware_failure_and_leaves_fresh_attempt_admissible() {
         },
         Trigger::SustainedPressure,
         SUSTAINED_PRESSURE,
-        decision::readings(&Sample::default(), None, false),
+        decision::readings(&Sample::default(), None, None, false),
         Decision::default().recent(),
         chrono::Utc::now(),
     );
@@ -169,6 +169,7 @@ pub(crate) fn vector_summary() -> String {
         },
         full_avg10: Some(45.5),
         full_avg60: Some(50.25),
+        full_total_us: None,
         counters: None,
     };
     for second in 0..6u64 {
@@ -190,7 +191,7 @@ pub(crate) fn vector_summary() -> String {
         sample,
         Trigger::SwapFilling,
         Duration::from_millis(3_250),
-        decision::readings(&sample, rates, true),
+        decision::readings(&sample, rates, Some(100.0), true),
         decision.recent(),
         chrono::DateTime::parse_from_rfc3339("2026-10-28T12:00:00+00:00")
             .unwrap()
@@ -217,6 +218,7 @@ pub(crate) fn worst_case_summaries() -> Vec<(Trigger, String)> {
         },
         full_avg10: Some(100.0),
         full_avg60: Some(99.99),
+        full_total_us: None,
         counters: None,
     };
     for second in 0..6u64 {
@@ -240,7 +242,7 @@ pub(crate) fn worst_case_summaries() -> Vec<(Trigger, String)> {
                 sample,
                 trigger,
                 Duration::from_millis(9_999_999),
-                decision::readings(&sample, rates, true),
+                decision::readings(&sample, rates, Some(100.0), true),
                 decision.recent(),
                 chrono::DateTime::parse_from_rfc3339("2026-12-31T23:59:59.999999999+00:00")
                     .unwrap()
@@ -369,7 +371,7 @@ fn trip() -> FailureDiagnostics {
         },
         Trigger::DriverAllocationFailure,
         Duration::ZERO,
-        decision::readings(&Sample::default(), None, false),
+        decision::readings(&Sample::default(), None, None, false),
         Decision::default().recent(),
         chrono::Utc::now(),
     )

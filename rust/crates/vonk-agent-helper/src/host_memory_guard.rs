@@ -591,7 +591,12 @@ pub fn spawn(data_root: DataRoot, xids: XidLog) {
                     sample,
                     trigger,
                     decision.pressure_duration(now, trigger),
-                    decision::readings(&sample, decision.rates(), loading),
+                    decision::readings(
+                        &sample,
+                        decision.rates(),
+                        decision.stall_percent(),
+                        loading,
+                    ),
                     decision.recent(),
                     chrono::Utc::now(),
                 );
