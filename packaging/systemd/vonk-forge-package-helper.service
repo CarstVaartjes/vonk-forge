@@ -7,9 +7,9 @@ Wants=docker.service nvidia-persistenced.service
 After=local-fs.target docker.service vonk-forge-docker-firewall.service nvidia-persistenced.service
 
 [Service]
+Slice=vonkforge.slice
 OOMScoreAdjust=-900
 MemoryMin=512M
-MemoryLow=512M
 Restart=always
 RestartSec=30s
 Type=exec
