@@ -16,6 +16,7 @@ from vonk_forge_contracts import (
 from vonk_agent_protocol.claims import AgentRuntimeIdentity
 from vonk_agent_protocol.inventory import GPU_RESET_RECOVERY, GpuHealth, MemoryPool
 from vonk_agent_protocol.reason_codes.profiles import ProjectionCode
+from vonk_agent_protocol.telemetry import TelemetrySample
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.cluster_mappings import ClusterMappingService
 from vonk_control.fleet_projection.service import FleetProjection
@@ -44,6 +45,7 @@ from vonk_control.runs.admission import (
     require_admissible,
     run_port_demand,
 )
+from vonk_control.telemetry.samples import TelemetryRepository
 
 from .display_fixtures import legacy_model_display, model_display_denying
 from .insert_collision_support import Rendezvous
@@ -334,6 +336,34 @@ def test_run_alias_is_not_in_the_digest_and_is_not_persisted_in_the_plan(
         assert run is not None
         assert run.alias == plan.alias
         assert "alias" not in run.plan
+
+
+def test_an_empty_spark_tries_a_peak_the_current_sample_refuses(tmp_path) -> None:
+    """Catches the dead band: a peak above the current sample but inside a recent
+    higher one waited forever on an empty Spark (a larger peak was tried)."""
+    sessions, now, node, installation = setup(tmp_path, free_memory=300, peak_bytes=260)
+    earlier = now - timedelta(seconds=60)
+    TelemetryRepository(sessions, clock=lambda: earlier).record_batch(
+        node,
+        [
+            TelemetrySample(
+                boot_id="00000000-0000-4000-8000-000000000001",
+                observed_at=earlier,
+                memory_total_bytes=1000,
+                memory_available_bytes=400,
+                disk_total_bytes=None,
+                disk_free_bytes=None,
+                gpu_utilization_percent=None,
+                gpu_memory_total_bytes=None,
+                gpu_memory_free_bytes=None,
+            )
+        ],
+    )
+    service = RunAdmissionService(
+        sessions, inventory_max_age=300, memory_floor_bytes=50
+    )
+    plan = service.plan_run(installation, alias="qwen", now=now)
+    assert plan.allowed is True
 
 
 def test_an_embedding_run_is_admitted_through_the_hosted_vllm_provider(

@@ -115,10 +115,7 @@ def _above_idle_maximum(
 
     The demand is a recipe's declared peak, an estimate until a try measures
     it. It is above the idle maximum when the demand and the floor exceed the
-    physical pool, or when no Vonk claim or kept run is left on
-    the Spark and even the most memory it reported free recently (the host's
-    own use only) falls short. The estimate is then tried as the only claim on
-    an empty Spark; a shortfall while something is held stays a wait.
+    physical pool.
     """
     pool = capacity.available_bytes
     if pool is None:
@@ -130,22 +127,6 @@ def _above_idle_maximum(
             f"The estimated demand of {demand_bytes} bytes plus the "
             f"{memory_floor_bytes}-byte platform floor exceeds this Spark's "
             f"{pool}-byte memory pool; an idle Spark admits less"
-        )
-    best = evaluate_memory_admission(
-        demand_bytes,
-        pool,
-        occupied_bytes=max(
-            0, (capacity.occupied_bytes or 0) - capacity.free_upside_bytes
-        ),
-        memory_floor_bytes=memory_floor_bytes,
-    )
-    if _holds_nothing(capacity) and not best.admissible:
-        return (
-            f"The host itself uses {capacity.occupied_bytes} of this Spark's "
-            f"{pool}-byte pool, and the estimated demand of {demand_bytes} bytes "
-            f"leaves {best.free_after_bytes} bytes before the required "
-            f"{memory_floor_bytes}-byte floor even at the most free memory the "
-            "Spark reported recently; an idle Spark admits less"
         )
     return None
 
@@ -471,8 +452,15 @@ def _plan_memory_capacity(
             total_bytes,
             memory_floor_bytes=memory_floor_bytes,
         )
-        # An estimate above the idle maximum is tried as the only claim on an
-        # empty Spark; with anything held, or the host using the rest, it waits.
+        if above is None and not current_fit:
+            above = (
+                f"The host itself uses {occupied} of this Spark's {available}-byte "
+                f"pool, which leaves {current} bytes before the required "
+                f"{memory_floor_bytes}-byte floor after the estimated demand of "
+                f"{total_bytes} bytes"
+            )
+        # An estimate that does not fit the current sample is tried as the only
+        # claim on an empty Spark; with anything held it waits.
         tried = (
             above is not None
             and _holds_nothing(capacity)
