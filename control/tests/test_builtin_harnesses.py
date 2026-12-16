@@ -47,6 +47,7 @@ BUILTINS = (
     "dsgb10",
     "basalt",
     "kimi-fast",
+    "ds41-fast",
     "spark-engine",
     "atlas",
     "diffusers",
@@ -71,6 +72,7 @@ OPENAI_BUILTINS = {
     "dsgb10",
     "basalt",
     "kimi-fast",
+    "ds41-fast",
     "spark-engine",
     "atlas",
 }
@@ -90,6 +92,7 @@ ENTRYPOINTS = {
     "dsgb10": ["/opt/vonk/bin/dsgb10-serve"],
     "basalt": ["/opt/vonk/bin/basalt-serve"],
     "kimi-fast": ["/opt/vonk/bin/kimi-fast-serve"],
+    "ds41-fast": ["/opt/vonk/bin/ds41-fast-serve"],
     "spark-engine": ["/opt/vonk/bin/spark-engine-serve"],
     "atlas": ["/opt/vonk/bin/atlas-serve"],
     "diffusers": ["/opt/vonk/bin/diffusers-job"],
@@ -167,6 +170,10 @@ ARGS = {
         {"name": "port", "value": 8000},
     ],
     "kimi-fast": [
+        {"name": "host", "value": "0.0.0.0"},
+        {"name": "port", "value": 8000},
+    ],
+    "ds41-fast": [
         {"name": "host", "value": "0.0.0.0"},
         {"name": "port", "value": 8000},
     ],
