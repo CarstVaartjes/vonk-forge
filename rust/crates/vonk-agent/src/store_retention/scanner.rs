@@ -177,8 +177,11 @@ pub fn installation_sizes(
 }
 
 /// A complete object scan. A failed entry read is unknown, never absence.
+/// Each object says whether `unused` (the same report's unused bytes) counts
+/// it; unknown when those could not be judged.
 pub fn model_objects(
     data_root: &DataRoot,
+    unused: Option<&super::UnusedModels>,
 ) -> Option<Vec<vonk_agent_protocol::generated::ModelStoreObject>> {
     const EVIDENCE_BYTES: usize = (crate::inventory::INVENTORY_OUTPUT_BYTES / 2) as usize;
     let owner = rustix::process::geteuid().as_raw();
@@ -211,6 +214,7 @@ pub fn model_objects(
                 return None;
             }
             let object = vonk_agent_protocol::generated::ModelStoreObject {
+                unused: unused.map(|unused| unused.contains(&name)),
                 sha256: name,
                 bytes: metadata.len(),
             };

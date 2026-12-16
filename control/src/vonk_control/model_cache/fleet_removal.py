@@ -468,8 +468,8 @@ class FleetRemovalMixin:
             held = spark_model_objects(session, node_id, now=cache._clock())
             available = held is not None
             objects = [
-                ModelStoreObject(sha256=digest, bytes=size)
-                for digest, size in sorted((held or {}).items())
+                ModelStoreObject(sha256=digest, bytes=item.bytes)
+                for digest, item in sorted((held or {}).items())
             ]
             # A Spark without a fresh inventory blocks only when it may still
             # use the model: an installation of it lives there. Otherwise its
