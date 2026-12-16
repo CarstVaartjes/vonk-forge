@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Named test images are pulled from upstream (consumers resolve tag@digest).
-# --dockerfile and --image read the GHCR mirror first, then the same digest upstream.
+# Every input reads the GHCR mirror first, then the same digest upstream.
+# Named test images are tagged with their upstream name (consumers resolve tag@digest).
 # --dockerfile prepares a BuildKit source policy without editing production pins.
 # --image acquires an explicit pin (e.g. QEMU) and exports its selected reference.
 set -euo pipefail
@@ -88,10 +88,10 @@ while (($#)); do
             esac
             image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]][sys.argv[3]])' \
                 "$root/deploy/compose/images.lock.json" "$section" "$name")
-            # Consumers look these up as tag@digest, which Docker resolves
-            # only for an image pulled from that same repository, so a mirror
-            # copy would count as absent.
-            "$root/scripts/ci/retry_dependency_fetch.py" docker pull --quiet "$image"
+            acquire "$image" pull
+            # Consumers look these up as tag@digest; a mirror copy matches
+            # once it carries the upstream repository and tag.
+            if [[ "$selected" != "$image" ]]; then docker tag "$selected" "${image%@*}"; fi
             ;;
     esac
 done
