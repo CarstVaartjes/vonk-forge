@@ -8,14 +8,6 @@ from vonk_control.operations.blockers import SwapShortfallEvidence
 from vonk_control.resource_planning.types import ResourceReason
 
 
-def _same_memory_kind(left: str, right: str) -> bool:
-    return (
-        {left, right} <= {"unified", "unified-memory"}
-        or {left, right} <= {"host", "host-memory"}
-        or {left, right} <= {"accelerator", "gpu-memory"}
-    )
-
-
 def _reason(
     code: str,
     detail: str,
