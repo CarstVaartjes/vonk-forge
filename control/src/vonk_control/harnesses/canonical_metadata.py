@@ -180,6 +180,15 @@ CANONICAL_HARNESSES: tuple[CanonicalHarnessMetadata, ...] = (
         wrapper="/opt/vonk/bin/kimi-fast-serve",
     ),
     CanonicalHarnessMetadata(
+        slug="ds41-fast",
+        adapters=("openai",),
+        capability_requirements=("nvidia-gpu",),
+        topology_modes=("distributed",),
+        security_exceptions=(),
+        executables=("ds41-fast-serve", "ds41-serve"),
+        wrapper="/opt/vonk/bin/ds41-fast-serve",
+    ),
+    CanonicalHarnessMetadata(
         slug="spark-engine",
         adapters=("openai",),
         capability_requirements=("nvidia-gpu",),

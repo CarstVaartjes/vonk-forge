@@ -6,8 +6,8 @@ catalog uses, verbatim (recipe and model documents keep their published
 digests); the exceptions are the hand-made tessera dual, until a tessera recipe
 publishes, and the qwengb10 dual, an unpublished recipe copied from its recipes PR, and
 the hand-made flare dual (the qwengb10 dual with the engine swapped), and the
-dsgb10 four, the kimi-fast six, the spark-engine dual, the atlas dual and the basalt
-four, unpublished recipes copied from their recipes PRs (the kimi-fast six, the atlas
+dsgb10 four, the kimi-fast six, the ds41-fast four, the spark-engine dual, the atlas dual and the basalt
+four, unpublished recipes copied from their recipes PRs (the kimi-fast six, the ds41-fast four, the atlas
 dual and the basalt four with their model documents).
 ``compile_recipe_payloads`` is the production compiler path with
 synthetic cache receipts; the payloads it produces are committed next to the
