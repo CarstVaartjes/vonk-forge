@@ -277,6 +277,10 @@ needed and bytes that can be freed) while the Controller frees room, or
 would not be enough. The agent checks unused model objects and images against
 the demand while the load waits for fresh inventory. It resumes by
 itself on its next retry once the Spark reports enough free space.
+The wait is bounded the same way before and after the load is admitted: when the
+measured shortfall has not shrunk for the profile stall window, the load ends
+failed with `storage.eviction_timed_out` and its recovery re-plans against the
+current inventory. A wait whose shortfall keeps shrinking keeps waiting.
 
 Each pass that removes something, or whose answer changes, logs one
 `unused_storage.eviction_pass` line with, per Spark or NAS, why it ran, the bytes

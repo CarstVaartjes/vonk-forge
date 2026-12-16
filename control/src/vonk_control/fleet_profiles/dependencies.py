@@ -121,6 +121,9 @@ _STORAGE_CODES = frozenset(
     {STORAGE_EVICTING, STORAGE_INSUFFICIENT, STORAGE_EVICTION_TIMED_OUT}
 )
 
+#: A disk wait is any of these: the collector's own answer or the plan's refusal.
+_STORAGE_WAIT_CODES = _STORAGE_CODES | _DISK_REFUSALS
+
 _CANCELLED_OPERATION: FleetProfileOperationState = _typing_cast(
     "FleetProfileOperationState", _LifecycleState.CANCELLED.value
 )

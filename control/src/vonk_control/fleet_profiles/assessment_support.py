@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime, timedelta
 from typing import Any
 
 from pydantic import ValidationError
@@ -36,7 +37,9 @@ from vonk_control.fleet_profiles.dependencies import (
     _DISK_REFUSALS,
     _OPERATION_STATE_ADAPTER,
     _PREPARATION_RESOLVABLE_CODES,
+    _STORAGE_WAIT_CODES,
 )
+from vonk_control.fleet_profiles.projection_support import _aware
 from vonk_control.lifecycle.evidence import BookkeepingReason, retire_as_unknown
 from vonk_control.lifecycle.types import State as _LifecycleState
 from vonk_control.operations.blockers import (
@@ -47,8 +50,14 @@ from vonk_control.operations.blockers import (
 )
 from vonk_control.preparation_contract import RolloutPreparation
 from vonk_control.run_switch_contract.evidence import RunSwitchReason
-from vonk_control.storage_demands import STORAGE_INSUFFICIENT, StorageRelief
+from vonk_control.settings import PROFILE_STALL_WINDOW_SECONDS
+from vonk_control.storage_demands import (
+    STORAGE_EVICTION_TIMED_OUT,
+    STORAGE_INSUFFICIENT,
+    StorageRelief,
+)
 from vonk_control.strict_json import read_stored_model
+from vonk_control.waits.stall_window import Verdict, progress_verdict
 
 
 def _recovery_preparation_identity(preparation: RolloutPreparation) -> object:
@@ -280,6 +289,70 @@ def _relief_blocker(
         reclaimable_bytes=found.freeable_bytes,
     )
     return blocker
+
+
+def _storage_wait_verdict(
+    progress: FleetProfileApplicationProgress,
+    blockers: Sequence[OperationBlocker],
+    now: datetime,
+) -> tuple[datetime, list[OperationBlocker]]:
+    """The one transition of a storage wait: ``(wait_since, timed_out)``.
+
+    Only a smaller measured byte deficit moves ``wait_since`` to ``now``;
+    status changes, retries and fresh identical inventory are not progress.
+    Once the wait has made no progress for the stall window, ``timed_out``
+    holds the typed ``STORAGE_EVICTION_TIMED_OUT`` blockers that end it
+    (empty while it may keep waiting). Pending admissions and accepted child
+    plans share this, so no disk wait is unbounded.
+    """
+
+    since = _aware(progress.storage_wait_since or now)
+    previous = {
+        node: item.storage
+        for item in progress.blockers
+        if item.storage is not None
+        for node in item.node_ids
+    }
+    if any(
+        item.storage is not None
+        and (before := previous.get(node)) is not None
+        and item.storage.required_free_bytes - item.storage.available_bytes
+        < before.required_free_bytes - before.available_bytes
+        for item in blockers
+        for node in item.node_ids
+    ):
+        since = now
+    if (
+        progress_verdict(
+            started_at=since,
+            progressed_at=None,
+            window=timedelta(seconds=PROFILE_STALL_WINDOW_SECONDS),
+            now=now,
+        )
+        is not Verdict.STALLED
+    ):
+        return since, []
+    timed_out = [
+        item.model_copy(
+            update={
+                "code": STORAGE_EVICTION_TIMED_OUT,
+                "detail": (
+                    f"Storage reclamation made no measured progress for "
+                    f"{PROFILE_STALL_WINDOW_SECONDS}s. {item.detail}"
+                )[:512],
+            }
+        )
+        for item in blockers
+        if item.code in _STORAGE_WAIT_CODES
+    ] or [
+        make_blocker(
+            STORAGE_EVICTION_TIMED_OUT,
+            "Storage reclamation could not obtain fresh evidence "
+            f"within {PROFILE_STALL_WINDOW_SECONDS}s; re-plan against "
+            "current inventory.",
+        )
+    ]
+    return since, timed_out
 
 
 def _deferral_code(error: BaseException) -> str:

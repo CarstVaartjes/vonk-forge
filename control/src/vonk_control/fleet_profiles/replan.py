@@ -23,9 +23,10 @@ from vonk_control.fleet_profiles.assessment_support import (
     _preview_blockers,
     _profile_preview_is_waitable,
     _progress_with_blockers,
+    _storage_wait_verdict,
 )
 from vonk_control.fleet_profiles.contracts import FleetProfileConflict
-from vonk_control.fleet_profiles.dependencies import _LOGGER
+from vonk_control.fleet_profiles.dependencies import _LOGGER, _STORAGE_WAIT_CODES
 from vonk_control.fleet_profiles.persistence import (
     _intended_profile,
     _owns_pending_admission,
@@ -90,9 +91,11 @@ class FleetProfileService:
         """Continue the same accepted queue/child identity without replacement admission.
 
         A wait is not a failure: the load keeps waiting with its reason on the
-        bounded retry clock, however long it takes. Only a cancel request or a
-        newer load ends it, or a blocker no wait can clear (``ending``): the
-        load ends failed with it.
+        bounded retry clock. Only a cancel request or a newer load ends it, a
+        blocker no wait can clear (``ending``), or a disk wait whose measured
+        shortfall has not shrunk for the stall window (the same
+        ``_storage_wait_verdict`` as a pending admission): the load ends failed
+        with it and its recovery re-plans against the present.
         """
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
         session = object_session(row)
@@ -102,10 +105,28 @@ class FleetProfileService:
             and self._end_definite_wait(row, ending, session)
         ):
             return
+        current = list(blockers) if blockers else [make_blocker(code, reason)]
+        if any(item.code in _STORAGE_WAIT_CODES for item in current):
+            since, timed_out = _storage_wait_verdict(progress, current, now)
+            progress.storage_wait_since = since
+            if timed_out and session is not None:
+                row.progress = _progress_with_blockers(
+                    progress,
+                    [
+                        *timed_out,
+                        *(i for i in current if i.code not in _STORAGE_WAIT_CODES),
+                    ],
+                    admission_pending=False,
+                ).model_dump(mode="json")
+                schedule_wait(row, None)
+                self._lifecycle.fail(row, timed_out[0].detail, now, session=session)
+                return
+        else:
+            progress.storage_wait_since = None
         progress.attempt += 1
         due = FleetProfileAdapter.next_retry(row.id, progress.attempt, now)
         schedule_wait(row, due)
-        progress.blockers = bound_blockers(blockers or [make_blocker(code, reason)])
+        progress.blockers = bound_blockers(current)
         row.progress = progress.model_dump(mode="json")
         row.status_reason = reason[:512]
         row.updated_at = now

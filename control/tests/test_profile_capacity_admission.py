@@ -15,6 +15,7 @@ from sqlalchemy.exc import OperationalError
 from cluster_profiles.cli_render.dispatch import render_payload
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.resources import StorageDemandCode
+from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.fleet_profile_contract.applications import (
@@ -27,11 +28,15 @@ from vonk_control.fleet_profile_contract.switch_state import (
 from vonk_control.fleet_profile_contract.vocabulary import (
     profile_switch_child_request_key,
 )
+from vonk_control.fleet_profiles.assessment_support import _relief_blocker
 from vonk_control.fleet_profiles.contracts import FleetProfileStalePlanConflict
 from vonk_control.fleet_profiles.dependencies import (
     _MAX_PARKED_APPLICATION_OBSERVATIONS,
 )
-from vonk_control.fleet_profiles.persistence import _intended_profile
+from vonk_control.fleet_profiles.persistence import (
+    _intended_profile,
+    _persisted_profile_progress,
+)
 from vonk_control.fleet_profiles.service import FleetProfileService
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.cache import RecipeBuild
@@ -46,6 +51,7 @@ from vonk_control.models.fleet import (
 from vonk_control.models.jobs import Job
 from vonk_control.models.mapping import ClusterMapping
 from vonk_control.models.telemetry import NodeInventorySnapshot
+from vonk_control.operations.blockers import make_blocker
 from vonk_control.platform_ports import ENDPOINT_HOST_PORTS, RENDEZVOUS_PORT
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
 from vonk_control.settings import PROFILE_STALL_WINDOW_SECONDS
@@ -1610,3 +1616,66 @@ def test_storage_wait_extends_only_when_measured_available_bytes_increase(
     admitted = _admitted_after(sessions, profiles, 61)
     assert admitted.current_operation_id is not None, admitted.status_reason
     assert admitted.progress["storage_wait_since"] is None
+
+
+def _defer_child_on_disk(
+    sessions, profiles, application_id: str, node_id: str, deficit: int
+) -> None:
+    """One child-plan deferral on a planned eviction that frees `deficit` less."""
+
+    now = profiles._clock()
+    relief = StorageRelief(
+        STORAGE_EVICTING, deficit, 0, "Eviction planned.", inventory_observed_at=None
+    )
+    with sessions.begin() as session:
+        row = session.get(FleetProfileApplication, application_id)
+        assert row is not None
+        blockers = [
+            _relief_blocker(node_id, relief, 1000),
+            make_blocker(RunSwitchCode.DISK_EVICTION_PLANNED, "Eviction planned."),
+        ]
+        profiles._defer_exact_step(
+            row,
+            _persisted_profile_progress(row),
+            "profile child plan blocked",
+            now,
+            blockers=blockers,
+        )
+
+
+def test_child_plan_disk_wait_without_progress_ends_with_typed_timeout(
+    tmp_path, monkeypatch
+) -> None:
+    """Catches an accepted child's disk-eviction wait that never ends."""
+
+    sessions, profiles, nodes, _lifecycle = _load_short_of_disk(
+        tmp_path, monkeypatch, _Relief(STORAGE_EVICTING)
+    )
+    application_id = _only_application(sessions).id
+    _defer_child_on_disk(sessions, profiles, application_id, nodes[0], 500)
+    waiting = _only_application(sessions)
+    assert waiting.state == LifecycleState.QUEUED
+    assert waiting.progress["storage_wait_since"] is not None
+
+    _later(profiles, PROFILE_STALL_WINDOW_SECONDS)
+    _defer_child_on_disk(sessions, profiles, application_id, nodes[0], 500)
+    ended = _only_application(sessions)
+    assert ended.state == LifecycleState.FAILED
+    codes = [item.code for item in profiles.application(application_id).blockers]
+    assert STORAGE_EVICTION_TIMED_OUT in codes
+
+
+def test_child_plan_disk_wait_with_shrinking_shortfall_keeps_waiting(
+    tmp_path, monkeypatch
+) -> None:
+    """Catches ending a child's eviction wait that is still freeing bytes."""
+
+    sessions, profiles, nodes, _lifecycle = _load_short_of_disk(
+        tmp_path, monkeypatch, _Relief(STORAGE_EVICTING)
+    )
+    application_id = _only_application(sessions).id
+    _defer_child_on_disk(sessions, profiles, application_id, nodes[0], 500)
+    for deficit in (400, 300):
+        _later(profiles, PROFILE_STALL_WINDOW_SECONDS - 1)
+        _defer_child_on_disk(sessions, profiles, application_id, nodes[0], deficit)
+        assert _only_application(sessions).state == LifecycleState.QUEUED

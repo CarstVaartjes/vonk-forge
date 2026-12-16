@@ -35,6 +35,7 @@ from vonk_control.fleet_profiles.assessment_support import (
     _progress_with_blockers,
     _relief_blocker,
     _storage_wait_of_preview,
+    _storage_wait_verdict,
 )
 from vonk_control.fleet_profiles.contracts import (
     FleetProfileAdmissionEffectBusy,
@@ -46,6 +47,7 @@ from vonk_control.fleet_profiles.dependencies import (
     _INSTALLATION_POLICY_ADAPTER,
     _LOGGER,
     _STORAGE_CODES,
+    _STORAGE_WAIT_CODES,
 )
 from vonk_control.fleet_profiles.persistence import (
     _intended_profile,
@@ -64,16 +66,13 @@ from vonk_control.lifecycle.types import State as _LifecycleState
 from vonk_control.models.fleet import FleetProfile, FleetProfileApplication
 from vonk_control.operations.blockers import OperationBlocker, make_blocker
 from vonk_control.settings import (
-    PROFILE_STALL_WINDOW_SECONDS,
     STORAGE_ADMISSION_RETRY_SECONDS,
 )
 from vonk_control.storage_demands import (
-    STORAGE_EVICTION_TIMED_OUT,
     STORAGE_INSUFFICIENT,
     StorageRelief,
 )
 from vonk_control.waits.persisted import schedule_wait
-from vonk_control.waits.stall_window import Verdict, progress_verdict
 
 if TYPE_CHECKING:
     from vonk_control.fleet_profiles.service import FleetProfileService
@@ -380,24 +379,7 @@ class FleetProfileService:
                 return self._application_view(row)
             storage_wait_since = None
             if storage is not None:
-                since = _aware(progress.storage_wait_since or now)
-                previous = {
-                    node: item.storage
-                    for item in progress.blockers
-                    if item.storage is not None
-                    for node in item.node_ids
-                }
-                # Status changes, retry counts and fresh identical inventory are
-                # not progress. Only a smaller measured byte deficit is.
-                if any(
-                    item.storage is not None
-                    and (before := previous.get(node)) is not None
-                    and item.storage.required_free_bytes - item.storage.available_bytes
-                    < before.required_free_bytes - before.available_bytes
-                    for item in blockers or ()
-                    for node in item.node_ids
-                ):
-                    since = now
+                since, timed_out = _storage_wait_verdict(progress, blockers or (), now)
                 exhausted = [
                     _relief_blocker(node_id, item, needed)
                     for node_id, item, needed in relieved
@@ -407,36 +389,7 @@ class FleetProfileService:
                     and since < _aware(item.inventory_observed_at) <= now
                 ]
                 storage_wait_since = since.isoformat()
-                if (
-                    not exhausted
-                    and progress_verdict(
-                        started_at=since,
-                        progressed_at=None,
-                        window=timedelta(seconds=PROFILE_STALL_WINDOW_SECONDS),
-                        now=now,
-                    )
-                    is Verdict.STALLED
-                ):
-                    exhausted = [
-                        item.model_copy(
-                            update={
-                                "code": STORAGE_EVICTION_TIMED_OUT,
-                                "detail": (
-                                    f"Storage reclamation made no measured progress for "
-                                    f"{PROFILE_STALL_WINDOW_SECONDS}s. {item.detail}"
-                                )[:512],
-                            }
-                        )
-                        for item in blockers or ()
-                        if item.code in _STORAGE_CODES
-                    ] or [
-                        make_blocker(
-                            STORAGE_EVICTION_TIMED_OUT,
-                            "Storage reclamation could not obtain fresh evidence "
-                            f"within {PROFILE_STALL_WINDOW_SECONDS}s; re-plan against "
-                            "current inventory.",
-                        )
-                    ]
+                exhausted = exhausted or timed_out
                 if exhausted:
                     row.progress = _progress_with_blockers(
                         progress,
@@ -445,7 +398,7 @@ class FleetProfileService:
                             *(
                                 item
                                 for item in blockers or ()
-                                if item.code not in _STORAGE_CODES
+                                if item.code not in _STORAGE_WAIT_CODES
                             ),
                         ],
                         admission_pending=False,
