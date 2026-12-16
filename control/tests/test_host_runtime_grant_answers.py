@@ -10,6 +10,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason
 from vonk_control.host_authority.helper import (
     HostRuntimeEvidenceUnavailable,
     HostRuntimeGrantUnsatisfiable,
+    HostRuntimeLeaseLapsed,
 )
 
 from .agent_api_support import NODE_A, agent_headers, make_agent_system
@@ -67,3 +68,10 @@ def test_unreadable_plan_evidence_is_retried_later_not_refused(tmp_path) -> None
     assert int(response.headers["retry-after"]) >= 1
     assert "grant" not in response.json()
     assert asks > 1
+
+
+def test_a_lapsed_lease_is_answered_at_once_with_its_named_wait(tmp_path) -> None:
+    response, asks = _ask(tmp_path, HostRuntimeLeaseLapsed("lease lapsed"))
+    assert response.status_code == 503
+    assert response.headers["x-vonk-error-code"] == "lease-lapsed"
+    assert asks == 1

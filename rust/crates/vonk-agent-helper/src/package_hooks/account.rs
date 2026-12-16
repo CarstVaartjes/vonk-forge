@@ -29,7 +29,50 @@ pub(super) fn ids(host: &impl Host) -> Option<Ids> {
     })
 }
 
-/// The system group and user, and the linger the rootless Podman manager needs.
+/// A killed agent user manager takes `/run/user/<uid>` with it, and recipe
+/// builds (`systemd-run --user`, the session bus) stay down until it returns.
+/// The stock `user@` unit never restarts. `OOMScoreAdjust` is left alone: it
+/// applies only on restart, which would kill builds in flight.
+const USER_MANAGER_DROPIN: &str = "[Service]\nRestart=on-failure\nRestartSec=5s\n";
+
+pub(super) fn user_manager_dropin_dir(uid: u32) -> String {
+    format!("/etc/systemd/system/user@{uid}.service.d")
+}
+
+pub(super) fn user_manager_dropin(uid: u32) -> String {
+    format!("{}/vonk-forge.conf", user_manager_dropin_dir(uid))
+}
+
+/// Converge the drop-in; `reload_and_finish` reloads systemd on every configure.
+fn ensure_user_manager_restart(host: &mut impl Host, uid: u32) -> Result<(), String> {
+    let path = user_manager_dropin(uid);
+    if host
+        .read(&path)
+        .is_ok_and(|text| text == USER_MANAGER_DROPIN)
+    {
+        return Ok(());
+    }
+    let directory = user_manager_dropin_dir(uid);
+    if host.lstat(&directory).is_none() {
+        host.make_dir(&directory, 0, 0, 0o755)?;
+    }
+    host.write_file(&path, USER_MANAGER_DROPIN, 0, 0, 0o644)?;
+    Ok(())
+}
+
+/// Remove the drop-in and its directory; best effort, never fails removal.
+pub(super) fn remove_user_manager_restart(host: &mut impl Host, uid: u32) {
+    for path in [user_manager_dropin(uid), user_manager_dropin_dir(uid)] {
+        if host.lstat(&path).is_some()
+            && let Err(error) = host.remove(&path)
+        {
+            eprintln!("vonk-forge-agent: {error}");
+        }
+    }
+}
+
+/// The system group and user, the linger the rootless Podman manager needs and
+/// the restart policy of that manager.
 pub(super) fn ensure(host: &mut impl Host) -> Result<Ids, String> {
     if lookup(&host.read(GROUP)?, USER).is_none() {
         host.run("/usr/sbin/addgroup", &["--system", USER])?;
@@ -53,5 +96,7 @@ pub(super) fn ensure(host: &mut impl Host) -> Result<Ids, String> {
     if host.lstat(LINGER).is_none() {
         host.run("/usr/bin/loginctl", &["enable-linger", USER])?;
     }
-    ids(host).ok_or_else(|| format!("account {USER} is missing after creation"))
+    let ids = ids(host).ok_or_else(|| format!("account {USER} is missing after creation"))?;
+    ensure_user_manager_restart(host, ids.uid)?;
+    Ok(ids)
 }

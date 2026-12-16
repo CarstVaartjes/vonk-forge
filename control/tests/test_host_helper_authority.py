@@ -30,6 +30,7 @@ from vonk_agent_protocol.host_helper import (
     host_helper_grant_signing_bytes,
 )
 from vonk_agent_protocol.job_inputs import RecipeJobInputManifest
+from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason
 from vonk_agent_protocol.package_upgrade import (
     PackageActivationOutcome,
     PackageActivationPhase,
@@ -54,6 +55,8 @@ from vonk_control.host_authority.helper import (
     HostHelperGrantIssuer,
     HostRuntimeAuthorityService,
     HostRuntimeEvidenceUnavailable,
+    HostRuntimeGrantUnsatisfiable,
+    HostRuntimeLeaseLapsed,
 )
 from vonk_control.host_authority.runtime_plan import (
     RuntimePlanUnsatisfiable,
@@ -1852,3 +1855,118 @@ def test_every_distributed_start_carries_every_rank_fabric_address():
     assert "peer_addresses" not in _dual_start_placement(())
     with pytest.raises(RecipeStartPayloadError):
         start_peer_addresses(2, {0: "192.0.2.10", 1: None})
+
+
+def _service(kind: str, **arguments: Any) -> HostRuntimeAuthorityService:
+    if kind == "upgrade":
+        return runtime_service(
+            operation_kind="agent.upgrade.v1",
+            operation_payload=upgrade_payload(),
+            **arguments,
+        )
+    return runtime_service(**arguments)
+
+
+def _ask(
+    kind: str, service: HostRuntimeAuthorityService, serial: str = "certificate-1"
+) -> SignedHostHelperGrant:
+    """Ask for a runtime or an agent upgrade grant, as the Spark would."""
+    node_id = "spk_" + "1" * 32
+    fence = "40000000-0000-4000-8000-000000000004"
+    if kind == "upgrade":
+        package = upgrade_payload()
+        return service.issue_agent_upgrade_grant(
+            node_id=node_id,
+            fence=fence,
+            package_sha256=package["package_sha256"],
+            package_signature=package["package_signature"],
+            certificate_serial=serial,
+        )
+    return service.issue_grant(
+        node_id=node_id,
+        fence=fence,
+        action=ContainerRuntimeAction.START,
+        request_sha256="e" * 64,
+        certificate_serial=serial,
+        **runtime_plan_binding(service, ContainerRuntimeAction.START),
+    )
+
+
+def _supersede(service: HostRuntimeAuthorityService) -> None:
+    with service._sessions.begin() as session:
+        operation = session.get(AgentOperation, "30000000-0000-4000-8000-000000000003")
+        assert operation is not None
+        operation.current_attempt = 3
+
+
+@pytest.mark.parametrize("kind", ["runtime", "upgrade"])
+def test_a_lapsed_lease_waits_for_renewal(kind: str) -> None:
+    # A host frozen for 114 s missed its heartbeats: not a security refusal.
+    service = _service(kind, lease_seconds=-114)
+    with pytest.raises(HostRuntimeLeaseLapsed):
+        _ask(kind, service)
+
+
+@pytest.mark.parametrize("kind", ["runtime", "upgrade"])
+def test_a_superseded_attempt_is_a_typed_conflict(kind: str) -> None:
+    service = _service(kind)
+    _supersede(service)
+    with pytest.raises(HostRuntimeGrantUnsatisfiable) as refused:
+        _ask(kind, service)
+    assert refused.value.reason is InvalidRequestReason.SUPERSEDED
+
+
+@pytest.mark.parametrize("kind", ["runtime", "upgrade"])
+def test_another_certificate_is_the_security_refusal(kind: str) -> None:
+    with pytest.raises(HostHelperAuthorityError) as refused:
+        _ask(kind, _service(kind), serial="certificate-2")
+    assert type(refused.value) is HostHelperAuthorityError
+
+
+def test_a_cancelled_runtime_attempt_is_a_typed_conflict() -> None:
+    with pytest.raises(HostRuntimeGrantUnsatisfiable):
+        _ask("runtime", _service("runtime", cancel_requested=True))
+
+
+def test_an_expired_activation_deadline_is_a_typed_conflict() -> None:
+    package = upgrade_payload()
+    package["rollback"]["activation_deadline"] = int(NOW.timestamp())
+    service = runtime_service(
+        operation_kind="agent.upgrade.v1", operation_payload=package
+    )
+    with pytest.raises(HostRuntimeGrantUnsatisfiable):
+        service.issue_agent_upgrade_grant(
+            node_id="spk_" + "1" * 32,
+            fence="40000000-0000-4000-8000-000000000004",
+            package_sha256=package["package_sha256"],
+            package_signature=package["package_signature"],
+            certificate_serial="certificate-1",
+        )
+    receipt = PackageActivationReceipt(
+        schema_version=2,
+        node_id="spk_" + "1" * 32,
+        source_package_sha256="f" * 64,
+        source_version="0.1.1",
+        source_binary_sha256="2" * 64,
+        candidate_package_sha256="a" * 64,
+        candidate_version="0.1.2",
+        candidate_binary_sha256="c" * 64,
+        attempt_nonce="e" * 64,
+        phase=PackageActivationPhase.ARMED,
+        created_at=int(NOW.timestamp()),
+        updated_at=int(NOW.timestamp()),
+        outcome=PackageActivationOutcome.AWAITING_CONTROLLER_ACTIVATION,
+    )
+    identity = AgentRuntimeIdentity(
+        architecture="linux-arm64",
+        semantic_version="0.1.2",
+        build_digest="sha256:" + "d" * 64,
+        binary_digest="c" * 64,
+    )
+    with pytest.raises(HostRuntimeGrantUnsatisfiable):
+        service.issue_package_activation_grant(
+            node_id=receipt.node_id,
+            receipt=receipt,
+            runtime_identity=identity,
+            certificate_serial="certificate-1",
+        )

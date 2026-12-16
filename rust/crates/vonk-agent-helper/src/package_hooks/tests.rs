@@ -546,3 +546,24 @@ fn a_failing_firewall_reapply_never_fails_the_configure_and_no_config_means_no_r
     configure(Some("1.0"), &mut fake).unwrap();
     assert!(!fake.ran("try-reload-or-restart"));
 }
+
+#[test]
+fn the_agent_user_manager_dropin_is_written_for_the_uid_kept_when_converged_and_removed() {
+    let dropin = "/etc/systemd/system/user@991.service.d/vonk-forge.conf";
+    let mut fake = Fake::machine();
+    configure(None, &mut fake).unwrap();
+    assert_eq!(
+        fake.read(dropin).unwrap(),
+        "[Service]\nRestart=on-failure\nRestartSec=5s\n"
+    );
+    fake.commands.clear();
+    configure(None, &mut fake).unwrap();
+    assert!(!fake.ran(&format!("write {dropin}")), "converged: no write");
+
+    remove(&mut fake);
+    assert!(fake.lstat(dropin).is_none());
+    assert!(
+        fake.lstat("/etc/systemd/system/user@991.service.d")
+            .is_none()
+    );
+}
