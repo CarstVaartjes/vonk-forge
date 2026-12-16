@@ -343,7 +343,8 @@ def _latest_inventory(
 ) -> tuple[NodeInventorySnapshot | None, FreshnessEvidence]:
     snapshot = session.scalar(
         select(NodeInventorySnapshot)
-        # The store scan is read by its own query; a plan never needs it here.
+        # The store scan loads on access, only when disk admission needs its
+        # flags; they then come from this same report.
         .options(defer(NodeInventorySnapshot.model_objects))
         .where(NodeInventorySnapshot.node_id == node_id)
         .order_by(NodeInventorySnapshot.observed_at.desc())

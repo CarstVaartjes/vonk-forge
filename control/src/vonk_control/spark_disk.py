@@ -11,7 +11,7 @@ judged on free alone.
 The agent never removes a claim's own objects, so a claim cannot count those
 of them the unused bytes include. Each object of the agent's store scan says
 whether the same report's unused bytes count it; one that does not say (an
-older agent) counts as included.
+older agent), and reused bytes whose files are unknown, count as included.
 """
 
 from __future__ import annotations
@@ -26,11 +26,15 @@ def spark_free_bytes(
     unused_model_bytes: int | None,
     *,
     own: Iterable[ModelStoreObject] = (),
+    own_unknown_bytes: int = 0,
 ) -> int:
     """``free`` plus the Spark's unused model bytes, less those of the claim's
     own files (``own``, as the agent's store scan reports them) the unused
-    bytes count. A file that does not say counts as counted."""
+    bytes count. A file that does not say, and ``own_unknown_bytes`` (reused
+    bytes whose files the scan cannot describe), count as counted."""
 
-    counted = sum(item.bytes for item in own if item.unused is not False)
-    # Only files that do not say can count more than the unused bytes.
+    counted = own_unknown_bytes + sum(
+        item.bytes for item in own if item.unused is not False
+    )
+    # Only bytes that do not say can count more than the unused bytes.
     return free + max(0, (unused_model_bytes or 0) - counted)

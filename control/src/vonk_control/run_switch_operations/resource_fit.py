@@ -30,7 +30,6 @@ from vonk_control.install_admission.contracts import (
     AGENT_UPGRADE_REQUIRED_DETAIL,
     IMAGE_PULL_CAPABILITY,
 )
-from vonk_control.inventory.repository import spark_model_objects
 from vonk_control.lifecycle.evidence import BookkeepingReason, retire_as_unknown
 from vonk_control.load_swap import swap_capacity
 from vonk_control.models.catalog import CatalogDocumentRevision
@@ -175,19 +174,6 @@ class ResourceFitMixin:
                 )
             except ValueError:
                 return None
-
-        def own_store_objects(
-            node_id: str, artifact_set: str, reused_bytes: int
-        ) -> list[ModelStoreObject]:
-            """The files this load reuses, as the Spark's store scan reports
-            them; with the scan or the files unknown, all its reused bytes,
-            not saying whether the unused bytes count them."""
-
-            files = model_files(artifact_set)
-            store = spark_model_objects(session, node_id, now=now)
-            if files is None or store is None:
-                return [ModelStoreObject(sha256=artifact_set, bytes=reused_bytes)]
-            return [store[digest] for digest in files if digest in store]
 
         for item in group.nodes:
             snapshot, evidence = inventory.read(item.node_id)
@@ -508,6 +494,8 @@ class ResourceFitMixin:
                 # The model files this load links from the Spark's store
                 # rather than writes; the agent never removes them as unused.
                 own: list[ModelStoreObject] = []
+                # Reused bytes whose files the scan cannot describe.
+                own_unknown_bytes = 0
                 try:
                     image_size = (
                         image_bytes if image_bytes is not None else disk.image_bytes
@@ -545,11 +533,19 @@ class ResourceFitMixin:
                             and snapshot is not None
                             and snapshot.unused_model_bytes
                         ):
-                            own = own_store_objects(
-                                item.node_id,
-                                artifact_set_sha256,
-                                set_bytes - artifact_size,
+                            # The same report's scan as its unused bytes;
+                            # without its flags (an older agent), all reused
+                            # bytes, as before the flag existed.
+                            files = model_files(artifact_set_sha256)
+                            store = snapshot.model_objects
+                            own = (
+                                [o for o in store if o.sha256 in files]
+                                if files is not None and isinstance(store, list)
+                                else []
                             )
+                            if not own or any(o.unused is None for o in own):
+                                own = []
+                                own_unknown_bytes = set_bytes - artifact_size
                     disk_need = installation_disk_requirement(
                         disk,
                         required_download_bytes=image_size + artifact_size,
@@ -595,6 +591,7 @@ class ResourceFitMixin:
                             snapshot.disk_free_bytes,
                             snapshot.unused_model_bytes,
                             own=own,
+                            own_unknown_bytes=own_unknown_bytes,
                         )
                         if snapshot is not None
                         else None

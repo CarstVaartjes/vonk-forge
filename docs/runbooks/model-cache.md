@@ -214,6 +214,10 @@ without the flag (an older agent) counts as counted; with the scan or the
 files unknown, all the load's reused bytes do. The collector measures raw free
 plus unused bytes; `StorageReliefEvidence.required_free_bytes` stays the
 load's absolute need, which the agent compares with its raw free disk.
+Deploy order: Controller before agents. An older Controller drops the whole
+store scan of a report whose objects carry `unused` (optional evidence), so an
+agent upgraded first reports no scan to it: copies are planned as missing until
+the Controller is upgraded, never refused.
 
 Admission counts unused Spark copies as free disk. The retention projection
 therefore also demands the working space plus safety margin of the pending

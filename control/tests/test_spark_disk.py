@@ -27,3 +27,6 @@ def test_free_disk_counts_unused_model_files_less_the_claims_own_counted_ones() 
     # A file that does not say (an older agent) may be among them.
     assert spark_free_bytes(100, 50, own=own(None)) == 130
     assert spark_free_bytes(100, 10, own=own(None)) == 100
+    # Reused bytes whose files are unknown are all taken off.
+    assert spark_free_bytes(100, 50, own_unknown_bytes=20) == 130
+    assert spark_free_bytes(100, 10, own_unknown_bytes=20) == 100
