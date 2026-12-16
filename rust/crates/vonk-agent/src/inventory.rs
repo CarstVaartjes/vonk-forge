@@ -538,11 +538,10 @@ impl<R: ProcessRunner> InventoryCollector<'_, R> {
                 host
             }),
             installations,
-            unused_model_bytes: unused.as_ref().map(crate::store_retention::UnusedModels::bytes),
-            model_objects: crate::store_retention::model_objects(
-                self.store_path,
-                unused.as_ref(),
-            ),
+            unused_model_bytes: unused
+                .as_ref()
+                .map(crate::store_retention::UnusedModels::bytes),
+            model_objects: crate::store_retention::model_objects(self.store_path, unused.as_ref()),
             runs: crate::store_retention::run_scope_names(self.store_path),
             installation_bytes,
         })

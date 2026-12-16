@@ -143,10 +143,7 @@ pub fn unused_models(data_root: &DataRoot) -> Option<UnusedModels> {
         unused_model_objects(data_root, owner, &keep)?
             .into_iter()
             .filter_map(|(_, path, metadata)| {
-                Some((
-                    path.file_name()?.to_str()?.to_owned(),
-                    metadata.len(),
-                ))
+                Some((path.file_name()?.to_str()?.to_owned(), metadata.len()))
             })
             .collect(),
     ))

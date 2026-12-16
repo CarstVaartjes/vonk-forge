@@ -287,8 +287,11 @@ class Sparks:
         used first, until the raw free disk is back (``Pass::relieve``)."""
 
         with self.world.sessions() as session:
-            store.projection = store_retention_request(
-                session, node_id, self.world.clock()
+            # A verdict without one (unreadable references) leaves the agent
+            # with the projection it has.
+            store.projection = (
+                store_retention_request(session, node_id, self.world.clock())
+                or store.projection
             )
         required = store.projection.required_free_bytes if store.projection else 0
         total = store.disk_total

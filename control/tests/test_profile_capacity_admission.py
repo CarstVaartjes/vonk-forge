@@ -1399,7 +1399,7 @@ def _load_short_of_disk(
 
 
 #: Another unused object on the Spark, besides the load's own file.
-_OTHER_OBJECT = "d" * 64
+_OTHER_OBJECT = "5a" * 32
 
 
 @pytest.mark.parametrize("own_file_unused", [False, True])

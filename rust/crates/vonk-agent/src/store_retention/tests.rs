@@ -1343,7 +1343,8 @@ fn requested_model_objects_leave_without_pressure_but_shared_and_protected_bytes
     assert!(shared.exists() && protected.exists());
     // The real inventory scanner confirms exact absence; replay removes no
     // extra files and never counts protected bytes as reclaimed.
-    let objects = super::model_objects(&DataRoot::new(StoreRoot::Agent, root.path()), None).unwrap();
+    let objects =
+        super::model_objects(&DataRoot::new(StoreRoot::Agent, root.path()), None).unwrap();
     assert_eq!(objects.len(), 2);
     assert_eq!(
         swept_with(root.path(), SystemTime::now(), &verdict).bytes,

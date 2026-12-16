@@ -42,6 +42,7 @@ from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.models.operations import AgentOperation
 
 from .lifecycle_simulation import invariants
+from .lifecycle_simulation.invariants import ENDED
 from .lifecycle_simulation.simulation import (
     FRESH_LOAD_ROUNDS,
     Simulation,
@@ -826,7 +827,7 @@ def _runs_in(world: World, *states: str) -> list[str]:
 
 
 #: Two unrelated unused objects in a Spark's store, the older first.
-_OLDER, _NEWER = "d" * 64, "e" * 64
+_OLDER, _NEWER = "5a" * 32, "6b" * 32
 #: A Spark's disk in the model-store tests; its raw free stays above the
 #: agent's low-space line (10 %), so only a load's demand drives relief.
 _DISK_TOTAL = 100_000
@@ -854,10 +855,12 @@ def _store_world(tmp_path, engine) -> World:
     return world
 
 
-def _with_store(sim: Simulation, index: int, objects: dict[str, int]) -> ModelStore:
+def _with_store(
+    sim: Simulation, index: int, objects: dict[str, int], raw_free: int = _RAW_FREE
+) -> ModelStore:
     spark = sim.sparks.spark(index)
     spark.store = ModelStore(_DISK_TOTAL, dict(objects))
-    sim.sparks.disk_free[spark.node_id] = _RAW_FREE
+    sim.sparks.disk_free[spark.node_id] = raw_free
     return spark.store
 
 
@@ -881,23 +884,27 @@ def test_a_load_reusing_its_protected_files_is_admitted_and_relief_removes_only_
     """Catches the phantom disk wait (live 2026-12-16): the agent leaves a
     load's own files out of its unused bytes while a live load protects them,
     and admission deducted them once more, so the load waited for bytes the
-    collector found nothing missing of. Here a load of the model on Spark 1
-    protects the file on Spark 2 too; a load there then needs 300 of the
+    collector never found missing. Here a live load of the model on Spark 1
+    protects the file on Spark 2 too; a newer load there needs 230 of the
     500 bytes of other unused objects, and the agent's relief removes exactly
     the older one."""
 
     world = _store_world(tmp_path, postgres_engine)
     try:
         sim = Simulation(world, seed=0)
-        _with_store(sim, 0, {MODEL_ARTIFACT: 1024})
+        _with_store(sim, 0, {MODEL_ARTIFACT: 1024}, raw_free=50_000)
         second = _with_store(sim, 1, {_OLDER: 300, _NEWER: 200, MODEL_ARTIFACT: 1024})
         sim.round()
         first = _loaded(sim, "solo-1", [world.assignment(SOLO, world.nodes[:1])])
-        assert sim.settle(first) == "succeeded"
+        # One report after the first load's plan reaches Spark 2, its file
+        # there is protected: the unused bytes leave it out.
+        for _ in range(3):
+            sim.round()
         reported = sim.sparks.inventory.latest(
             world.nodes[1], now=world.clock(), maximum_age=10**9
         )
-        assert reported.unused_model_bytes == 500  # the file is protected
+        assert reported.unused_model_bytes == 500
+        assert world.controller.profiles.application(first).state not in ENDED
 
         load = _loaded(sim, "solo-2", [world.assignment(SOLO, world.nodes[1:])])
 
