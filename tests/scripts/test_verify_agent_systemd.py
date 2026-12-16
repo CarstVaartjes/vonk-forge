@@ -17,6 +17,7 @@ PACKAGED_UNITS = [
     "vonk-forge-docker-firewall.service",
     "vonk-forge-package-helper.service",
     "vonk-forge-package-helper.socket",
+    "vonkforge.slice",
 ]
 
 
