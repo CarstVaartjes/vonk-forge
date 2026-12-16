@@ -1,7 +1,6 @@
 import ast
 import inspect
 import json
-from dataclasses import replace
 from importlib import resources
 from pathlib import Path
 
@@ -442,36 +441,28 @@ def test_a_shortfall_nothing_vonk_holds_can_clear_is_tried() -> None:
     assert ResourceBlockerCode.DEMAND_EXCEEDS_CAPACITY not in _blocker_codes(held)
 
 
-def test_a_host_shortfall_inside_its_recent_noise_stays_a_wait() -> None:
-    # spark-bbbb's idle free moved by about 0.5e9 within the hour (125.17e9 to
-    # 125.67e9). A peak whose floor-inclusive demand sits between the current and
-    # the best sample fits the best one; one low sample must not end that load as
-    # never fitting.
-    peak = 125_000_000_000 - PLATFORM_MEMORY_FLOOR_BYTES + 63_746_765
+def test_an_empty_spark_tries_a_shortfall_the_host_noise_could_have_cleared() -> None:
+    # Production 2026-12-16: two idle Sparks sat ~17-56 MB short of the floor on
+    # the current sample while a recent sample was higher; a larger demand was
+    # tried at once, this one waited forever. Empty: tried. Holding a claim: wait.
+    free = 125_000_000_000
+    peak = free - PLATFORM_MEMORY_FLOOR_BYTES + 63_746_765
 
-    def plan(best_free: int | None):
-        capacity = memory_capacity_snapshot(
-            "rank-0",
-            "unified",
-            host=(_SPARK_POOL, 125_000_000_000),
-            accelerator=(_SPARK_POOL, 125_000_000_000),
-            reservations=MemoryReservationTotals({}, {}),
-            memory_pool="shared",
-            evidence_state="fresh",
-            recent_best_free_bytes=best_free,
-        )
+    def plan(*, claimed: int = 0):
         return plan_capacity(
             {"rank-0": _declared_demand(peak)},
-            [capacity],
+            [_idle_capacity(_SPARK_POOL, free, claimed=claimed)],
             memory_floor_bytes=PLATFORM_MEMORY_FLOOR_BYTES,
         )
 
-    noisy = plan(125_670_000_000)
-    assert not noisy.allowed
-    assert _blocker_codes(noisy) == [ResourceBlockerCode.INSUFFICIENT_CAPACITY]
-    tried = plan(None)
-    assert tried.allowed
-    assert ResourceBlockerCode.DEMAND_EXCEEDS_CAPACITY not in _codes(tried)
+    empty = plan()
+    assert empty.allowed
+    assert _blocker_codes(empty) == []
+    assert len(_tried(empty)) == 1
+
+    held = plan(claimed=1_000_000_000)
+    assert not held.allowed
+    assert _blocker_codes(held) == [ResourceBlockerCode.INSUFFICIENT_CAPACITY]
 
 
 def test_a_demand_above_the_physical_pool_waits_while_something_is_held() -> None:
@@ -761,17 +752,12 @@ def test_deepseek_deferral_uses_observed_host_not_recipe_reserve() -> None:
     ).admissible
     plan = plan_capacity(
         {"rank-0": _declared_demand(peak)},
-        [
-            replace(
-                _idle_capacity(_SPARK_POOL, _SPARK_POOL - occupied),
-                free_upside_bytes=21_598_208,
-            )
-        ],
+        [_idle_capacity(_SPARK_POOL, _SPARK_POOL - occupied)],
         memory_floor_bytes=PLATFORM_MEMORY_FLOOR_BYTES,
     )
     assert plan.allowed
     (tried,) = _tried(plan)
-    assert f"{left + 21_598_208} bytes" in tried
+    assert f"{left} bytes" in tried
 
 
 def test_measured_and_observed_peaks_apply_only_to_a_roles_own_memory() -> None:

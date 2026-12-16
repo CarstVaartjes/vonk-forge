@@ -77,7 +77,7 @@ from vonk_control.runs.admission import (
     run_port_blockers,
     run_port_demand,
 )
-from vonk_control.runs.observed_memory import observed_role_peaks, recent_best_available
+from vonk_control.runs.observed_memory import observed_role_peaks
 from vonk_control.spark_disk import spark_free_bytes
 from vonk_control.unused_storage_collection.service import spark_eviction_capacity
 
@@ -352,11 +352,6 @@ class ResourceFitMixin:
                             if snapshot
                             else None,
                             evidence_observed_at=snapshot.observed_at
-                            if snapshot
-                            else None,
-                            recent_best_free_bytes=recent_best_available(
-                                session, item.node_id, snapshot.observed_at
-                            )
                             if snapshot
                             else None,
                             swap=swap,
