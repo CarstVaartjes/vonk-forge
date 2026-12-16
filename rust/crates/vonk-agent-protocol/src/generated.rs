@@ -9179,6 +9179,9 @@ pub struct ModelStoreObject {
     pub bytes: u64,
     #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>")]
     pub sha256: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
+    pub unused: ::std::option::Option<bool>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -30683,11 +30686,15 @@ impl<'de> ::serde::Deserialize<'de> for ModelStoreObject {
                 deserialize_with = "wire::decode::<_, wire::Text<wire::Sha256Hex, 0, {usize::MAX}>>"
             )]
             pub sha256: ::std::string::String,
+            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
+            pub unused: ::std::option::Option<bool>,
         }
         let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             bytes: raw.bytes,
             sha256: raw.sha256,
+            unused: raw.unused,
         })
     }
 }

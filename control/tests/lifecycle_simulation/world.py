@@ -100,6 +100,8 @@ class World:
     raised_ticks: _RaisedTicks = field(default_factory=_RaisedTicks)
     #: The world's own engine, released when it closes.
     engine: Engine | None = None
+    #: The artifact inspector each Controller process builds.
+    inspector: Callable[[], CompleteArtifactInspector] = CompleteArtifactInspector
     #: The route publisher each Controller process builds; the current one is
     #: ``publisher``, so a test can read its generations or make it fail.
     publisher_type: Callable[[], ConcurrentPublisher] = ConcurrentPublisher
@@ -151,7 +153,7 @@ class World:
             self.sessions,
             lifecycle=lifecycle,
             clock=clock,
-            artifacts=CompleteArtifactInspector(),
+            artifacts=self.inspector(),
             artifact_phase_executor=RecordingArtifactExecutor(),
             memory_floor_bytes=50,
         )

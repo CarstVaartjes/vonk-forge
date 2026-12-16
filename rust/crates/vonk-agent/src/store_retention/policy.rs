@@ -3,7 +3,7 @@
 //! scopes, low-space relief and the durable failure evidence.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
@@ -112,22 +112,41 @@ pub(super) fn unused_model_objects(
     Some(unused)
 }
 
-/// The bytes of the model objects no installation links or names, which the
-/// agent removes when space is needed, as inventory reports them; `None`
-/// when reference enumeration, permissions or the data root cannot be read.
-pub fn unused_model_bytes(data_root: &DataRoot) -> Option<u64> {
+/// The model objects the agent removes when space is needed, by name, with
+/// their sizes: one judgement for both the inventory's unused bytes and the
+/// flag on each reported object.
+#[derive(Debug, Default)]
+pub struct UnusedModels(BTreeMap<String, u64>);
+
+impl UnusedModels {
+    /// What the inventory reports as `unused_model_bytes`.
+    pub fn bytes(&self) -> u64 {
+        self.0.values().sum()
+    }
+
+    pub fn contains(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+}
+
+/// The model objects no installation links or names and no projection
+/// protects, as inventory reports them; `None` when reference enumeration,
+/// permissions or the data root cannot be read.
+pub fn unused_models(data_root: &DataRoot) -> Option<UnusedModels> {
     let owner = rustix::process::geteuid().as_raw();
     if !owned_directory(data_root.root_itself(), owner) {
         return None;
     }
     let keep = retention_projection(data_root)
         .map_or_default(|request| request.protected_model_objects.into_iter().collect());
-    Some(
+    Some(UnusedModels(
         unused_model_objects(data_root, owner, &keep)?
-            .iter()
-            .map(|(_, _, metadata)| metadata.len())
-            .sum(),
-    )
+            .into_iter()
+            .filter_map(|(_, path, metadata)| {
+                Some((path.file_name()?.to_str()?.to_owned(), metadata.len()))
+            })
+            .collect(),
+    ))
 }
 
 /// Before a claim writes, make room for it: remove unused model objects, least

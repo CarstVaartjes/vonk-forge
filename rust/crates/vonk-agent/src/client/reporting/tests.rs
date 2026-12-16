@@ -475,6 +475,7 @@ fn inventory_model_evidence_over_http_envelope_is_unknown_until_next_report() {
             .map(|index| vonk_agent_protocol::generated::ModelStoreObject {
                 sha256: format!("{index:064x}"),
                 bytes: 1,
+                unused: Some(false),
             })
             .collect(),
     );

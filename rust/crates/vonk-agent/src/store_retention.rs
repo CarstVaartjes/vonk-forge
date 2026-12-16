@@ -40,7 +40,7 @@ mod scanner;
 mod store_passes;
 
 pub use collector::sweep;
-pub use policy::{make_room, read_retention, retention_failure, unused_model_bytes};
+pub use policy::{UnusedModels, make_room, read_retention, retention_failure, unused_models};
 pub(crate) use scanner::report_unreadable_installation;
 pub use scanner::{installation_names, installation_sizes, model_objects, run_scope_names};
 /// How long an unused entry stays after its last use or change: a claim that

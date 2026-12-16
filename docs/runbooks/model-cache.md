@@ -198,6 +198,27 @@ whose record or model store cannot be read, follows pressure only. Only per-run
 fallback scratch and stray entries use the 24-hour grace.
 Pressure can also remove younger unused Spark copies, installations or runtime images.
 
+A Spark's free disk has one definition (`spark_disk.spark_free_bytes`), the
+same for admission, install admission and the storage collector: the raw free
+disk the agent reports plus its `unused_model_bytes`, the model objects it
+removes itself before a claim writes (no installation links or names them and
+the retention projection it holds does not protect them). A load cannot count
+its own files among those bytes, because the agent never removes them for it:
+each object of the store scan (`model_objects`) carries `unused`, whether the
+same report's unused bytes count it, and only the load's files flagged so are
+taken off. A load's files are those its plan protects (the set's manifest and
+its Models' definitions). They are protected once the plan reaches the agent,
+one report after the load is queued, so they are usually not counted at all;
+before that they are, and the deduction keeps the result the same. A file
+without the flag (an older agent) counts as counted; with the scan or the
+files unknown, all the load's reused bytes do. The collector measures raw free
+plus unused bytes; `StorageReliefEvidence.required_free_bytes` stays the
+load's absolute need, which the agent compares with its raw free disk.
+Deploy order: Controller before agents. An older Controller drops the whole
+store scan of a report whose objects carry `unused` (optional evidence), so an
+agent upgraded first reports no scan to it: copies are planned as missing until
+the Controller is upgraded, never refused.
+
 Admission counts unused Spark copies as free disk. The retention projection
 therefore also demands the working space plus safety margin of the pending
 (not yet settled) runs on that Spark: summed within one application, the
