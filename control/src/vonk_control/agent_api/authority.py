@@ -95,6 +95,12 @@ from vonk_control.repeated_evidence_contract import (
 from vonk_control.route_declarations import raw_json_body
 
 
+class _LeaseLapsedWait(UnknownOutcomeError):
+    """The retry-later answer that names its wait in ``x-vonk-error-code``."""
+
+    code = WaitReason.LEASE_LAPSED.value
+
+
 def issue_host_runtime_grant(
     service: HostRuntimeAuthorityService,
     body: HostRuntimeGrantRequest,
@@ -219,8 +225,8 @@ def install_authority_routes(
                 ) from None
             except HostRuntimeLeaseLapsed:
                 # Not an evidence gap a re-read closes: the heartbeat renews the
-                # lease. Answer at once; the agent asks again afterwards.
-                raise UnknownOutcomeError(
+                # lease. Answer at once; the agent's next execution asks again.
+                raise _LeaseLapsedWait(
                     "grant authority awaits attempt lease renewal",
                     reason=WaitReason.LEASE_LAPSED,
                 ) from None
