@@ -128,7 +128,7 @@ class FailureDiagnostics(WireModel):
 
     @property
     def host_memory_exhausted(self) -> bool:
-        """Whether the host memory guard stopped the workload (R1-R5).
+        """Whether the host memory guard stopped the workload (R1-R6).
 
         The guard writes the exit-cause fact (and no ``reason``) as a preflight
         property; its token is the Rust ``ExitCause::HostMemoryExhausted`` one,

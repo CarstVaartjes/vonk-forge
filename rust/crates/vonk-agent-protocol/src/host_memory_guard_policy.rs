@@ -6,7 +6,7 @@ use crate::swap::{GIB, SWAP_POLICY};
 // spark-bbbb froze 2026-10-07 after NVRM NV_ERR_NO_MEMORY without kernel OOM.
 // gb10-oom-research-2026-10-08: GPU allocations bypass cgroup accounting.
 //
-// Swap-aware policy R1-R5 (owner approved 2026-10-28). A load that swaps
+// Swap-aware policy R1-R5 (owner approved 2026-10-28; R6, 2026-12-16, below). A load that swaps
 // steadily is a cushion working, not a wedge: MemAvailable leaves out free
 // swap, and kswapd reclaim alone raises full PSI past 30%. The shapes follow
 // systemd-oomd (full avg10 60% for 30 s; memory AND swap low, R3 and R5 keep that shape), Meta oomd
@@ -56,6 +56,21 @@ pub const SERVING_PRESSURE_SUSTAIN: Duration = Duration::from_secs(30);
 pub const LOADING_FULL_AVG60_PERCENT: f64 = 80.0;
 pub const LOADING_PRESSURE_SUSTAIN: Duration = Duration::from_secs(60);
 pub const PSI_FALLING_RATIO: f64 = 0.85;
+// R6, stall collapse (owner approved 2026-12-16): MemAvailable below 1 GiB AND
+// the memory PSI `full` stall fraction at or above 90% over the last 2 s, in
+// serving and loading alike. The fraction is the delta of the `full` line's
+// cumulative `total=` microseconds over the delta of wall-clock, never avg10,
+// which lags. Swap plays no part: steady swapping loads stall 30-60%.
+// spark-2297 2026-12-15: the driver held ~123 GB unswappable during a
+// FlashInfer autotune, MemAvailable 22.7 GiB -> 0 in 5 s, the host stalled
+// ~114 s with ~60 GiB swap free and the kernel OOM killer acted first. No
+// other rule fires there (R1 and R2 need low swap, R3 needs headroom < 8 GiB
+// and refaults, R4 needs 30-60 s, R5 needs MemFree < 512 MiB, which the DMA
+// zone's lowmem_reserve prevents on a Spark). CALIBRATABLE. The window is the
+// sustain: no further hold applies.
+pub const STALL_AVAILABLE_BYTES: u64 = 1024 * 1024 * 1024;
+pub const STALL_FULL_PERCENT: f64 = 90.0;
+pub const STALL_WINDOW: Duration = Duration::from_secs(2);
 // R5: the NVRM NV_ERR_NO_MEMORY line is non-fatal on GB10 (once per normal
 // load); it kills within SUSTAINED_PRESSURE of the line only together with
 // R1's condition, R3's condition, or MemFree below this while no reclaim is
