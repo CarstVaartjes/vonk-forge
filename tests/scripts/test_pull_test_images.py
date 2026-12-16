@@ -71,11 +71,24 @@ def test_a_pin_reads_the_mirror_first_then_the_same_upstream_digest(
     assert log.read_text().splitlines() == [f"pull --quiet {MIRROR}"]
 
 
-def test_a_named_test_image_comes_from_its_own_repository(tmp_path: Path) -> None:
-    # Tests and compose resolve these as tag@digest, which Docker only finds
-    # for an image pulled from that same repository.
-    env = _environment(tmp_path, "")
+@pytest.mark.parametrize("fault", ["", "mirror"])
+def test_a_named_test_image_reads_the_mirror_then_carries_its_upstream_name(
+    tmp_path: Path, fault: str
+) -> None:
+    # Tests and compose resolve these as tag@digest, which Docker finds only
+    # for an image carrying that repository and tag.
+    env = _environment(tmp_path, fault)
     assert _run(env, "postgres").returncode == 0
-    (call,) = Path(env["DOCKER_LOG"]).read_text().splitlines()
-    assert call.startswith("pull --quiet postgres:")
-    assert "@sha256:" in call
+    calls = Path(env["DOCKER_LOG"]).read_text().splitlines()
+    assert calls[0].startswith(
+        "pull --quiet ghcr.io/carstvaartjes/ci-mirror/postgres@sha256:"
+    )
+    if fault:
+        assert calls[1].startswith("pull --quiet postgres:")
+        assert len(calls) == 2
+    else:
+        assert calls[1].startswith(
+            "tag ghcr.io/carstvaartjes/ci-mirror/postgres@sha256:"
+        )
+        assert calls[1].split()[-1].startswith("postgres:")
+        assert "@" not in calls[1].split()[-1]

@@ -411,7 +411,9 @@ a wheel builds it with the locked `hatchling` in the running interpreter; one
 that installs a wheel into a scratch venv installs it `--no-deps` and links the
 CLI's own locked dependencies, which `scripts/dev/sync-cli-dependencies` prepares
 (`scripts/test` runs it first); Docker-backed tests use the pinned images
-`scripts/ci/pull-test-images` pulls beforehand (CI does the same, with retries).
+`scripts/ci/pull-test-images` pulls beforehand (CI does the same). It reads the
+same-digest GHCR mirror (`ci-image-mirror.yml`) first with one attempt, then Docker
+Hub with bounded retries, and tags a mirrored named image with its upstream name.
 
 The CLI dependency environment holds compiled packages (rpds, ...), so it is
 keyed by OS and architecture: `.cli-dependencies/<os>-<arch>` (for example
