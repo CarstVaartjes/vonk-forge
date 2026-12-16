@@ -548,7 +548,7 @@ fn a_failing_firewall_reapply_never_fails_the_configure_and_no_config_means_no_r
 }
 
 #[test]
-fn the_agent_user_manager_restarts_after_a_kill_and_removal_deletes_the_dropin() {
+fn the_agent_user_manager_dropin_is_written_for_the_uid_kept_when_converged_and_removed() {
     let dropin = "/etc/systemd/system/user@991.service.d/vonk-forge.conf";
     let mut fake = Fake::machine();
     configure(None, &mut fake).unwrap();
@@ -556,8 +556,6 @@ fn the_agent_user_manager_restarts_after_a_kill_and_removal_deletes_the_dropin()
         fake.read(dropin).unwrap(),
         "[Service]\nRestart=on-failure\nRestartSec=5s\n"
     );
-    assert!(fake.ran("systemctl --system daemon-reload"));
-
     fake.commands.clear();
     configure(None, &mut fake).unwrap();
     assert!(!fake.ran(&format!("write {dropin}")), "converged: no write");

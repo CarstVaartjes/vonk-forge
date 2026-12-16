@@ -1,5 +1,4 @@
 use super::Host;
-use super::units::SYSTEMCTL;
 
 pub(super) const USER: &str = "vonk-agent";
 const PASSWD: &str = "/etc/passwd";
@@ -44,7 +43,7 @@ pub(super) fn user_manager_dropin(uid: u32) -> String {
     format!("{}/vonk-forge.conf", user_manager_dropin_dir(uid))
 }
 
-/// Converge the drop-in; reload systemd only when it changed.
+/// Converge the drop-in; `reload_and_finish` reloads systemd on every configure.
 fn ensure_user_manager_restart(host: &mut impl Host, uid: u32) -> Result<(), String> {
     let path = user_manager_dropin(uid);
     if host
@@ -58,9 +57,6 @@ fn ensure_user_manager_restart(host: &mut impl Host, uid: u32) -> Result<(), Str
         host.make_dir(&directory, 0, 0, 0o755)?;
     }
     host.write_file(&path, USER_MANAGER_DROPIN, 0, 0, 0o644)?;
-    if host.systemd_live() {
-        host.run(SYSTEMCTL, &["--system", "daemon-reload"])?;
-    }
     Ok(())
 }
 
