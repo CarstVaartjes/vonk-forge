@@ -21,7 +21,7 @@ the steady demand), never the steady demand itself.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
@@ -29,7 +29,6 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from vonk_agent_protocol.agent_words import RunSwitchReasonScopeName
 from vonk_agent_protocol.state_machines import ReservationState
-from vonk_agent_protocol.telemetry import HostResourceSample
 from vonk_control.catalog.revision_contract import read_shared_recipe
 from vonk_control.cluster_mappings import mapping_option_choices
 from vonk_control.content_identity import RecipeExecution, runs_identically
@@ -44,11 +43,9 @@ from vonk_control.models.execution import (
     RunNode,
 )
 from vonk_control.models.mapping import ClusterMapping
-from vonk_control.models.telemetry import NodeInventoryResourceSnapshot
 from vonk_control.recipe_operations.execution_contract import parse_stored_run_plan
 from vonk_control.reservations.memory import MEMORY_RESERVATION_KINDS
 from vonk_control.resource_planning.role_memory import overrides_role_memory
-from vonk_control.settings import PROFILE_STALL_WINDOW_SECONDS
 
 
 def record_observed_run_memory(
@@ -247,38 +244,6 @@ def observed_role_peaks(session: Session, content_digest: str) -> dict[str, int]
         )
     )
     return dict(rows.all())
-
-
-def recent_best_available(
-    session: Session, node_id: str, observed_at: datetime | None
-) -> int | None:
-    """The most memory the Spark reported available over the last stall window.
-
-    One sample is noisy: the host's own use moves by hundreds of megabytes. A
-    demand that cannot fit even the best recent sample cannot fit by waiting
-    on the host alone; one that fits it may when the host settles again.
-    """
-
-    if observed_at is None:
-        return None
-    since = _utc(observed_at) - timedelta(seconds=PROFILE_STALL_WINDOW_SECONDS)
-    resources = session.scalars(
-        select(NodeInventoryResourceSnapshot.host_resources).where(
-            NodeInventoryResourceSnapshot.node_id == node_id,
-            NodeInventoryResourceSnapshot.observed_at >= since,
-        )
-    )
-    # Read through the canonical contract, preserving its full byte range and
-    # treating damaged evidence as unknown instead of poisoning admission.
-    return max(
-        (
-            item.memory_available_bytes
-            for item in resources
-            if isinstance(item, HostResourceSample)
-            and item.memory_available_bytes is not None
-        ),
-        default=None,
-    )
 
 
 def _utc(value: datetime) -> datetime:
