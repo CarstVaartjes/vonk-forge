@@ -47,7 +47,8 @@ removes first) the hook stops the upgrade finisher, then `vonk-forge-agent`,
 `vonk-forge-package-rollback`, retires an armed rollback transaction (so the
 watchdog cannot reinstall the package at its deadline, nor after a reboot),
 disables those units, and disables lingering for the `vonk-agent`
-account. Every step is best effort: removal never fails because a unit is
+account and removes the `user@<uid>.service.d/vonk-forge.conf` drop-in that restarts
+the account's user manager after a kill. Every step is best effort: removal never fails because a unit is
 already gone or the helper binary is damaged, but with a damaged or missing
 binary nothing is stopped, disabled or retired, so the services keep running
 until the next reboot and an armed upgrade can still be rolled back at its
