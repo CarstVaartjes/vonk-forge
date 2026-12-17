@@ -32,6 +32,9 @@ publishes; it covers the atlas harness only.
 ``qwen4-35b-a3b-nvfp4-q8ple-bonellisystems-basalt-four`` is the bonellisystems recipe and
 its two model documents copied from its recipes PR (its file rule expanded), until it
 publishes; it covers the basalt harness only.
+``qwen4-35b-a3b-nvfp4-amarjeet-aldrise-single`` is hand-made (amarjeet's published vLLM
+single with the engine swapped to the aldrise wrapper's arguments) until an aldrise
+recipe publishes; it covers the aldrise harness only.
 
 Needs no recipe library checkout: everything is committed.
 """
