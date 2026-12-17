@@ -209,13 +209,14 @@ class FleetProfileChildPlanBlocked(UnknownOutcomeError, RunSwitchOperationConfli
         self,
         *args: object,
         reason: WaitReason = WaitReason.OBSERVATION_UNAVAILABLE,
-        shortfalls: tuple[tuple[str, int], ...] = (),
+        shortfalls: tuple[tuple[str, int, int], ...] = (),
         ending: tuple[OperationBlocker, ...] = (),
         blockers: tuple[OperationBlocker, ...] = (),
     ) -> None:
         super().__init__(*args, reason=reason)
-        #: ``(node_id, missing bytes)`` for each Spark the child waits for
-        #: disk on; the wait asks the storage collector for them.
+        #: ``(node_id, missing bytes, required free bytes)`` for each Spark the
+        #: child waits for disk on; the wait asks the storage collector for the
+        #: missing bytes (``_disk_shortfalls``).
         self.shortfalls = shortfalls
         self.blockers = blockers
         #: The plan's blockers no wait can clear (``ENDING_BLOCKER_CODES``):
@@ -262,7 +263,8 @@ class FleetProfileAdmissionDefect(InvalidRequestError, FleetProfileConflict):
 class FleetProfileAdmissionEffectBusy(UnknownOutcomeError, FleetProfileConflict):
     """A live effect owner must finish before a superseding plan can bind.
 
-    ``shortfalls`` holds ``(node_id, missing_bytes)`` when the wait is for
+    ``shortfalls`` holds ``(node_id, missing_bytes, required_free_bytes)``
+    (``_disk_shortfalls``) when the wait is for
     disk on named Sparks that eviction may free: the parked load then asks the
     storage collector for exactly that, so the wait ends by itself, or in a
     typed refusal when nothing more can be freed.
@@ -277,7 +279,7 @@ class FleetProfileAdmissionEffectBusy(UnknownOutcomeError, FleetProfileConflict)
         self,
         *args: object,
         reason: WaitReason = WaitReason.OBSERVATION_UNAVAILABLE,
-        shortfalls: tuple[tuple[str, int], ...] = (),
+        shortfalls: tuple[tuple[str, int, int], ...] = (),
     ) -> None:
         super().__init__(*args, reason=reason)
         self.shortfalls = shortfalls

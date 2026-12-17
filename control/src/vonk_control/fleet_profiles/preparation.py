@@ -381,8 +381,8 @@ class FleetProfileService:
             return []
         blockers: list[OperationBlocker] = []
         for item in preview.assessments:
-            for node_id, needed in _disk_shortfalls(item.assessment):
-                found = self._ask_storage_relief(node_id, needed, preview.profile_id)
+            for node_id, missing, needed in _disk_shortfalls(item.assessment):
+                found = self._ask_storage_relief(node_id, missing, preview.profile_id)
                 if found is not None:
                     blockers.append(_relief_blocker(node_id, found, needed))
         return blockers
@@ -417,8 +417,8 @@ class FleetProfileService:
             return ()
         blockers = [
             _relief_blocker(node_id, found, needed)
-            for node_id, needed in error.shortfalls
-            if (found := self._ask_storage_relief(node_id, needed, profile_id))
+            for node_id, missing, needed in error.shortfalls
+            if (found := self._ask_storage_relief(node_id, missing, profile_id))
             is not None
         ]
         return (*blockers, *error.blockers)

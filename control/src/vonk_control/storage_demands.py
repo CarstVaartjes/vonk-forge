@@ -115,8 +115,18 @@ class StorageDemands:
         reason: str,
         measured_at: datetime | None = None,
     ) -> None:
-        """Ask for free space. Refused work never fails because it asked."""
+        """Ask for free space. Refused work never fails because it asked.
 
+        A Spark's free space is measured against one inventory report
+        (``measured_at``), through the collector's ``request_spark_space``:
+        refused here without it.
+        """
+
+        if scope.startswith(spark_scope("")) and measured_at is None:
+            raise ValueError(
+                "a Spark demand holds against one inventory report: "
+                "ask through the collector's request_spark_space"
+            )
         if required_free_bytes <= 0:
             return
         try:

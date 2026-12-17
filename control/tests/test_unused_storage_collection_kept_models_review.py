@@ -669,9 +669,9 @@ def test_work_refused_for_lack_of_disk_frees_exactly_what_it_asked_for(
     collector = _collector(world, lifecycle, free=400 * GIB, demands=demands)
     assert collector.collect().installations == 0
 
-    demands.request(
-        spark_scope(NODE),
-        450 * GIB,
+    collector.request_spark_space(
+        NODE,
+        50 * GIB,
         source="profile-load",
         subject="p",
         reason="run-switch.insufficient-disk",
@@ -831,18 +831,32 @@ def test_a_shortfall_holds_only_against_the_report_it_was_measured_on(
     assert lifecycle.removed == []
 
 
+def test_a_spark_demand_enters_only_measured_against_a_report() -> None:
+    """Catches a Spark demand registered as an absolute in some other measure
+    of free space than the collector's own report."""
+
+    demands = StorageDemands(lambda: NOW)
+    with pytest.raises(ValueError, match="request_spark_space"):
+        demands.request(spark_scope(NODE), GIB, source="build", reason="x")
+    assert demands.active() == []
+
+
 def test_a_demand_lapses_unless_the_refused_work_asks_again() -> None:
     """Catches evicting for a load that was cancelled or went away."""
 
     now = [NOW]
     demands = StorageDemands(lambda: now[0], ttl=timedelta(minutes=10))
-    demands.request(spark_scope(NODE), GIB, source="install", reason="x")
+    demands.request(
+        spark_scope(NODE), GIB, source="install", reason="x", measured_at=NOW
+    )
     assert len(demands.active()) == 1
 
     now[0] = NOW + timedelta(minutes=11)
     assert demands.active() == []
 
-    demands.request(spark_scope(NODE), GIB, source="install", reason="x")
+    demands.request(
+        spark_scope(NODE), GIB, source="install", reason="x", measured_at=NOW
+    )
     demands.settle(spark_scope(NODE), 2 * GIB)
     assert demands.active() == []
 

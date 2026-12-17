@@ -349,12 +349,34 @@ class UnusedStorageCollector:
 
         if missing_bytes <= 0:
             return None
-        now = self._clock()
         try:
             with self._sessions() as session:
-                snapshot = _latest_snapshots(session, node_id).get(node_id)
+                return self._request_spark_space(
+                    session,
+                    node_id,
+                    missing_bytes,
+                    self._clock(),
+                    source=source,
+                    subject=subject,
+                    reason=reason,
+                )
         except SQLAlchemyError:
             return None
+
+    def _request_spark_space(
+        self,
+        session: Session,
+        node_id: str,
+        missing_bytes: int,
+        now: datetime,
+        *,
+        source: str,
+        subject: str,
+        reason: str,
+    ) -> datetime | None:
+        """``request_spark_space`` in the caller's session."""
+
+        snapshot = _latest_snapshots(session, node_id).get(node_id)
         if snapshot is None or now - snapshot[2] > INVENTORY_MAX_AGE:
             return None
         if self._demands is not None:
@@ -386,16 +408,24 @@ class UnusedStorageCollector:
         nothing is missing or the Spark's free space cannot be read.
         """
 
-        measured_at = self.request_spark_space(
-            node_id, missing_bytes, source=source, subject=subject, reason=reason
-        )
-        if measured_at is None:
+        if missing_bytes <= 0:
             return None
         scope = spark_scope(node_id)
         shortfall = missing_bytes
         now = self._clock()
         try:
             with self._sessions() as session:
+                measured_at = self._request_spark_space(
+                    session,
+                    node_id,
+                    missing_bytes,
+                    now,
+                    source=source,
+                    subject=subject,
+                    reason=reason,
+                )
+                if measured_at is None:
+                    return None
                 evidence = _Evidence.read(session, now)
                 kept_bytes: Counter[str] = Counter()
                 items = self._spark_items(

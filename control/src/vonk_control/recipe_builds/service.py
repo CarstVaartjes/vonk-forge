@@ -42,7 +42,7 @@ from vonk_control.recipe_builds.source import (
     resolve,
 )
 from vonk_control.source_bundles import SourceBundleStoreProtocol
-from vonk_control.storage_demands import StorageDemands
+from vonk_control.storage_demands import SparkSpaceRequest
 
 
 class RecipeBuildService:
@@ -66,12 +66,12 @@ class RecipeBuildService:
         self._inventory_max_age = inventory_max_age
         self._build_archive_available = build_archive_available
         self._prepared_builds = prepared_builds
-        self._storage_demands: StorageDemands | None = None
+        self._spark_space: SparkSpaceRequest | None = None
 
-    def bind_storage_demands(self, demands: StorageDemands) -> None:
-        """Attach the register a build refused for lack of disk asks space in."""
+    def bind_spark_space(self, request: SparkSpaceRequest) -> None:
+        """Attach the collector a build refused for lack of disk asks space of."""
 
-        self._storage_demands = demands
+        self._spark_space = request
 
     def _stored_archive_present(self, archive_sha256: str, image_bytes: int) -> bool:
         """Cheap presence/type/length check usable inside a short transaction."""

@@ -710,9 +710,9 @@ def test_admission_relief_removes_the_installations_of_a_model_together_and_free
     demands = StorageDemands(lambda: world.now)
     lifecycle = FakeLifecycle(world.sessions)
     collector = _collector(world, lifecycle, free=400 * GIB, demands=demands)
-    demands.request(
-        spark_scope(NODE),
-        540 * GIB,
+    collector.request_spark_space(
+        NODE,
+        140 * GIB,
         source="profile-load",
         subject="p",
         reason="run-switch.insufficient-disk",

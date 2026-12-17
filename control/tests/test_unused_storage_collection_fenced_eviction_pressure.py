@@ -799,9 +799,9 @@ def test_an_unmet_spark_demand_uninstalls_only_as_far_as_the_line(
     demands = StorageDemands(lambda: world.now)
     _within_grace(world)
     collector = _collector(world, lifecycle, free=90 * GIB, demands=demands)
-    demands.request(
-        spark_scope(NODE),
-        900 * GIB,
+    collector.request_spark_space(
+        NODE,
+        810 * GIB,
         source="profile-load",
         subject="p",
         reason="run-switch.insufficient-disk",
