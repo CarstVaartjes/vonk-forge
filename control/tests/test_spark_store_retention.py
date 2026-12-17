@@ -106,7 +106,7 @@ def test_waiting_load_demand_survives_postgres_and_inventory_round_trip(
     assert (
         collector.relief_for_spark(
             NODE,
-            120 * GIB,
+            120 * GIB - 125 * GIB,
             source="profile-load",
             subject=application_id,
             reason=AgentOperation.RECIPE_INSTALL,

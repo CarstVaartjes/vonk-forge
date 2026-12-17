@@ -96,7 +96,15 @@ def _pressures(self: UnusedStorageCollector, now: datetime) -> list[_Pressure]:
             total,
             received,
             largest_install,
-            [demand for demand in demands if demand.scope == scope],
+            # A target measured against an earlier report is stale: what that
+            # report counted free (unused model files) may since be linked or
+            # protected, so it would ask for more than the work lacks. The work
+            # renews it against the next report while it still waits.
+            [
+                demand
+                for demand in demands
+                if demand.scope == scope and demand.measured_at in (None, received)
+            ],
         )
         if pressure is not None:
             pressures.append(pressure)

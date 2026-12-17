@@ -1333,14 +1333,14 @@ class _Relief:
         self.asked: list[tuple[str, int, str]] = []
         self.inventory_observed_at: datetime | None = None
 
-    def __call__(self, node_id, required_free_bytes, *, source, subject, reason):
+    def __call__(self, node_id, missing_bytes, *, source, subject, reason):
 
-        self.asked.append((node_id, required_free_bytes, source))
+        self.asked.append((node_id, missing_bytes, source))
         return StorageRelief(
             self.code,
-            required_free_bytes,
+            missing_bytes,
             0,
-            f"Needs {required_free_bytes} more free bytes; the loaded profile "
+            f"Needs {missing_bytes} more free bytes; the loaded profile "
             "holds the rest.",
             paused=self.paused,
             inventory_observed_at=self.inventory_observed_at,
@@ -1648,7 +1648,9 @@ def test_storage_wait_extends_only_when_measured_available_bytes_increase(
     )
     application_id = _only_application(sessions).id
     _later(profiles, PROFILE_STALL_WINDOW_SECONDS - 1)
-    # Exercise the real collector's typed bytes, with optional object evidence absent.
+    # Exercise the real collector's typed bytes: the agent's reclaim raised the
+    # raw free disk by one byte. (A newly unused byte the store scan cannot
+    # attribute may be the load's own file: no progress the load can count.)
 
     assert lifecycle is not None
     collector = UnusedStorageCollector(
@@ -1661,7 +1663,7 @@ def test_storage_wait_extends_only_when_measured_available_bytes_increase(
     with sessions.begin() as session:
         snapshot = session.scalar(select(NodeInventorySnapshot))
         assert snapshot is not None
-        snapshot.unused_model_bytes = 1
+        snapshot.disk_free_bytes += 1
         snapshot.observed_at = profiles._clock()
         snapshot.received_at = profiles._clock()
     profiles.tick()

@@ -373,7 +373,7 @@ def test_live_two_spark_owner_does_not_pin_unrelated_installations(
         _required(
             collector.relief_for_spark(
                 NODE,
-                50 * GIB,
+                49 * GIB,
                 source="profile-load",
                 subject="second-load",
                 reason="disk",
@@ -386,7 +386,11 @@ def test_live_two_spark_owner_does_not_pin_unrelated_installations(
     _report_disk(world.sessions, 81 * GIB, at=NOW + timedelta(seconds=1))
     assert (
         collector.relief_for_spark(
-            NODE, 50 * GIB, source="profile-load", subject="second-load", reason="disk"
+            NODE,
+            50 * GIB - 81 * GIB,
+            source="profile-load",
+            subject="second-load",
+            reason="disk",
         )
         is None
     )
@@ -795,9 +799,9 @@ def test_an_unmet_spark_demand_uninstalls_only_as_far_as_the_line(
     demands = StorageDemands(lambda: world.now)
     _within_grace(world)
     collector = _collector(world, lifecycle, free=90 * GIB, demands=demands)
-    demands.request(
-        spark_scope(NODE),
-        900 * GIB,
+    collector.request_spark_space(
+        NODE,
+        810 * GIB,
         source="profile-load",
         subject="p",
         reason="run-switch.insufficient-disk",
@@ -808,7 +812,7 @@ def test_an_unmet_spark_demand_uninstalls_only_as_far_as_the_line(
     assert lifecycle.removed == [oldest]
     assert _scope(result, spark_scope(NODE))["outcome"] == "insufficient_after_eviction"
     relief = collector.relief_for_spark(
-        NODE, 900 * GIB, source="profile-load", subject="p", reason="x"
+        NODE, 810 * GIB, source="profile-load", subject="p", reason="x"
     )
     assert relief is not None
     assert relief.code == STORAGE_INSUFFICIENT
