@@ -326,47 +326,112 @@ class UnusedStorageCollector:
             self._reclaim_blobs()
         return outcome
 
+    def request_spark_space(
+        self,
+        node_id: str,
+        missing_bytes: int,
+        *,
+        source: str,
+        subject: str,
+        reason: str,
+    ) -> datetime | None:
+        """Ask for ``missing_bytes`` more free space on a Spark for work refused
+        for lack of it.
+
+        ``missing_bytes`` is the work's own shortfall, as its admission measured
+        it: admission alone knows which unused model files the work cannot
+        count (its own), so the collector does not measure it again. The demand
+        asks for that much beyond the free space the Spark's latest report
+        shows and holds against that report only; the work renews it while it
+        waits. Returns that report's time, or ``None`` when nothing is missing
+        or the Spark's free space cannot be read. Never fails the work.
+        """
+
+        if missing_bytes <= 0:
+            return None
+        try:
+            with self._sessions() as session:
+                return self._request_spark_space(
+                    session,
+                    node_id,
+                    missing_bytes,
+                    self._clock(),
+                    source=source,
+                    subject=subject,
+                    reason=reason,
+                )
+        except SQLAlchemyError:
+            return None
+
+    def _request_spark_space(
+        self,
+        session: Session,
+        node_id: str,
+        missing_bytes: int,
+        now: datetime,
+        *,
+        source: str,
+        subject: str,
+        reason: str,
+    ) -> datetime | None:
+        """``request_spark_space`` in the caller's session."""
+
+        snapshot = _latest_snapshots(session, node_id).get(node_id)
+        if snapshot is None or now - snapshot[2] > INVENTORY_MAX_AGE:
+            return None
+        if self._demands is not None:
+            self._demands.request(
+                spark_scope(node_id),
+                snapshot[0] + missing_bytes,
+                source=source,
+                subject=subject,
+                reason=reason,
+                measured_at=snapshot[2],
+            )
+        return snapshot[2]
+
     def relief_for_spark(
         self,
         node_id: str,
-        required_free_bytes: int,
+        missing_bytes: int,
         *,
         source: str,
         subject: str,
         reason: str,
     ) -> StorageRelief | None:
-        """Ask for free space on a Spark for work that was refused for lack of it.
+        """Ask for free space on a Spark for work that was refused for lack of
+        it (``request_spark_space``), and say what eviction can do.
 
         Returns what to tell the waiting work: that unused installations are
         being removed (``storage.evicting``), or that all of them together would
         not be enough (``storage.insufficient_after_eviction``). ``None`` when
-        the Spark's free space cannot be read or already covers the request.
+        nothing is missing or the Spark's free space cannot be read.
         """
 
+        if missing_bytes <= 0:
+            return None
         scope = spark_scope(node_id)
-        if self._demands is not None:
-            self._demands.request(
-                scope,
-                required_free_bytes,
-                source=source,
-                subject=subject,
-                reason=reason,
-            )
+        shortfall = missing_bytes
         now = self._clock()
         try:
             with self._sessions() as session:
-                snapshot = _latest_snapshots(session, node_id).get(node_id)
-                if snapshot is None or now - snapshot[2] > INVENTORY_MAX_AGE:
-                    return None
-                shortfall = required_free_bytes - snapshot[0]
-                if shortfall <= 0:
+                measured_at = self._request_spark_space(
+                    session,
+                    node_id,
+                    missing_bytes,
+                    now,
+                    source=source,
+                    subject=subject,
+                    reason=reason,
+                )
+                if measured_at is None:
                     return None
                 evidence = _Evidence.read(session, now)
                 kept_bytes: Counter[str] = Counter()
                 items = self._spark_items(
                     session, node_id, evidence, Counter(), kept_bytes, self._refused
                 )
-                settling = _spark_settling(session, node_id, snapshot[2])
+                settling = _spark_settling(session, node_id, measured_at)
         except SQLAlchemyError:
             return None
         freeable = sum(item.freeable for item in items)
@@ -413,7 +478,7 @@ class UnusedStorageCollector:
             freeable,
             detail,
             paused=paused is not None,
-            inventory_observed_at=None if settling else snapshot[2],
+            inventory_observed_at=None if settling else measured_at,
         )
 
     @staticmethod

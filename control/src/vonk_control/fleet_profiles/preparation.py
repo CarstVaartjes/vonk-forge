@@ -381,14 +381,14 @@ class FleetProfileService:
             return []
         blockers: list[OperationBlocker] = []
         for item in preview.assessments:
-            for node_id, needed in _disk_shortfalls(item.assessment):
-                found = self._ask_storage_relief(node_id, needed, preview.profile_id)
+            for node_id, missing, needed in _disk_shortfalls(item.assessment):
+                found = self._ask_storage_relief(node_id, missing, preview.profile_id)
                 if found is not None:
                     blockers.append(_relief_blocker(node_id, found, needed))
         return blockers
 
     def _ask_storage_relief(
-        self, node_id: str, required_free_bytes: int, profile_id: str
+        self, node_id: str, missing_bytes: int, profile_id: str
     ) -> StorageRelief | None:
         """Register the demand on one Spark and read what eviction can do."""
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
@@ -399,7 +399,7 @@ class FleetProfileService:
         try:
             return relief(
                 node_id,
-                required_free_bytes,
+                missing_bytes,
                 source="profile-load",
                 subject=profile_id,
                 reason=RunSwitchCode.INSUFFICIENT_DISK,
@@ -417,8 +417,8 @@ class FleetProfileService:
             return ()
         blockers = [
             _relief_blocker(node_id, found, needed)
-            for node_id, needed in error.shortfalls
-            if (found := self._ask_storage_relief(node_id, needed, profile_id))
+            for node_id, missing, needed in error.shortfalls
+            if (found := self._ask_storage_relief(node_id, missing, profile_id))
             is not None
         ]
         return (*blockers, *error.blockers)

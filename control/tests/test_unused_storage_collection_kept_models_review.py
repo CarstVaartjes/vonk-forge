@@ -669,9 +669,9 @@ def test_work_refused_for_lack_of_disk_frees_exactly_what_it_asked_for(
     collector = _collector(world, lifecycle, free=400 * GIB, demands=demands)
     assert collector.collect().installations == 0
 
-    demands.request(
-        spark_scope(NODE),
-        450 * GIB,
+    collector.request_spark_space(
+        NODE,
+        50 * GIB,
         source="profile-load",
         subject="p",
         reason="run-switch.insufficient-disk",
@@ -699,7 +699,7 @@ def test_a_request_everything_removable_could_not_meet_removes_nothing_and_says_
     collector = _collector(world, lifecycle, free=400 * GIB, demands=demands)
 
     relief = collector.relief_for_spark(
-        NODE, 800 * GIB, source="profile-load", subject="p", reason="x"
+        NODE, 400 * GIB, source="profile-load", subject="p", reason="x"
     )
     result = collector.collect()
 
@@ -718,7 +718,7 @@ def test_a_request_that_removal_can_meet_is_reported_as_evicting(
     )
 
     relief = collector.relief_for_spark(
-        NODE, 450 * GIB, source="profile-load", subject="p", reason="x"
+        NODE, 50 * GIB, source="profile-load", subject="p", reason="x"
     )
 
     assert relief is not None
@@ -758,7 +758,7 @@ def test_a_waiting_load_is_told_evicting_only_while_the_removal_can_happen(
 
     def relief():
         found = collector.relief_for_spark(
-            NODE, 450 * GIB, source="profile-load", subject="p", reason="x"
+            NODE, 50 * GIB, source="profile-load", subject="p", reason="x"
         )
         assert found is not None
         return found
@@ -791,7 +791,7 @@ def test_no_relief_is_offered_when_the_free_space_is_unknown_or_enough(
 
     assert (
         collector.relief_for_spark(
-            NODE, 300 * GIB, source="profile-load", subject="p", reason="x"
+            NODE, 0, source="profile-load", subject="p", reason="x"
         )
         is None
     )
@@ -799,10 +799,46 @@ def test_no_relief_is_offered_when_the_free_space_is_unknown_or_enough(
     world.now = NOW + timedelta(hours=1)
     assert (
         collector.relief_for_spark(
-            NODE, 900 * GIB, source="profile-load", subject="p", reason="x"
+            NODE, 500 * GIB, source="profile-load", subject="p", reason="x"
         )
         is None
     )
+
+
+def test_a_shortfall_holds_only_against_the_report_it_was_measured_on(
+    world: Catalog,
+) -> None:
+    """Catches a stale target evicting for nothing: a load short by 50 GiB of
+    400 GiB free asks for 450; the next report shows 350 free because the
+    load's own files are no longer flagged unused (now protected). The load is
+    still only short by what its admission measures; the old target would
+    evict another 100 GiB until it lapsed."""
+
+    _three_idle(world, newest_age=timedelta(days=2))
+    lifecycle = FakeLifecycle(world.sessions)
+    _within_grace(world)
+    collector = _collector(
+        world, lifecycle, free=400 * GIB, demands=StorageDemands(lambda: world.now)
+    )
+    assert collector.relief_for_spark(
+        NODE, 50 * GIB, source="profile-load", subject="p", reason="x"
+    )
+    world.now += timedelta(seconds=1)
+    _report_disk(world.sessions, 350 * GIB, at=world.now)
+
+    collector.collect()
+
+    assert lifecycle.removed == []
+
+
+def test_a_spark_demand_enters_only_measured_against_a_report() -> None:
+    """Catches a Spark demand registered as an absolute in some other measure
+    of free space than the collector's own report."""
+
+    demands = StorageDemands(lambda: NOW)
+    with pytest.raises(ValueError, match="request_spark_space"):
+        demands.request(spark_scope(NODE), GIB, source="build", reason="x")
+    assert demands.active() == []
 
 
 def test_a_demand_lapses_unless_the_refused_work_asks_again() -> None:
@@ -810,13 +846,17 @@ def test_a_demand_lapses_unless_the_refused_work_asks_again() -> None:
 
     now = [NOW]
     demands = StorageDemands(lambda: now[0], ttl=timedelta(minutes=10))
-    demands.request(spark_scope(NODE), GIB, source="install", reason="x")
+    demands.request(
+        spark_scope(NODE), GIB, source="install", reason="x", measured_at=NOW
+    )
     assert len(demands.active()) == 1
 
     now[0] = NOW + timedelta(minutes=11)
     assert demands.active() == []
 
-    demands.request(spark_scope(NODE), GIB, source="install", reason="x")
+    demands.request(
+        spark_scope(NODE), GIB, source="install", reason="x", measured_at=NOW
+    )
     demands.settle(spark_scope(NODE), 2 * GIB)
     assert demands.active() == []
 
@@ -979,7 +1019,7 @@ def test_a_refusal_says_what_stays_and_why(world: Catalog) -> None:
     )
 
     relief = collector.relief_for_spark(
-        NODE, 800 * GIB, source="profile-load", subject="p", reason="x"
+        NODE, 400 * GIB, source="profile-load", subject="p", reason="x"
     )
 
     assert relief is not None

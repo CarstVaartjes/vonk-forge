@@ -59,7 +59,6 @@ from vonk_control.source_policy import (
     inspect_build_source_policy,
 )
 from vonk_control.spark_disk import spark_free_bytes
-from vonk_control.storage_demands import spark_scope
 
 if TYPE_CHECKING:
     from vonk_control.recipe_builds.service import RecipeBuildService
@@ -116,10 +115,10 @@ def _admit_spark_build(
     disk_needed = disk_envelope + _build_disk_reserve(snapshot.disk_total_bytes)
     free = spark_free_bytes(snapshot.disk_free_bytes, snapshot.unused_model_bytes)
     if free - disk_reserved < disk_needed:
-        if self._storage_demands is not None:
-            self._storage_demands.request(
-                spark_scope(builder_node_id),
-                disk_reserved + disk_needed,
+        if self._spark_space is not None:
+            self._spark_space(
+                builder_node_id,
+                disk_reserved + disk_needed - free,
                 source="build",
                 subject=builder_node_id,
                 reason=RecipeBuildCode.INSUFFICIENT_DISK,

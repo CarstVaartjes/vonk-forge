@@ -50,7 +50,7 @@ from vonk_control.recipe_operations.terminal_projection import TerminalProjectio
 from vonk_control.recipe_operations.uninstall import UninstallMixin
 from vonk_control.recipe_routes.service import RecipeRouteService
 from vonk_control.runs.admission import RunAdmissionService
-from vonk_control.storage_demands import StorageDemands, spark_scope
+from vonk_control.storage_demands import SparkSpaceRequest
 
 
 class RecipeOperationService(
@@ -120,31 +120,28 @@ class RecipeOperationService(
         self._run_health_maximum_age = timedelta(seconds=run_health_maximum_age_seconds)
         StartCleanupDispatch.install(self)
 
-    _storage_demands: StorageDemands | None = None
+    _spark_space: SparkSpaceRequest | None = None
 
-    def bind_storage_demands(self, demands: StorageDemands) -> None:
-        """Attach the register an install refused for lack of disk asks space in."""
+    def bind_spark_space(self, request: SparkSpaceRequest) -> None:
+        """Attach the collector an install refused for lack of disk asks space of."""
 
-        self._storage_demands = demands
+        self._spark_space = request
 
     def _request_install_storage(self, plan: InstallPlan) -> None:
-        """Ask for the free disk each Spark that refused this install lacks."""
+        """Ask for the free disk each Spark that refused this install lacks:
+        the bytes below its floor, as install admission measured them."""
 
-        if self._storage_demands is None:
+        if self._spark_space is None:
             return
         for node in plan.nodes:
-            if (
-                node.free_bytes is None
-                or node.free_after_bytes is None
-                or not any(
-                    reason.code == InstallAdmissionCode.INSUFFICIENT_DISK
-                    for reason in node.blockers
-                )
+            if node.free_after_bytes is None or not any(
+                reason.code == InstallAdmissionCode.INSUFFICIENT_DISK
+                for reason in node.blockers
             ):
                 continue
-            self._storage_demands.request(
-                spark_scope(node.node_id),
-                node.free_bytes - node.free_after_bytes + node.disk_floor_bytes,
+            self._spark_space(
+                node.node_id,
+                node.disk_floor_bytes - node.free_after_bytes,
                 source="install",
                 subject=plan.recipe_revision_id,
                 reason=InstallAdmissionCode.INSUFFICIENT_DISK,

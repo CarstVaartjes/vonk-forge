@@ -321,8 +321,6 @@ def assemble_production_worker(
     # image receipts and cached models nothing uses. Superseded catalog
     # revisions nothing uses any more are database rows, tidied hourly.
     storage_demands = StorageDemands(clock)
-    lifecycle.bind_storage_demands(storage_demands)
-    recipe_builds.bind_storage_demands(storage_demands)
     if model_cache is not None:
         model_cache.bind_storage_demands(storage_demands)
     storage_collector = UnusedStorageCollector(
@@ -337,6 +335,8 @@ def assemble_production_worker(
         demands=storage_demands,
     )
     memory_sources += [storage_demands, storage_collector]
+    lifecycle.bind_spark_space(storage_collector.request_spark_space)
+    recipe_builds.bind_spark_space(storage_collector.request_spark_space)
     fleet_profiles.bind_storage_relief(storage_collector.relief_for_spark)
     worker_background_services += (
         storage_collector.tick,

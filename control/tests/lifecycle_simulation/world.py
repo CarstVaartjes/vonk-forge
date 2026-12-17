@@ -165,10 +165,10 @@ class World:
             self.sessions, clock=clock, result_consumer=lifecycle.consume_agent_result
         )
         demands = StorageDemands(clock)
-        lifecycle.bind_storage_demands(demands)
         storage = UnusedStorageCollector(
             self.sessions, clock=clock, lifecycle=lifecycle, demands=demands
         )
+        lifecycle.bind_spark_space(storage.request_spark_space)
         profiles.bind_storage_relief(storage.relief_for_spark)
         self.routes = RecipeRouteService(
             self.sessions,
