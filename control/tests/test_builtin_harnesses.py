@@ -48,6 +48,7 @@ BUILTINS = (
     "basalt",
     "kimi-fast",
     "ds41-fast",
+    "aldrise",
     "spark-engine",
     "atlas",
     "diffusers",
@@ -73,6 +74,7 @@ OPENAI_BUILTINS = {
     "basalt",
     "kimi-fast",
     "ds41-fast",
+    "aldrise",
     "spark-engine",
     "atlas",
 }
@@ -93,6 +95,7 @@ ENTRYPOINTS = {
     "basalt": ["/opt/vonk/bin/basalt-serve"],
     "kimi-fast": ["/opt/vonk/bin/kimi-fast-serve"],
     "ds41-fast": ["/opt/vonk/bin/ds41-fast-serve"],
+    "aldrise": ["/opt/vonk/bin/aldrise-serve"],
     "spark-engine": ["/opt/vonk/bin/spark-engine-serve"],
     "atlas": ["/opt/vonk/bin/atlas-serve"],
     "diffusers": ["/opt/vonk/bin/diffusers-job"],
@@ -176,6 +179,12 @@ ARGS = {
     "ds41-fast": [
         {"name": "host", "value": "0.0.0.0"},
         {"name": "port", "value": 8000},
+    ],
+    "aldrise": [
+        {"name": "host", "value": "0.0.0.0"},
+        {"name": "port", "value": 8000},
+        {"name": "max-ctx", "value": 32768},
+        {"name": "max-batch", "value": 8},
     ],
     "spark-engine": [
         {"name": "mode", "value": "qwen"},
