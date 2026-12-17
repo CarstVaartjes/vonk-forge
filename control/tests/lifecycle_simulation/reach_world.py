@@ -299,7 +299,7 @@ class ReachWorld(World):
             demands=demands,
             disk_usage=self.nas_disk,
         )
-        lifecycle.bind_storage_relief(storage.relief_for_spark)
+        lifecycle.bind_spark_space(storage.request_spark_space)
         profiles.bind_storage_relief(storage.relief_for_spark)
         worker = RecipeOperationWorker(
             self.sessions,

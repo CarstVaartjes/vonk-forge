@@ -16,6 +16,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Protocol
 
 from vonk_agent_protocol.reason_codes.resources import StorageDemandCode
 from vonk_control.settings import STORAGE_DEMAND_TTL_SECONDS
@@ -60,6 +61,21 @@ class StorageRelief:
     #: Fresh capacity report after any removal has settled. None means the
     #: collector cannot yet certify a final measured capacity verdict.
     inventory_observed_at: datetime | None = None
+
+
+class SparkSpaceRequest(Protocol):
+    """Ask for ``missing_bytes`` more free space on one Spark for work refused
+    for lack of it; the storage collector's ``request_spark_space``."""
+
+    def __call__(
+        self,
+        node_id: str,
+        missing_bytes: int,
+        *,
+        source: str,
+        subject: str,
+        reason: str,
+    ) -> datetime | None: ...
 
 
 STORAGE_EVICTING = StorageDemandCode.EVICTING
@@ -152,6 +168,7 @@ __all__ = [
     "STORAGE_EVICTING",
     "STORAGE_EVICTION_TIMED_OUT",
     "STORAGE_INSUFFICIENT",
+    "SparkSpaceRequest",
     "StorageDemand",
     "StorageDemands",
     "StorageRelief",

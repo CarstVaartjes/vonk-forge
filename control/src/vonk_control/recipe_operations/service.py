@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from vonk_agent_protocol.reason_codes.admission import InstallAdmissionCode
 from vonk_control.categorized_errors import InvalidValue
 from vonk_control.cluster_mappings import ClusterMappingPlan, ClusterMappingService
-from vonk_control.fleet_profiles.contracts import StorageReliefProvider
 from vonk_control.install_admission.contracts import InstallPlan
 from vonk_control.install_admission.service import InstallAdmissionService
 from vonk_control.mapping_parameters import MappingParameters
@@ -51,6 +50,7 @@ from vonk_control.recipe_operations.terminal_projection import TerminalProjectio
 from vonk_control.recipe_operations.uninstall import UninstallMixin
 from vonk_control.recipe_routes.service import RecipeRouteService
 from vonk_control.runs.admission import RunAdmissionService
+from vonk_control.storage_demands import SparkSpaceRequest
 
 
 class RecipeOperationService(
@@ -120,18 +120,18 @@ class RecipeOperationService(
         self._run_health_maximum_age = timedelta(seconds=run_health_maximum_age_seconds)
         StartCleanupDispatch.install(self)
 
-    _storage_relief: StorageReliefProvider | None = None
+    _spark_space: SparkSpaceRequest | None = None
 
-    def bind_storage_relief(self, relief: StorageReliefProvider) -> None:
+    def bind_spark_space(self, request: SparkSpaceRequest) -> None:
         """Attach the collector an install refused for lack of disk asks space of."""
 
-        self._storage_relief = relief
+        self._spark_space = request
 
     def _request_install_storage(self, plan: InstallPlan) -> None:
         """Ask for the free disk each Spark that refused this install lacks:
         the bytes below its floor, as install admission measured them."""
 
-        if self._storage_relief is None:
+        if self._spark_space is None:
             return
         for node in plan.nodes:
             if node.free_after_bytes is None or not any(
@@ -139,7 +139,7 @@ class RecipeOperationService(
                 for reason in node.blockers
             ):
                 continue
-            self._storage_relief(
+            self._spark_space(
                 node.node_id,
                 node.disk_floor_bytes - node.free_after_bytes,
                 source="install",

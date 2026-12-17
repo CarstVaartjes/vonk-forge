@@ -168,7 +168,7 @@ class World:
         storage = UnusedStorageCollector(
             self.sessions, clock=clock, lifecycle=lifecycle, demands=demands
         )
-        lifecycle.bind_storage_relief(storage.relief_for_spark)
+        lifecycle.bind_spark_space(storage.request_spark_space)
         profiles.bind_storage_relief(storage.relief_for_spark)
         self.routes = RecipeRouteService(
             self.sessions,

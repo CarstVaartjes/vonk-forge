@@ -336,7 +336,7 @@ def assemble_production_worker(
         demands=storage_demands,
     )
     memory_sources += [storage_demands, storage_collector]
-    lifecycle.bind_storage_relief(storage_collector.relief_for_spark)
+    lifecycle.bind_spark_space(storage_collector.request_spark_space)
     fleet_profiles.bind_storage_relief(storage_collector.relief_for_spark)
     worker_background_services += (
         storage_collector.tick,
