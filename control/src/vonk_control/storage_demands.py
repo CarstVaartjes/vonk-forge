@@ -40,6 +40,10 @@ class StorageDemand:
     subject: str
     reason: str
     requested_at: datetime
+    #: The Spark inventory report ``required_free_bytes`` was measured against
+    #: (its ``received_at``): the target holds only against that report.
+    #: ``None`` for a target that holds against any measurement.
+    measured_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +97,7 @@ class StorageDemands:
         source: str,
         subject: str = "",
         reason: str,
+        measured_at: datetime | None = None,
     ) -> None:
         """Ask for free space. Refused work never fails because it asked."""
 
@@ -106,6 +111,7 @@ class StorageDemands:
                 subject,
                 reason,
                 self._clock(),
+                measured_at,
             )
             with self._lock:
                 key = (scope, source, subject)

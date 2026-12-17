@@ -136,20 +136,6 @@ def test_unused_model_files_the_spark_frees_itself_are_not_uninstalled_for(
     assert lifecycle.removed == [oldest]
 
 
-def test_a_load_is_told_its_space_is_there_when_unused_model_files_cover_it(
-    world: Catalog,
-) -> None:
-    _three_idle(world, newest_age=timedelta(days=2))
-    collector = _collector(world, free=90 * GIB, unused_models=40 * GIB)
-
-    relief = collector.relief_for_spark(
-        NODE, 120 * GIB, source="test", subject="load", reason="install"
-    )
-
-    # Nothing to wait for: admission counts the same bytes.
-    assert relief is None
-
-
 def test_items_used_in_the_last_day_go_only_after_everything_older(
     world: Catalog,
 ) -> None:
@@ -658,7 +644,7 @@ def test_a_shared_file_a_staying_installation_links_is_not_counted_as_freed(
     # removing M1 really frees (the naive estimate promised 550): nothing is
     # removed for it, and it is told how much could be freed.
     relief = collector.relief_for_spark(
-        NODE, 500 * GIB, source="profile-load", subject="p", reason="x"
+        NODE, 100 * GIB, source="profile-load", subject="p", reason="x"
     )
     result = collector.collect()
     assert relief is not None

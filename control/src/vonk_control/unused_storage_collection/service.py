@@ -329,7 +329,7 @@ class UnusedStorageCollector:
     def relief_for_spark(
         self,
         node_id: str,
-        required_free_bytes: int,
+        missing_bytes: int,
         *,
         source: str,
         subject: str,
@@ -337,30 +337,37 @@ class UnusedStorageCollector:
     ) -> StorageRelief | None:
         """Ask for free space on a Spark for work that was refused for lack of it.
 
+        ``missing_bytes`` is the work's own shortfall, as its admission measured
+        it: admission alone knows which unused model files the work cannot
+        count (its own), so the collector does not measure it again. The demand
+        asks for that much beyond the free space the Spark's latest report
+        shows, and holds against that report only.
+
         Returns what to tell the waiting work: that unused installations are
         being removed (``storage.evicting``), or that all of them together would
         not be enough (``storage.insufficient_after_eviction``). ``None`` when
-        the Spark's free space cannot be read or already covers the request.
+        nothing is missing or the Spark's free space cannot be read.
         """
 
+        if missing_bytes <= 0:
+            return None
         scope = spark_scope(node_id)
-        if self._demands is not None:
-            self._demands.request(
-                scope,
-                required_free_bytes,
-                source=source,
-                subject=subject,
-                reason=reason,
-            )
         now = self._clock()
         try:
             with self._sessions() as session:
                 snapshot = _latest_snapshots(session, node_id).get(node_id)
                 if snapshot is None or now - snapshot[2] > INVENTORY_MAX_AGE:
                     return None
-                shortfall = required_free_bytes - snapshot[0]
-                if shortfall <= 0:
-                    return None
+                if self._demands is not None:
+                    self._demands.request(
+                        scope,
+                        snapshot[0] + missing_bytes,
+                        source=source,
+                        subject=subject,
+                        reason=reason,
+                        measured_at=snapshot[2],
+                    )
+                shortfall = missing_bytes
                 evidence = _Evidence.read(session, now)
                 kept_bytes: Counter[str] = Counter()
                 items = self._spark_items(

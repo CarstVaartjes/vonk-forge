@@ -212,8 +212,15 @@ one report after the load is queued, so they are usually not counted at all;
 before that they are, and the deduction keeps the result the same. A file
 without the flag (an older agent) counts as counted; with the scan or the
 files unknown, all the load's reused bytes do. The collector measures raw free
-plus unused bytes; `StorageReliefEvidence.required_free_bytes` stays the
-load's absolute need, which the agent compares with its raw free disk.
+plus unused bytes, so it cannot tell a load's own files from the rest: a load
+(or an install) asks it for its shortfall, the bytes its admission finds
+missing, never an absolute. The collector's demand is that shortfall beyond the
+free space of the Spark's latest report and holds against that report only (a
+later one may no longer count the own files, and a stale target would evict
+for nothing); the waiting work renews it each retry.
+`StorageReliefEvidence.required_free_bytes` is that shortfall too: the agent
+compares it with its raw free disk, and an absolute in the Controller's
+measure would have it remove every unused object it holds.
 Deploy order: Controller before agents. An older Controller drops the whole
 store scan of a report whose objects carry `unused` (optional evidence), so an
 agent upgraded first reports no scan to it: copies are planned as missing until

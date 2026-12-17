@@ -388,7 +388,7 @@ class FleetProfileService:
         return blockers
 
     def _ask_storage_relief(
-        self, node_id: str, required_free_bytes: int, profile_id: str
+        self, node_id: str, missing_bytes: int, profile_id: str
     ) -> StorageRelief | None:
         """Register the demand on one Spark and read what eviction can do."""
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
@@ -399,7 +399,7 @@ class FleetProfileService:
         try:
             return relief(
                 node_id,
-                required_free_bytes,
+                missing_bytes,
                 source="profile-load",
                 subject=profile_id,
                 reason=RunSwitchCode.INSUFFICIENT_DISK,

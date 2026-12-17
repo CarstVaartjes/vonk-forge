@@ -289,7 +289,6 @@ class ReachWorld(World):
             cache_resolver=cache.resolve_latest_cached,
         )
         demands = StorageDemands(clock)
-        lifecycle.bind_storage_demands(demands)
         cache.bind_storage_demands(demands)
         storage = UnusedStorageCollector(
             self.sessions,
@@ -300,6 +299,7 @@ class ReachWorld(World):
             demands=demands,
             disk_usage=self.nas_disk,
         )
+        lifecycle.bind_storage_relief(storage.relief_for_spark)
         profiles.bind_storage_relief(storage.relief_for_spark)
         worker = RecipeOperationWorker(
             self.sessions,

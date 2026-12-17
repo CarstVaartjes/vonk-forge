@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -346,19 +347,19 @@ def test_child_retry_preserves_plan_and_per_node_relief_through_progress_api(
     assert (RunSwitchCode.INSUFFICIENT_DISK, (nodes[1],)) in expected
     relief = {}
     for node in preview.assessments[0].assessment.fit_current.nodes:
-        assert node.disk_required_bytes is not None
-        assert node.disk_free_bytes is not None
+        assert node.disk_free_after_bytes is not None
+        missing = -node.disk_free_after_bytes
         found = collector.relief_for_spark(
             node.node_id,
-            node.disk_required_bytes,
+            missing,
             source="profile-load",
             subject=profile.id,
             reason=RunSwitchCode.INSUFFICIENT_DISK,
         )
         assert found is not None
-        assert found.needed_bytes == node.disk_required_bytes - node.disk_free_bytes
+        assert found.needed_bytes == missing
         assert found.freeable_bytes == 0
-        relief[node.node_id] = found, node.disk_required_bytes, node.disk_free_bytes
+        relief[node.node_id] = found, missing
     for _ in range(2):
         _tick_profile_when_due(service, planner, lifecycle, application.id)
     api, codec = _client(sessions, profiles=service)
@@ -372,7 +373,7 @@ def test_child_retry_preserves_plan_and_per_node_relief_through_progress_api(
     }
     for identity, detail in expected.items():
         assert actual[identity] == detail
-    for node_id, (found, required, available) in relief.items():
+    for node_id, (found, missing) in relief.items():
         assert actual[(found.code, (node_id,))] == found.detail
         blocker = next(
             item
@@ -380,8 +381,8 @@ def test_child_retry_preserves_plan_and_per_node_relief_through_progress_api(
             if item.code == found.code and item.node_ids == [node_id]
         )
         assert blocker.storage is not None
-        assert blocker.storage.required_free_bytes == required
-        assert blocker.storage.available_bytes == available
+        assert blocker.storage.required_free_bytes == missing
+        assert blocker.storage.available_bytes == 0
         assert blocker.storage.reclaimable_bytes == found.freeable_bytes
     assert owner in actual[(unknown_code, (nodes[0],))]
     assert waiting.next_attempt_at is not None
@@ -1509,6 +1510,89 @@ def test_a_started_load_waiting_for_disk_lets_a_failed_run_be_stopped_and_evicte
             break
         _tick_profile_when_due(service, planner, lifecycle, accepted.id)
     assert issued("recipe.install") is not None
+
+
+def test_a_load_short_only_by_its_own_unused_files_gets_its_shortfall_evicted(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Fault (production 2026-12-17, spark-3542): admission does not count the
+    load's own files among the Spark's unused bytes, the collector did, so the
+    load's demand looked met to the collector. It evicted nothing, raised no
+    storage blocker, and the load waited in ``disk-eviction-planned`` for good.
+    Catches that, and the opposite leak: the shortfall the agent's relief is
+    asked for never grows by the unused bytes the Controller counts free."""
+
+    # Missing bytes come from the Spark's store scan, as in production.
+    monkeypatch.setitem(
+        globals(),
+        "CompleteArtifactInspector",
+        partial(CompleteArtifactInspector, held_on_sparks=True),
+    )
+    sessions, lifecycle, _, mapping_id, build_id, nodes = setup_services(
+        tmp_path, nodes=1
+    )
+    earlier = installed_recipe(
+        lifecycle, mapping_id, build_id, nodes, request_id=str(uuid4())
+    ).owner_id
+    _another_recipe(sessions, earlier)
+    service, planner = _profile_service(sessions, lifecycle)
+    collector = UnusedStorageCollector(
+        sessions,
+        clock=lifecycle._clock,
+        lifecycle=lifecycle,
+        demands=StorageDemands(lifecycle._clock),
+    )
+    service.bind_storage_relief(collector.relief_for_spark)
+    profile = _installed_profile(service, sessions, nodes)
+
+    def report(free: int) -> int:
+        """The Spark's report: ``free`` raw bytes, and in its store the load's
+        own 1,024-byte file and a 10-byte stranger, both flagged unused. Returns
+        the load's shortfall as its review measures it."""
+
+        with sessions.begin() as session:
+            (snapshot,) = session.scalars(select(NodeInventorySnapshot))
+            snapshot.disk_free_bytes = free
+            snapshot.unused_model_bytes = 1024 + 10
+            snapshot.model_objects = [
+                ModelStoreObject(sha256=MODEL_ARTIFACT, bytes=1024, unused=True),
+                ModelStoreObject(sha256="5a" * 32, bytes=10, unused=True),
+            ]
+        (fit,) = (
+            node
+            for item in service.preview(profile.id).assessments
+            for node in item.assessment.fit_current.nodes
+        )
+        assert fit.disk_free_after_bytes is not None
+        return -fit.disk_free_after_bytes
+
+    # Free disk five bytes short of the load, unless its own file counted.
+    shortfall = report(report(0) - 5)
+    assert shortfall == 5
+
+    accepted = service.apply(profile.id, request_key=str(uuid4()), actor="admin")
+    for _ in range(4):
+        _tick_profile_when_due(service, planner, lifecycle, accepted.id)
+    waiting = service.application(accepted.id)
+    assert STORAGE_EVICTING in [item.code for item in waiting.progress.blockers]
+
+    swept = collector.collect()
+
+    # The collector frees exactly the load's shortfall (and its reserve), and
+    # the unused installation of the other recipe is what goes.
+    (scope,) = (item for item in swept.scopes if item["scope"] == spark_scope(nodes[0]))
+    assert scope["needed_bytes"] == shortfall, scope
+    with sessions() as session:
+        uninstall = session.scalar(select(Job).where(Job.kind == "recipe.uninstall"))
+        assert uninstall is not None, swept.scopes
+        assert uninstall.owner_id == earlier
+        # What the agent gets: it compares this with its raw free disk, so a
+        # target in the Controller's measure (raw plus unused bytes) would have
+        # it remove every unused object it holds. It is asked for no more than
+        # the shortfall.
+        projection = store_retention_request(session, nodes[0], lifecycle._clock())
+    assert projection is not None
+    assert projection.required_free_bytes <= shortfall
 
 
 def test_live_copy_on_other_spark_does_not_prevent_eviction_and_load(
