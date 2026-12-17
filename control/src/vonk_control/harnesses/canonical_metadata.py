@@ -189,6 +189,15 @@ CANONICAL_HARNESSES: tuple[CanonicalHarnessMetadata, ...] = (
         wrapper="/opt/vonk/bin/ds41-fast-serve",
     ),
     CanonicalHarnessMetadata(
+        slug="aldrise",
+        adapters=("openai",),
+        capability_requirements=("nvidia-gpu",),
+        topology_modes=("single",),
+        security_exceptions=(),
+        executables=("aldrise-serve",),
+        wrapper="/opt/vonk/bin/aldrise-serve",
+    ),
+    CanonicalHarnessMetadata(
         slug="spark-engine",
         adapters=("openai",),
         capability_requirements=("nvidia-gpu",),
