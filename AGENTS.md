@@ -146,7 +146,9 @@ Classify a rule by what it protects, not by the word "budget":
 Count each physical resource once. Keep observations, reservations, future
 promises, and estimates distinct; inherited parent/child claims must not compete
 with themselves. A planned stop or terminal row does not prove capacity free.
-Release claims only after reconciling exact effects. Enforce accepted platform
+Release claims only after reconciling exact effects. A released claim is live
+again only through admission: the node key plus a fresh capacity check
+(`tests/guards/test_reservation_reopen.py`). Enforce accepted platform
 memory floors and account for unified memory as one physical pool.
 The recipe's `reserve_bytes` is informational; never add it to `peak_bytes`
 or create an additional reservation from it. A launch's role memory is the
@@ -265,6 +267,11 @@ text of this section:
   `exclude_none=True` to such a `model_dump` (a nullable-but-required field then fails
   with "Field required"). An output-only dump marks its line `# output-only`;
   `scripts/test guards` refuses a new unmarked one (`tools/added_line_guards.py`).
+- In `run_switch_operations/`, a `TypeError` or `KeyError` is a defect: never turn it into a wait (a `RetryLater` error or an
+  `*unavailable` call or blocker). Classify the cause with `raise retry_later_unless_deterministic(...)`
+  or an `if is_definite(<caught error>): raise` before the wait. A storage fault (`OSError`) waits in
+  its own `except`. The same guard refuses a new one (also for a bare `except`, `Exception` and
+  `BaseException`).
 - One uv workspace owns every Python package, with the single root `uv.lock`
   and one environment. Never exact-sync a subset (`uv sync --package X`); use
   `uv sync --inexact --package X`, `uv run --package X` or

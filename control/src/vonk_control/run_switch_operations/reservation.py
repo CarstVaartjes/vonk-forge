@@ -24,7 +24,12 @@ from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.admission_locking import ConstraintReplay, admitting
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.bounded_json import require_integer, require_mapping
-from vonk_control.failures.classification import error_code, is_security_failure
+from vonk_control.failures.classification import (
+    error_code,
+    error_detail,
+    is_definite,
+    is_security_failure,
+)
 from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import (
     RunSwitchCleanupIntent,
@@ -359,11 +364,11 @@ class ReservationMixin:
             service._hold_after_advance_failure(operation_id, error)
             return True
         except (KeyError, TypeError, ValueError, RuntimeError) as error:
-            if is_security_failure(error_code(error)):
+            if is_security_failure(error_code(error)) or is_definite(error):
                 with service._sessions.begin() as session:
                     current = session.get(Job, operation_id, with_for_update=True)
                     if current is not None:
-                        service._mark_failed(current, str(error), now=now)
+                        service._mark_failed(current, error_detail(error), now=now)
                 return True
             refreshed = None
 

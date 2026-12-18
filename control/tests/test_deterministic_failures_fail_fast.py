@@ -9,6 +9,7 @@ the Controller refuses at its input contract (see also
 
 from __future__ import annotations
 
+import errno
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -89,6 +90,88 @@ def test_a_deterministic_phase_error_fails_after_one_attempt_with_evidence(
     assert executor.calls.count(phase) == 1
     assert cause in (view.status_reason or "")
     assert cause in _evidence(harness)
+    harness.assert_fresh_admitted()
+
+
+class _FaultingInspector(CompleteArtifactInspector):
+    fault: Exception | None = None
+
+    def inspect(self, *args, **kwargs):
+        if self.fault is not None:
+            raise self.fault
+        return super().inspect(*args, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [TypeError("inspection defect"), KeyError("inspection_key")],
+    ids=["type-error", "key-error"],
+)
+def test_a_defect_in_the_planning_re_inspection_fails_after_one_attempt(
+    tmp_path: Path, fault: Exception
+) -> None:
+    """Wrong implementation: the defect became an inspection blocker the plan
+    observed again, so the same defect repeated for the whole window."""
+
+    harness = _Harness(tmp_path, _ScriptedExecutor())
+    inspector = _FaultingInspector(missing_spark_bytes=1024)
+    harness.service._artifacts = inspector
+    inspector.fault = ConnectionError("inventory unreachable")
+    blocked = harness.service.apply(
+        RunSwitchApplyRequest(
+            **_request(harness.sessions, harness.nodes[0]).model_dump(),
+            request_key=str(uuid.uuid4()),
+        ),
+        actor="admin",
+    )
+    harness.id = blocked.operation_id
+    for _ in range(3):
+        harness.service.tick()
+        harness.advance_to_due()
+    assert harness.view().state != "failed"
+    inspector.fault = fault
+    for _ in range(8):
+        harness.service.tick()
+        harness.advance_to_due()
+    view = harness.view()
+    assert view.state == "failed", (view.state, view.status_reason)
+    assert type(fault).__name__ in (view.status_reason or "") + _evidence(harness)
+    inspector.fault = None
+    harness.assert_fresh_admitted()
+
+
+def test_a_storage_fault_in_the_planning_inspection_keeps_waiting_and_heals(
+    tmp_path: Path,
+) -> None:
+    """A missing cache volume (FileNotFoundError) is a wait, not a defect."""
+
+    harness = _Harness(tmp_path, _ScriptedExecutor())
+    inspector = _FaultingInspector(missing_spark_bytes=1024)
+    harness.service._artifacts = inspector
+    inspector.fault = FileNotFoundError(
+        errno.ENOENT, "No such file or directory", "/volume1/models"
+    )
+    blocked = harness.service.apply(
+        RunSwitchApplyRequest(
+            **_request(harness.sessions, harness.nodes[0]).model_dump(),
+            request_key=str(uuid.uuid4()),
+        ),
+        actor="admin",
+    )
+    harness.id = blocked.operation_id
+    for _ in range(8):
+        harness.service.tick()
+        harness.advance_to_due()
+    view = harness.view()
+    assert view.state == LifecycleState.OBSERVING, (view.state, view.status_reason)
+    assert "artifact-inspection-unavailable" in harness.view().model_dump_json()
+    inspector.fault = None
+    for _ in range(8):
+        harness.service.tick()
+        harness.advance_to_due()
+    healed = harness.view()
+    assert healed.state == LifecycleState.RUNNING, healed.state
+    assert not healed.blockers
     harness.assert_fresh_admitted()
 
 

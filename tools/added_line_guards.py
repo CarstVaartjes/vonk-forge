@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refuse a diff that newly adds ``exclude_none=True`` under ``control/src``.
+"""Refuse a diff that newly adds ``exclude_none=True`` or a defect-to-wait handler.
 
 A document dumped without its ``None`` values and later validated back through
 a contract with a nullable-but-required field fails with "Field required".
@@ -12,6 +12,7 @@ pre-existing sites are untouched.
 from __future__ import annotations
 
 import argparse
+import ast
 import sys
 from pathlib import Path
 
@@ -42,17 +43,118 @@ def violations(patch: str, root: Path = ROOT) -> list[str]:
     return found
 
 
+WAIT_SCOPE = "control/src/vonk_control/run_switch_operations/"
+DEFECTS = {"TypeError", "KeyError", "Exception", "BaseException"}
+CLASSIFIER_CALL = "retry_later_unless_deterministic"
+DEFINITE = "is_definite"
+
+
+def _names(node: ast.AST) -> set[str]:
+    return {
+        part.id if isinstance(part, ast.Name) else part.attr
+        for part in ast.walk(node)
+        if isinstance(part, (ast.Name, ast.Attribute))
+    }
+
+
+def _has_wait(statements: list[ast.stmt]) -> bool:
+    """A call or name that says retry-later or unavailable."""
+    return any(
+        "unavailable" in name.lower() or "retrylater" in name.lower()
+        for stmt in statements
+        for name in _names(stmt)
+    )
+
+
+def _called(call: ast.AST | None, name: str) -> ast.Call | None:
+    if (
+        isinstance(call, ast.Call)
+        and isinstance(call.func, (ast.Name, ast.Attribute))
+        and (call.func.id if isinstance(call.func, ast.Name) else call.func.attr)
+        == name
+    ):
+        return call
+    return None
+
+
+def _is_classified_raise(stmt: ast.stmt) -> bool:
+    return (
+        isinstance(stmt, ast.Raise) and _called(stmt.exc, CLASSIFIER_CALL) is not None
+    )
+
+
+def _is_definite_guard(stmt: ast.stmt, caught: str | None) -> bool:
+    """``if is_definite(<caught>) [and ...]:`` whose body raises and waits not."""
+    if not isinstance(stmt, ast.If) or caught is None:
+        return False
+    operands = stmt.test.values if isinstance(stmt.test, ast.BoolOp) else [stmt.test]
+    if isinstance(stmt.test, ast.BoolOp) and not isinstance(stmt.test.op, ast.And):
+        return False
+    return (
+        any(
+            (call := _called(item, DEFINITE)) is not None
+            and len(call.args) == 1
+            and isinstance(call.args[0], ast.Name)
+            and call.args[0].id == caught
+            for item in operands
+        )
+        and any(
+            isinstance(node, ast.Raise) for item in stmt.body for node in ast.walk(item)
+        )
+        and not _has_wait(stmt.body)
+    )
+
+
+def _turns_defect_into_wait(handler: ast.ExceptHandler) -> bool:
+    caught = _names(handler.type) if handler.type is not None else DEFECTS
+    if not caught & DEFECTS:
+        return False
+    if any(_is_definite_guard(stmt, handler.name) for stmt in handler.body):
+        return False
+    return _has_wait([s for s in handler.body if not _is_classified_raise(s)])
+
+
+def defect_waits(patch: str, root: Path = ROOT) -> list[str]:
+    """``path:line`` of each added ``except`` under ``run_switch_operations/`` that catches a
+    TypeError or KeyError (also bare, ``Exception``, ``BaseException``) and turns
+    it into a wait (a call or name containing ``retrylater`` or ``unavailable``)
+    without classifying the cause."""
+    found: list[tuple[str, int]] = []
+    for path, numbers in added_lines(patch).items():
+        file = root / path
+        if not path.startswith(WAIT_SCOPE) or not numbers or not file.is_file():
+            continue
+        text = file.read_text(encoding="utf-8")
+        found.extend(
+            (path, node.lineno)
+            for node in ast.walk(ast.parse(text))
+            if isinstance(node, ast.ExceptHandler)
+            and node.lineno in numbers
+            and _turns_defect_into_wait(node)
+        )
+    return [f"{path}:{number}" for path, number in sorted(found)]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("patch", help="unified diff file")
-    found = violations(Path(parser.parse_args().patch).read_text(encoding="utf-8"))
+    patch = Path(parser.parse_args().patch).read_text(encoding="utf-8")
+    waits = defect_waits(patch)
+    for site in waits:
+        print(
+            f"{site}: a Run/Switch phase handler must classify the cause before"
+            " waiting: use `raise retry_later_unless_deterministic(...)` or"
+            " `if is_definite(error): raise ...`",
+            file=sys.stderr,
+        )
+    found = violations(patch)
     for site in found:
         print(
             f"{site}: exclude_none=True drops the nulls a contract may require;"
             f" keep them, or mark an output-only dump with '{MARKER}'",
             file=sys.stderr,
         )
-    return 1 if found else 0
+    return 1 if found or waits else 0
 
 
 if __name__ == "__main__":

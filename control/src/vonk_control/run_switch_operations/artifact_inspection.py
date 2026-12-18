@@ -21,6 +21,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.state_machines import PlacementInstallState
 from vonk_control.categorized_errors import BookkeepingUnknown
+from vonk_control.failures.classification import is_definite
 from vonk_control.inventory.repository import INVENTORY_MAX_AGE, spark_model_objects
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.model_cache.artifacts import ArtifactSetManifest
@@ -253,7 +254,14 @@ class DatabaseRunSwitchArtifactInspector:
                 model_content_sha256=model_content_sha256,
                 recipe_revision_id=recipe_revision_id,
             )
-        except (OSError, RuntimeError, TypeError, ValueError, KeyError) as error:
+        except OSError as error:
+            # A storage fault (an unmounted cache volume) heals: it waits.
+            return _inspection_unavailable(
+                f"model-cache exact manifest is unavailable: {error}"
+            )
+        except (RuntimeError, TypeError, ValueError, KeyError) as error:
+            if is_definite(error):
+                raise
             return _inspection_unavailable(
                 f"model-cache exact manifest is unavailable: {error}"
             )
@@ -285,7 +293,14 @@ class DatabaseRunSwitchArtifactInspector:
                     node_ids=node_ids,
                 )
             )
-        except (OSError, RuntimeError, TypeError, ValueError, KeyError) as error:
+        except OSError as error:
+            # A storage fault (an unmounted cache volume) heals: it waits.
+            return _inspection_unavailable(
+                f"model-cache download preview is unavailable: {error}"
+            )
+        except (RuntimeError, TypeError, ValueError, KeyError) as error:
+            if is_definite(error):
+                raise
             return _inspection_unavailable(
                 f"model-cache download preview is unavailable: {error}"
             )
