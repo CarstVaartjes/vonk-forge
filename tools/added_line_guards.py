@@ -84,7 +84,6 @@ def defect_waits(patch: str, root: Path = ROOT) -> list[str]:
         if not path.startswith(SCOPE) or not numbers or not file.is_file():
             continue
         text = file.read_text(encoding="utf-8")
-        lines = text.splitlines()
         found.extend(
             (path, node.lineno)
             for node in ast.walk(ast.parse(text))
