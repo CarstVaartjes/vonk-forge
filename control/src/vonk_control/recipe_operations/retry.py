@@ -17,26 +17,23 @@ from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.state_machines import (
     InstallationNodeState,
     InstallationState,
-    ReservationState,
 )
 from vonk_control.admission_locking import admission_attempts
 from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import RecipeBuildIntent
 from vonk_control.lifecycle.evidence import Damaged, Residue, read_or_rebuild
 from vonk_control.models.cache import RecipeBuild
-from vonk_control.models.execution import (
-    InstallationNode,
-    RecipeInstallation,
-    ResourceReservation,
-)
+from vonk_control.models.execution import InstallationNode, RecipeInstallation
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.owner_liveness import OwnerKind
 from vonk_control.recipe_builds.cancellation import build_cancellation
 from vonk_control.recipe_builds.common import RecipeBuildPlan
 from vonk_control.recipe_operations.errors import RecipeRequestInvalid, RecipeRetryLater
 from vonk_control.recipe_operations.execution_contract import (
     build_plan_document,
     parse_stored_build_plan,
+    parse_stored_installation_plan,
 )
 from vonk_control.recipe_operations.intent import _bound_workload_intent
 from vonk_control.recipe_operations.interfaces import RecipeOperationView
@@ -147,24 +144,20 @@ class RetryMixin:
                 "stored compiled execution plan is unreadable for install retry; it "
                 "is recorded and the next preparation installs afresh"
             )
+        # A released claim stays released: other work may hold its bytes now.
+        # The retry claims its disk afresh through admission, as a fresh
+        # request does.
+        service._release(session, OwnerKind.INSTALLATION, owner_id, now)
+        service._install_admission.readmit_installation_disk(
+            session,
+            owner_id,
+            parse_stored_installation_plan(read_row_column(installation, "plan")),
+            now=now,
+        )
         installation.state = InstallationState.INSTALLING
         installation.updated_at = now
         for node in nodes:
             node.state = InstallationNodeState.PLANNED
-        # The attempt that failed may have had its disk claim released as
-        # abandoned (nothing was issued for it); the retry is that operation
-        # again, so it takes the same exact claim back.
-        for claim in session.scalars(
-            select(ResourceReservation).where(
-                ResourceReservation.owner_kind == "installation",
-                ResourceReservation.owner_id == owner_id,
-                ResourceReservation.kind == "disk",
-                ResourceReservation.state == ReservationState.RELEASED,
-                ResourceReservation.plan_digest == previous_plan_digest,
-            )
-        ):
-            claim.state = ReservationState.ACTIVE
-            claim.released_at = None
         return service._queue_in_session(
             session,
             kind=WireAgentOperation.RECIPE_INSTALL.value,

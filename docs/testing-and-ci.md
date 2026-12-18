@@ -649,7 +649,7 @@ choices may replace a role's memory block, so placements read it through
 `launch_role_memory`. An attempt or repetition count never ends standing intent
 or removes its next action; explicit cancellation and request-local retries
 remain valid. Behaviour, process and PostgreSQL tests establish recovery and
-fresh admission. The rules and the five structural guards are in
+fresh admission. The rules and the six structural guards are in
 [principle guards](principle-guards.md).
 
 The lifecycle also has a hardware canary that nothing in CI runs:

@@ -18,6 +18,7 @@ from sqlalchemy import select
 
 from vonk_agent_protocol.state_machines import ReservationState
 from vonk_control.attempt_residues import AttemptResidueReconciler
+from vonk_control.install_admission.contracts import InstallAdmissionBusy
 from vonk_control.inventory.repository import MAX_INVENTORY_FUTURE_SKEW
 from vonk_control.models.execution import (
     RecipeInstallation,
@@ -27,6 +28,7 @@ from vonk_control.models.execution import (
 from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.models.jobs import Job
 from vonk_control.owner_liveness import ADOPTION_WINDOW, OWNER_SETTLE_GRACE
+from vonk_control.recipe_operations import retry as retry_module
 from vonk_control.reservations.disk import (
     describe_disk_charges,
     outstanding_disk_charges,
@@ -223,9 +225,10 @@ def test_a_planned_install_is_kept_while_its_order_is_live_and_freed_after(
     assert _claims(load.sessions, owner_kind="installation") == []
 
 
-def test_retrying_a_failed_install_takes_back_the_claim_it_lost(
-    tmp_path: Path,
+def test_retrying_a_failed_install_claims_its_disk_through_admission_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(retry_module, "admission_attempts", lambda: iter(range(1)))
     sessions, service, _queue, mapping_id, build_id, nodes = setup_services(
         tmp_path, nodes=2
     )
@@ -244,11 +247,37 @@ def test_retrying_a_failed_install_takes_back_the_claim_it_lost(
     settled = OWNER_SETTLE_GRACE + timedelta(seconds=1)
     assert _reconciler(sessions, service, later=settled).tick()
     assert _claims(sessions, owner_kind="installation") == []
+    # Other work takes the released bytes on one Spark.
+    other = ResourceReservation(
+        node_id=nodes[1],
+        kind="disk",
+        resource_key="other",
+        amount_bytes=8_000,
+        owner_kind="installation",
+        owner_id=str(uuid.uuid4()),
+        state=ReservationState.ACTIVE,
+        plan_digest="0" * 64,
+        created_at=NOW,
+    )
+    with sessions.begin() as session:
+        session.add(other)
 
+    # The retry waits like a fresh request, and holds nothing meanwhile.
+    with pytest.raises(InstallAdmissionBusy):
+        service.retry(first.id, actor="admin", request_id=str(uuid.uuid4()))
+    assert _claims(sessions, owner_id=first.owner_id) == []
+
+    with sessions.begin() as session:
+        taken = session.get(ResourceReservation, other.id)
+        assert taken is not None
+        taken.state = ReservationState.RELEASED
     service.retry(first.id, actor="admin", request_id=str(uuid.uuid4()))
-    assert {claim.id for claim in _claims(sessions, owner_kind="installation")} == {
-        claim.id for claim in before
-    }
+    after = _claims(sessions, owner_kind="installation")
+    assert sorted((claim.node_id, claim.amount_bytes) for claim in after) == sorted(
+        (claim.node_id, claim.amount_bytes) for claim in before
+    )
+    # Fresh claims: the released rows stay released.
+    assert not {claim.id for claim in after} & {claim.id for claim in before}
     # The retry is a live operation again.
     assert not _reconciler(sessions, service, later=settled).tick()
 
