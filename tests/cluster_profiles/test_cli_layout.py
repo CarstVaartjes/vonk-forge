@@ -396,6 +396,16 @@ def test_profile_endpoint_is_short_until_wide(printed):
     assert "Python example (openai client):" in wide
 
 
+def test_profile_endpoint_prints_realtime_url_only_for_realtime_routes(printed):
+    url = "wss://vonk-forge.example.ts.net/v1/realtime?model=coder"
+    realtime = _endpoint_payload()
+    realtime["assignments"][0]["endpoint"] = {**_ENDPOINT, "realtime_url": url}
+    shown = printed(render_payload, realtime, "profile", action="endpoint")
+    chat = printed(render_payload, _endpoint_payload(), "profile", action="endpoint")
+    assert f"Realtime URL (WebSocket): {url}" in shown
+    assert [t for t in chat if t.startswith("Realtime URL")] == []
+
+
 def test_wide_endpoint_with_invalid_history_still_answers(printed):
     payload = _endpoint_payload(
         projection_issue={

@@ -27,7 +27,8 @@ from vonk_control.agent_jobs.retirement import (
 )
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.auth import CursorCodec, CursorError, cursor_key
-from vonk_control.endpoint_contract import EndpointResponse
+from vonk_control.endpoint_contract import EndpointResponse, realtime_gateway_url
+from vonk_control.gateway.litellm import LocalRouteEntry
 from vonk_control.fleet_profile_contract.endpoints import (
     FleetProfileEndpointAssignmentView,
     FleetProfileEndpointIntent,
@@ -157,7 +158,7 @@ class _DurableOperationProjection:
 
     def _verified_routes(
         self, snapshot: _ActiveRouteSnapshot
-    ) -> tuple[ActivationMarker, RouteBundleDocument]:
+    ) -> tuple[ActivationMarker, RouteBundleDocument, frozenset[str]]:
         bundle = verify_active_route_bundle(self._route_root)
         if isinstance(bundle, UnknownError):
             raise RuntimeError(bundle.reason)  # noqa: TRY004 - observation, not type validation
@@ -183,7 +184,14 @@ class _DurableOperationProjection:
             or routes.state != GatewayRouteState.PUBLISHED
         ):
             raise RuntimeError("active route state does not match publication")
-        return active_marker, routes
+        realtime = frozenset(
+            entry.model_name
+            for entry in (bundle.litellm.model_list if bundle.litellm else ())
+            if isinstance(entry, LocalRouteEntry)
+            and entry.model_info is not None
+            and entry.model_info.mode == "realtime"
+        )
+        return active_marker, routes, realtime
 
     @staticmethod
     def _endpoint_payload(
@@ -191,6 +199,8 @@ class _DurableOperationProjection:
         raw: RouteEndpointDocument,
         active_marker: ActivationMarker,
         gateway_api_base: str,
+        *,
+        realtime: bool = False,
     ) -> EndpointResponse:
         if re.fullmatch(NODE_PATTERN, raw.node_id) is None:
             raise RuntimeError("active endpoint is invalid")
@@ -204,6 +214,9 @@ class _DurableOperationProjection:
             node_id=raw.node_id,
             observed_at=raw.observed_at,
             plan_digest=active_marker.plan_digest,
+            realtime_url=(
+                realtime_gateway_url(gateway_api_base, alias) if realtime else None
+            ),
         )
 
     @staticmethod
@@ -258,7 +271,9 @@ class _DurableOperationProjection:
                     states[item.assignment_id] = EndpointState.UNAVAILABLE
         elif snapshot is not None:
             try:
-                active_marker, route_document = self._verified_routes(snapshot)
+                active_marker, route_document, realtime = self._verified_routes(
+                    snapshot
+                )
             except OSError, RuntimeError, TypeError, ValueError:
                 for item in assignments:
                     if item.expected_run_id is not None:
@@ -280,7 +295,11 @@ class _DurableOperationProjection:
                         continue
                     try:
                         endpoints[item.assignment_id] = self._endpoint_payload(
-                            item.alias, raw, active_marker, gateway_api_base
+                            item.alias,
+                            raw,
+                            active_marker,
+                            gateway_api_base,
+                            realtime=item.alias in realtime,
                         )
                     except RuntimeError, TypeError, ValueError:
                         states[item.assignment_id] = EndpointState.UNAVAILABLE

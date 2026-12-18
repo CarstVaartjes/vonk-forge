@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import quote
 
 from pydantic import ConfigDict, Field
 from vonk_forge_contracts import EndpointAlias
@@ -36,11 +37,22 @@ def inference_gateway_api_base(host: str | None) -> str:
     return f"https://{value}/v1"
 
 
+def realtime_gateway_url(api_base: str, alias: str) -> str:
+    """The WebSocket URL of a realtime route: the gateway's `/v1/realtime`."""
+
+    scheme, separator, rest = api_base.partition("://")
+    if scheme != "https" or not separator:
+        raise ValueError("gateway api base is not https")
+    return f"wss://{rest.rstrip('/')}/realtime?model={quote(alias, safe='')}"
+
+
 class EndpointResponse(StrictJSONModel):
     """One published alias: clients use `api_base` with `alias` as the model.
 
     `backend_api_base` is the Spark-local serving address LiteLLM routes to.
     It is diagnostic only and usually unreachable from a client.
+    `realtime_url` is the `wss://` gateway URL, set only for a realtime route;
+    it is optional so a client that predates realtime still reads the answer.
     """
 
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
@@ -52,3 +64,4 @@ class EndpointResponse(StrictJSONModel):
     node_id: str = Field(pattern=NODE_PATTERN)
     observed_at: str = Field(min_length=1, max_length=64)
     plan_digest: str = Field(pattern=DIGEST_PATTERN)
+    realtime_url: str | None = Field(default=None, min_length=1, max_length=512)
