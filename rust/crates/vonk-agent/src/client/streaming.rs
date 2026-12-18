@@ -12,6 +12,8 @@ pub(super) async fn send_streaming(
     request: reqwest::RequestBuilder,
     inactivity: &Inactivity,
 ) -> Result<reqwest::Response, ClientError> {
+    // The window starts at the send, whatever preliminary waits the caller had.
+    inactivity.observe();
     Ok(inactivity.bound(request.send()).await??)
 }
 
