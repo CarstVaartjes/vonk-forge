@@ -16,11 +16,13 @@ from vonk_forge_contracts.api import (
     DetectionTask,
     EmbeddingEncodingFormat,
     Iso639_1,
+    RealtimeAudioFormat,
     ReasoningDefault,
     RequestPlacement,
     SpeechResponseFormat,
     TimestampGranularity,
     TranscriptionResponseFormat,
+    TurnDetectionKind,
     VoiceName,
 )
 from vonk_forge_contracts.recipe import Scalar
@@ -300,6 +302,27 @@ class VonkDetection(_ConfigModel):
     classes: list[str] = Field(min_length=1)
 
 
+class VonkRealtime(_ConfigModel):
+    """What a realtime route serves, as its recipe states it (no LiteLLM field).
+
+    The route is the OpenAI Realtime WebSocket ``GET /v1/realtime``. ``voices``
+    lists the ``voice`` values, the first the default. ``max_sessions`` is the
+    recipe's ``concurrency`` setting (the engine's session slots); the published
+    entry omits every null, so an absent value reads as None (not stated).
+    """
+
+    conversation: bool
+    input_formats: list[RealtimeAudioFormat] = Field(min_length=1)
+    audio_output: bool
+    output_formats: list[RealtimeAudioFormat]
+    voices: list[VoiceName]
+    languages: list[Iso639_1] = Field(min_length=1)
+    turn_detection: list[TurnDetectionKind]
+    interruptions: bool
+    echo_cancellation: bool
+    max_sessions: int | None = Field(default=None, ge=1)
+
+
 class LiteLlmModelInfo(_ConfigModel):
     """The ``model_info`` of one route: LiteLLM v1.106.7 field names verbatim.
 
@@ -315,6 +338,7 @@ class LiteLlmModelInfo(_ConfigModel):
         "audio_speech",
         "embedding",
         "detection",
+        "realtime",
     ]
     max_tokens: int | None = Field(default=None, ge=1)
     max_input_tokens: int | None = Field(default=None, ge=1)
@@ -345,6 +369,7 @@ class LiteLlmModelInfo(_ConfigModel):
     vonk_detection: VonkDetection | None = None
     vonk_audio_transcription: VonkAudioTranscription | None = None
     vonk_audio_speech: VonkAudioSpeech | None = None
+    vonk_realtime: VonkRealtime | None = None
     vonk_thinking: VonkThinking | None = None
     vonk_reasoning_effort: VonkReasoningEffort | None = None
     vonk_default_output_tokens: int | None = Field(default=None, ge=1)
@@ -375,6 +400,8 @@ class LiteLlmModelInfo(_ConfigModel):
             raise ValueError("a vonk_audio_* key belongs to exactly its own mode")
         if (self.vonk_detection is not None) != (self.mode == "detection"):
             raise ValueError("vonk_detection belongs to exactly the detection mode")
+        if (self.vonk_realtime is not None) != (self.mode == "realtime"):
+            raise ValueError("vonk_realtime belongs to exactly the realtime mode")
         embedding_fields = (
             self.output_vector_size,
             self.supports_embedding_image_input,
