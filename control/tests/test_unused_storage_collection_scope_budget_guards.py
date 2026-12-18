@@ -659,9 +659,14 @@ def test_a_failed_run_on_an_idle_spark_is_stopped_then_its_disk_freed_for_a_load
     for other in nodes[1:] if below_line else ():
         _report_disk(sessions, TOTAL // 2, at=_REAL_CLOCK, node=other)
 
-    def relief():
+    def relief(reported: int = free):
+        # The load's shortfall, as its admission measures it against a report.
         return collector.relief_for_spark(
-            nodes[0], free + held, source="profile-load", subject="p", reason="x"
+            nodes[0],
+            free + held - reported,
+            source="profile-load",
+            subject="p",
+            reason="x",
         )
 
     with sessions() as session:
@@ -696,7 +701,7 @@ def test_a_failed_run_on_an_idle_spark_is_stopped_then_its_disk_freed_for_a_load
     _report_disk(
         sessions, free + held, at=_REAL_CLOCK + timedelta(seconds=1), node=nodes[0]
     )
-    assert relief() is None  # the load fits now
+    assert relief(free + held) is None  # the load fits now
 
 
 def test_removal_retries_when_the_target_sparks_rejoin_a_shared_intent(

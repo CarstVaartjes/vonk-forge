@@ -338,6 +338,7 @@ _PLACED_BY_ENVIRONMENT = frozenset(
         "basalt",
         "diffusers",
         "ds4",
+        "ds41-fast",
         "dsgb10",
         "flare",
         "gr8",

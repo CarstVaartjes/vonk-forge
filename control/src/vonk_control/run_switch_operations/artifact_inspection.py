@@ -16,6 +16,7 @@ from vonk_agent_protocol.agent_words import (
     ProfileReasonSeverity,
     RunSwitchReasonScopeName,
 )
+from vonk_agent_protocol.inventory import ModelStoreObject
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.state_machines import PlacementInstallState
@@ -44,7 +45,7 @@ def spark_stores(
     *,
     now: datetime,
     floors: Mapping[str, datetime] | None = None,
-) -> dict[str, Mapping[str, int] | None]:
+) -> dict[str, Mapping[str, ModelStoreObject] | None]:
     """Each Spark's own store scan, None where it could not be read or was
     received at or before that Spark's floor."""
 
@@ -174,7 +175,7 @@ def _failed_target_copies(session: Session, now: datetime) -> tuple[_FailedCopy,
 
 def missing_spark_bytes(
     manifest: ArtifactSetManifest,
-    held_by_node: Mapping[str, Mapping[str, int] | None],
+    held_by_node: Mapping[str, Mapping[str, ModelStoreObject] | None],
 ) -> dict[str, int]:
     """Bytes of a model set each Spark lacks, from store scans already read."""
 
@@ -185,7 +186,7 @@ def missing_spark_bytes(
         node_id: sum(
             size
             for digest, size in expected_by_digest.items()
-            if (held or {}).get(digest) != size
+            if (item := (held or {}).get(digest)) is None or item.bytes != size
         )
         for node_id, held in held_by_node.items()
     }

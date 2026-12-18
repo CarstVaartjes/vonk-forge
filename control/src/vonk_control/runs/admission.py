@@ -91,7 +91,7 @@ from vonk_control.resource_planning.memory import (
 )
 from vonk_control.resource_planning.memory_kinds import memory_reservation_kind
 from vonk_control.resource_planning.role_memory import launch_role_memory
-from vonk_control.runs.observed_memory import observed_role_peaks, recent_best_available
+from vonk_control.runs.observed_memory import observed_role_peaks
 from vonk_control.stored.states import CatalogRevisionState, ClusterMappingState
 from vonk_control.topology import Placement, TopologyError, validate_topology
 
@@ -795,13 +795,6 @@ class RunAdmissionService:
                     ),
                     observed_at=snapshot.observed_at if snapshot else None,
                 )
-                best_free = (
-                    recent_best_available(
-                        session, placement.node_id, snapshot.observed_at
-                    )
-                    if snapshot
-                    else None
-                )
                 swap = swap_capacity(
                     session,
                     placement.node_id,
@@ -882,7 +875,6 @@ class RunAdmissionService:
                 else "unknown",
                 evidence_digest=snapshot.evidence_digest if snapshot else None,
                 evidence_observed_at=snapshot.observed_at if snapshot else None,
-                recent_best_free_bytes=best_free,
                 swap=swap,
             )
             reserved = capacity.reserved_bytes or 0

@@ -1,7 +1,7 @@
 //! Fault injection over simulated host time series, one per rule, with the
 //! cases the old policy got wrong: a load that swaps steadily is never killed.
 use super::*;
-use vonk_agent_protocol::host_memory_guard_policy::SAMPLE_INTERVAL;
+use vonk_agent_protocol::host_memory_guard_policy::{SAMPLE_INTERVAL, STALL_WINDOW};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 const PAGE: u64 = 4096;
@@ -15,6 +15,9 @@ struct Host {
     swap_free: u64,
     avg10: f64,
     avg60: f64,
+    /// Share of wall time stalled (`full` PSI), advanced into the cumulative total.
+    stall: f64,
+    total_us: u64,
     swap_in_per_s: u64,
     swap_out_per_s: u64,
     refault_per_s: u64,
@@ -30,6 +33,8 @@ impl Host {
             swap_free: 64 * GIB,
             avg10: 0.0,
             avg60: 0.0,
+            stall: 0.0,
+            total_us: 0,
             swap_in_per_s: 0,
             swap_out_per_s: 0,
             refault_per_s: 0,
@@ -48,6 +53,7 @@ impl Host {
         self.counters.swap_in += step(self.swap_in_per_s);
         self.counters.swap_out += step(self.swap_out_per_s);
         self.counters.refault += step(self.refault_per_s);
+        self.total_us += (self.stall * seconds * 1e6) as u64;
         // Swap fills at the swap-out rate and drains at the swap-in rate.
         self.swap_free = self
             .swap_free
@@ -62,6 +68,7 @@ impl Host {
             resident: Resident::default(),
             full_avg10: Some(self.avg10),
             full_avg60: Some(self.avg60),
+            full_total_us: Some(self.total_us),
             counters: Some(self.counters),
         }
     }
@@ -475,6 +482,7 @@ fn r5_the_nvrm_line_kills_only_with_sustained_corroboration() {
         resident: Resident::default(),
         full_avg10: Some(40.0),
         full_avg60: Some(20.0),
+        full_total_us: None,
         counters: Some(Counters::default()),
     };
     let free_low = Sample {
@@ -533,6 +541,7 @@ fn unknown_readings_and_unmanaged_hosts_never_kill_and_reset_continuity() {
         resident: Resident::default(),
         full_avg10: Some(99.0),
         full_avg60: Some(99.0),
+        full_total_us: None,
         counters: Some(Counters::default()),
     };
     let mut decision = Decision::default();
@@ -592,6 +601,7 @@ fn a_stalled_sampler_neither_hides_a_runaway_nor_invents_a_rate() {
         resident: Resident::default(),
         full_avg10: Some(10.0),
         full_avg60: Some(10.0),
+        full_total_us: None,
         counters: Some(Counters::default()),
     };
     // Thrash stalls the sampler itself: two samples five seconds apart are
@@ -638,7 +648,7 @@ fn the_kernel_files_are_read_into_one_sample_and_the_evidence_names_swap() {
     let sample = read_sample(|path| {
         Ok(match path {
             "/proc/meminfo" => "MemTotal: 128 kB\nMemFree: 2048 kB\nMemAvailable: 4096 kB\nSwapTotal: 67108864 kB\nSwapFree: 33554432 kB\nAnonPages: 6144 kB\nShmem: 2048 kB\nActive(anon): 4096 kB\nInactive(anon): 1024 kB\n".to_owned(),
-            "/proc/pressure/memory" => "some avg10=80.00 avg60=70.00 avg300=1.00 total=1\nfull avg10=45.50 avg60=50.25 avg300=1.00 total=1\n".to_owned(),
+            "/proc/pressure/memory" => "some avg10=80.00 avg60=70.00 avg300=1.00 total=1\nfull avg10=45.50 avg60=50.25 avg300=1.00 total=123456\n".to_owned(),
             "/proc/vmstat" => "pswpin 10\npswpout 20\nworkingset_refault_anon 3\nworkingset_refault_file 4\n".to_owned(),
             other => panic!("unexpected {other}"),
         })
@@ -658,6 +668,7 @@ fn the_kernel_files_are_read_into_one_sample_and_the_evidence_names_swap() {
     );
     assert_eq!(sample.full_avg10, Some(45.5), "full, never some");
     assert_eq!(sample.full_avg60, Some(50.25));
+    assert_eq!(sample.full_total_us, Some(123_456), "full, never some");
     assert_eq!(
         sample.counters,
         Some(Counters {
@@ -1084,5 +1095,127 @@ fn r5_ignores_low_memfree_while_mem_available_is_plentiful() {
         )
         .map(|k| k.1),
         Some(Trigger::DriverAllocationFailure)
+    );
+}
+
+/// spark-2297 2026-12-15: unswappable driver memory, `MemAvailable` gone in
+/// seconds, the host stalled with swap free (`MemFree` held up by the DMA zone's
+/// reserve). No other rule can fire.
+fn stalled_with_swap_free() -> Host {
+    Host {
+        available: 0,
+        free: 535 * 1024 * 1024,
+        stall: 1.0,
+        ..Host::serving()
+    }
+}
+
+#[test]
+fn r6_a_total_stall_with_memavailable_gone_kills_within_the_window_in_both_phases() {
+    for loading in [false, true] {
+        let start = Instant::now();
+        let mut decision = Decision::default();
+        let mut host = Host::serving();
+        assert_eq!(run(&mut host, &mut decision, start, 0..8, loading), None);
+        host = stalled_with_swap_free();
+        let (tick, trigger) = run(&mut host, &mut decision, start, 8..80, loading).unwrap();
+        assert_eq!(trigger, Trigger::MemoryStall);
+        assert!(tick - 8 <= ticks(STALL_WINDOW) + 1, "killed at tick {tick}");
+        let now = start + SAMPLE_INTERVAL * tick;
+        assert!(decision.pressure_duration(now, trigger) >= STALL_WINDOW);
+    }
+}
+
+#[test]
+fn r6_ignores_a_steady_swapping_load() {
+    let mut host = Host {
+        available: 800 * 1024 * 1024,
+        stall: 0.5,
+        ..Host::serving()
+    };
+    let ticks = ticks(Duration::from_secs(600));
+    assert_eq!(
+        run(
+            &mut host,
+            &mut Decision::default(),
+            Instant::now(),
+            0..ticks,
+            false
+        ),
+        None
+    );
+}
+
+#[test]
+fn r6_ignores_a_one_second_spike() {
+    let start = Instant::now();
+    let mut decision = Decision::default();
+    let mut host = Host {
+        available: 0,
+        ..Host::serving()
+    };
+    assert_eq!(run(&mut host, &mut decision, start, 0..8, false), None);
+    host.stall = 1.0;
+    assert_eq!(run(&mut host, &mut decision, start, 8..12, false), None);
+    host.stall = 0.0;
+    assert_eq!(run(&mut host, &mut decision, start, 12..40, false), None);
+}
+
+#[test]
+fn r6_ignores_low_memavailable_without_a_stall() {
+    let mut host = Host {
+        available: GIB / 10 * 9,
+        ..Host::serving()
+    };
+    assert_eq!(
+        run(
+            &mut host,
+            &mut Decision::default(),
+            Instant::now(),
+            0..40,
+            true
+        ),
+        None
+    );
+}
+
+#[test]
+fn r6_ignores_a_total_stall_while_memavailable_is_at_the_bar() {
+    let mut host = Host {
+        available: GIB,
+        stall: 1.0,
+        ..Host::serving()
+    };
+    assert_eq!(
+        run(
+            &mut host,
+            &mut Decision::default(),
+            Instant::now(),
+            0..40,
+            true
+        ),
+        None
+    );
+}
+
+#[test]
+fn r6_measures_the_real_elapsed_time_across_a_frozen_sampler_gap() {
+    let start = Instant::now();
+    let mut decision = Decision::default();
+    let mut sample = stalled_with_swap_free().tick();
+    // The sampler freezes for 10 s and the host stalls for 5 s of it: 50% of
+    // the real gap, never 100% of one sample's spacing.
+    sample.full_total_us = Some(0);
+    assert_eq!(decision.observe(start, sample, false, true, false), None);
+    sample.full_total_us = Some(5_000_000);
+    assert_eq!(
+        decision.observe(start + Duration::from_secs(10), sample, false, true, false),
+        None
+    );
+    // A gap stalled throughout trips on the first sample after it.
+    sample.full_total_us = Some(15_000_000);
+    assert_eq!(
+        decision.observe(start + Duration::from_secs(20), sample, false, true, false),
+        Some(Trigger::MemoryStall)
     );
 }

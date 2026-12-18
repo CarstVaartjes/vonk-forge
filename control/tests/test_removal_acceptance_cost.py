@@ -167,7 +167,7 @@ def test_a_new_nas_demand_makes_the_collector_due_now() -> None:
     collector, collects = _collector(clock, demands)
     collector.tick()
     clock[0] += timedelta(seconds=1)
-    demands.request("spark:node-1", 10, source="load", reason="x")
+    demands.request("spark:node-1", 10, source="load", reason="x", measured_at=clock[0])
     collector.tick()
     assert len(collects) == 1
     demands.request(NAS_MODELS, 10, source="model-download", reason="x")

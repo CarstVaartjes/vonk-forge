@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from vonk_agent_protocol.inventory import (
     InventoryRequest,
+    ModelStoreObject,
 )
 from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason
 from vonk_agent_protocol.wire_model import canonical_message, strict_json_datetime
@@ -109,12 +110,12 @@ def spark_model_objects(
     *,
     now: datetime,
     received_after: datetime | None = None,
-) -> Mapping[str, int] | None:
-    """The model objects (sha256 -> bytes) a Spark's store holds.
+) -> Mapping[str, ModelStoreObject] | None:
+    """The model objects (by sha256) a Spark's store holds.
 
     "Does this Spark hold model file X", from the agent's own store scan in
-    its newest inventory (install admission reads the same scan from the
-    snapshot it already loaded). ``None`` (unknown) when that report is
+    its newest inventory (install and Run/Switch disk admission read the
+    same scan from the snapshot they already loaded). ``None`` (unknown) when that report is
     missing, older than :data:`INVENTORY_MAX_AGE` or ``received_after``, or
     carries no readable scan. Copy planning and disk admission count unknown
     as missing (the transfer that follows is idempotent: the agent reuses an
@@ -138,7 +139,7 @@ def spark_model_objects(
         received_after is not None and received <= received_after
     ):
         return None
-    return {item.sha256: item.bytes for item in row.model_objects}
+    return {item.sha256: item for item in row.model_objects}
 
 
 class InventoryRepository:

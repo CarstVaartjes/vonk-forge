@@ -447,6 +447,7 @@ fn inventory_oversized_model_scan_keeps_capacity_and_next_scan_recovers() {
             .map(|index| vonk_agent_protocol::generated::ModelStoreObject {
                 sha256: format!("{index:064x}"),
                 bytes: 1,
+                unused: Some(false),
             })
             .collect(),
     );

@@ -95,15 +95,16 @@ def test_an_estimated_peak_no_held_memory_can_make_room_for_is_tried(
 
 
 @pytest.mark.slow(30)
+@pytest.mark.parametrize("peak", [12_480, 13_000])
 def test_a_load_replaces_a_serving_model_with_an_over_max_estimate(
-    tmp_path, postgres_engine
+    tmp_path, postgres_engine, peak: int
 ) -> None:
     # The replaced run must not keep the new estimate waiting on its own stop.
     world = build_world(tmp_path, postgres_engine)
     try:
         sim = Simulation(world, seed=0)
         world.publish_successor(SOLO, peak_bytes=2_000)
-        world.publish_successor(SOLO_B, peak_bytes=13_000)
+        world.publish_successor(SOLO_B, peak_bytes=peak)
         spark = sim.sparks.by_node[world.nodes[0]]
         spark.memory = _SPARK
         sim.round()

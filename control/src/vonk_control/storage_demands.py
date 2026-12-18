@@ -16,6 +16,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Protocol
 
 from vonk_agent_protocol.reason_codes.resources import StorageDemandCode
 from vonk_control.settings import STORAGE_DEMAND_TTL_SECONDS
@@ -40,6 +41,10 @@ class StorageDemand:
     subject: str
     reason: str
     requested_at: datetime
+    #: The Spark inventory report ``required_free_bytes`` was measured against
+    #: (its ``received_at``): the target holds only against that report.
+    #: ``None`` for a target that holds against any measurement.
+    measured_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +61,21 @@ class StorageRelief:
     #: Fresh capacity report after any removal has settled. None means the
     #: collector cannot yet certify a final measured capacity verdict.
     inventory_observed_at: datetime | None = None
+
+
+class SparkSpaceRequest(Protocol):
+    """Ask for ``missing_bytes`` more free space on one Spark for work refused
+    for lack of it; the storage collector's ``request_spark_space``."""
+
+    def __call__(
+        self,
+        node_id: str,
+        missing_bytes: int,
+        *,
+        source: str,
+        subject: str,
+        reason: str,
+    ) -> datetime | None: ...
 
 
 STORAGE_EVICTING = StorageDemandCode.EVICTING
@@ -93,9 +113,20 @@ class StorageDemands:
         source: str,
         subject: str = "",
         reason: str,
+        measured_at: datetime | None = None,
     ) -> None:
-        """Ask for free space. Refused work never fails because it asked."""
+        """Ask for free space. Refused work never fails because it asked.
 
+        A Spark's free space is measured against one inventory report
+        (``measured_at``), through the collector's ``request_spark_space``:
+        refused here without it.
+        """
+
+        if scope.startswith(spark_scope("")) and measured_at is None:
+            raise ValueError(
+                "a Spark demand holds against one inventory report: "
+                "ask through the collector's request_spark_space"
+            )
         if required_free_bytes <= 0:
             return
         try:
@@ -106,6 +137,7 @@ class StorageDemands:
                 subject,
                 reason,
                 self._clock(),
+                measured_at,
             )
             with self._lock:
                 key = (scope, source, subject)
@@ -146,6 +178,7 @@ __all__ = [
     "STORAGE_EVICTING",
     "STORAGE_EVICTION_TIMED_OUT",
     "STORAGE_INSUFFICIENT",
+    "SparkSpaceRequest",
     "StorageDemand",
     "StorageDemands",
     "StorageRelief",

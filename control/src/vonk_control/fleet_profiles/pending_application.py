@@ -347,8 +347,8 @@ class FleetProfileService:
             with self._sessions() as session:
                 row = session.get(FleetProfileApplication, application_id)
                 profile_id = row.profile_id if row is not None else application_id
-            for node_id, needed in storage.shortfalls:
-                found = self._ask_storage_relief(node_id, needed, profile_id)
+            for node_id, missing, needed in storage.shortfalls:
+                found = self._ask_storage_relief(node_id, missing, profile_id)
                 if found is not None:
                     relieved.append((node_id, found, needed))
             if relieved:

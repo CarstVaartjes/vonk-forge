@@ -18,12 +18,11 @@ from vonk_agent_protocol.swap import (
     usable_swap_bytes,
 )
 from vonk_control.operations.blockers import SwapShortfallEvidence
-from vonk_control.resource_planning.reasons import _reason, _same_memory_kind
+from vonk_control.resource_planning.reasons import _reason
 from vonk_control.resource_planning.types import (
     CapacityPlan,
     CapacitySnapshot,
     NodeCapacityPlan,
-    PlannedStopRelease,
     ResourceDemand,
     ResourceReason,
     SwapCapacity,
@@ -95,15 +94,14 @@ def _charged_claims_detail(capacity: CapacitySnapshot, shortfall_bytes: int) -> 
     return f" Charged claims: {named}."
 
 
-def _holds_nothing(capacity: CapacitySnapshot, *, stopping: bool) -> bool:
-    """Whether no Vonk claim, kept run, releasing run or planned stop is here."""
+def _holds_nothing(capacity: CapacitySnapshot) -> bool:
+    """Whether no Vonk claim, kept run or releasing run is here."""
     return (
         not capacity.reserved_bytes
         and not capacity.unmaterialized_bytes
         and not capacity.unknown_run_residuals
         and not capacity.kept_bytes
         and not capacity.releasing_bytes
-        and not stopping
     )
 
 
@@ -112,16 +110,12 @@ def _above_idle_maximum(
     demand_bytes: int,
     *,
     memory_floor_bytes: int,
-    stopping: bool,
 ) -> str | None:
     """Why an idle Spark admits less than this demand, if so.
 
     The demand is a recipe's declared peak, an estimate until a try measures
     it. It is above the idle maximum when the demand and the floor exceed the
-    physical pool, or when no Vonk claim, kept run or planned stop is left on
-    the Spark and even the most memory it reported free recently (the host's
-    own use only) falls short. The estimate is then tried as the only claim on
-    an empty Spark; a shortfall while something is held stays a wait.
+    physical pool.
     """
     pool = capacity.available_bytes
     if pool is None:
@@ -133,22 +127,6 @@ def _above_idle_maximum(
             f"The estimated demand of {demand_bytes} bytes plus the "
             f"{memory_floor_bytes}-byte platform floor exceeds this Spark's "
             f"{pool}-byte memory pool; an idle Spark admits less"
-        )
-    best = evaluate_memory_admission(
-        demand_bytes,
-        pool,
-        occupied_bytes=max(
-            0, (capacity.occupied_bytes or 0) - capacity.free_upside_bytes
-        ),
-        memory_floor_bytes=memory_floor_bytes,
-    )
-    if _holds_nothing(capacity, stopping=stopping) and not best.admissible:
-        return (
-            f"The host itself uses {capacity.occupied_bytes} of this Spark's "
-            f"{pool}-byte pool, and the estimated demand of {demand_bytes} bytes "
-            f"leaves {best.free_after_bytes} bytes before the required "
-            f"{memory_floor_bytes}-byte floor even at the most free memory the "
-            "Spark reported recently; an idle Spark admits less"
         )
     return None
 
@@ -291,14 +269,13 @@ def stop_can_clear_swap(demand: ResourceDemand, swap: SwapCapacity) -> bool:
 def plan_capacity(
     requirements: Mapping[str, ResourceDemand],
     capacities: Sequence[CapacitySnapshot],
-    planned_stops: Sequence[PlannedStopRelease] = (),
     *,
     memory_floor_bytes: int = 0,
 ) -> CapacityPlan:
     """The steady demand against memory, then the load's rise against swap."""
 
     memory = _plan_memory_capacity(
-        requirements, capacities, planned_stops, memory_floor_bytes=memory_floor_bytes
+        requirements, capacities, memory_floor_bytes=memory_floor_bytes
     )
     by_node = {item.node_id: item for item in capacities}
     nodes: list[NodeCapacityPlan] = []
@@ -327,7 +304,6 @@ def plan_capacity(
             reason.severity == ProfileReasonSeverity.BLOCKER.value
             for reason in swap_reasons
         ),
-        memory.stop_before_prepare,
         (*memory.reasons, *swap_reasons),
     )
 
@@ -335,28 +311,11 @@ def plan_capacity(
 def _plan_memory_capacity(
     requirements: Mapping[str, ResourceDemand],
     capacities: Sequence[CapacitySnapshot],
-    planned_stops: Sequence[PlannedStopRelease] = (),
     *,
     memory_floor_bytes: int = 0,
 ) -> CapacityPlan:
     reasons: list[ResourceReason] = []
     by_node = {item.node_id: item for item in capacities}
-    releases: dict[tuple[str, str], int] = {}
-    for stop in planned_stops:
-        if not stop.planned:
-            continue
-        if type(stop.release_bytes) is not int or stop.release_bytes < 0:
-            reasons.append(
-                _reason(
-                    ResourcePlanningCode.STOP_RELEASE_UNKNOWN,
-                    "A planned stop has no valid capacity release evidence.",
-                    node_id=stop.node_id,
-                )
-            )
-            continue
-        releases[(stop.node_id, stop.memory_kind)] = (
-            releases.get((stop.node_id, stop.memory_kind), 0) + stop.release_bytes
-        )
     nodes: list[NodeCapacityPlan] = []
     for node_id, demand in requirements.items():
         node_reasons = list(demand.reasons)
@@ -375,8 +334,6 @@ def _plan_memory_capacity(
                     demand.total_bytes,
                     None,
                     None,
-                    None,
-                    False,
                     False,
                     tuple(node_reasons),
                 )
@@ -388,7 +345,6 @@ def _plan_memory_capacity(
                 _plan_memory_capacity(
                     {node_id: demand},
                     [part],
-                    planned_stops,
                     memory_floor_bytes=memory_floor_bytes,
                 ).nodes[0]
                 for part in capacity.components
@@ -398,11 +354,7 @@ def _plan_memory_capacity(
                     node_id,
                     _minimum_known([part.required_bytes for part in parts]),
                     _minimum_known([part.current_free_after_bytes for part in parts]),
-                    _minimum_known(
-                        [part.after_stop_free_after_bytes for part in parts]
-                    ),
                     _minimum_known([part.selected_free_after_bytes for part in parts]),
-                    any(part.stop_required for part in parts),
                     all(part.allowed for part in parts),
                     tuple(
                         dict.fromkeys(
@@ -470,28 +422,11 @@ def _plan_memory_capacity(
                     demand.total_bytes,
                     None,
                     None,
-                    None,
-                    False,
                     False,
                     tuple(node_reasons),
                 )
             )
             continue
-        # Aggregate inventory has no exact resident usage for a retained run.
-        # Its remaining reservation is therefore a range from zero to the full
-        # peak. Admission uses the safe lower-capacity bound; it never treats a
-        # starting/running state as measured bytes or as a release receipt.
-        release = releases.get((node_id, capacity.memory_kind), 0)
-        if not release:
-            release = max(
-                (
-                    value
-                    for (candidate, kind), value in releases.items()
-                    if candidate == node_id
-                    and _same_memory_kind(kind, capacity.memory_kind)
-                ),
-                default=0,
-            )
         # An estimate claims at most the Spark less the floor: a pure function
         # of the recipe and the node total, so review, start and recovery agree.
         charged = (
@@ -508,42 +443,30 @@ def _plan_memory_capacity(
             unknown_residual_bytes=unknown_upper_bytes,
             memory_floor_bytes=memory_floor_bytes,
         )
-        after_admission = evaluate_memory_admission(
-            charged,
-            available,
-            occupied_bytes=occupied,
-            reserved_bytes=reserved,
-            unmaterialized_bytes=unmaterialized,
-            unknown_residual_bytes=unknown_upper_bytes,
-            release_bytes=release,
-            memory_floor_bytes=memory_floor_bytes,
-        )
         current = current_admission.free_after_bytes
         current_without_unknown = current + unknown_upper_bytes
         budget_after = current_admission.commitment_headroom_bytes
-        after_stop = after_admission.free_after_bytes
-        budget_after_stop = after_admission.commitment_headroom_bytes
         current_fit = current_admission.admissible
-        after_fit = after_admission.admissible
-        selected = after_stop if release else current
-        # A planned stop frees memory even when its release is unknown.
-        stopping = any(
-            stop.planned and stop.node_id == node_id for stop in planned_stops
-        )
         above = _above_idle_maximum(
             capacity,
             total_bytes,
             memory_floor_bytes=memory_floor_bytes,
-            stopping=stopping,
         )
-        # An estimate above the idle maximum is tried as the only claim on an
-        # empty Spark; with anything held, or the host using the rest, it waits.
+        if above is None and not current_fit:
+            above = (
+                f"The host itself uses {occupied} of this Spark's {available}-byte "
+                f"pool, which leaves {current} bytes before the required "
+                f"{memory_floor_bytes}-byte floor after the estimated demand of "
+                f"{total_bytes} bytes"
+            )
+        # An estimate that does not fit the current sample is tried as the only
+        # claim on an empty Spark; with anything held it waits.
         tried = (
             above is not None
-            and _holds_nothing(capacity, stopping=stopping)
+            and _holds_nothing(capacity)
             and available - occupied - memory_floor_bytes > 0
         )
-        allowed = (tried or (after_fit if release else current_fit)) and not any(
+        allowed = (tried or current_fit) and not any(
             reason.severity == ProfileReasonSeverity.BLOCKER.value
             for reason in node_reasons
         )
@@ -559,7 +482,7 @@ def _plan_memory_capacity(
                 )
             )
         else:
-            if budget_after < 0 and (not release or budget_after_stop < 0):
+            if budget_after < 0:
                 node_reasons.append(
                     _reason(
                         ResourceBlockerCode.INSUFFICIENT_RESERVATION_BUDGET,
@@ -571,7 +494,6 @@ def _plan_memory_capacity(
             if (
                 current_without_unknown >= memory_floor_bytes
                 and current < memory_floor_bytes
-                and not release
             ):
                 node_reasons.append(
                     _reason(
@@ -582,7 +504,7 @@ def _plan_memory_capacity(
                         node_id=node_id,
                     )
                 )
-            elif current_without_unknown < memory_floor_bytes and not release:
+            elif current_without_unknown < memory_floor_bytes:
                 node_reasons.append(
                     _reason(
                         ResourceBlockerCode.INSUFFICIENT_CAPACITY,
@@ -595,17 +517,8 @@ def _plan_memory_capacity(
                         node_id=node_id,
                     )
                 )
-            elif release and after_stop < memory_floor_bytes:
-                node_reasons.append(
-                    _reason(
-                        ResourceBlockerCode.INSUFFICIENT_CAPACITY_AFTER_STOP,
-                        f"Selected demand leaves {selected} bytes after planned stops; {memory_floor_bytes} bytes must remain reserved.",
-                        node_id=node_id,
-                    )
-                )
             elif (
-                not release
-                and current >= memory_floor_bytes
+                current >= memory_floor_bytes
                 and budget_after >= 0
                 and unknown_residuals
             ):
@@ -624,9 +537,7 @@ def _plan_memory_capacity(
                 node_id,
                 charged,
                 None if unknown_residuals else current,
-                None if unknown_residuals else after_stop,
-                None if unknown_residuals else selected,
-                not current_fit and after_fit and release > 0,
+                None if unknown_residuals else current,
                 allowed,
                 tuple(node_reasons),
                 (capacity.memory_kind,) if not (tried or current_fit) else (),
@@ -639,6 +550,5 @@ def _plan_memory_capacity(
         bool(nodes)
         and all(node.allowed for node in nodes)
         and not any(reason.severity == "blocker" for reason in reasons),
-        any(node.stop_required for node in nodes),
         tuple(reasons),
     )

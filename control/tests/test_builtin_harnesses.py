@@ -47,6 +47,8 @@ BUILTINS = (
     "dsgb10",
     "basalt",
     "kimi-fast",
+    "ds41-fast",
+    "aldrise",
     "spark-engine",
     "atlas",
     "diffusers",
@@ -71,6 +73,8 @@ OPENAI_BUILTINS = {
     "dsgb10",
     "basalt",
     "kimi-fast",
+    "ds41-fast",
+    "aldrise",
     "spark-engine",
     "atlas",
 }
@@ -90,6 +94,8 @@ ENTRYPOINTS = {
     "dsgb10": ["/opt/vonk/bin/dsgb10-serve"],
     "basalt": ["/opt/vonk/bin/basalt-serve"],
     "kimi-fast": ["/opt/vonk/bin/kimi-fast-serve"],
+    "ds41-fast": ["/opt/vonk/bin/ds41-fast-serve"],
+    "aldrise": ["/opt/vonk/bin/aldrise-serve"],
     "spark-engine": ["/opt/vonk/bin/spark-engine-serve"],
     "atlas": ["/opt/vonk/bin/atlas-serve"],
     "diffusers": ["/opt/vonk/bin/diffusers-job"],
@@ -170,6 +176,16 @@ ARGS = {
         {"name": "host", "value": "0.0.0.0"},
         {"name": "port", "value": 8000},
     ],
+    "ds41-fast": [
+        {"name": "host", "value": "0.0.0.0"},
+        {"name": "port", "value": 8000},
+    ],
+    "aldrise": [
+        {"name": "host", "value": "0.0.0.0"},
+        {"name": "port", "value": 8000},
+        {"name": "max-ctx", "value": 32768},
+        {"name": "max-batch", "value": 8},
+    ],
     "spark-engine": [
         {"name": "mode", "value": "qwen"},
         {"name": "port", "value": 8888},
@@ -225,6 +241,13 @@ def test_every_distributed_harness_places_its_ranks() -> None:
             ),
         )
         _distributed_args(cast(Any, recipe), [], role="worker", rank=1)
+
+
+def test_atlas_serves_one_spark_or_several() -> None:
+    # Break caught: a solo atlas recipe refused by the library validation
+    # (topology mode is checked against this metadata).
+    metadata = next(item for item in CANONICAL_HARNESSES if item.slug == "atlas")
+    assert set(metadata.topology_modes) == {"single", "distributed"}
 
 
 def test_vllm_omni_is_a_distributed_video_job_with_platform_owned_telemetry() -> None:

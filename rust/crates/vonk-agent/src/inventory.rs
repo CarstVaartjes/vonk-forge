@@ -490,6 +490,9 @@ impl<R: ProcessRunner> InventoryCollector<'_, R> {
         let installation_bytes = installations
             .as_deref()
             .and_then(|names| crate::store_retention::installation_sizes(self.store_path, names));
+        // One judgement of the unused objects for both their bytes and the
+        // flag on each reported object, so the two always agree.
+        let unused = crate::store_retention::unused_models(self.store_path);
         Ok(Inventory {
             memory_total_bytes,
             memory_available_bytes,
@@ -535,8 +538,10 @@ impl<R: ProcessRunner> InventoryCollector<'_, R> {
                 host
             }),
             installations,
-            unused_model_bytes: crate::store_retention::unused_model_bytes(self.store_path),
-            model_objects: crate::store_retention::model_objects(self.store_path),
+            unused_model_bytes: unused
+                .as_ref()
+                .map(crate::store_retention::UnusedModels::bytes),
+            model_objects: crate::store_retention::model_objects(self.store_path, unused.as_ref()),
             runs: crate::store_retention::run_scope_names(self.store_path),
             installation_bytes,
         })

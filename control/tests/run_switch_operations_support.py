@@ -37,7 +37,7 @@ from vonk_control.inventory.repository import (
 )
 from vonk_control.model_cache.artifacts import ArtifactSetManifest, ArtifactSpec
 from vonk_control.model_cache.service import ModelCacheService
-from vonk_control.models.cache import RecipeBuild
+from vonk_control.models.cache import ModelCacheSet, ModelCacheSetArtifact, RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import (
     RecipeInstallation,
@@ -153,8 +153,13 @@ def _runtime_receipt(
 
 
 class CompleteArtifactInspector:
-    def __init__(self, *, missing_spark_bytes: int = 0) -> None:
+    """``held_on_sparks``: every Spark's store scan holds the whole set."""
+
+    def __init__(
+        self, *, missing_spark_bytes: int = 0, held_on_sparks: bool = False
+    ) -> None:
         self.missing_spark_bytes = missing_spark_bytes
+        self.held_on_sparks = held_on_sparks
 
     def inspect(
         self,
@@ -179,7 +184,61 @@ class CompleteArtifactInspector:
             spark_coverage="complete" if missing_spark_bytes == 0 else "partial",
             artifact_set_sha256=MODEL_ARTIFACT_SET,
             artifact_set_bytes=1024,
+            missing_spark_bytes_by_node=dict.fromkeys(node_ids, 0)
+            if self.held_on_sparks
+            else None,
         )
+
+
+def cache_model_set(session: Session, now: datetime) -> None:
+    """The NAS cache entry of MODEL_ARTIFACT_SET: the seeded model's one file."""
+
+    session.add(
+        ModelCacheSet(
+            artifact_set_sha256=MODEL_ARTIFACT_SET,
+            schema_version=2,
+            model_content_sha256=None,
+            manifest={
+                "schema_version": 2,
+                "source_policy": "nas-first",
+                "model_content_sha256": None,
+                "recipe_revision_sha256": None,
+                "model_definition_ref": None,
+                "model_content_digests": [],
+                "artifacts": [
+                    {
+                        "key": "weights",
+                        "id": "weights",
+                        "path": "model.safetensors",
+                        "kind": "file",
+                        "repository": None,
+                        "source": "fixture",
+                        "revision": None,
+                        "sha256": MODEL_ARTIFACT,
+                        "download_bytes": 1024,
+                        "roles": ["weights"],
+                        "model_content_sha256": None,
+                    }
+                ],
+                "verified_models": [],
+            },
+            expected_bytes=1024,
+            verified_bytes=1024,
+            state="cached",
+            created_at=now,
+            updated_at=now,
+            last_accessed_at=now,
+        )
+    )
+    session.flush()
+    session.add(
+        ModelCacheSetArtifact(
+            artifact_set_sha256=MODEL_ARTIFACT_SET,
+            artifact_key="weights",
+            artifact_sha256=MODEL_ARTIFACT,
+            path="model.safetensors",
+        )
+    )
 
 
 class ModelCacheManifestProvider(ModelCacheService):

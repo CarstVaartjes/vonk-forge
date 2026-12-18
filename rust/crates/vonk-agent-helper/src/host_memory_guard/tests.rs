@@ -169,6 +169,7 @@ pub(crate) fn vector_summary() -> String {
         },
         full_avg10: Some(45.5),
         full_avg60: Some(50.25),
+        full_total_us: None,
         counters: None,
     };
     for second in 0..6u64 {
@@ -216,7 +217,8 @@ pub(crate) fn worst_case_summaries() -> Vec<(Trigger, String)> {
             inactive_anon_bytes: Some(big),
         },
         full_avg10: Some(100.0),
-        full_avg60: Some(99.99),
+        full_avg60: None,
+        full_total_us: None,
         counters: None,
     };
     for second in 0..6u64 {
@@ -240,7 +242,7 @@ pub(crate) fn worst_case_summaries() -> Vec<(Trigger, String)> {
                 sample,
                 trigger,
                 Duration::from_millis(9_999_999),
-                decision::readings(&sample, rates, true),
+                decision::readings(&sample, rates, false),
                 decision.recent(),
                 chrono::DateTime::parse_from_rfc3339("2026-12-31T23:59:59.999999999+00:00")
                     .unwrap()

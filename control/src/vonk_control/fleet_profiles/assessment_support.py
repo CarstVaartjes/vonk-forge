@@ -216,9 +216,16 @@ def _profile_preview_is_waitable(preview: FleetProfilePreview) -> bool:
     )
 
 
-def _disk_shortfalls(assessment: Any) -> tuple[tuple[str, int], ...]:
-    """``(node_id, free_bytes_needed)`` for every Spark an assessment refuses
-    (or plans an eviction) for lack of disk."""
+def _disk_shortfalls(assessment: Any) -> tuple[tuple[str, int, int], ...]:
+    """``(node_id, missing_bytes, required_free_bytes)`` for every Spark an
+    assessment refuses (or plans an eviction) for lack of disk.
+
+    ``missing_bytes`` is what the collector is asked for: the bytes beyond the
+    free space the admission counts, never an absolute in the admission's
+    measure, which does not count the load's own unused files the collector
+    counts. ``required_free_bytes`` is the load's absolute need (all it writes
+    plus what other claims hold), the target the agent's relief compares with
+    its raw free disk."""
 
     refused = {
         node_id
@@ -228,7 +235,11 @@ def _disk_shortfalls(assessment: Any) -> tuple[tuple[str, int], ...]:
     }
     fit = assessment.fit_after_stop or assessment.fit_current
     return tuple(
-        (node.node_id, node.disk_free_bytes - node.disk_free_after_bytes)
+        (
+            node.node_id,
+            -node.disk_free_after_bytes,
+            node.disk_free_bytes - node.disk_free_after_bytes,
+        )
         for node in fit.nodes
         if node.node_id in refused
         and node.disk_free_bytes is not None
@@ -251,7 +262,7 @@ def _storage_wait_of_preview(
         return None
     return FleetProfileAdmissionEffectBusy(
         "Waiting for disk on "
-        + ", ".join(sorted({node_id for node_id, _needed in shortfalls}))
+        + ", ".join(sorted({node_id for node_id, *_bytes in shortfalls}))
         + ".",
         shortfalls=shortfalls,
     )
@@ -266,6 +277,10 @@ def _storage_wait_of(error: BaseException) -> FleetProfileAdmissionEffectBusy | 
 def _relief_blocker(
     node_id: str, found: StorageRelief, required_free_bytes: int
 ) -> OperationBlocker:
+    """The collector's answer as the load's blocker. ``required_free_bytes`` is
+    the load's absolute need in the admission's measure; its free space is that
+    need less the shortfall the collector was asked for."""
+
     blocker = make_blocker(
         found.code,
         found.detail,

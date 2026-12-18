@@ -51,7 +51,7 @@ message. Known acceptance credentials are redacted before excerpts are bounded.
 ## GB10 host memory safety
 
 The privileged Spark agent helper samples MemAvailable, MemFree, swap, memory PSI
-(full avg10/avg60) and the swap-in, swap-out and refault counters every 250 ms,
+(full avg10/avg60 and the cumulative `full` stall total) and the swap-in, swap-out and refault counters every 250 ms,
 independently of workload commands, and follows only new kernel journal records.
 Swap is a load-time cushion: a load that swaps steadily is never stopped. The
 swap-aware policy (owner approved 2026-10-28) stops managed workloads when:
@@ -64,7 +64,10 @@ avg60 > 80% and not falling for 60 s while a load runs (the agent's page-cache d
 `NVRM: Out of memory [NV_ERR_NO_MEMORY]` line (R5, non-fatal alone on GB10)
 stops only together with R1's or R3's condition or MemFree < 512 MiB while swap-out
 is about zero (always, on a host without swap), held for 2 s like R1 (never one
-sample); a load whose host pages are swapping out is absorbed, not killed. There is no per-sample MemAvailable bar.
+sample); a load whose host pages are swapping out is absorbed, not killed. R6 (owner approved 2026-12-16) stops in both phases when
+MemAvailable < 1 GiB and the memory PSI `full` stall fraction is >= 90% over the last 2 s (the
+delta of the `full` line's cumulative `total=` microseconds over wall-clock, not the lagging
+avg10); swap plays no part, so steady swapping loads (30-60%) never trip it. Apart from R6's single-sample MemAvailable check (backed by its 2 s stall window), there is no per-sample MemAvailable bar.
 Every stop's evidence carries, within the eight failure properties the agent
 keeps: the trigger, MemAvailable and full avg10, `pressure_readings` (MemFree,
 swap, full avg60, swap and refault rates), `sustained_ms`, `recent_samples`

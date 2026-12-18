@@ -147,7 +147,7 @@ def test_full_disk_load_evicts_unused_objects_keeps_installed_content_and_retrie
         assert (
             collector.relief_for_spark(
                 NODE,
-                target,
+                target - measured_free,
                 source="profile-load",
                 subject=application_id,
                 reason=AgentOperation.RECIPE_INSTALL,

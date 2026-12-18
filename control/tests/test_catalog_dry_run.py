@@ -232,27 +232,28 @@ def test_gateway_forwards_a_model_name_the_engine_serves(
 
 
 def _served_names(argv: list[str]) -> set[str]:
-    """The model names a vLLM-style server answers: its served model names and
-    the names of its LoRA modules (``--lora-modules name=path`` or the JSON form)."""
+    """Names the engine answers on: the base model's and vLLM's LoRA modules'."""
     names: set[str] = set()
     for index, token in enumerate(argv):
-        flag, _, inline = token.partition("=")
-        if flag not in ("--served-model-name", "--lora-modules"):
+        flag, equals, inline = token.partition("=")
+        if flag not in {"--served-model-name", "--lora-modules"}:
             continue
-        values = [inline] if inline else []
-        if not inline:
+        values = [inline] if equals else []
+        if not equals:
             for value in argv[index + 1 :]:
                 if value.startswith("--"):
                     break
                 values.append(value)
         for value in values:
-            if flag == "--served-model-name":
-                names.add(value)
-            elif value.startswith("{"):
-                names.add(json.loads(value)["name"])
-            else:
-                names.add(value.split("=", 1)[0])
+            names.add(_lora_module_name(value) if flag == "--lora-modules" else value)
     return names
+
+
+def _lora_module_name(value: str) -> str:
+    """vLLM takes `name=path` or a JSON object with a `name` key."""
+    if value.lstrip().startswith("{"):
+        return str(json.loads(value)["name"])
+    return value.split("=", 1)[0]
 
 
 def test_pull_request_tier_keeps_every_known_defect_and_a_fixed_share() -> None:

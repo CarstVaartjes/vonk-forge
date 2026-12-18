@@ -279,20 +279,7 @@ class CapacitySnapshot:
     unmaterialized_holders: tuple[MemoryClaimHolder, ...] = ()
     #: Claims of runs the plan stops here (left out of ``reserved_bytes``).
     releasing_bytes: int = 0
-    #: How much more the Spark reported free over the last stall window than in
-    #: this sample: the host's own use moving, not capacity to admit against.
-    free_upside_bytes: int = 0
     swap: SwapCapacity = NO_SWAP
-
-
-@dataclass(frozen=True, slots=True)
-class PlannedStopRelease:
-    run_id: str
-    node_id: str
-    memory_kind: str
-    release_bytes: int | None
-    planned: bool
-    plan_digest: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -300,9 +287,7 @@ class NodeCapacityPlan:
     node_id: str
     required_bytes: int | None
     current_free_after_bytes: int | None
-    after_stop_free_after_bytes: int | None
     selected_free_after_bytes: int | None
-    stop_required: bool
     allowed: bool
     reasons: tuple[ResourceReason, ...] = ()
     insufficient_components: tuple[str, ...] = ()
@@ -313,25 +298,7 @@ class NodeCapacityPlan:
 class CapacityPlan:
     nodes: tuple[NodeCapacityPlan, ...]
     allowed: bool
-    stop_before_prepare: bool
     reasons: tuple[ResourceReason, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class ResourcePreflightPlan:
-    settings: EffectiveResourceSettings | None
-    demands: Mapping[str, ResourceDemand]
-    capacity: CapacityPlan | None
-    reasons: tuple[ResourceReason, ...] = ()
-
-    @property
-    def allowed(self) -> bool:
-        return (
-            self.settings is not None
-            and self.capacity is not None
-            and self.capacity.allowed
-            and not any(reason.severity == "blocker" for reason in self.reasons)
-        )
 
 
 @dataclass(frozen=True, slots=True)

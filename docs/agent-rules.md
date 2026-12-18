@@ -121,7 +121,12 @@ Spark holds a model file has one source, the agent's store scan
 through `inventory.repository.spark_model_objects`, install admission from the
 inventory snapshot it already loaded. Copy planning and disk admission count an
 unknown or stale scan as missing (the copy reuses what the agent already
-holds); fleet model removal waits for a fresh scan instead.
+holds); fleet model removal waits for a fresh scan instead. Each scanned object
+also says whether the same report's `unused_model_bytes` counts it
+(`ModelStoreObject.unused`, one judgement in the agent; None from an older
+agent), which is how disk admission takes a load's own files off those bytes.
+Deploy the Controller before the agents: an older Controller drops a store scan
+whose objects carry the flag.
 A Spark holds a runtime image while an installed rank there names it (the
 helper keeps an image whose installation plan is on the host): Run/Switch and
 install admission read `reservations.disk.runtime_images_named_on_nodes` (one

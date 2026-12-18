@@ -205,6 +205,10 @@ class ModelStoreObject(WireModel):
 
     sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     bytes: int = Field(ge=0, le=16 * 1024**4)
+    # Counted in the same report's ``unused_model_bytes``: the agent removes it
+    # when space is needed. None: unknown (an older agent, or the agent could
+    # not judge its objects).
+    unused: bool | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class InventoryRequest(OptionalEvidenceModel, WireModel):

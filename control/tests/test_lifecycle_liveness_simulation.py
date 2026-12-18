@@ -21,6 +21,8 @@ import os
 import re
 import uuid
 from datetime import timedelta
+from functools import partial
+from typing import Any
 
 import pytest
 from sqlalchemy import select
@@ -35,17 +37,24 @@ from vonk_control.fleet_profiles import control_effects
 from vonk_control.fleet_profiles.continuing_effects import _continuing_effects
 from vonk_control.fleet_profiles.persistence import _persisted_profile_progress
 from vonk_control.models.catalog import CatalogDocumentRevision
-from vonk_control.models.execution import ACTIVE_RUN_STATES, RecipeRun
+from vonk_control.models.execution import ACTIVE_RUN_STATES, InstallationNode, RecipeRun
 from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.models.operations import AgentOperation
 
 from .lifecycle_simulation import invariants
+from .lifecycle_simulation.invariants import ENDED
 from .lifecycle_simulation.simulation import (
     FRESH_LOAD_ROUNDS,
     Simulation,
     SimulationFailure,
 )
+from .lifecycle_simulation.sparks import ModelStore
 from .lifecycle_simulation.world import PAIR, SOLO, SOLO_B, World, build_world
+from .run_switch_operations_support import (
+    MODEL_ARTIFACT,
+    CompleteArtifactInspector,
+    cache_model_set,
+)
 
 _WAITS_BEHIND_CONTINUING = (
     "A newer load waits on every retry for 'exact continuing assignments to"
@@ -815,3 +824,119 @@ def _runs_in(world: World, *states: str) -> list[str]:
         return sorted(
             session.scalars(select(RecipeRun.id).where(RecipeRun.state.in_(states)))
         )
+
+
+#: Two unrelated unused objects in a Spark's store, the older first.
+_OLDER, _NEWER = "5a" * 32, "6b" * 32
+#: A Spark's disk in the model-store tests; its raw free stays above the
+#: agent's low-space line (10 %), so only a load's demand drives relief.
+_DISK_TOTAL = 100_000
+_RAW_FREE = 12_000
+
+
+def _store_world(tmp_path, engine) -> World:
+    """Every Spark's store holds the recipes' model file (1,024 bytes), which
+    no installation links; a load needs a little more disk than the raw free."""
+
+    def working(document: dict[str, Any]) -> None:
+        for role in document["topology"]["roles"]:
+            role["resources"]["disk"]["working_bytes"] = 12_200
+
+    world = build_world(
+        tmp_path,
+        engine,
+        world_type=partial(
+            World, inspector=partial(CompleteArtifactInspector, held_on_sparks=True)
+        ),
+        recipe_transform=working,
+    )
+    with world.sessions.begin() as session:
+        cache_model_set(session, world.clock())
+    return world
+
+
+def _with_store(
+    sim: Simulation, index: int, objects: dict[str, int], raw_free: int = _RAW_FREE
+) -> ModelStore:
+    spark = sim.sparks.spark(index)
+    spark.store = ModelStore(_DISK_TOTAL, dict(objects))
+    sim.sparks.disk_free[spark.node_id] = raw_free
+    return spark.store
+
+
+def _installed_on(world: World, node_id: str) -> bool:
+    with world.sessions() as session:
+        return (
+            session.scalar(
+                select(InstallationNode.node_id).where(
+                    InstallationNode.node_id == node_id
+                )
+            )
+            is not None
+        )
+
+
+# Two loads through the whole worker loop over PostgreSQL, a few dozen rounds.
+@pytest.mark.slow(20)
+def test_a_load_reusing_its_protected_files_is_admitted_and_relief_removes_only_what_it_needs(
+    tmp_path, postgres_engine
+) -> None:
+    """Catches the phantom disk wait (live 2026-12-16): the agent leaves a
+    load's own files out of its unused bytes while a live load protects them,
+    and admission deducted them once more, so the load waited for bytes the
+    collector never found missing. Here a live load of the model on Spark 1
+    protects the file on Spark 2 too; a newer load there needs 230 of the
+    500 bytes of other unused objects, and the agent's relief removes exactly
+    the older one."""
+
+    world = _store_world(tmp_path, postgres_engine)
+    try:
+        sim = Simulation(world, seed=0)
+        _with_store(sim, 0, {MODEL_ARTIFACT: 1024}, raw_free=50_000)
+        second = _with_store(sim, 1, {_OLDER: 300, _NEWER: 200, MODEL_ARTIFACT: 1024})
+        sim.round()
+        first = _loaded(sim, "solo-1", [world.assignment(SOLO, world.nodes[:1])])
+        # One report after the first load's plan reaches Spark 2, its file
+        # there is protected: the unused bytes leave it out.
+        for _ in range(3):
+            sim.round()
+        reported = sim.sparks.inventory.latest(
+            world.nodes[1], now=world.clock(), maximum_age=10**9
+        )
+        assert reported.unused_model_bytes == 500
+        assert world.controller.profiles.application(first).state not in ENDED
+
+        load = _loaded(sim, "solo-2", [world.assignment(SOLO, world.nodes[1:])])
+
+        assert sim.settle(load) == "succeeded"
+        assert world.nodes[1] in {
+            node for node in world.nodes if sim.sparks.by_node[node].serving
+        }
+        assert second.removed == [_OLDER]
+        assert set(second.objects) == {_NEWER, MODEL_ARTIFACT}
+    finally:
+        world.close()
+
+
+# One load through the whole worker loop over PostgreSQL, a few dozen rounds.
+@pytest.mark.slow(20)
+def test_a_load_whose_own_files_are_the_unused_bytes_is_not_overcommitted(
+    tmp_path, postgres_engine
+) -> None:
+    """The inverse: unprotected, the load's own file is part of the unused
+    bytes the Spark reports, but the agent never frees it for the load. The
+    load is not admitted on those bytes; it ends, and its file stays."""
+
+    world = _store_world(tmp_path, postgres_engine)
+    try:
+        sim = Simulation(world, seed=0)
+        store = _with_store(sim, 1, {MODEL_ARTIFACT: 1024, _OLDER: 100})
+        sim.round()
+
+        load = _loaded(sim, "solo-2", [world.assignment(SOLO, world.nodes[1:])])
+
+        assert sim.settle(load) == "failed"
+        assert not _installed_on(world, world.nodes[1])
+        assert MODEL_ARTIFACT in store.objects
+    finally:
+        world.close()
