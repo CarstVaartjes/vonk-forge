@@ -22,8 +22,10 @@ linter or behaviour test covers:
   `exclude_none=True` under `control/src` is refused unless its line carries
   `# output-only`, stating the dump is never stored or read back. The same guard refuses a
   newly added `except` that catches `TypeError` or `KeyError` and turns it into a wait
-  (`RunSwitchRetryLater`, an `*_UNAVAILABLE` blocker or `return None`) without
-  `retry_later_unless_deterministic` or `is_definite`; there is no waiver.
+  (a retry-later or `*unavailable` call, `return None`, `x = None`, `pass`, `continue`)
+  unless it calls `retry_later_unless_deterministic` or has an `if is_definite(...)` that
+  re-raises (a bare mention is not enough). It also counts a bare `except`, `Exception` and
+  `BaseException`, and a handler with any added line. There is no waiver.
 
 Every other rule below is a review rule, backed by Ruff, Pyright and Clippy
 where a lint covers it and by behaviour tests. A compiled plan is validated

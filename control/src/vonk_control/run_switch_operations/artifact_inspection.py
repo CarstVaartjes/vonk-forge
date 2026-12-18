@@ -254,7 +254,12 @@ class DatabaseRunSwitchArtifactInspector:
                 model_content_sha256=model_content_sha256,
                 recipe_revision_id=recipe_revision_id,
             )
-        except (OSError, RuntimeError, TypeError, ValueError, KeyError) as error:
+        except OSError as error:
+            # A storage fault (an unmounted cache volume) heals: it waits.
+            return _inspection_unavailable(
+                f"model-cache exact manifest is unavailable: {error}"
+            )
+        except (RuntimeError, TypeError, ValueError, KeyError) as error:
             if is_definite(error):
                 raise
             return _inspection_unavailable(
@@ -288,7 +293,12 @@ class DatabaseRunSwitchArtifactInspector:
                     node_ids=node_ids,
                 )
             )
-        except (OSError, RuntimeError, TypeError, ValueError, KeyError) as error:
+        except OSError as error:
+            # A storage fault (an unmounted cache volume) heals: it waits.
+            return _inspection_unavailable(
+                f"model-cache download preview is unavailable: {error}"
+            )
+        except (RuntimeError, TypeError, ValueError, KeyError) as error:
             if is_definite(error):
                 raise
             return _inspection_unavailable(

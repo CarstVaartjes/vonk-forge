@@ -101,7 +101,10 @@ class PhasePlanningMixin:
                 node_ids=tuple(node.node_id for node in group.nodes),
                 now=now,
             )
-        except (OSError, RuntimeError, TypeError, ValueError, KeyError) as error:
+        except OSError as error:
+            # A storage fault (an unmounted cache volume) heals: it waits.
+            return _inspection_unavailable(str(error))
+        except (RuntimeError, TypeError, ValueError, KeyError) as error:
             if is_definite(error):
                 raise
             return _inspection_unavailable(str(error))

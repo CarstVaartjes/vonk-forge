@@ -43,8 +43,9 @@ def violations(patch: str, root: Path = ROOT) -> list[str]:
     return found
 
 
-DEFECTS = {"TypeError", "KeyError"}
-CLASSIFIERS = {"retry_later_unless_deterministic", "is_definite"}
+DEFECTS = {"TypeError", "KeyError", "Exception", "BaseException"}
+CLASSIFIER_CALL = "retry_later_unless_deterministic"
+DEFINITE = "is_definite"
 
 
 def _names(node: ast.AST) -> set[str]:
@@ -55,29 +56,69 @@ def _names(node: ast.AST) -> set[str]:
     }
 
 
-def _turns_defect_into_wait(handler: ast.ExceptHandler) -> bool:
-    caught = _names(handler.type) if handler.type is not None else set()
-    if not caught & DEFECTS:
-        return False
-    names = {name for stmt in handler.body for name in _names(stmt)}
-    if names & CLASSIFIERS:
-        return False
-    waits = "RunSwitchRetryLater" in names or any(
-        name.endswith("_UNAVAILABLE") for name in names
+def _calls(node: ast.AST, name: str) -> bool:
+    return any(
+        isinstance(part, ast.Call)
+        and isinstance(part.func, (ast.Name, ast.Attribute))
+        and (part.func.id if isinstance(part.func, ast.Name) else part.func.attr)
+        == name
+        for part in ast.walk(node)
     )
-    returns_none = any(
-        isinstance(node, ast.Return)
-        and (node.value is None or ast.unparse(node.value) == "None")
+
+
+def _tests_definite(test: ast.expr) -> bool:
+    """``is_definite(...)``, alone or as one operand of an ``and``/``or``."""
+    operands = test.values if isinstance(test, ast.BoolOp) else [test]
+    return any(
+        isinstance(item, ast.Call) and _calls(item, DEFINITE) for item in operands
+    )
+
+
+def _classifies(handler: ast.ExceptHandler) -> bool:
+    """A ``retry_later_unless_deterministic(...)`` call, or an ``if`` on
+    ``is_definite(...)`` that re-raises or ends the operation (raises or returns);
+    a bare mention is not enough."""
+    return any(
+        _calls(stmt, CLASSIFIER_CALL)
+        or any(
+            isinstance(node, ast.If)
+            and _tests_definite(node.test)
+            and any(
+                isinstance(item, (ast.Raise, ast.Return))
+                for stmt_in_if in node.body
+                for item in ast.walk(stmt_in_if)
+            )
+            for node in ast.walk(stmt)
+        )
         for stmt in handler.body
-        for node in ast.walk(stmt)
     )
-    return waits or returns_none
+
+
+def _is_wait(node: ast.AST) -> bool:
+    if isinstance(node, (ast.Pass, ast.Continue)):
+        return True
+    if isinstance(node, ast.Return):
+        return node.value is None or ast.unparse(node.value) == "None"
+    if isinstance(node, ast.Assign):
+        return ast.unparse(node.value) == "None"
+    return False
+
+
+def _turns_defect_into_wait(handler: ast.ExceptHandler) -> bool:
+    caught = _names(handler.type) if handler.type is not None else DEFECTS
+    if not caught & DEFECTS or _classifies(handler):
+        return False
+    names = {name.lower() for stmt in handler.body for name in _names(stmt)}
+    return any("unavailable" in name or "retrylater" in name for name in names) or any(
+        _is_wait(node) for stmt in handler.body for node in ast.walk(stmt)
+    )
 
 
 def defect_waits(patch: str, root: Path = ROOT) -> list[str]:
-    """``path:line`` of each added ``except`` that catches a TypeError or KeyError
-    and turns it into a wait (a ``RunSwitchRetryLater``, an ``*_UNAVAILABLE``
-    blocker or ``return None``) without classifying the cause first."""
+    """``path:line`` of each ``except`` with an added line that catches a
+    TypeError or KeyError (also bare, ``Exception``, ``BaseException``) and turns
+    it into a wait (a retry-later or ``*unavailable`` call or blocker, ``return
+    None``, ``x = None``, ``pass``, ``continue``) without classifying the cause."""
     found: list[tuple[str, int]] = []
     for path, numbers in added_lines(patch).items():
         file = root / path
@@ -88,7 +129,10 @@ def defect_waits(patch: str, root: Path = ROOT) -> list[str]:
             (path, node.lineno)
             for node in ast.walk(ast.parse(text))
             if isinstance(node, ast.ExceptHandler)
-            and node.lineno in numbers
+            and any(
+                node.lineno <= number <= (node.end_lineno or node.lineno)
+                for number in numbers
+            )
             and _turns_defect_into_wait(node)
         )
     return [f"{path}:{number}" for path, number in sorted(found)]
@@ -98,7 +142,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("patch", help="unified diff file")
     patch = Path(parser.parse_args().patch).read_text(encoding="utf-8")
-    for site in defect_waits(patch):
+    waits = defect_waits(patch)
+    for site in waits:
         print(
             f"{site}: a TypeError/KeyError is a defect, not a wait; classify it with"
             f" retry_later_unless_deterministic or is_definite",
@@ -111,7 +156,7 @@ def main() -> int:
             f" keep them, or mark an output-only dump with '{MARKER}'",
             file=sys.stderr,
         )
-    return 1 if found or defect_waits(patch) else 0
+    return 1 if found or waits else 0
 
 
 if __name__ == "__main__":

@@ -139,6 +139,37 @@ def test_a_defect_in_the_planning_re_inspection_fails_after_one_attempt(
     harness.assert_fresh_admitted()
 
 
+def test_a_storage_fault_in_the_planning_inspection_keeps_waiting_and_heals(
+    tmp_path: Path,
+) -> None:
+    """A missing cache volume (FileNotFoundError) is a wait, not a defect."""
+
+    harness = _Harness(tmp_path, _ScriptedExecutor())
+    inspector = _FaultingInspector(missing_spark_bytes=1024)
+    harness.service._artifacts = inspector
+    inspector.fault = FileNotFoundError("model cache volume is not mounted")
+    blocked = harness.service.apply(
+        RunSwitchApplyRequest(
+            **_request(harness.sessions, harness.nodes[0]).model_dump(),
+            request_key=str(uuid.uuid4()),
+        ),
+        actor="admin",
+    )
+    harness.id = blocked.operation_id
+    for _ in range(8):
+        harness.service.tick()
+        harness.advance_to_due()
+    view = harness.view()
+    assert view.state == LifecycleState.OBSERVING, (view.state, view.status_reason)
+    assert "artifact-inspection-unavailable" in harness.view().model_dump_json()
+    inspector.fault = None
+    for _ in range(8):
+        harness.service.tick()
+        harness.advance_to_due()
+    assert harness.view().state != "failed"
+    harness.assert_fresh_admitted()
+
+
 def test_a_child_receipt_that_does_not_validate_fails_after_one_attempt(
     tmp_path: Path,
 ) -> None:
