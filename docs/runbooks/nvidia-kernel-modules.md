@@ -33,7 +33,8 @@ sudo apt-get update && sudo apt-get install -y linux-modules-nvidia-580-open-nvi
 ```
 
 Before a reboot that is all. If the running kernel already lacks the module,
-load it afterwards with `sudo modprobe nvidia`, or reboot. If apt cannot
+load it afterwards with `sudo modprobe nvidia`, or reboot. GPU readings then
+recover without restarting the Vonk Forge services. If apt cannot
 install it, boot the previous kernel: at the GRUB menu choose **Advanced options
 for Ubuntu** and the older kernel.
 
