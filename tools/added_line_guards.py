@@ -45,7 +45,6 @@ def violations(patch: str, root: Path = ROOT) -> list[str]:
 
 DEFECTS = {"TypeError", "KeyError"}
 CLASSIFIERS = {"retry_later_unless_deterministic", "is_definite"}
-WAIT_MARKER = "# transient-ok"
 
 
 def _names(node: ast.AST) -> set[str]:
@@ -91,7 +90,6 @@ def defect_waits(patch: str, root: Path = ROOT) -> list[str]:
             for node in ast.walk(ast.parse(text))
             if isinstance(node, ast.ExceptHandler)
             and node.lineno in numbers
-            and WAIT_MARKER not in lines[node.lineno - 1]
             and _turns_defect_into_wait(node)
         )
     return [f"{path}:{number}" for path, number in sorted(found)]
@@ -104,7 +102,7 @@ def main() -> int:
     for site in defect_waits(patch):
         print(
             f"{site}: a TypeError/KeyError is a defect, not a wait; classify it with"
-            f" retry_later_unless_deterministic or is_definite, or mark '{WAIT_MARKER}'",
+            f" retry_later_unless_deterministic or is_definite",
             file=sys.stderr,
         )
     found = violations(patch)

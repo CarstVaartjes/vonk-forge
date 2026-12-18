@@ -20,16 +20,12 @@ def f(g, is_definite):
         g()
     except KeyError:
         return None
-    try:
-        g()
-    except KeyError:  # transient-ok
-        return None
 """
 _PATCH = """\
 diff --git a/control/src/vonk_control/x.py b/control/src/vonk_control/x.py
 --- a/control/src/vonk_control/x.py
 +++ b/control/src/vonk_control/x.py
-@@ -1,0 +1,18 @@
+@@ -1,0 +1,14 @@
 """
 
 

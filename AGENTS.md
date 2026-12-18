@@ -268,7 +268,7 @@ text of this section:
 - A `TypeError` or `KeyError` is a defect: never turn it into a wait (a `RunSwitchRetryLater`,
   an `*_UNAVAILABLE` blocker, `return None`). Classify the cause with
   `retry_later_unless_deterministic` or `is_definite` and re-raise a definite one; a handler
-  that is deliberately transient marks its line `# transient-ok`. The same guard refuses a new one.
+  that is deliberately transient classifies the cause the same way. The same guard refuses a new one.
 - One uv workspace owns every Python package, with the single root `uv.lock`
   and one environment. Never exact-sync a subset (`uv sync --package X`); use
   `uv sync --inexact --package X`, `uv run --package X` or

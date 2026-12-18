@@ -840,7 +840,7 @@ its nulls, because a contract field can be nullable yet required; only API views
 and third-party documents drop them. The same guard refuses a newly added `except` that
 catches `TypeError` or `KeyError` and turns it into a wait (`RunSwitchRetryLater`, an
 `*_UNAVAILABLE` blocker or `return None`) without classifying the cause through
-`retry_later_unless_deterministic` or `is_definite`; a deliberate one marks `# transient-ok`.
+`retry_later_unless_deterministic` or `is_definite`; there is no waiver.
 
 A test module that grows past about 1,500 lines is split by topic into `test_<area>_<topic>.py`
 files next to it, never by line count. The helpers, constants and fixtures the files share live
