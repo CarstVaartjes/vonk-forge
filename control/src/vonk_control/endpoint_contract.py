@@ -40,10 +40,7 @@ def inference_gateway_api_base(host: str | None) -> str:
 def realtime_gateway_url(api_base: str, alias: str) -> str:
     """The WebSocket URL of a realtime route: the gateway's `/v1/realtime`."""
 
-    scheme, separator, rest = api_base.partition("://")
-    if scheme != "https" or not separator:
-        raise ValueError("gateway api base is not https")
-    return f"wss://{rest.rstrip('/')}/realtime?model={quote(alias, safe='')}"
+    return f"wss{api_base.removeprefix('https').rstrip('/')}/realtime?model={quote(alias, safe='')}"
 
 
 class EndpointResponse(StrictJSONModel):

@@ -236,7 +236,7 @@ def _profile_endpoints(view: FleetProfileEndpointsView, *, wide: bool = False) -
                 _field("Route observed at", _time(endpoint.observed_at))
                 _field("Freshness", _freshness(endpoint.observed_at, view.observed_at))
                 _field("Spark backend (diagnostic)", endpoint.backend_api_base)
-            if isinstance(alias, str):
+            if isinstance(alias, str) and not isinstance(realtime_url, str):
                 _connection_examples(endpoint.api_base, alias, wide=wide)
             continue
         if alias is not None:

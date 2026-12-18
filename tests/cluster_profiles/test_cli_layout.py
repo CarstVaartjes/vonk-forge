@@ -404,6 +404,8 @@ def test_profile_endpoint_prints_realtime_url_only_for_realtime_routes(printed):
     chat = printed(render_payload, _endpoint_payload(), "profile", action="endpoint")
     assert f"Realtime URL (WebSocket): {url}" in shown
     assert [t for t in chat if t.startswith("Realtime URL")] == []
+    assert not any("curl" in line for line in shown)
+    assert any("curl" in line for line in chat)
 
 
 def test_wide_endpoint_with_invalid_history_still_answers(printed):

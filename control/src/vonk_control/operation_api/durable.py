@@ -28,13 +28,13 @@ from vonk_control.agent_jobs.retirement import (
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.auth import CursorCodec, CursorError, cursor_key
 from vonk_control.endpoint_contract import EndpointResponse, realtime_gateway_url
-from vonk_control.gateway.litellm import LocalRouteEntry
 from vonk_control.fleet_profile_contract.endpoints import (
     FleetProfileEndpointAssignmentView,
     FleetProfileEndpointIntent,
     FleetProfileEndpointsView,
 )
 from vonk_control.fleet_profile_contract.vocabulary import FleetProfileEndpointState
+from vonk_control.gateway.litellm import LocalRouteEntry
 from vonk_control.gateway.route_bundle_contract import (
     RouteBundleDocument,
     RouteEndpointDocument,
@@ -184,9 +184,10 @@ class _DurableOperationProjection:
             or routes.state != GatewayRouteState.PUBLISHED
         ):
             raise RuntimeError("active route state does not match publication")
+        assert bundle.litellm is not None  # verified bundles always carry it
         realtime = frozenset(
             entry.model_name
-            for entry in (bundle.litellm.model_list if bundle.litellm else ())
+            for entry in bundle.litellm.model_list
             if isinstance(entry, LocalRouteEntry)
             and entry.model_info is not None
             and entry.model_info.mode == "realtime"
