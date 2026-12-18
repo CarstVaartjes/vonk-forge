@@ -30,7 +30,7 @@ vonk-qualification = { workspace = true }
 # under inventory/wheels and recorded in control/packaging/public-contracts.lock;
 # uv, the image build and CI install those same bytes
 # (scripts/dev/refresh-public-contracts moves it).
-vonk-forge-public-contracts = { path = "../inventory/wheels/vonk_forge_public_contracts-5.17.0-py3-none-any.whl" }
+vonk-forge-public-contracts = { path = "../inventory/wheels/vonk_forge_public_contracts-5.20.0-py3-none-any.whl" }
 
 [tool.uv]
 required-version = ">=0.13.7"
@@ -48,8 +48,9 @@ dev = [
     "vonk-qualification",
     "hatchling>=1.32.4",
     "hypothesis>=6.170.17",
-    # The official OpenAI SDK is the client the gateway audio proof speaks with.
-    "openai>=3.46.0",
+    # The official OpenAI SDK is the client the gateway audio proof speaks with;
+    # its realtime extra (websockets) speaks the realtime WebSocket proof.
+    "openai[realtime]>=3.46.0",
     "openapi-python-client>=0.29.1",
     # The nodejs extra ships Node as a wheel, so pyright never downloads it.
     "pyright[nodejs]>=1.1.414",

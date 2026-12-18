@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable
+from typing import assert_never
 
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -22,6 +23,7 @@ from vonk_forge_contracts import (
     DecisionApi,
     DetectionApi,
     EmbeddingApi,
+    RealtimeApi,
     RecipeApi,
     RecipeDefinition,
     UnrecognisedWord,
@@ -56,6 +58,7 @@ from vonk_control.gateway.litellm import (
     VonkAudioTranscription,
     VonkDetection,
     VonkEmbedding,
+    VonkRealtime,
     VonkReasoningEffortLevels,
     VonkReasoningEffortText,
     VonkThinking,
@@ -86,6 +89,7 @@ _TRANSCRIPTION_ENDPOINT = "/v1/audio/transcriptions"
 _SPEECH_ENDPOINT = "/v1/audio/speech"
 _EMBEDDING_ENDPOINT = "/v1/embeddings"
 _DETECTION_ENDPOINT = "/v1/detect"
+_REALTIME_ENDPOINT = "/v1/realtime"
 
 
 class ModelInfoError(ValueError):
@@ -196,55 +200,88 @@ def build_model_info(
 ) -> LiteLlmModelInfo:
     """Apply the mapping's option choices and setting values to the facts."""
 
+    # One branch per contract mode: pyright refuses a mode without one
+    # (assert_never), and test_every_contract_mode_is_published_and_builds_model_info
+    # builds every mode of the pinned contracts.
     block = api.for_choices(recipe, choices)
-    # Audio, embedding and detection blocks carry no context setting, so they
-    # branch before anything below reads it or ``input_modalities``.
-    if isinstance(block, AudioTranscriptionApi):
-        return _transcription_model_info(block)
-    if isinstance(block, AudioSpeechApi):
-        return _speech_model_info(block)
-    if isinstance(block, EmbeddingApi):
-        return _embedding_model_info(block)
-    if isinstance(block, DetectionApi):
-        return _detection_model_info(block)
+    match block:
+        case AudioTranscriptionApi():
+            return _transcription_model_info(block)
+        case AudioSpeechApi():
+            return _speech_model_info(block)
+        case EmbeddingApi():
+            return _embedding_model_info(block)
+        case DetectionApi():
+            return _detection_model_info(block)
+        case DecisionApi():
+            return _decision_model_info(block, _context_tokens(recipe, settings))
+        case RealtimeApi():
+            return _realtime_model_info(block, recipe, settings)
+        case ChatApi():
+            return _chat_model_info(recipe, block, choices, settings)
+        case _:
+            assert_never(block)
+
+
+def _context_tokens(recipe: RecipeDefinition, settings: dict[str, Scalar]) -> int:
+    """The run's context: its ``context_tokens`` value, else the recipe's."""
+
     recipe_settings = recipe.settings
     if not isinstance(
         recipe_settings, RecipeGenerationSettings | RecipeDecisionSettings
     ):
         raise ModelInfoError("the recipe does not serve a generation or decision route")
-    override = settings.get("context_tokens")
-    context = (
-        override
-        if isinstance(override, int) and not isinstance(override, bool)
-        else recipe_settings.context_tokens.value
-    )
-    modalities = block.input_modalities
-    max_input = (
+    context = _integer_setting(settings, "context_tokens")
+    return recipe_settings.context_tokens.value if context is None else context
+
+
+def _integer_setting(settings: dict[str, Scalar], name: str) -> int | None:
+    """The run's integer value of one setting; None when the run sets none."""
+
+    value = settings.get(name)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _max_input(block: ChatApi | DecisionApi, context: int) -> int:
+    return (
         context
         if block.max_input_tokens is None
         else min(block.max_input_tokens, context)
     )
-    if isinstance(block, DecisionApi):
-        return LiteLlmModelInfo(
-            mode="decision",
-            max_input_tokens=max_input,
-            supports_vision=modalities.image,
-            supports_audio_input=modalities.audio,
-            supports_audio_output=False,
-            supports_pdf_input=modalities.pdf,
-            supports_video_input=modalities.video,
-            supports_reasoning=False,
-            thinking_always_on=False,
-            supports_function_calling=False,
-            supports_tool_choice=False,
-            supports_parallel_function_calling=False,
-            supports_response_schema=False,
-            supports_system_messages=False,
-            supports_native_streaming=False,
-            supported_endpoints=[_DECISION_ENDPOINT],
-            supported_openai_params=[],
-        )
-    assert isinstance(block, ChatApi)
+
+
+def _decision_model_info(block: DecisionApi, context: int) -> LiteLlmModelInfo:
+    modalities = block.input_modalities
+    return LiteLlmModelInfo(
+        mode="decision",
+        max_input_tokens=_max_input(block, context),
+        supports_vision=modalities.image,
+        supports_audio_input=modalities.audio,
+        supports_audio_output=False,
+        supports_pdf_input=modalities.pdf,
+        supports_video_input=modalities.video,
+        supports_reasoning=False,
+        thinking_always_on=False,
+        supports_function_calling=False,
+        supports_tool_choice=False,
+        supports_parallel_function_calling=False,
+        supports_response_schema=False,
+        supports_system_messages=False,
+        supports_native_streaming=False,
+        supported_endpoints=[_DECISION_ENDPOINT],
+        supported_openai_params=[],
+    )
+
+
+def _chat_model_info(
+    recipe: RecipeDefinition,
+    block: ChatApi,
+    choices: dict[str, str],
+    settings: dict[str, Scalar],
+) -> LiteLlmModelInfo:
+    context = _context_tokens(recipe, settings)
+    modalities = block.input_modalities
+    max_input = _max_input(block, context)
     output = (
         context
         if isinstance(block.max_output_tokens, ApiTokenSetting)
@@ -463,6 +500,64 @@ def _detection_model_info(block: DetectionApi) -> LiteLlmModelInfo:
             classes=list(block.classes),
         ),
     )
+
+
+def _realtime_model_info(
+    block: RealtimeApi, recipe: RecipeDefinition, settings: dict[str, Scalar]
+) -> LiteLlmModelInfo:
+    """The realtime WebSocket's facts; its context and sessions are settings."""
+
+    context = _context_tokens(recipe, settings)
+    bound = (
+        context
+        if isinstance(block.max_context_tokens, ApiTokenSetting)
+        else min(block.max_context_tokens.value, context)
+    )
+    # The session slots: the run's ``concurrency`` value, else the recipe's.
+    sessions = _integer_setting(settings, "concurrency")
+    concurrency = recipe.settings.concurrency
+    if sessions is None and concurrency is not None:
+        sessions = concurrency.value
+    tools = block.tools
+    supported = isinstance(tools, ApiToolsSupported)
+    return _non_chat_model_info(
+        mode="realtime",
+        max_tokens=bound,
+        max_input_tokens=bound,
+        max_output_tokens=bound,
+        supports_audio_input=True,
+        supports_audio_output=block.audio_output,
+        supports_function_calling=supported,
+        supports_tool_choice=supported and bool(tools.tool_choice),
+        supports_parallel_function_calling=supported and tools.parallel_calls,
+        # Instructions are ``session.instructions``; a transcription session has none.
+        supports_system_messages=block.conversation,
+        supports_native_streaming=True,
+        supported_endpoints=[_REALTIME_ENDPOINT],
+        # Every request field is a session event, never an OpenAI request parameter.
+        supported_openai_params=[],
+        supported_modalities=["text", "audio"] if block.conversation else ["audio"],
+        supported_output_modalities=(
+            ["text", "audio"] if block.audio_output else ["text"]
+        ),
+        vonk_realtime=VonkRealtime(
+            conversation=block.conversation,
+            # Stored facts carry only known words; an unrecognised one is never acted on.
+            input_formats=_known(block.input_formats),
+            audio_output=block.audio_output,
+            output_formats=_known(block.output_formats),
+            voices=list(block.voices),
+            languages=list(block.languages),
+            turn_detection=_known(block.turn_detection),
+            interruptions=block.interruptions,
+            echo_cancellation=block.echo_cancellation,
+            max_sessions=sessions,
+        ),
+    )
+
+
+def _known[Word: str](words: Iterable[Word | UnrecognisedWord]) -> list[Word]:
+    return [word for word in words if not isinstance(word, UnrecognisedWord)]
 
 
 def _default_output_tokens(

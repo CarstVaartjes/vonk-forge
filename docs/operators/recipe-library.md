@@ -129,6 +129,45 @@ bound as the other inference POSTs. The request and answer are the contracts'
 `DetectionRequest` and `DetectionResponse`; the qualification check
 `openai.detect` with `detection.result` validates the answer.
 
+## Realtime routes
+A recipe whose API block has `mode: realtime` (a live voice or streaming
+transcription model, such as tessera's live task) serves OpenAI's Realtime
+WebSocket, `GET /v1/realtime?model=<alias>`. It publishes `model_info` with
+`mode: realtime`, the bound context as its token limits, the audio and tool
+flags, `supported_endpoints: ["/v1/realtime"]` and the custom `vonk_realtime`
+key (`conversation`, `input_formats`, `audio_output`, `output_formats`,
+`voices`, `languages`, `turn_detection`, `interruptions`, `echo_cancellation`,
+and `max_sessions`, the run's `concurrency` setting). LiteLLM proxies the
+WebSocket itself: `/v1/realtime` is one of the `openai_routes` every managed
+key holds, so a realtime run needs no route grant, no Caddy rewrite and no
+`hosted_vllm` provider, and the gateway checks the key's model scope before it
+accepts the upgrade. Both inference edges (`:8080`, so also Lab mode `:8443`,
+and `:8081`) pass the upgrade, and their 1 MiB body bound does not apply to the
+upgraded stream. What operators and client authors should know:
+
+- **Sessions drop on route publish.** LiteLLM restarts on every route change,
+  that is whenever any run in the fleet starts or stops, and a Caddy reload
+  closes upgraded streams too. Open sessions close; the client reconnects, and
+  the conversation history, which lives in the engine's session, is lost.
+- **A full route closes with 1011 after an `error` event.** When every session
+  slot (`max_sessions`) is taken, the engine refuses the upstream handshake with
+  HTTP 503. LiteLLM has already accepted the client's socket, so the client gets
+  the upgrade, one `error` event and close code 1011, as for any other upstream
+  failure: busy and broken look alike, so reconnect with a backoff.
+- **No echo cancellation.** A route with `echo_cancellation: false` hears its own
+  voice from a speaker as user speech and interrupts itself. Use a headset or an
+  echo-cancelling client.
+- **Session shape.** LiteLLM dials the engine in the GA protocol and lifts a
+  beta-shaped `session.update` into the GA shape. Its lift turns the beta G.711
+  words into `audio/G711-ulaw` and `audio/G711-alaw` (the gateway proof pins
+  this); tessera 0.8's source reads only `audio/pcmu` and `audio/pcma` (not yet
+  tried on hardware). Send G.711 as the GA format object
+  (`{"type": "audio/pcmu"}` or `audio/pcma`). Only `model` and `intent` reach the engine as query parameters;
+  set anything else with `session.update`.
+- **Health.** `/health` on a realtime alias opens one session on the engine.
+  The platform configures no background health checks.
+- **Privacy.** A session's spend-log row carries no audio and no transcript.
+
 ## Development versus production
 
 The catalog index and recipe packages are not committed to the recipe
