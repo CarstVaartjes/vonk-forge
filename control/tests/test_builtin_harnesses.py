@@ -243,6 +243,13 @@ def test_every_distributed_harness_places_its_ranks() -> None:
         _distributed_args(cast(Any, recipe), [], role="worker", rank=1)
 
 
+def test_atlas_serves_one_spark_or_several() -> None:
+    # Break caught: a solo atlas recipe refused by the library validation
+    # (topology mode is checked against this metadata).
+    metadata = next(item for item in CANONICAL_HARNESSES if item.slug == "atlas")
+    assert set(metadata.topology_modes) == {"single", "distributed"}
+
+
 def test_vllm_omni_is_a_distributed_video_job_with_platform_owned_telemetry() -> None:
     # Break caught: the harness accepting a service interface or a single Spark,
     # or a job rank able to report usage stats from the host network.
