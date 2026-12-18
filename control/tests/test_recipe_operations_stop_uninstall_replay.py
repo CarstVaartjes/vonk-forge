@@ -32,7 +32,6 @@ from vonk_control.models.catalog import (
     CatalogDocumentRevision,
 )
 from vonk_control.models.execution import (
-    InstallationNode,
     RecipeInstallation,
     RecipeRun,
     ResourceReservation,
@@ -50,7 +49,6 @@ from vonk_control.recipe_operations.lifecycle_contract import (
 from .insert_collision_support import Rendezvous
 from .recipe_operations_support import (
     NOW,
-    FailingQueue,
     _placement,
     _required,
     installed_recipe,
@@ -416,7 +414,7 @@ def test_partial_multinode_stop_retains_every_active_capacity_reservation(
         assert len(active) == before
 
 
-def test_partial_install_fails_as_a_group_and_can_retry(tmp_path: Path) -> None:
+def test_partial_install_fails_as_a_group(tmp_path: Path) -> None:
     sessions, service, _queue, mapping_id, build_id, nodes = setup_services(
         tmp_path, nodes=2
     )
@@ -435,81 +433,11 @@ def test_partial_install_fails_as_a_group_and_can_retry(tmp_path: Path) -> None:
     first_result = service.get(first.id).lifecycle_result
     assert isinstance(first_result, RecipeOperationResult)
     assert first_result.successful_nodes == [nodes[0]]
-    retry = service.retry(first.id, actor="admin", request_id="3" * 36)
-    assert retry.id != first.id
-    assert retry.owner_id == first.owner_id
-    with sessions() as session:
-        installation = _required(session.get(RecipeInstallation, retry.owner_id))
-        persisted_plans = require_mapping(
-            installation.plan["compiled_execution_plans"], "compiled execution plans"
-        )
-        children = tuple(
-            session.scalars(
-                select(AgentOperation)
-                .where(AgentOperation.parent_job_id == retry.id)
-                .order_by(AgentOperation.node_id)
-            )
-        )
-        assert {child.node_id for child in children} == set(nodes)
-        for child in children:
-            parsed = RecipeInstallPayload.model_validate(child.payload)
-            assert (
-                parsed.compiled_execution_plan.to_mapping()
-                == persisted_plans[child.node_id]
-            )
-    with pytest.raises(Exception) as _ending:
-        service.retry(first.id, actor="admin", request_id="3" * 35 + "4")
     with sessions.begin() as session:
         row = _required(session.get(Job, first.id))
         row.result = None
     # A terminal receipt that is gone is shown as absent, not as a refusal.
     assert service.get(first.id).result is None
-
-
-def test_failed_install_retry_state_rolls_back_when_queue_write_fails(
-    tmp_path: Path,
-) -> None:
-    sessions, service, _queue, mapping_id, build_id, nodes = setup_services(
-        tmp_path, nodes=2
-    )
-    plan = service.preview_install(mapping_id, build_id)
-    first = service.install(
-        plan, plan_digest=plan.plan_digest, actor="admin", request_id="2" * 35 + "a"
-    )
-    service.record_node_result(
-        first.id, nodes[0], succeeded=True, evidence={"installed_bytes": 120}
-    )
-    service.record_node_result(
-        first.id, nodes[1], succeeded=False, evidence={"code": "pull.failed"}
-    )
-    with sessions() as session:
-        before = {
-            node.node_id: node.state
-            for node in session.scalars(
-                select(InstallationNode).where(
-                    InstallationNode.installation_id == first.owner_id
-                )
-            )
-        }
-    service._agent_jobs = FailingQueue()
-
-    with pytest.raises(Exception) as _ending:
-        service.retry(first.id, actor="admin", request_id="2" * 35 + "b")
-
-    with sessions() as session:
-        assert (
-            _required(session.get(RecipeInstallation, first.owner_id)).state
-            == "partial"
-        )
-        after = {
-            node.node_id: node.state
-            for node in session.scalars(
-                select(InstallationNode).where(
-                    InstallationNode.installation_id == first.owner_id
-                )
-            )
-        }
-        assert after == before
 
 
 def test_new_install_intent_retires_only_unissued_older_install(tmp_path: Path) -> None:

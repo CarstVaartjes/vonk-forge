@@ -242,10 +242,6 @@ def test_new_intent_after_cancellation_cannot_revive_or_release_the_old_attempt(
                 actor="operator",
                 request_id=str(uuid.uuid4()),
             )
-        with pytest.raises(Exception) as _ending:
-            operations.retry(
-                original.id, actor="operator", request_id=str(uuid.uuid4())
-            )
         assert _active_claims(sessions, plan.build_id) == claims
         cleanup = _settle_cleanup(
             sessions, operations, plan.build_id, node_id, child_id

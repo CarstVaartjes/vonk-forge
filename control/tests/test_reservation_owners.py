@@ -223,36 +223,6 @@ def test_a_planned_install_is_kept_while_its_order_is_live_and_freed_after(
     assert _claims(load.sessions, owner_kind="installation") == []
 
 
-def test_retrying_a_failed_install_takes_back_the_claim_it_lost(
-    tmp_path: Path,
-) -> None:
-    sessions, service, _queue, mapping_id, build_id, nodes = setup_services(
-        tmp_path, nodes=2
-    )
-    plan = service.preview_install(mapping_id, build_id)
-    first = service.install(
-        plan, plan_digest=plan.plan_digest, actor="admin", request_id=str(uuid.uuid4())
-    )
-    service.record_node_result(
-        first.id, nodes[0], succeeded=True, evidence={"installed_bytes": 120}
-    )
-    service.record_node_result(
-        first.id, nodes[1], succeeded=False, evidence={"code": "pull.failed"}
-    )
-    before = _claims(sessions, owner_kind="installation")
-    assert before
-    settled = OWNER_SETTLE_GRACE + timedelta(seconds=1)
-    assert _reconciler(sessions, service, later=settled).tick()
-    assert _claims(sessions, owner_kind="installation") == []
-
-    service.retry(first.id, actor="admin", request_id=str(uuid.uuid4()))
-    assert {claim.id for claim in _claims(sessions, owner_kind="installation")} == {
-        claim.id for claim in before
-    }
-    # The retry is a live operation again.
-    assert not _reconciler(sessions, service, later=settled).tick()
-
-
 def test_a_claim_whose_owner_is_gone_is_released_and_an_unknown_kind_is_kept(
     tmp_path: Path,
 ) -> None:

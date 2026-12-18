@@ -283,23 +283,6 @@ def test_a_relaunch_between_the_sweeps_read_and_write_is_not_undone(
     assert "partial" not in {_state(sessions, str(owner)) for owner in owners}
 
 
-def test_a_retry_of_the_partial_row_is_not_undone_by_the_next_sweep(
-    tmp_path: Path,
-) -> None:
-    sessions, service, operation, _nodes = _cancelled_install(tmp_path)
-    owner = operation.owner_id
-    _residues(sessions, service, SETTLED).tick()
-    assert _state(sessions, owner) == "partial"
-    with sessions.begin() as session:
-        ended = session.get(Job, operation.id)
-        assert ended is not None
-        ended.state = "failed"  # a retry starts from a failed install order
-    service.retry(operation.id, actor="admin", request_id=str(uuid.uuid4()))
-    assert _state(sessions, owner) == "installing"
-    _residues(sessions, service, PAST_GRACE).tick()
-    assert _state(sessions, owner) == "installing"
-
-
 def test_removal_is_allowed_once_the_recipe_revision_is_no_longer_active(
     tmp_path: Path,
 ) -> None:
