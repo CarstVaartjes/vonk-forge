@@ -265,6 +265,11 @@ text of this section:
   `exclude_none=True` to such a `model_dump` (a nullable-but-required field then fails
   with "Field required"). An output-only dump marks its line `# output-only`;
   `scripts/test guards` refuses a new unmarked one (`tools/added_line_guards.py`).
+- In `run_switch_operations/`, a `TypeError` or `KeyError` is a defect: never turn it into a wait (a `RetryLater` error or an
+  `*unavailable` call or blocker). Classify the cause with `raise retry_later_unless_deterministic(...)`
+  or an `if is_definite(<caught error>): raise` before the wait. A storage fault (`OSError`) waits in
+  its own `except`. The same guard refuses a new one (also for a bare `except`, `Exception` and
+  `BaseException`).
 - One uv workspace owns every Python package, with the single root `uv.lock`
   and one environment. Never exact-sync a subset (`uv sync --package X`); use
   `uv sync --inexact --package X`, `uv run --package X` or
