@@ -133,6 +133,26 @@ fn helper_response_uses_required_nulls_and_strict_optional_diagnostics() {
 }
 
 #[test]
+fn placement_shared_vectors_carry_working_disk_only_when_declared() {
+    // Break caught: the agent refuses a declared working disk, drops it, or
+    // writes an unknown one into the plan it stores.
+    use vonk_agent_protocol::{canonical_generated_json, generated::CompiledPlacement};
+    let vectors: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../../agent_protocol/src/vonk_agent_protocol/vectors/compiled-placement-working-disk-v1.json"
+    ))
+    .unwrap();
+    let mut declared = Vec::new();
+    for vector in vectors {
+        let placement: CompiledPlacement = serde_json::from_value(vector.clone()).unwrap();
+        declared.push(placement.working_disk_bytes);
+        let encoded: Value =
+            serde_json::from_slice(&canonical_generated_json(&placement).unwrap()).unwrap();
+        assert_eq!(encoded, vector);
+    }
+    assert_eq!(declared, [Some(75_000_000_000), None]);
+}
+
+#[test]
 fn display_memory_shared_vectors_preserve_unknown_and_exact_observations() {
     // Break caught: the agent drops new fields or invents a reservation for null.
     use vonk_agent_protocol::{canonical_generated_json, generated::HostSettings, parse_strict};

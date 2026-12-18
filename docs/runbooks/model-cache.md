@@ -306,6 +306,14 @@ would not be enough. The agent checks unused model objects and images against
 the demand while the load waits for fresh inventory. It resumes by
 itself on its next retry once the Spark reports enough free space.
 
+Before an install, start or job claim writes anything, the agent itself removes
+unused model objects, least recently used first and never one the claim's plan
+uses, until the claim's remaining model writes, its runtime image, the working
+disk its role declares when the plan carries it (`placement.working_disk_bytes`:
+the recipe's `working_bytes` plus `safety_margin_bytes`; absent counts nothing)
+and 10 GB of headroom fit, so a start has room for the data its engine writes,
+such as packed weights or compile caches.
+
 Each pass that removes something, or whose answer changes, logs one
 `unused_storage.eviction_pass` line with, per Spark or NAS, why it ran, the bytes
 needed and freeable, what it expects to free, what it removed, and why the rest

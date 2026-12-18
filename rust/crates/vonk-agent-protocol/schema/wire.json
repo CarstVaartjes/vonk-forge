@@ -2297,6 +2297,20 @@
           "title": "Role",
           "type": "string"
         },
+        "working_disk_bytes": {
+          "anyOf": [
+            {
+              "maximum": 17592186044416,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Working Disk Bytes"
+        },
         "world_size": {
           "minimum": 1,
           "title": "World Size",
