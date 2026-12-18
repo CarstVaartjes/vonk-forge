@@ -1274,6 +1274,30 @@ lists `detections` with `label`, `class_id`, `confidence`, a pixel `box`
 `[x, y, confidence]`. `/v1/model/info` shows the route's `vonk_detection` facts:
 its task, default and largest `image_size`, and its classes.
 
+Realtime recipes (live voice, streaming transcription) serve OpenAI's Realtime
+WebSocket at `wss://<controller>/v1/realtime?model=<alias>` with the ordinary
+gateway key; no extra route is granted. `vonkctl profile endpoint` still prints
+the chat example for such an alias: connect to the WebSocket instead. With the
+official OpenAI SDK (`pip install "openai[realtime]"`):
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="https://<controller>/v1", api_key="<gateway key>")
+with client.realtime.connect(model="voice-alias") as connection:
+    connection.session.update(session={"type": "realtime"})
+    for event in connection:
+        print(event.type)
+```
+
+A browser cannot set `Authorization` on a WebSocket; it offers the key as a
+subprotocol: `new WebSocket(url, ["realtime", "openai-insecure-api-key.<key>"])`.
+`/v1/model/info` shows the route's `vonk_realtime` facts: its input and output
+formats, voices, languages, turn detection and `max_sessions`. Sessions close
+when any route in the fleet changes, a full route answers an `error` event and
+close 1011, and a route without echo cancellation needs a headset; see
+[Realtime routes](../operators/recipe-library.md#realtime-routes).
+
 ## Output and recovery
 
 Human results go to stdout; warnings, progress, and errors go to stderr.

@@ -40,6 +40,23 @@ gateway does:
   the upstream name by the ``hosted_vllm`` passthrough), the engine's answer
   comes back unchanged, and a key without the grant or outside the model's
   scope is refused before the upstream;
+* the realtime route works for an ordinary client key (the base routes only:
+  ``/v1/realtime`` is in ``openai_routes``, no grant) through the official
+  OpenAI SDK's realtime client: the contracts' shared session
+  (``api-vectors/realtime-exchange.json``) reaches a WebSocket stub upstream as
+  ``/v1/realtime?model=<upstream name>`` with the upstream key, never the
+  client's; every server event comes back unchanged and every client event
+  arrives unchanged, except that the beta-shaped ``session.update`` is lifted
+  to the GA shape (LiteLLM dials a GA upstream unless the client sends
+  ``OpenAI-Beta: realtime=v1``), pinned. A browser's subprotocol key (``openai-insecure-api-key.``) is
+  accepted too. A model outside the key's scope and a key without
+  ``openai_routes`` are refused before the upstream. An upstream that refuses
+  the handshake with HTTP 503 (tessera's "no free slot") reaches the client as
+  an accepted socket, one ``error`` event and close 1011 (LiteLLM v1.106.7 maps
+  only 401/403 and 429), pinned so a bump that changes it fails visibly. The
+  session's spend-log row carries no audio and no transcript. ``/health`` on
+  the realtime route opens one upstream session (LiteLLM's realtime health
+  check connects), pinned;
 * a request with tools, a response format and sampling reaches the upstream
   identically through a route with facts and a route without them;
 * the two external entries ``render_external_entry`` renders (an ``openai/``
@@ -63,12 +80,19 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 from typing import Any, ClassVar, cast
+from urllib.parse import parse_qs, urlsplit
 
 import openai
+from websockets.exceptions import ConnectionClosed, InvalidStatus
+from websockets.http11 import Request, Response
+from websockets.sync.client import connect as websocket_connect
+from websockets.sync.server import ServerConnection
+from websockets.sync.server import serve as websocket_serve
 
 from vonk_control.gateway.external_contract import (
     ExternalDeploymentSpec,
@@ -103,6 +127,20 @@ DETECTION_EXCHANGE = json.loads(
     .joinpath("examples/api-vectors/detection-exchange.json")
     .read_text(encoding="utf-8")
 )
+# The one realtime session the contracts ship: the client events in order and
+# the server events tessera answers with.
+REALTIME_STEPS: list[dict[str, Any]] = json.loads(
+    files("vonk_forge_contracts")
+    .joinpath("examples/api-vectors/realtime-exchange.json")
+    .read_text(encoding="utf-8")
+)["steps"]
+UPSTREAM_KEY = "stub-upstream-key"
+# The realtime upstream name whose handshake the stub refuses, as tessera
+# refuses one when every session slot is taken.
+REALTIME_BUSY = "realtime-busy"
+# The realtime upstream name whose stub answers one session.update with
+# session.updated: the route that shows what a session update becomes upstream.
+REALTIME_UPDATE = "realtime-update"
 
 
 def wav_bytes(seconds: float = 0.1, rate: int = 16000) -> bytes:
@@ -196,6 +234,55 @@ class Upstream(BaseHTTPRequestHandler):
         return
 
 
+class RealtimeUpstream:
+    """A WebSocket upstream that replays the shared realtime session.
+
+    Every handshake is recorded (path and headers). A plain HTTP request (no
+    ``Upgrade``) is answered 404, as tessera's HTTP side answers a path it does
+    not serve: LiteLLM's upstream model-info discovery sends one
+    ``GET <api_base>/v1/models`` per entry at startup and every 300 s
+    (``llms/openai_like/model_info.py``). The busy upstream name is refused with HTTP 503
+    before the upgrade; the update upstream name records one client event and
+    answers ``session.updated``; any other session gets the server events in
+    order, each client event recorded as it arrives.
+    """
+
+    handshakes: ClassVar[list[tuple[str, dict[str, str]]]] = []
+    sessions: ClassVar[list[list[dict[str, Any]]]] = []
+
+    @staticmethod
+    def handshake(connection: ServerConnection, request: Request) -> Response | None:
+        if request.headers.get("Upgrade", "").lower() != "websocket":
+            return connection.respond(HTTPStatus.NOT_FOUND, "not found\n")
+        RealtimeUpstream.handshakes.append(
+            (request.path, {k.lower(): v for k, v in request.headers.raw_items()})
+        )
+        if parse_qs(urlsplit(request.path).query).get("model") == [REALTIME_BUSY]:
+            return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE, "no free slot\n")
+        return None
+
+    @staticmethod
+    def replay(connection: ServerConnection) -> None:
+        received: list[dict[str, Any]] = []
+        RealtimeUpstream.sessions.append(received)
+        assert connection.request is not None
+        query = parse_qs(urlsplit(connection.request.path).query)
+        try:
+            if query.get("model") == [REALTIME_UPDATE]:
+                received.append(json.loads(connection.recv(timeout=30)))
+                connection.send(json.dumps({"type": "session.updated"}))
+                connection.recv(timeout=30)  # until the client closes
+                return
+            for step in REALTIME_STEPS:
+                if step["from"] == "server":
+                    connection.send(json.dumps(step["event"]))
+                else:
+                    received.append(json.loads(connection.recv(timeout=30)))
+            connection.recv(timeout=30)  # until the client closes
+        except (ConnectionClosed, TimeoutError):
+            return
+
+
 STUB_VECTOR_SIZE = 1024
 
 
@@ -278,8 +365,9 @@ def externals() -> list[ExternalRouteEntry]:
     ]
 
 
-def render(upstream_host: str, upstream_port: int) -> bytes:
+def render(upstream_host: str, upstream_port: int, realtime_port: int) -> bytes:
     models: dict[str, RouteAcceptedModelPolicy] = {}
+    realtime: list[str] = []
     for vector in vectors():
         name = str(vector["name"])
         info = LiteLlmModelInfo.model_validate_json(json.dumps(vector["model_info"]))
@@ -295,10 +383,28 @@ def render(upstream_host: str, upstream_port: int) -> bytes:
             ),
             model_info=info,
         )
+        if info.mode == "realtime":
+            realtime.append(alias_of(name))
+    models[alias_of(REALTIME_BUSY)] = RouteAcceptedModelPolicy(
+        upstream_model=REALTIME_BUSY,
+        model_info=models[alias_of("realtime")].model_info,
+    )
+    realtime.append(alias_of(REALTIME_BUSY))
+    models[alias_of(REALTIME_UPDATE)] = RouteAcceptedModelPolicy(
+        upstream_model=REALTIME_UPDATE,
+        model_info=models[alias_of("realtime")].model_info,
+    )
+    realtime.append(alias_of(REALTIME_UPDATE))
     models[alias_of("plain")] = RouteAcceptedModelPolicy(upstream_model="plain")
+    # The Controller renders the same http api_base for every route; LiteLLM
+    # dials ws:// for a realtime one.
     base = f"http://{upstream_host}:{upstream_port}/v1"
+    realtime_base = f"http://{upstream_host}:{realtime_port}/v1"
     return render_config(
-        RouteState(dict.fromkeys(models, base), "0" * 64),
+        RouteState(
+            {alias: realtime_base if alias in realtime else base for alias in models},
+            "0" * 64,
+        ),
         LiteLlmPolicy(models),
         externals(),
     )
@@ -385,13 +491,13 @@ def generate_key(
         time.sleep(2)
 
 
-def narrow_key(key_alias: str) -> str:
-    """A key the Controller never issues; proves audio sits under openai_routes."""
+def narrow_key(key_alias: str, models: tuple[str, ...] = tuple(CLIENT_SCOPE)) -> str:
+    """A key the Controller never issues; proves a route sits under openai_routes."""
     status, created = call(
         "/key/generate",
         {
             "key_alias": key_alias,
-            "models": CLIENT_SCOPE,
+            "models": list(models),
             "allowed_routes": [GatewayInferenceRoute.MODEL_INFO.value],
             "metadata": {"managed_by": "vonk-forge"},
         },
@@ -678,6 +784,247 @@ def prove_detection(work: Path, client_key: str) -> None:
     check(not Upstream.detections, "a refused detection call reached the upstream")
 
 
+def realtime_session(
+    alias: str, key: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The shared session through the official SDK: (server events, sent events)."""
+    got: list[dict[str, Any]] = []
+    sent: list[dict[str, Any]] = []
+    with sdk(key).realtime.connect(model=alias) as connection:
+        for step in REALTIME_STEPS:
+            if step["from"] == "client":
+                connection.send_raw(json.dumps(step["event"]))
+                sent.append(step["event"])
+            else:
+                got.append(json.loads(connection.recv_bytes()))
+    return got, sent
+
+
+def refused_upgrade(alias: str, key: str) -> int:
+    """How the gateway refuses a realtime upgrade: its HTTP status."""
+    try:
+        with websocket_connect(
+            f"ws://127.0.0.1:{PORT}/v1/realtime?model={alias}",
+            additional_headers={"Authorization": f"Bearer {key}"},
+            open_timeout=30,
+        ):
+            pass
+    except InvalidStatus as error:
+        return error.response.status_code
+    raise SystemExit("model_info proof failed: a refused realtime upgrade was served")
+
+
+def spend_rows(database: str, alias: str) -> list[str]:
+    """Every LiteLLM spend-log row of one model, as JSON text."""
+    result = subprocess.run(
+        [
+            "docker",
+            "exec",
+            "-i",
+            database,
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            "litellm",
+            "-At",
+            "-v",
+            f"alias={alias}",
+        ],
+        input=(
+            'SELECT row_to_json(s)::text FROM "LiteLLM_SpendLogs" s '
+            "WHERE s.model_group = :'alias' OR s.model = :'alias';\n"
+        ),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    return result.stdout.splitlines()
+
+
+def prove_realtime(work: Path, client_key: str, database: str) -> None:
+    """The realtime WebSocket through the real gateway, by client keys."""
+    route = alias_of("realtime")
+    busy = alias_of(REALTIME_BUSY)
+    # What the Controller issues: the base routes only (no realtime grant).
+    update_route = alias_of(REALTIME_UPDATE)
+    key = generate_key(work, "proof-realtime", models=(route, busy, update_route))
+
+    RealtimeUpstream.handshakes.clear()
+    RealtimeUpstream.sessions.clear()
+    got, sent = realtime_session(route, key)
+    expected = [step["event"] for step in REALTIME_STEPS if step["from"] == "server"]
+    check(got == expected, "a server event changed on the way to the client")
+    # LiteLLM v1.106.7 dials the upstream in GA mode (the client sent no
+    # ``OpenAI-Beta: realtime=v1``) and lifts a beta-shaped session.update into
+    # the GA shape, which tessera reads too; every other event passes unchanged.
+    [update, *rest] = sent
+    check(
+        update == {"type": "session.update", "session": {"turn_detection": None}},
+        "the shared session no longer starts with the beta-shaped update",
+    )
+    lifted = {
+        "type": "session.update",
+        "session": {"type": "realtime", "audio": {"input": {"turn_detection": None}}},
+    }
+    check(
+        RealtimeUpstream.sessions == [[lifted, *rest]],
+        "the client events did not reach the upstream as sent (update lifted to GA)",
+    )
+    [(path, headers)] = RealtimeUpstream.handshakes
+    target = urlsplit(path)
+    check(
+        target.path == "/v1/realtime"
+        and parse_qs(target.query) == {"model": ["realtime"]},
+        f"the upstream saw {path}",
+    )
+    check(
+        headers.get("authorization") == f"Bearer {UPSTREAM_KEY}"
+        and key not in json.dumps(headers),
+        "the upstream did not get the upstream key alone",
+    )
+
+    # A browser cannot set Authorization on a WebSocket: it offers the key as a
+    # subprotocol, and the gateway accepts the first one it offers. The key
+    # stays at the gateway.
+    RealtimeUpstream.handshakes.clear()
+    with websocket_connect(
+        f"ws://127.0.0.1:{PORT}/v1/realtime?model={route}",
+        subprotocols=["realtime", f"openai-insecure-api-key.{key}"],  # type: ignore[list-item]
+        open_timeout=30,
+    ) as browser:
+        check(browser.subprotocol == "realtime", "the subprotocol was not echoed")
+        first = json.loads(browser.recv(timeout=30))
+        check(first == expected[0], "a subprotocol key got no session")
+    [(_, headers)] = RealtimeUpstream.handshakes
+    check(key not in json.dumps(headers), "the subprotocol key reached the upstream")
+
+    # Refused before the upstream: a model outside the key's scope, and a key
+    # without openai_routes.
+    RealtimeUpstream.handshakes.clear()
+    outside = refused_upgrade(route, client_key)
+    check(outside == 403, f"an out-of-scope realtime upgrade got {outside}")
+    narrow = narrow_key("proof-no-openai-routes-realtime", models=(route,))
+    status = refused_upgrade(route, narrow)
+    check(status == 403, f"a key without openai_routes got {status}")
+    check(not RealtimeUpstream.handshakes, "a refused upgrade reached the upstream")
+
+    # A full route: the client's upgrade is accepted, then one error event and
+    # close 1011. Busy and broken look alike to the client.
+    with websocket_connect(
+        f"ws://127.0.0.1:{PORT}/v1/realtime?model={busy}",
+        additional_headers={"Authorization": f"Bearer {key}"},
+        open_timeout=30,
+    ) as full:
+        event = json.loads(full.recv(timeout=30))
+        check(event.get("type") == "error", f"a full route sent {event.get('type')}")
+        try:
+            full.recv(timeout=30)
+        except ConnectionClosed as closed:
+            code = None if closed.rcvd is None else closed.rcvd.code
+            check(code == 1011, f"a full route closed with {code}")
+        else:
+            raise SystemExit(
+                "model_info proof failed: a full route sent a second event"
+            )
+    check(
+        [urlsplit(path).query for path, _ in RealtimeUpstream.handshakes]
+        == [f"model={REALTIME_BUSY}"],
+        "the full route's upgrade did not reach the upstream once",
+    )
+
+    # The sessions' spend-log rows (the SDK's and the browser's, both by this
+    # key): written in batches, so wait for both, then require that no audio
+    # and no transcript is in any row.
+    def sessions_logged() -> list[str]:
+        rows = spend_rows(database, route)
+        by_key = [
+            row
+            for row in rows
+            if json.loads(row)["metadata"].get("user_api_key_alias") == "proof-realtime"
+        ]
+        return rows if len(by_key) >= 2 else []
+
+    deadline = time.monotonic() + 120
+    rows = sessions_logged()
+    while not rows and time.monotonic() < deadline:
+        time.sleep(3)
+        rows = sessions_logged()
+    check(bool(rows), "the realtime sessions wrote no spend-log rows")
+    # The audio both ways and the user's transcript; the two-letter reply text
+    # is left out, as it could match any id.
+    private = [
+        step["event"][field]
+        for step in REALTIME_STEPS
+        for field in ("audio", "delta", "transcript")
+        if len(step["event"].get(field, "")) > 2
+    ]
+    check("hello there" in private, "the shared session lost its user transcript")
+    for row in rows:
+        logged = json.loads(row)
+        check(
+            logged["messages"] == {} and logged["response"] == {},
+            "a spend-log row stores the session's messages or response",
+        )
+        # LiteLLM does not mask Sec-WebSocket-Protocol; the bootstrap config
+        # (no stored request) is what keeps a browser's key out of the row.
+        check(key not in row, "a spend-log row carries the subprotocol key")
+        for value in private:
+            check(value not in row, "a spend-log row carries session audio or text")
+
+    # A beta session.update is lifted to the GA shape, its G.711 word with it:
+    # `g711_ulaw` becomes LiteLLM's `audio/G711-ulaw`, which tessera 0.8 does not
+    # read (it reads `audio/pcmu`); clients send the GA format object.
+    RealtimeUpstream.sessions.clear()
+    with sdk(key).realtime.connect(model=update_route) as connection:
+        connection.send_raw(
+            json.dumps(
+                {
+                    "type": "session.update",
+                    "session": {"input_audio_format": "g711_ulaw"},
+                }
+            )
+        )
+        answer = json.loads(connection.recv_bytes())
+        check(answer == {"type": "session.updated"}, f"the update got {answer}")
+    check(
+        RealtimeUpstream.sessions
+        == [
+            [
+                {
+                    "type": "session.update",
+                    "session": {
+                        "type": "realtime",
+                        "audio": {
+                            "input": {
+                                "format": {"type": "audio/G711-ulaw", "rate": 8000}
+                            }
+                        },
+                    },
+                }
+            ]
+        ],
+        f"a beta G.711 update reached the upstream as {RealtimeUpstream.sessions}",
+    )
+
+
+def prove_realtime_health() -> None:
+    """``/health`` on a realtime route opens one upstream session, then closes it."""
+    RealtimeUpstream.handshakes.clear()
+    status, answer = call(f"/health?model={alias_of('realtime')}")
+    check(status == 200, f"/health answered {status}: {answer}")
+    check(
+        isinstance(answer, dict) and answer.get("healthy_count") == 1,
+        f"/health on the realtime route answered {answer}",
+    )
+    check(
+        [urlsplit(path).query for path, _ in RealtimeUpstream.handshakes]
+        == ["model=realtime"],
+        "/health on the realtime route did not open exactly one upstream session",
+    )
+
+
 def prove_external_entries(entries: dict[str, dict[str, Any]]) -> None:
     """Both external entries load, are listed as external and reveal no secret."""
     for index, alias in enumerate(EXTERNAL_ALIASES):
@@ -693,7 +1040,7 @@ def prove_external_entries(entries: dict[str, dict[str, Any]]) -> None:
         check(secret not in json.dumps(listing), "a resolved secret is in discovery")
 
 
-def prove(work: Path) -> None:
+def prove(work: Path, database: str) -> None:
     client_key = prove_client_key(work)
     entries: dict[str, dict[str, Any]] = {}
     status, info = call("/v1/model/info")
@@ -769,6 +1116,9 @@ def prove(work: Path) -> None:
     prove_audio(client_key)
     prove_embeddings(client_key)
     prove_detection(work, client_key)
+    prove_realtime(work, client_key, database)
+    # Last: a health check may touch the upstream.
+    prove_realtime_health()
 
 
 def main() -> None:
@@ -786,10 +1136,21 @@ def main() -> None:
         ("0.0.0.0" if arguments.published else "127.0.0.1", 0), Upstream
     )
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    realtime = websocket_serve(
+        RealtimeUpstream.replay,
+        "0.0.0.0" if arguments.published else "127.0.0.1",
+        0,
+        process_request=RealtimeUpstream.handshake,
+    )
+    threading.Thread(target=realtime.serve_forever, daemon=True).start()
     arguments.work.mkdir(parents=True, exist_ok=True)
     config = arguments.work / "litellm.json"
     upstream_host = "host.docker.internal" if arguments.published else "127.0.0.1"
-    config.write_bytes(render(upstream_host, server.server_address[1]))
+    config.write_bytes(
+        render(
+            upstream_host, server.server_address[1], realtime.socket.getsockname()[1]
+        )
+    )
     config.chmod(0o644)
     container = "vonk-model-info-proof"
     database = "vonk-model-info-proof-db"
@@ -831,7 +1192,7 @@ def main() -> None:
             "--env",
             f"LITELLM_MASTER_KEY={MASTER_KEY}",
             "--env",
-            "LITELLM_UPSTREAM_KEY=stub-upstream-key",
+            f"LITELLM_UPSTREAM_KEY={UPSTREAM_KEY}",
             *(
                 argument
                 for name, value in EXTERNAL_SECRETS.items()
@@ -855,7 +1216,7 @@ def main() -> None:
     )
     try:
         wait_healthy(container)
-        prove(arguments.work)
+        prove(arguments.work, database)
     except BaseException:
         subprocess.run(["docker", "logs", "--tail", "200", container], check=False)
         raise
@@ -865,6 +1226,7 @@ def main() -> None:
                 ["docker", "rm", "-f", name], check=False, capture_output=True
             )
         server.shutdown()
+        realtime.shutdown()
     print("model_info proof passed")
 
 

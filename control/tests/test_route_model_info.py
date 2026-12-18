@@ -16,13 +16,14 @@ from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, get_args
 from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import select, update
 from vonk_forge_contracts import read_recipe, read_recipe_api
+from vonk_forge_contracts.api import ApiBlock
 
 from vonk_agent_protocol.outcome import UnknownError
 from vonk_agent_protocol.state_machines import GatewayRouteState, RoutePublicationState
@@ -120,6 +121,21 @@ def test_vector_builds_the_expected_model_info_and_entry(
     assert entry["model_info"] == vector["model_info"]
     # The file the gateway reads is the file the Controller reads back.
     assert LiteLlmConfig.model_validate_json(rendered).model_list[0].model_info == info
+
+
+def test_every_contract_mode_is_published_and_builds_model_info() -> None:
+    """A contract mode the gateway cannot build fails here, not at a route publish.
+
+    ``LiteLlmModelInfo.mode`` is what platform-features publishes as
+    ``api_modes``; it must name exactly the pinned contracts' modes, and a
+    shared vector must build each one through ``build_model_info``.
+    """
+    contract = {
+        get_args(block.model_fields["mode"].annotation)[0]
+        for block in get_args(get_args(ApiBlock)[0])
+    }
+    assert set(get_args(LiteLlmModelInfo.model_fields["mode"].annotation)) == contract
+    assert {_built(vector).mode for vector in VECTORS} == contract
 
 
 def test_a_route_without_facts_renders_no_model_info() -> None:
