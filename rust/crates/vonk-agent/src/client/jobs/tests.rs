@@ -8,7 +8,7 @@ async fn recipe_image_upload_resumes_interruption_and_waits_for_the_verifying_pe
     let directory = tempfile::tempdir().unwrap();
     let archive = directory.path().join("image.docker.tar");
     fs::write(&archive, b"accepted archive").unwrap();
-    let (client, server) = delayed_upload_client(Duration::from_millis(150));
+    let (client, server) = delayed_upload_client(Duration::from_millis(300));
 
     let result = client
         .upload_recipe_image(
