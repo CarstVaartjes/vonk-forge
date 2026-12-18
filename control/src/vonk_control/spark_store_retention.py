@@ -33,6 +33,7 @@ from vonk_control.models.cache import (
 )
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.fleet import FleetProfileApplication
+from vonk_control.recipe_operations.start_payloads import role_working_disk_bytes
 from vonk_control.strict_json import read_stored_model
 from vonk_control.unused_storage_collection.evidence import _Evidence
 from vonk_control.unused_storage_collection.protected_objects import (
@@ -77,7 +78,7 @@ def _pending_run_working_demand(
             continue
         recipe = read_shared_recipe(revision)
         demand += sum(
-            role.resources.disk.working_bytes + role.resources.disk.safety_margin_bytes
+            role_working_disk_bytes(recipe.topology, role.name)
             for role in recipe.topology.roles
             if role.name in roles
         )
