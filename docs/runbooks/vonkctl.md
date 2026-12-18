@@ -1253,6 +1253,27 @@ using their gateway key. This requires the Controller and gateway release
 with decision support as well as the recipe. Catalog presence alone does not
 prove cache readiness or physical Spark qualification.
 
+Detection recipes (object detection, pose and open-vocabulary detection) serve
+`POST /v1/detect` the same way: the key receives the exact native route while
+an accepted detection run within its model scope serves. Send JSON with the
+image as a data URI; multipart and raw image bodies do not pass the gateway:
+
+```json
+{
+  "model": "yolo-alias",
+  "image": "data:image/jpeg;base64,/9j/4AAQ...",
+  "conf": 0.25,
+  "classes": ["person"]
+}
+```
+
+`conf`, `iou`, `max_det`, `imgsz` and `classes` are optional; an
+open-vocabulary model takes free-text `classes` as its prompts. The answer
+lists `detections` with `label`, `class_id`, `confidence`, a pixel `box`
+(`x1`, `y1`, `x2`, `y2`) and, for pose models, 17 `keypoints` of
+`[x, y, confidence]`. `/v1/model/info` shows the route's `vonk_detection` facts:
+its task, default and largest `image_size`, and its classes.
+
 ## Output and recovery
 
 Human results go to stdout; warnings, progress, and errors go to stderr.

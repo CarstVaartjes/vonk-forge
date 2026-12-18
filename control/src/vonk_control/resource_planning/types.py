@@ -77,7 +77,7 @@ class ParallelismSettings:
 
 @dataclass(frozen=True, slots=True)
 class EffectiveResourceSettings:
-    kind: Literal["generation", "decision", "embedding", "job"]
+    kind: Literal["generation", "decision", "embedding", "detection", "job"]
     context_tokens: int | None
     concurrency: int | None
     batch_tokens: int | None

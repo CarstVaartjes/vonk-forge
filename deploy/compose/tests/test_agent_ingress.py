@@ -710,8 +710,9 @@ _UUID = str(uuid4())
 #: constant, 256 MiB). A 180 MB media upload as a base64 data URI is 240 MB, under
 #: it too. LiteLLM sets no limit itself.
 _INFERENCE_BODY_BYTES = MAX_AUDIO_FILE_BYTES
-#: The OpenAI-shaped paths plus the granted native route, which the edge
-#: serves as /v1/systemone and rewrites to GatewayInferenceRoute.SYSTEMONE.
+#: The OpenAI-shaped paths plus the granted native routes, which the edge
+#: serves as /v1/systemone and /v1/detect and rewrites to their
+#: GatewayInferenceRoute.
 _INFERENCE_POSTS = (
     "/v1/chat/completions",
     "/v1/completions",
@@ -720,6 +721,7 @@ _INFERENCE_POSTS = (
     "/v1" + GatewayInferenceRoute.SYSTEMONE.value.removeprefix("/vllm"),
     "/v1/audio/transcriptions",
     "/v1/embeddings",
+    "/v1" + GatewayInferenceRoute.DETECT.value.removeprefix("/vllm"),
 )
 #: Each request the Controller bounds, on the edge site that carries it, with the
 #: Controller's own maximum. The large-body paths are proven against the

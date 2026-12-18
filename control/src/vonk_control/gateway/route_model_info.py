@@ -20,6 +20,7 @@ from vonk_forge_contracts import (
     AudioTranscriptionApi,
     ChatApi,
     DecisionApi,
+    DetectionApi,
     EmbeddingApi,
     RecipeApi,
     RecipeDefinition,
@@ -53,6 +54,7 @@ from vonk_control.gateway.litellm import (
     OpenAiRequestParameter,
     VonkAudioSpeech,
     VonkAudioTranscription,
+    VonkDetection,
     VonkEmbedding,
     VonkReasoningEffortLevels,
     VonkReasoningEffortText,
@@ -83,6 +85,7 @@ _DECISION_ENDPOINT = "/v1/systemone"
 _TRANSCRIPTION_ENDPOINT = "/v1/audio/transcriptions"
 _SPEECH_ENDPOINT = "/v1/audio/speech"
 _EMBEDDING_ENDPOINT = "/v1/embeddings"
+_DETECTION_ENDPOINT = "/v1/detect"
 
 
 class ModelInfoError(ValueError):
@@ -194,14 +197,16 @@ def build_model_info(
     """Apply the mapping's option choices and setting values to the facts."""
 
     block = api.for_choices(recipe, choices)
-    # Audio and embedding blocks carry no context setting, so they branch before
-    # anything below reads it or ``input_modalities``.
+    # Audio, embedding and detection blocks carry no context setting, so they
+    # branch before anything below reads it or ``input_modalities``.
     if isinstance(block, AudioTranscriptionApi):
         return _transcription_model_info(block)
     if isinstance(block, AudioSpeechApi):
         return _speech_model_info(block)
     if isinstance(block, EmbeddingApi):
         return _embedding_model_info(block)
+    if isinstance(block, DetectionApi):
+        return _detection_model_info(block)
     recipe_settings = recipe.settings
     if not isinstance(
         recipe_settings, RecipeGenerationSettings | RecipeDecisionSettings
@@ -434,6 +439,28 @@ def _embedding_model_info(block: EmbeddingApi) -> LiteLlmModelInfo:
                 for item in block.encoding_formats
                 if not isinstance(item, UnrecognisedWord)
             ],
+        ),
+    )
+
+
+def _detection_model_info(block: DetectionApi) -> LiteLlmModelInfo:
+    # Stored facts carry only known words (the sync withholds a block whose task
+    # it does not know); an unrecognised one is never acted on.
+    if isinstance(block.task, UnrecognisedWord):
+        raise ModelInfoError("the detection task is newer than this release")
+    return _non_chat_model_info(
+        mode="detection",
+        # The route's one input is an image (JSON, a ``data:`` URI).
+        supports_vision=True,
+        supports_audio_input=False,
+        supports_audio_output=False,
+        supported_endpoints=[_DETECTION_ENDPOINT],
+        supported_openai_params=[],
+        vonk_detection=VonkDetection(
+            task=block.task,
+            image_size=block.image_size,
+            max_image_size=block.max_image_size,
+            classes=list(block.classes),
         ),
     )
 
