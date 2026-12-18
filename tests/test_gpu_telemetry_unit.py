@@ -1,5 +1,6 @@
 """Prevent NVML sensor queries being denied by the monitor device cgroup."""
 
+import re
 from configparser import ConfigParser
 from pathlib import Path
 
@@ -44,3 +45,27 @@ def test_clock_helper_keeps_nvml_device_authority():
     assert all(line.split()[-1] == "rw" for line in grants)
     # There must be one writer: a boot unit cannot overwrite a custom range.
     assert not any("-lgc" in unit.read_text() for unit in root.glob("*.service"))
+
+
+def test_closed_units_grant_nvidia_fixed_nodes_by_number():
+    """A driver loaded after the unit starts must stay reachable without a restart.
+
+    systemd resolves a DeviceAllow path when the unit starts and skips one that
+    does not exist yet; /dev/char/<major>:<minor> needs no node. NVML fails with
+    'Unknown Error' when nvidiactl or nvidia0 is denied.
+    """
+    root = Path(__file__).resolve().parents[1] / "packaging/systemd"
+    fixed_by_path = re.compile(
+        r"DeviceAllow=/dev/(nvidiactl|nvidia-modeset|nvidia\d+)\s"
+    )
+    texts = [unit.read_text() for unit in root.glob("*.service")]
+    units = [
+        text
+        for text in texts
+        if "DevicePolicy=closed" in text and "DeviceAllow=/dev/nvidia" in text
+    ]
+    assert units
+    for unit in units:
+        assert "DeviceAllow=/dev/char/195:0 rw" in unit
+        assert "DeviceAllow=/dev/char/195:255 rw" in unit
+        assert not fixed_by_path.search(unit)
