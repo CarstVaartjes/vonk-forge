@@ -22,12 +22,14 @@ PrivateTmp=yes
 # The signed GPU-clock operation needs NVML's O_RDWR device opens. Keep the
 # device cgroup closed and expose only the NVIDIA control and GPU nodes.
 PrivateDevices=no
+# NVIDIA's fixed major 195 is granted by number: systemd skips a path that
+# does not exist at start, so a driver loaded later would stay denied.
 DevicePolicy=closed
-DeviceAllow=/dev/nvidiactl rw
 DeviceAllow=/dev/nvidia-uvm rw
 DeviceAllow=/dev/nvidia-uvm-tools rw
-DeviceAllow=/dev/nvidia-modeset rw
-DeviceAllow=/dev/nvidia0 rw
+DeviceAllow=/dev/char/195:0 rw
+DeviceAllow=/dev/char/195:255 rw
+DeviceAllow=/dev/char/195:254 rw
 IPAddressDeny=any
 ProtectSystem=strict
 ProtectHome=yes
