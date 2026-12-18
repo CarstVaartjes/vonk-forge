@@ -158,10 +158,11 @@ upgraded stream. What operators and client authors should know:
   voice from a speaker as user speech and interrupts itself. Use a headset or an
   echo-cancelling client.
 - **Session shape.** LiteLLM dials the engine in the GA protocol and lifts a
-  beta-shaped `session.update` into the GA shape. By the source of both (not yet
-  tried on hardware), its lift turns the beta G.711 words into
-  `audio/G711-ulaw` and `audio/G711-alaw`, which tessera 0.8 does not read; send
-  G.711 as the GA format object (`{"type": "audio/pcmu"}` or `audio/pcma`). Only `model` and `intent` reach the engine as query parameters;
+  beta-shaped `session.update` into the GA shape. Its lift turns the beta G.711
+  words into `audio/G711-ulaw` and `audio/G711-alaw` (the gateway proof pins
+  this); tessera 0.8's source reads only `audio/pcmu` and `audio/pcma` (not yet
+  tried on hardware). Send G.711 as the GA format object
+  (`{"type": "audio/pcmu"}` or `audio/pcma`). Only `model` and `intent` reach the engine as query parameters;
   set anything else with `session.update`.
 - **Health.** `/health` on a realtime alias opens one session on the engine.
   The platform configures no background health checks.

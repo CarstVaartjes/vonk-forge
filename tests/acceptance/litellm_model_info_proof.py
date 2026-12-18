@@ -138,6 +138,9 @@ UPSTREAM_KEY = "stub-upstream-key"
 # The realtime upstream name whose handshake the stub refuses, as tessera
 # refuses one when every session slot is taken.
 REALTIME_BUSY = "realtime-busy"
+# The realtime upstream name whose stub answers one session.update with
+# session.updated: the route that shows what a session update becomes upstream.
+REALTIME_UPDATE = "realtime-update"
 
 
 def wav_bytes(seconds: float = 0.1, rate: int = 16000) -> bytes:
@@ -234,9 +237,14 @@ class Upstream(BaseHTTPRequestHandler):
 class RealtimeUpstream:
     """A WebSocket upstream that replays the shared realtime session.
 
-    Every handshake is recorded (path and headers). The busy upstream name is
-    refused with HTTP 503 before the upgrade; any other session gets the
-    server events in order, each client event recorded as it arrives.
+    Every handshake is recorded (path and headers). A plain HTTP request (no
+    ``Upgrade``) is answered 404, as tessera's HTTP side answers a path it does
+    not serve: LiteLLM's upstream model-info discovery sends one
+    ``GET <api_base>/v1/models`` per entry at startup and every 300 s
+    (``llms/openai_like/model_info.py``). The busy upstream name is refused with HTTP 503
+    before the upgrade; the update upstream name records one client event and
+    answers ``session.updated``; any other session gets the server events in
+    order, each client event recorded as it arrives.
     """
 
     handshakes: ClassVar[list[tuple[str, dict[str, str]]]] = []
@@ -244,6 +252,8 @@ class RealtimeUpstream:
 
     @staticmethod
     def handshake(connection: ServerConnection, request: Request) -> Response | None:
+        if request.headers.get("Upgrade", "").lower() != "websocket":
+            return connection.respond(HTTPStatus.NOT_FOUND, "not found\n")
         RealtimeUpstream.handshakes.append(
             (request.path, {k.lower(): v for k, v in request.headers.raw_items()})
         )
@@ -255,7 +265,14 @@ class RealtimeUpstream:
     def replay(connection: ServerConnection) -> None:
         received: list[dict[str, Any]] = []
         RealtimeUpstream.sessions.append(received)
+        assert connection.request is not None
+        query = parse_qs(urlsplit(connection.request.path).query)
         try:
+            if query.get("model") == [REALTIME_UPDATE]:
+                received.append(json.loads(connection.recv(timeout=30)))
+                connection.send(json.dumps({"type": "session.updated"}))
+                connection.recv(timeout=30)  # until the client closes
+                return
             for step in REALTIME_STEPS:
                 if step["from"] == "server":
                     connection.send(json.dumps(step["event"]))
@@ -373,6 +390,11 @@ def render(upstream_host: str, upstream_port: int, realtime_port: int) -> bytes:
         model_info=models[alias_of("realtime")].model_info,
     )
     realtime.append(alias_of(REALTIME_BUSY))
+    models[alias_of(REALTIME_UPDATE)] = RouteAcceptedModelPolicy(
+        upstream_model=REALTIME_UPDATE,
+        model_info=models[alias_of("realtime")].model_info,
+    )
+    realtime.append(alias_of(REALTIME_UPDATE))
     models[alias_of("plain")] = RouteAcceptedModelPolicy(upstream_model="plain")
     # The Controller renders the same http api_base for every route; LiteLLM
     # dials ws:// for a realtime one.
@@ -815,10 +837,10 @@ def spend_rows(database: str, alias: str) -> list[str]:
         ),
         capture_output=True,
         text=True,
-        check=False,
+        check=True,
         timeout=30,
     )
-    return result.stdout.splitlines() if result.returncode == 0 else []
+    return result.stdout.splitlines()
 
 
 def prove_realtime(work: Path, client_key: str, database: str) -> None:
@@ -826,7 +848,8 @@ def prove_realtime(work: Path, client_key: str, database: str) -> None:
     route = alias_of("realtime")
     busy = alias_of(REALTIME_BUSY)
     # What the Controller issues: the base routes only (no realtime grant).
-    key = generate_key(work, "proof-realtime", models=(route, busy))
+    update_route = alias_of(REALTIME_UPDATE)
+    key = generate_key(work, "proof-realtime", models=(route, busy, update_route))
 
     RealtimeUpstream.handshakes.clear()
     RealtimeUpstream.sessions.clear()
@@ -939,8 +962,51 @@ def prove_realtime(work: Path, client_key: str, database: str) -> None:
     ]
     check("hello there" in private, "the shared session lost its user transcript")
     for row in rows:
+        logged = json.loads(row)
+        check(
+            logged["messages"] == {} and logged["response"] == {},
+            "a spend-log row stores the session's messages or response",
+        )
+        # LiteLLM does not mask Sec-WebSocket-Protocol; the bootstrap config
+        # (no stored request) is what keeps a browser's key out of the row.
+        check(key not in row, "a spend-log row carries the subprotocol key")
         for value in private:
             check(value not in row, "a spend-log row carries session audio or text")
+
+    # A beta session.update is lifted to the GA shape, its G.711 word with it:
+    # `g711_ulaw` becomes LiteLLM's `audio/G711-ulaw`, which tessera 0.8 does not
+    # read (it reads `audio/pcmu`); clients send the GA format object.
+    RealtimeUpstream.sessions.clear()
+    with sdk(key).realtime.connect(model=update_route) as connection:
+        connection.send_raw(
+            json.dumps(
+                {
+                    "type": "session.update",
+                    "session": {"input_audio_format": "g711_ulaw"},
+                }
+            )
+        )
+        answer = json.loads(connection.recv_bytes())
+        check(answer == {"type": "session.updated"}, f"the update got {answer}")
+    check(
+        RealtimeUpstream.sessions
+        == [
+            [
+                {
+                    "type": "session.update",
+                    "session": {
+                        "type": "realtime",
+                        "audio": {
+                            "input": {
+                                "format": {"type": "audio/G711-ulaw", "rate": 8000}
+                            }
+                        },
+                    },
+                }
+            ]
+        ],
+        f"a beta G.711 update reached the upstream as {RealtimeUpstream.sessions}",
+    )
 
 
 def prove_realtime_health() -> None:

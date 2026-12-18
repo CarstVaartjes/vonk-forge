@@ -528,6 +528,7 @@ def _realtime_model_info(
         supports_audio_input=True,
         supports_audio_output=block.audio_output,
         supports_function_calling=supported,
+        supports_tool_choice=supported and bool(tools.tool_choice),
         supports_parallel_function_calling=supported and tools.parallel_calls,
         # Instructions are ``session.instructions``; a transcription session has none.
         supports_system_messages=block.conversation,

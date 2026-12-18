@@ -1245,5 +1245,76 @@
       "context_tokens": 512
     },
     "recipe": "recipe-realtime.json"
+  },
+  {
+    "api": "recipe-api-realtime.json",
+    "api_patch": {
+      "tools": {
+        "kind": "supported",
+        "parallel_calls": false,
+        "tool_choice": [
+          "required"
+        ]
+      }
+    },
+    "model_info": {
+      "max_input_tokens": 1024,
+      "max_output_tokens": 1024,
+      "max_tokens": 1024,
+      "mode": "realtime",
+      "supported_endpoints": [
+        "/v1/realtime"
+      ],
+      "supported_modalities": [
+        "text",
+        "audio"
+      ],
+      "supported_openai_params": [],
+      "supported_output_modalities": [
+        "text",
+        "audio"
+      ],
+      "supports_audio_input": true,
+      "supports_audio_output": true,
+      "supports_function_calling": true,
+      "supports_native_streaming": true,
+      "supports_parallel_function_calling": false,
+      "supports_pdf_input": false,
+      "supports_reasoning": false,
+      "supports_response_schema": false,
+      "supports_system_messages": true,
+      "supports_tool_choice": true,
+      "supports_video_input": false,
+      "supports_vision": false,
+      "thinking_always_on": false,
+      "vonk_realtime": {
+        "audio_output": true,
+        "conversation": true,
+        "echo_cancellation": false,
+        "input_formats": [
+          "pcm16",
+          "g711_ulaw",
+          "g711_alaw"
+        ],
+        "interruptions": true,
+        "languages": [
+          "en",
+          "nl"
+        ],
+        "max_sessions": 1,
+        "output_formats": [
+          "pcm16"
+        ],
+        "turn_detection": [
+          "server_vad"
+        ],
+        "voices": [
+          "default"
+        ]
+      }
+    },
+    "name": "realtime-tool-choice",
+    "parameters": {},
+    "recipe": "recipe-realtime.json"
   }
 ]

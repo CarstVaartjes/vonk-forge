@@ -234,12 +234,18 @@ name>` with the upstream key (never the client's), relays every server event
 unchanged and every client event unchanged except a beta-shaped
 `session.update`, which it lifts to the GA shape (`session.type: realtime`,
 `session.audio.input.turn_detection`) because it dials a GA upstream unless the
-client sends `OpenAI-Beta: realtime=v1`. It accepts a browser's
+client sends `OpenAI-Beta: realtime=v1`. The lift maps the beta format word
+`g711_ulaw` to `{"type": "audio/G711-ulaw", "rate": 8000}`, which tessera 0.8
+does not read (it reads `audio/pcmu`), so clients send G.711 as the GA object;
+a bump that maps it to `audio/pcmu` lets that advice go. It accepts a browser's
 `openai-insecure-api-key.` subprotocol, refuses a model outside the key's scope
 and a key without `openai_routes` with HTTP 403 before the upstream, turns an
 upstream handshake refused with HTTP 503 into an accepted socket, one `error`
 event and close 1011 (only 401/403 and 429 have their own codes), writes
-spend-log rows without audio or transcript, and opens one upstream session for
+spend-log rows with empty `messages` and `response` and without audio,
+transcript or a browser's subprotocol key (LiteLLM does not mask
+`Sec-WebSocket-Protocol`; the bootstrap config, which stores no request in the
+log, keeps it out), and opens one upstream session for
 `/health` on a realtime alias. A bump that changes one fails the proof; a 503
 mapped to 1013 (try again later) changes the operator documentation in
 [Realtime routes](operators/recipe-library.md#realtime-routes).
