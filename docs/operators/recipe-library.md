@@ -96,7 +96,7 @@ never breaks the catalog; only integrity edges refuse it:
     note names the failure).
     That is the case for an unknown API `mode` (a block of a mode a newer
     contract added; its route publishes no `model_info` and stays up), an
-    unknown reasoning-switch placement, an unknown
+    unknown detection `task`, an unknown reasoning-switch placement, an unknown
     `remaining` context word in the default output tokens, and a Model display
     whose only modality is unknown. A block withheld this way is unknown to
     this Controller, not withdrawn: the sync keeps what it recorded for that
@@ -113,6 +113,21 @@ custom `vonk_embedding` key (`matryoshka_min_dimensions`, `encoding_formats`).
 declares a Matryoshka minimum. The Controller admits an embedding run with the
 `hosted_vllm` upstream provider (the `openai` provider drops `dimensions`), and
 `POST /v1/embeddings` gets the same large-body bound as the other inference POSTs.
+
+## Detection routes
+A recipe whose API block has `mode: detection` (an object-detection or pose
+model served by tessera) publishes `model_info` with `mode: detection`,
+`supports_vision`, `supported_endpoints: ["/v1/detect"]` and the custom
+`vonk_detection` key (`task`, `image_size`, `max_image_size`, `classes`). It has
+no token limits. The edge rewrites `POST /v1/detect` to LiteLLM's
+`/vllm/detect` passthrough, so the Controller admits a detection run with the
+`hosted_vllm` upstream provider and grants a key the exact `/vllm/detect`
+route while an accepted detection run in its model scope serves, as it grants
+`/vllm/systemone` for a decision run. The passthrough carries JSON only: the
+image travels as a data URI in `image`. `/v1/detect` gets the same large-body
+bound as the other inference POSTs. The request and answer are the contracts'
+`DetectionRequest` and `DetectionResponse`; the qualification check
+`openai.detect` with `detection.result` validates the answer.
 
 ## Development versus production
 

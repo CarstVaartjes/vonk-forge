@@ -98,7 +98,9 @@ from vonk_control.topology import Placement, TopologyError, validate_topology
 # The kinds LiteLLM reaches through its ``hosted_vllm`` provider: it forwards
 # the request fields (``dimensions``, ``encoding_format``) the ``openai``
 # provider drops for a model name it does not know.
-_HOSTED_VLLM_KINDS = frozenset({"decision", "embedding"})
+# The ``/vllm`` passthrough (decision, detection) resolves only that provider's
+# deployments.
+_HOSTED_VLLM_KINDS = frozenset({"decision", "embedding", "detection"})
 _PORT_CONFLICTS = {
     "service": (
         RunAdmissionCode.PORT_OCCUPIED,

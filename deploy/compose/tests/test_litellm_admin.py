@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from deploy.compose.tests.test_agent_ingress import (
     _adapted_caddy,
     _adapted_development_caddy,
@@ -9,6 +11,7 @@ from deploy.compose.tests.test_agent_ingress import (
     _routes_with_handlers,
     _server_on_port,
 )
+from vonk_control.gateway.route_grants import GatewayInferenceRoute
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -200,16 +203,22 @@ def test_controller_key_relay_forwards_only_litellm_key_routes() -> None:
     ]
 
 
-def test_native_decision_path_rewrites_before_the_authenticated_gateway() -> None:
+@pytest.mark.parametrize(
+    "native", [GatewayInferenceRoute.SYSTEMONE, GatewayInferenceRoute.DETECT]
+)
+def test_native_paths_rewrite_before_the_authenticated_gateway(
+    native: GatewayInferenceRoute,
+) -> None:
     adapted = _adapted_development_caddy()
+    public = "/v1" + native.value.removeprefix("/vllm")
     for port in (8080, 8081):
         inference = _route_for_path(adapted, port=port, path="/v1/*")
         routes = _routes_with_handlers([inference])
-        decision = next(
+        rewrite = next(
             route
             for route in routes
-            if "/v1/systemone" in _path_patterns(route)
+            if public in _path_patterns(route)
             and route["handle"][0]["handler"] == "rewrite"
         )
-        assert decision["handle"] == [{"handler": "rewrite", "uri": "/vllm/systemone"}]
+        assert rewrite["handle"] == [{"handler": "rewrite", "uri": native.value}]
         _assert_litellm_route_proxies_directly(inference)

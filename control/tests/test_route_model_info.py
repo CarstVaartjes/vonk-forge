@@ -237,6 +237,19 @@ def test_the_mode_decides_which_audio_fields_apply(change: dict[str, Any]) -> No
         LiteLlmModelInfo.model_validate({**fields, **change})
 
 
+@pytest.mark.parametrize(
+    "change",
+    [{"max_input_tokens": 10}, {"vonk_detection": None}, {"mode": "embedding"}],
+    ids=["tokens", "missing-block", "mode"],
+)
+def test_a_detection_route_has_its_own_block_and_no_token_limits(
+    change: dict[str, Any],
+) -> None:
+    fields = _built(_vector("detection")).model_dump()
+    with pytest.raises(ValidationError):
+        LiteLlmModelInfo.model_validate({**fields, **change})
+
+
 def test_a_text_route_still_requires_its_input_limit() -> None:
     fields = _built(VECTORS[0]).model_dump()
     with pytest.raises(ValidationError, match="max_input_tokens"):

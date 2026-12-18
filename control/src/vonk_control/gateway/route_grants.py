@@ -5,7 +5,10 @@ from enum import StrEnum
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, sessionmaker
 from vonk_forge_contracts import read_recipe
-from vonk_forge_contracts.recipe import RecipeDecisionSettings
+from vonk_forge_contracts.recipe import (
+    RecipeDecisionSettings,
+    RecipeDetectionSettings,
+)
 
 from vonk_agent_protocol.state_machines import RouteState, RunState
 from vonk_control.models.catalog import CatalogDocumentRevision
@@ -19,6 +22,7 @@ class GatewayInferenceRoute(StrEnum):
     # The handler lists only the models the calling key may use.
     MODEL_INFO = "model_info_routes"
     SYSTEMONE = "/vllm/systemone"
+    DETECT = "/vllm/detect"
 
 
 # The routes every managed key holds.
@@ -59,13 +63,17 @@ def recipe_key_routes(
         statement = statement.where(RecipeRun.alias.in_(models))
     with sessions() as session:
         documents = list(session.execute(statement))
+    # The native routes LiteLLM's ``/vllm`` passthrough serves, one per settings kind.
+    native: set[GatewayInferenceRoute] = set()
     for _alias, document in documents:
         recipe = read_recipe(document)
-        if isinstance(recipe.settings, RecipeDecisionSettings) and any(
-            interface.adapter == "openai" for interface in recipe.interfaces
-        ):
-            routes.append(GatewayInferenceRoute.SYSTEMONE.value)
-            break
+        if not any(interface.adapter == "openai" for interface in recipe.interfaces):
+            continue
+        if isinstance(recipe.settings, RecipeDecisionSettings):
+            native.add(GatewayInferenceRoute.SYSTEMONE)
+        elif isinstance(recipe.settings, RecipeDetectionSettings):
+            native.add(GatewayInferenceRoute.DETECT)
+    routes.extend(route.value for route in GatewayInferenceRoute if route in native)
     return routes
 
 

@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
+from vonk_forge_contracts.detection import DetectionResponse
 from vonk_forge_contracts.recipe import RecipeMultipartServingRequest
 from vonk_forge_contracts.systemone import (
     SystemOneRequest,
@@ -59,6 +60,7 @@ HTTP_KINDS = CHAT_KINDS | {
     "openai.speech",
     "openai.health",
     "openai.systemone",
+    "openai.detect",
     "openai.transcription",
     "openai.embedding",
     "openai.completion",
@@ -192,6 +194,16 @@ def evaluate_http_response(
             "response_shape": "structured_decision",
             "questions": len(observed.answers),
         }
+    if kind == "openai.detect":
+        if "detection.result" not in assertions:
+            raise ServingObservationUnknown("detection assertion is unavailable")
+        try:
+            detected = DetectionResponse.model_validate_json(observation.body)
+        except ValidationError as error:
+            raise ServingExecutionError(
+                f"invalid detection response: {error}"
+            ) from error
+        return {"response_shape": "detection", "detections": len(detected.detections)}
     if kind == "openai.transcription":
         text = response.get("text")
         if "transcription.nonempty" not in assertions:
