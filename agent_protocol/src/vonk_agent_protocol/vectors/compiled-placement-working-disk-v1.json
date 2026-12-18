@@ -1,0 +1,27 @@
+[
+  {
+    "endpoint_address": null,
+    "local_address": null,
+    "master_address": null,
+    "master_port": null,
+    "memory_floor_bytes": 2147483648,
+    "port": 8000,
+    "rank": 0,
+    "reserved_memory_bytes": 67108864,
+    "role": "entrypoint",
+    "working_disk_bytes": 75000000000,
+    "world_size": 1
+  },
+  {
+    "endpoint_address": null,
+    "local_address": null,
+    "master_address": null,
+    "master_port": null,
+    "memory_floor_bytes": 2147483648,
+    "port": 8000,
+    "rank": 0,
+    "reserved_memory_bytes": 67108864,
+    "role": "entrypoint",
+    "world_size": 1
+  }
+]

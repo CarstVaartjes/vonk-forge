@@ -2813,6 +2813,12 @@ pub struct CompiledPlacement {
     pub reserved_memory_bytes: u64,
     #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 64>>")]
     pub role: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
+    #[serde(default)]
+    pub working_disk_bytes: ::std::option::Option<u64>,
     #[serde(
         deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 1, {i128::MAX}>>"
     )]
@@ -23268,6 +23274,12 @@ impl<'de> ::serde::Deserialize<'de> for CompiledPlacement {
             pub reserved_memory_bytes: u64,
             #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 64>>")]
             pub role: ::std::string::String,
+            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
+            #[serde(default)]
+            pub working_disk_bytes: ::std::option::Option<u64>,
             #[serde(
                 deserialize_with = "wire::decode::<_, wire::Int<crate::integer::Integer, 1, {i128::MAX}>>"
             )]
@@ -23285,6 +23297,7 @@ impl<'de> ::serde::Deserialize<'de> for CompiledPlacement {
             rank: raw.rank,
             reserved_memory_bytes: raw.reserved_memory_bytes,
             role: raw.role,
+            working_disk_bytes: raw.working_disk_bytes,
             world_size: raw.world_size,
         })
     }

@@ -44,16 +44,18 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         Ok(())
     }
 
-    /// Before an install claim writes anything (its model files, its runtime
-    /// image), make room for all of it plus headroom by removing unused model
-    /// objects, least recently used first, never one the claim uses. The
-    /// image is counted whole: whether Docker already holds its layers is
-    /// not known here.
+    /// Before an install, start or job claim writes anything (its model files,
+    /// its runtime image, the working disk its role declares), make room for all
+    /// of it plus headroom by removing unused model objects, least recently used
+    /// first, never one the claim uses. The image is counted whole: whether
+    /// Docker already holds its layers is not known here. An unknown working
+    /// disk counts nothing.
     pub fn make_room_for_install(&self, spec: &CompiledExecutionPlan, installation_id: &str) {
         crate::store_retention::make_room(
             self.data_root,
             install_write_bytes(self.data_root, spec, installation_id)
                 .saturating_add(spec.runtime_image.image_bytes)
+                .saturating_add(spec.runtime.placement.working_disk_bytes.unwrap_or(0))
                 .saturating_add(INSTALL_HEADROOM_BYTES),
             &plan_objects(spec),
         );

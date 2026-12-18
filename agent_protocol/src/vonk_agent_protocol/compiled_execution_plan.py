@@ -173,6 +173,13 @@ class CompiledPlacement(_Strict):
     peer_addresses: list[PeerAddress] | None = Field(
         default=None, min_length=1, exclude_if=lambda value: value is None
     )
+    # Disk this rank's role writes while it starts and runs (its declared working
+    # bytes plus safety margin), beyond its install. The agent makes room for it
+    # before the claim. ``None`` is unknown, and is absent from every dump, so a
+    # plan without it keeps its stored form, digest and wire form.
+    working_disk_bytes: int | None = Field(
+        default=None, ge=0, le=16 * 1024**4, exclude_if=lambda value: value is None
+    )
 
     _addresses_are_safe = field_validator(
         "endpoint_address", "local_address", "master_address"
