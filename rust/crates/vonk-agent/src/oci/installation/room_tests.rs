@@ -97,3 +97,34 @@ fn room_for_an_install_counts_its_runtime_image() {
     assert!(newer.exists());
     assert!(own.iter().all(|path| path.exists()));
 }
+
+#[test]
+fn a_start_of_an_installed_plan_makes_room_for_the_working_disk_its_role_declares() {
+    let (data, mut plan, own, older, newer) = stocked();
+    plan.runtime.placement.working_disk_bytes = Some(1_000_000);
+    let runner = NoProcess;
+    let data_root = DataRoot::new(StoreRoot::Agent, data.path());
+    let runtime = runtime(&data_root, &runner);
+    {
+        let _roomy = FakeDisk::mount(data.path(), u64::MAX / 2);
+        runtime
+            .install(&plan, FIRST, &plan.identity.recipe_revision_sha256)
+            .unwrap();
+    }
+    let writes = install_write_bytes(&DataRoot::new(StoreRoot::Agent, data.path()), &plan, FIRST);
+    // Room for the image, but not for the working disk as well.
+    let capacity = stored_bytes(data.path())
+        + writes
+        + INSTALL_HEADROOM_BYTES
+        + plan.runtime_image.image_bytes
+        + 1_000_000
+        - UNUSED / 2;
+    let _disk = FakeDisk::mount(data.path(), capacity);
+
+    runtime.make_room_for_install(&plan, FIRST);
+
+    assert!(!older.exists());
+    assert!(newer.exists());
+    assert!(own.iter().all(|path| path.exists()));
+    runtime.verify_installation(FIRST).unwrap();
+}

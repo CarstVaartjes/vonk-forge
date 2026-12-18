@@ -11,6 +11,7 @@ from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 from vonk_agent_protocol.agent_operations import AgentOperation
+from vonk_agent_protocol.compiled_execution_plan import CompiledPlacement
 from vonk_agent_protocol.contracts import (
     RESULT_MODELS,
     AgentClaim,
@@ -833,3 +834,22 @@ def test_uninstall_claim_accepts_typed_plan_and_rejects_untyped_paths() -> None:
     unsafe["host_path"] = "/etc/passwd"
     with pytest.raises(AgentProtocolError):
         AgentClaim.parse(claim_for_operation(AgentOperation.RECIPE_UNINSTALL, unsafe))
+
+
+def test_a_placement_carries_working_disk_only_when_declared() -> None:
+    # Break caught: an unknown working disk enters the dump (every stored plan's
+    # digest changes) or a declared one is dropped before it reaches the agent.
+    vectors = json.loads(
+        (
+            importlib.resources.files("vonk_agent_protocol")
+            / "vectors"
+            / "compiled-placement-working-disk-v1.json"
+        ).read_text(encoding="utf-8")
+    )
+    placements = [CompiledPlacement.model_validate(vector) for vector in vectors]
+    assert [placement.working_disk_bytes for placement in placements] == [
+        75_000_000_000,
+        None,
+    ]
+    for placement, vector in zip(placements, vectors, strict=True):
+        assert json.loads(canonical_message(placement)) == vector

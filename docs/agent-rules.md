@@ -366,7 +366,13 @@ later. A deprecated API field or CLI flag keeps working for one minor and is
 announced in the release notes. An agent protocol change ships only with a
 minor or major bump (`scripts/dev/check-agent-protocol-bump` in CI). The stable
 carry proves that an N-1 agent keeps serving across the Controller redeploy,
-not sustained N-1 operation or the relay upgrade from N-1. An
+not sustained N-1 operation or the relay upgrade from N-1. The agent refuses
+unknown members (`deny_unknown_fields`), so a field added to a message the
+Controller sends it is a break for an older agent even when optional: it ships
+in two changes, consumer first. The first adds the optional field (`None` is
+unknown, left out of every dump) and the agent that reads it; the second makes
+the Controller fill it, and lands only once that agent runs on every Spark (on
+stable, in a later minor than the agent, so the N-1 agent reads it too). An
 added optional response field is not a break: vonkctl's shipped OpenAPI copy
 drops `additionalProperties: false` on every response object, including
 one a request also carries (`open_shown_words`, run by `scripts/dev/generate-control-clients`), so the gate
