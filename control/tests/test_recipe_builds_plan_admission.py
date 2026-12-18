@@ -662,6 +662,26 @@ def test_fresh_build_request_retries_matching_failed_build_idempotently(
         stored_job = session.get(Job, retried.id)
         assert stored_job is not None
         assert stored_job.request_id == "fresh-acceptance-build"
+        children = tuple(
+            session.scalars(
+                select(AgentOperation).where(
+                    AgentOperation.parent_job_id.in_((first.id, retried.id))
+                )
+            )
+        )
+        assert len(children) == 2
+        assert children[0].id != children[1].id
+        # The retry releases the old claims and takes fresh ones.
+        reservations = tuple(
+            session.scalars(
+                select(ResourceReservation).where(
+                    ResourceReservation.owner_kind == "recipe-build",
+                    ResourceReservation.owner_id == plan.build_id,
+                )
+            )
+        )
+        assert sum(item.state == "active" for item in reservations) == 2
+        assert sum(item.state == "released" for item in reservations) == 2
 
 
 def test_successful_build_retry_converges_original_and_new_request_keys(

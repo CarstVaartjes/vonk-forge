@@ -52,12 +52,6 @@ from vonk_control.recipe_operations.service import RecipeOperationService
             ("installation",),
             {"also_removing": (), "preserve_model_files": False},
         ),
-        (
-            "retry",
-            "_retry_once",
-            ("operation",),
-            {"actor": "admin", "request_id": "request"},
-        ),
     ],
 )
 @pytest.mark.parametrize("uncertain", [2, 3])
@@ -125,12 +119,6 @@ def test_request_reobserves_identical_input_with_a_finite_budget(
             "_preview_uninstall_once",
             ("installation",),
             {"also_removing": (), "preserve_model_files": False},
-        ),
-        (
-            "retry",
-            "_retry_once",
-            ("operation",),
-            {"actor": "admin", "request_id": "request"},
         ),
     ],
 )

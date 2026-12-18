@@ -11,7 +11,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
-from vonk_agent_protocol.agent_words import ProgressPhase
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import RecipeBuildIntent
@@ -62,8 +61,7 @@ class RetryMixin:
         if (
             owner_id is None
             or build is None
-            or build.state
-            not in {ProgressPhase.BUILDING.value, LifecycleState.FAILED.value}
+            or build.state != LifecycleState.FAILED.value
         ):
             raise RecipeRequestInvalid("recipe build is not retryable")
         active = next(
