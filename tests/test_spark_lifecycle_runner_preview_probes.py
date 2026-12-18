@@ -69,7 +69,7 @@ def test_lost_start_probe_binds_produced_placement_to_owned_interface(
             run_generation=1,
             plan_digest="c" * 64,
             placement=RecipeStartPlacement(
-                node_id, 0, "entrypoint", 8000, 80_000_000, 0, "unified", None
+                node_id, 0, "entrypoint", 8000, 80_000_000, 0, "unified", None, 0
             ),
             compiled_endpoint_address=address,
             world_size=1,

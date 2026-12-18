@@ -52,6 +52,7 @@ from vonk_control.recipe_operations.start_payloads import (
     RecipeStartPayloadError,
     RecipeStartPlacement,
     build_recipe_start_payload,
+    role_working_disk_bytes,
     validate_distributed_start_timeout_seconds,
 )
 from vonk_control.stored.rows import read_row_column
@@ -263,6 +264,7 @@ def _singleton_recovery_authority(
                 memory_floor,
                 memory_kind,
                 None,
+                role_working_disk_bytes(recipe.topology, run_node.role),
             ),
             compiled_endpoint_address=presence.management_address,
             world_size=1,
