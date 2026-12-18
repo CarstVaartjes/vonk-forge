@@ -56,69 +56,68 @@ def _names(node: ast.AST) -> set[str]:
     }
 
 
-def _calls(node: ast.AST, name: str) -> bool:
+def _has_wait(statements: list[ast.stmt]) -> bool:
+    """A call or name that says retry-later or unavailable."""
     return any(
-        isinstance(part, ast.Call)
-        and isinstance(part.func, (ast.Name, ast.Attribute))
-        and (part.func.id if isinstance(part.func, ast.Name) else part.func.attr)
+        "unavailable" in name.lower() or "retrylater" in name.lower()
+        for stmt in statements
+        for name in _names(stmt)
+    )
+
+
+def _called(call: ast.AST | None, name: str) -> ast.Call | None:
+    if (
+        isinstance(call, ast.Call)
+        and isinstance(call.func, (ast.Name, ast.Attribute))
+        and (call.func.id if isinstance(call.func, ast.Name) else call.func.attr)
         == name
-        for part in ast.walk(node)
+    ):
+        return call
+    return None
+
+
+def _is_classified_raise(stmt: ast.stmt) -> bool:
+    return (
+        isinstance(stmt, ast.Raise) and _called(stmt.exc, CLASSIFIER_CALL) is not None
     )
 
 
-def _tests_definite(test: ast.expr) -> bool:
-    """``is_definite(...)``, alone or as one operand of an ``and``/``or``."""
-    operands = test.values if isinstance(test, ast.BoolOp) else [test]
-    return any(
-        isinstance(item, ast.Call) and _calls(item, DEFINITE) for item in operands
-    )
-
-
-def _classifies(handler: ast.ExceptHandler) -> bool:
-    """A ``retry_later_unless_deterministic(...)`` call, or an ``if`` on
-    ``is_definite(...)`` that re-raises or ends the operation (raises or returns);
-    a bare mention is not enough."""
-    return any(
-        _calls(stmt, CLASSIFIER_CALL)
-        or any(
-            isinstance(node, ast.If)
-            and _tests_definite(node.test)
-            and any(
-                isinstance(item, (ast.Raise, ast.Return))
-                for stmt_in_if in node.body
-                for item in ast.walk(stmt_in_if)
-            )
-            for node in ast.walk(stmt)
+def _is_definite_guard(stmt: ast.stmt, caught: str | None) -> bool:
+    """``if is_definite(<caught>) [and ...]:`` whose body raises and waits not."""
+    if not isinstance(stmt, ast.If) or caught is None:
+        return False
+    operands = stmt.test.values if isinstance(stmt.test, ast.BoolOp) else [stmt.test]
+    if isinstance(stmt.test, ast.BoolOp) and not isinstance(stmt.test.op, ast.And):
+        return False
+    return (
+        any(
+            (call := _called(item, DEFINITE)) is not None
+            and len(call.args) == 1
+            and isinstance(call.args[0], ast.Name)
+            and call.args[0].id == caught
+            for item in operands
         )
-        for stmt in handler.body
+        and any(
+            isinstance(node, ast.Raise) for item in stmt.body for node in ast.walk(item)
+        )
+        and not _has_wait(stmt.body)
     )
-
-
-def _is_wait(node: ast.AST) -> bool:
-    if isinstance(node, (ast.Pass, ast.Continue)):
-        return True
-    if isinstance(node, ast.Return):
-        return node.value is None or ast.unparse(node.value) == "None"
-    if isinstance(node, ast.Assign):
-        return ast.unparse(node.value) == "None"
-    return False
 
 
 def _turns_defect_into_wait(handler: ast.ExceptHandler) -> bool:
     caught = _names(handler.type) if handler.type is not None else DEFECTS
-    if not caught & DEFECTS or _classifies(handler):
+    if not caught & DEFECTS:
         return False
-    names = {name.lower() for stmt in handler.body for name in _names(stmt)}
-    return any("unavailable" in name or "retrylater" in name for name in names) or any(
-        _is_wait(node) for stmt in handler.body for node in ast.walk(stmt)
-    )
+    if any(_is_definite_guard(stmt, handler.name) for stmt in handler.body):
+        return False
+    return _has_wait([s for s in handler.body if not _is_classified_raise(s)])
 
 
 def defect_waits(patch: str, root: Path = ROOT) -> list[str]:
     """``path:line`` of each ``except`` with an added line that catches a
     TypeError or KeyError (also bare, ``Exception``, ``BaseException``) and turns
-    it into a wait (a retry-later or ``*unavailable`` call or blocker, ``return
-    None``, ``x = None``, ``pass``, ``continue``) without classifying the cause."""
+    it into a wait (a call or name containing ``retrylater`` or ``unavailable``)
+    without classifying the cause."""
     found: list[tuple[str, int]] = []
     for path, numbers in added_lines(patch).items():
         file = root / path

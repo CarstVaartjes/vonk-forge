@@ -9,6 +9,7 @@ the Controller refuses at its input contract (see also
 
 from __future__ import annotations
 
+import errno
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -147,7 +148,9 @@ def test_a_storage_fault_in_the_planning_inspection_keeps_waiting_and_heals(
     harness = _Harness(tmp_path, _ScriptedExecutor())
     inspector = _FaultingInspector(missing_spark_bytes=1024)
     harness.service._artifacts = inspector
-    inspector.fault = FileNotFoundError("model cache volume is not mounted")
+    inspector.fault = FileNotFoundError(
+        errno.ENOENT, "No such file or directory", "/volume1/models"
+    )
     blocked = harness.service.apply(
         RunSwitchApplyRequest(
             **_request(harness.sessions, harness.nodes[0]).model_dump(),
@@ -166,7 +169,9 @@ def test_a_storage_fault_in_the_planning_inspection_keeps_waiting_and_heals(
     for _ in range(8):
         harness.service.tick()
         harness.advance_to_due()
-    assert harness.view().state != "failed"
+    healed = harness.view()
+    assert healed.state == LifecycleState.RUNNING, healed.state
+    assert not healed.blockers
     harness.assert_fresh_admitted()
 
 
