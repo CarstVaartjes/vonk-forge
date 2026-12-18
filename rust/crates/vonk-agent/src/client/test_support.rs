@@ -581,6 +581,9 @@ pub(super) fn delayed_upload_client(
                 request.extend_from_slice(&buffer[..size]);
             }
             assert!(request.starts_with(b"HEAD "));
+            // The cursor lookup is slower than the transfer window: the body's
+            // window must start with the body, not before the lookup.
+            thread::sleep(response_delay);
             write!(stream,"HTTP/1.1 200 OK\r\nx-vonk-upload-offset: {offset}\r\nx-vonk-upload-complete: false\r\nConnection: close\r\n\r\n").unwrap();
             drop(stream);
             let mut stream = accept_peer(&listener, deadline);
@@ -622,7 +625,7 @@ pub(super) fn delayed_upload_client(
             node_id: base_client.node_id,
             identity_content: Arc::default(),
             progress_phase: Arc::default(),
-            transfer_inactivity: Duration::from_millis(50),
+            transfer_inactivity: Duration::from_millis(150),
             distribution_range_bytes: DISTRIBUTION_RANGE_BYTES,
         },
         server,

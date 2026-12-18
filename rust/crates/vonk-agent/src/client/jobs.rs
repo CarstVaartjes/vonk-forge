@@ -281,9 +281,6 @@ impl AgentHttpClient {
         let endpoint = self.endpoint(&format!("/agent/recipe-builds/{build_id}/image"))?;
         // Retry from the Controller's persisted cursor, never from optimistic sent bytes.
         for attempt in 0..3 {
-            // Each attempt ends only when its bytes stop moving; the next one
-            // resumes from the Controller's persisted cursor.
-            let inactivity = Inactivity::new(self.transfer_inactivity);
             let transfer = async {
                 let mut status = self
                     .current_client()
@@ -321,6 +318,10 @@ impl AgentHttpClient {
                 progress(offset);
                 let mut file = tokio::fs::File::open(path).await?;
                 file.seek(std::io::SeekFrom::Start(offset)).await?;
+                // The body's window starts with the body: the cursor lookup
+                // carries its own total. Each attempt ends only when its bytes
+                // stop moving; the next one resumes from the persisted cursor.
+                let inactivity = Inactivity::new(self.transfer_inactivity);
                 let report = Arc::clone(&progress);
                 let mut sent = offset;
                 let body = inactivity
