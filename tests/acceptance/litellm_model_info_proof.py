@@ -863,7 +863,9 @@ def prove_realtime(work: Path, client_key: str, database: str) -> None:
     )
 
     # A browser cannot set Authorization on a WebSocket: it offers the key as a
-    # subprotocol, and the gateway accepts the first one it offers.
+    # subprotocol, and the gateway accepts the first one it offers. The key
+    # stays at the gateway.
+    RealtimeUpstream.handshakes.clear()
     with websocket_connect(
         f"ws://127.0.0.1:{PORT}/v1/realtime?model={route}",
         subprotocols=["realtime", f"openai-insecure-api-key.{key}"],  # type: ignore[list-item]
@@ -872,6 +874,8 @@ def prove_realtime(work: Path, client_key: str, database: str) -> None:
         check(browser.subprotocol == "realtime", "the subprotocol was not echoed")
         first = json.loads(browser.recv(timeout=30))
         check(first == expected[0], "a subprotocol key got no session")
+    [(_, headers)] = RealtimeUpstream.handshakes
+    check(key not in json.dumps(headers), "the subprotocol key reached the upstream")
 
     # Refused before the upstream: a model outside the key's scope, and a key
     # without openai_routes.
@@ -925,12 +929,15 @@ def prove_realtime(work: Path, client_key: str, database: str) -> None:
         time.sleep(3)
         rows = sessions_logged()
     check(bool(rows), "the realtime sessions wrote no spend-log rows")
+    # The audio both ways and the user's transcript; the two-letter reply text
+    # is left out, as it could match any id.
     private = [
         step["event"][field]
         for step in REALTIME_STEPS
         for field in ("audio", "delta", "transcript")
-        if field in step["event"]
+        if len(step["event"].get(field, "")) > 2
     ]
+    check("hello there" in private, "the shared session lost its user transcript")
     for row in rows:
         for value in private:
             check(value not in row, "a spend-log row carries session audio or text")

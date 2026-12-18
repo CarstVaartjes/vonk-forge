@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable
+from typing import assert_never
 
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -200,23 +201,26 @@ def build_model_info(
     """Apply the mapping's option choices and setting values to the facts."""
 
     # One branch per contract mode: pyright refuses a mode without one
-    # (reportMatchNotExhaustive), and test_every_contract_mode_builds_model_info
+    # (assert_never), and test_every_contract_mode_is_published_and_builds_model_info
     # builds every mode of the pinned contracts.
-    match api.for_choices(recipe, choices):
-        case AudioTranscriptionApi() as block:
+    block = api.for_choices(recipe, choices)
+    match block:
+        case AudioTranscriptionApi():
             return _transcription_model_info(block)
-        case AudioSpeechApi() as block:
+        case AudioSpeechApi():
             return _speech_model_info(block)
-        case EmbeddingApi() as block:
+        case EmbeddingApi():
             return _embedding_model_info(block)
-        case DetectionApi() as block:
+        case DetectionApi():
             return _detection_model_info(block)
-        case DecisionApi() as block:
+        case DecisionApi():
             return _decision_model_info(block, _context_tokens(recipe, settings))
-        case RealtimeApi() as block:
+        case RealtimeApi():
             return _realtime_model_info(block, recipe, settings)
-        case ChatApi() as block:
+        case ChatApi():
             return _chat_model_info(recipe, block, choices, settings)
+        case _:
+            assert_never(block)
 
 
 def _context_tokens(recipe: RecipeDefinition, settings: dict[str, Scalar]) -> int:
