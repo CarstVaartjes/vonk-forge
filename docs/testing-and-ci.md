@@ -837,7 +837,10 @@ diff against the pull request's base (`VONK_GUARD_BASE`, set by CI for pull requ
 `exclude_none=True` under `control/src` is refused unless its line carries `# output-only`,
 stating that the dump is never read back. A document that is stored or validated again keeps
 its nulls, because a contract field can be nullable yet required; only API views, hash inputs
-and third-party documents drop them.
+and third-party documents drop them. The same guard refuses a newly added `except` that
+catches `TypeError` or `KeyError` and turns it into a wait (`RunSwitchRetryLater`, an
+`*_UNAVAILABLE` blocker or `return None`) without classifying the cause through
+`retry_later_unless_deterministic` or `is_definite`; a deliberate one marks `# transient-ok`.
 
 A test module that grows past about 1,500 lines is split by topic into `test_<area>_<topic>.py`
 files next to it, never by line count. The helpers, constants and fixtures the files share live

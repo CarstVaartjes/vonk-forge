@@ -92,6 +92,53 @@ def test_a_deterministic_phase_error_fails_after_one_attempt_with_evidence(
     harness.assert_fresh_admitted()
 
 
+class _FaultingInspector(CompleteArtifactInspector):
+    fault: Exception | None = None
+
+    def inspect(self, *args, **kwargs):
+        if self.fault is not None:
+            raise self.fault
+        return super().inspect(*args, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [TypeError("inspection defect"), KeyError("inspection_key")],
+    ids=["type-error", "key-error"],
+)
+def test_a_defect_in_the_planning_re_inspection_fails_after_one_attempt(
+    tmp_path: Path, fault: Exception
+) -> None:
+    """Wrong implementation: the defect became an inspection blocker the plan
+    observed again, so the same defect repeated for the whole window."""
+
+    harness = _Harness(tmp_path, _ScriptedExecutor())
+    inspector = _FaultingInspector(missing_spark_bytes=1024)
+    harness.service._artifacts = inspector
+    inspector.fault = ConnectionError("inventory unreachable")
+    blocked = harness.service.apply(
+        RunSwitchApplyRequest(
+            **_request(harness.sessions, harness.nodes[0]).model_dump(),
+            request_key=str(uuid.uuid4()),
+        ),
+        actor="admin",
+    )
+    harness.id = blocked.operation_id
+    for _ in range(3):
+        harness.service.tick()
+        harness.advance_to_due()
+    assert harness.view().state != "failed"
+    inspector.fault = fault
+    for _ in range(8):
+        harness.service.tick()
+        harness.advance_to_due()
+    view = harness.view()
+    assert view.state == "failed", (view.state, view.status_reason)
+    assert type(fault).__name__ in (view.status_reason or "") + _evidence(harness)
+    inspector.fault = None
+    harness.assert_fresh_admitted()
+
+
 def test_a_child_receipt_that_does_not_validate_fails_after_one_attempt(
     tmp_path: Path,
 ) -> None:

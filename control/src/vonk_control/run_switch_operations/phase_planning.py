@@ -20,6 +20,7 @@ from vonk_control.cluster_mappings import (
     mapping_option_choices,
     validate_mapping_parameters,
 )
+from vonk_control.failures.classification import is_definite
 from vonk_control.models.execution import ResourceReservation
 from vonk_control.models.mapping import ClusterMapping, ClusterMappingNode
 from vonk_control.recipe_operations.errors import RecipeOperationConflict
@@ -101,6 +102,8 @@ class PhasePlanningMixin:
                 now=now,
             )
         except (OSError, RuntimeError, TypeError, ValueError, KeyError) as error:
+            if is_definite(error):
+                raise
             return _inspection_unavailable(str(error))
         if (
             inspection.required_bytes is None
@@ -423,7 +426,17 @@ class PhasePlanningMixin:
                 run_id, profile_target_node_ids=target_node_ids
             )
             return plan.plan_digest if plan.allowed else None
-        except KeyError, RecipeOperationConflict, RuntimeError, TypeError, ValueError:
+        except (
+            KeyError,
+            RecipeOperationConflict,
+            RuntimeError,
+            TypeError,
+            ValueError,
+        ) as error:
+            # A refused preview (a conflict) means no stop digest; a defect
+            # ends the operation instead of repeating as "nothing to stop".
+            if not isinstance(error, RecipeOperationConflict) and is_definite(error):
+                raise
             return None
 
     @staticmethod

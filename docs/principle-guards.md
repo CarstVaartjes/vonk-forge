@@ -20,7 +20,10 @@ linter or behaviour test covers:
 - `tools/added_line_guards.py` (run by `scripts/test guards` over the diff against
   the pull request's base; main and Release do not run it): a newly added
   `exclude_none=True` under `control/src` is refused unless its line carries
-  `# output-only`, stating the dump is never stored or read back.
+  `# output-only`, stating the dump is never stored or read back. The same guard refuses a
+  newly added `except` that catches `TypeError` or `KeyError` and turns it into a wait
+  (`RunSwitchRetryLater`, an `*_UNAVAILABLE` blocker or `return None`) without
+  `retry_later_unless_deterministic` or `is_definite`; a deliberate one marks `# transient-ok`.
 
 Every other rule below is a review rule, backed by Ruff, Pyright and Clippy
 where a lint covers it and by behaviour tests. A compiled plan is validated
