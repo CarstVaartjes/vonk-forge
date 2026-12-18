@@ -89,8 +89,8 @@ def release_dead_owner_reservations(
     re-reserving it) is skipped until the next tick instead of waited for, so
     this never blocks or fails the writer it races. The owner is classified
     again once its rows are held. Releasing an already released claim is a
-    no-op. An owner that resumes (a profile retry, an install retry) takes
-    capacity again only through admission, which re-checks the Spark.
+    no-op. A resumed profile load takes capacity again only through
+    admission, which re-checks the Spark; a failed install is prepared afresh.
     """
 
     released: list[ReservationOwner] = []

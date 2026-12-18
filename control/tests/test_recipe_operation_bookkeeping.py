@@ -456,7 +456,7 @@ def test_a_start_result_that_does_not_match_its_order_marks_the_rank_unproven(
         assert _required(session.get(RecipeRun, start.owner_id)).state == "stopping"
 
 
-def test_install_evidence_that_cannot_be_proven_fails_the_rank_for_a_retry(
+def test_install_evidence_that_cannot_be_proven_fails_the_rank(
     tmp_path,
 ) -> None:
     sessions, service, _queue, mapping_id, build_id, nodes = setup_services(
@@ -487,9 +487,6 @@ def test_install_evidence_that_cannot_be_proven_fails_the_rank_for_a_retry(
             _required(session.get(RecipeInstallation, install.owner_id)).state
             == "partial"
         )
-    # The failed install is retried through the ordinary retry.
-    retry = service.retry(install.id, actor="admin", request_id="4" * 36)
-    assert retry.owner_id == install.owner_id
 
 
 def test_a_replayed_result_with_different_evidence_keeps_the_first_receipt(
@@ -871,7 +868,12 @@ def test_a_retried_build_recovers_its_damaged_plan_from_the_previous_order(
         build.state = "failed"
         build.plan = DAMAGED
 
-    retried = operations.retry(first.id, actor="admin", request_id="retry-damaged")
+    retried = operations.build(
+        plan,
+        build_input_sha256=plan.build_input_sha256,
+        actor="admin",
+        request_id="retry-damaged",
+    )
 
     assert retried.id != first.id
     with sessions() as session:

@@ -51,22 +51,15 @@ from vonk_control.models.execution import (
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.mapping import ClusterMapping, ClusterMappingNode
 from vonk_control.models.telemetry import NodeSnapshot
-from vonk_control.owner_liveness import OwnerKind
 from vonk_control.recipe_operations.execution_contract import (
     RecipeExecutionContractError,
-    StoredInstallationPlan,
     installation_plan_document,
 )
 from vonk_control.recipe_operations.runtime_specs import (
     RecipeRuntimeSpecError,
     resolve_recipe_entities,
 )
-from vonk_control.reservations.disk import (
-    describe_disk_charges,
-    outstanding_disk_charges,
-    outstanding_disk_reservation_bytes,
-)
-from vonk_control.spark_disk import spark_free_bytes
+from vonk_control.reservations.disk import outstanding_disk_reservation_bytes
 from vonk_control.stored.states import (
     CatalogRevisionState,
     ClusterMappingState,
@@ -392,89 +385,3 @@ class InstallAdmissionService(InstallPlanningService):
                     )
                 )
         return installation.id
-
-    def readmit_installation_disk(
-        self,
-        session: Session,
-        installation_id: str,
-        plan: StoredInstallationPlan,
-        *,
-        now: datetime,
-    ) -> None:
-        """Claim a retried installation's disk the way a fresh install does.
-
-        The caller has released the installation's own claims. Under each
-        node's admission key, the rank's accepted need is charged against a
-        current inventory sample and every other claim, and a fit takes a new
-        claim: bytes another install took meanwhile are never claimed twice. A
-        missing, stale or read-only Spark, or too little disk, is the fresh
-        request's own wait, and the rolled-back retry holds nothing.
-        """
-        try:
-            acquire_admission_keys(
-                session,
-                tuple(node_admission_key(node.node_id) for node in plan.nodes),
-                holder="install-admission",
-            )
-        except AdmissionLockBusy as error:
-            raise InstallAdmissionBusy(
-                InstallAdmissionCode.CAPACITY_BUSY,
-                reason=WaitReason.OBSERVATION_UNAVAILABLE,
-            ) from error
-        waits: list[str] = []
-        for node in plan.nodes:
-            try:
-                snapshot = self._inventory.latest(
-                    node.node_id,
-                    now=now,
-                    maximum_age=self._inventory_max_age,
-                    _session=session,
-                )
-            except KeyError:
-                waits.append(f"{node.node_id} {InstallAdmissionCode.INVENTORY_MISSING}")
-                continue
-            if snapshot.stale:
-                waits.append(f"{node.node_id} {InstallAdmissionCode.STALE_INVENTORY}")
-                continue
-            if snapshot.artifact_store_read_only:
-                waits.append(
-                    f"{node.node_id} {InstallAdmissionCode.ARTIFACT_STORE_READ_ONLY}"
-                )
-                continue
-            charges = outstanding_disk_charges(
-                session, node.node_id, inventory_observed_at=snapshot.observed_at
-            )
-            free_after = (
-                spark_free_bytes(snapshot.disk_free_bytes, snapshot.unused_model_bytes)
-                - sum(charge.amount_bytes for charge in charges)
-                - node.required_bytes
-            )
-            if free_after < node.disk_floor_bytes:
-                holders = describe_disk_charges(session, charges)
-                waits.append(
-                    f"{node.node_id} {InstallAdmissionCode.INSUFFICIENT_DISK}: "
-                    f"would leave {free_after} bytes, below the "
-                    f"{node.disk_floor_bytes}-byte floor"
-                    + (f"; disk is {holders}" if holders else "")
-                )
-                continue
-            session.add(
-                ResourceReservation(
-                    node_id=node.node_id,
-                    kind="disk",
-                    resource_key=plan.plan_digest,
-                    amount_bytes=node.required_bytes,
-                    owner_kind=OwnerKind.INSTALLATION,
-                    owner_id=installation_id,
-                    state=ReservationState.ACTIVE,
-                    plan_digest=plan.plan_digest,
-                    created_at=now,
-                )
-            )
-        if waits:
-            raise InstallAdmissionBusy(
-                f"install is waiting for inventory or capacity ({'; '.join(waits)})"[
-                    :600
-                ],
-                reason=WaitReason.OBSERVATION_UNAVAILABLE,
-            )

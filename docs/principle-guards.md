@@ -1,6 +1,6 @@
 # Principle rules and structural guards
 
-Six whole-tree structural guards and one added-line guard live in `tests/guards/` and run with
+Whole-tree structural guards and one added-line guard live in `tests/guards/` and run with
 `scripts/test guards` (CI job `Repository guards`). Each holds an invariant no
 linter or behaviour test covers:
 
@@ -19,8 +19,7 @@ linter or behaviour test covers:
 - `test_reservation_reopen.py`: only admission sets a stored reservation back
   to active or promised (`runs/admission.py`, `fleet_profiles/claim_restore.py`,
   `fleet_profiles/capacity_repair.py`). Everything else takes a fresh claim
-  under the node's admission key; an install retry does so through
-  `InstallAdmissionService.readmit_installation_disk`.
+  under the node's admission key.
 
 - `tools/added_line_guards.py` (run by `scripts/test guards` over the diff against
   the pull request's base; main and Release do not run it): a newly added

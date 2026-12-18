@@ -601,79 +601,6 @@ def test_cancelled_build_keeps_capacity_until_cleanup_is_confirmed(
             assert original_job.state == "observing"
 
 
-@pytest.mark.parametrize(
-    ("operation_state", "build_state"),
-    [
-        ("failed", "failed"),
-        ("needs-operator", "building"),
-        ("failed", "building"),
-    ],
-)
-def test_terminal_build_can_be_retried_once_with_fresh_fencing_and_capacity(
-    tmp_path: Path, operation_state: str, build_state: str
-) -> None:
-    sessions, bundles, now, node_id, revision = setup(tmp_path)
-    builds = RecipeBuildService(sessions, bundles=bundles)
-    plan = builds.plan(revision.id, node_id, now=now)
-    operations = RecipeOperationService(
-        sessions,
-        install_admission=InstallAdmissionService(sessions),
-        run_admission=RunAdmissionService(sessions),
-        agent_jobs=RecordingQueue(),
-        clock=lambda: now,
-        builds=builds,
-    )
-    first = operations.build(
-        plan,
-        build_input_sha256=plan.build_input_sha256,
-        actor="admin",
-        request_id="initial-build",
-    )
-    with sessions.begin() as session:
-        job = session.get(Job, first.id)
-        assert job is not None
-        job.state = operation_state
-        child = session.scalar(
-            select(AgentOperation).where(AgentOperation.parent_job_id == first.id)
-        )
-        assert child is not None
-        child.state = operation_state
-        build = session.get(RecipeBuild, plan.build_id)
-        assert build is not None
-        build.state = build_state
-
-    retried = operations.retry(first.id, actor="admin", request_id="retry-build")
-    repeated = operations.retry(first.id, actor="admin", request_id="retry-build")
-
-    assert repeated == retried
-    assert retried.id != first.id
-    assert retried.owner_id == plan.build_id
-    assert retried.state == "running"
-    with sessions() as session:
-        stored_build = session.get(RecipeBuild, plan.build_id)
-        assert stored_build is not None
-        assert stored_build.state == "building"
-        children = tuple(
-            session.scalars(
-                select(AgentOperation).where(
-                    AgentOperation.parent_job_id.in_((first.id, retried.id))
-                )
-            )
-        )
-        assert len(children) == 2
-        assert children[0].id != children[1].id
-        reservations = tuple(
-            session.scalars(
-                select(ResourceReservation).where(
-                    ResourceReservation.owner_kind == "recipe-build",
-                    ResourceReservation.owner_id == plan.build_id,
-                )
-            )
-        )
-        assert sum(item.state == "active" for item in reservations) == 2
-        assert sum(item.state == "released" for item in reservations) == 2
-
-
 @pytest.mark.parametrize("force", [False, True])
 def test_fresh_build_request_retries_matching_failed_build_idempotently(
     tmp_path: Path,
@@ -760,14 +687,22 @@ def test_successful_build_retry_converges_original_and_new_request_keys(
     with sessions.begin() as session:
         job = session.get(Job, first.id)
         assert job is not None
-        job.state = "needs-operator"
+        job.state = "failed"
         child = session.scalar(
             select(AgentOperation).where(AgentOperation.parent_job_id == first.id)
         )
         assert child is not None
-        child.state = "needs-operator"
+        child.state = "failed"
+        build = session.get(RecipeBuild, plan.build_id)
+        assert build is not None
+        build.state = "failed"
 
-    retried = operations.retry(first.id, actor="admin", request_id="retry-build")
+    retried = operations.build(
+        plan,
+        build_input_sha256=plan.build_input_sha256,
+        actor="admin",
+        request_id="retry-build",
+    )
     succeeded = operations.record_node_result(
         retried.id,
         node_id,

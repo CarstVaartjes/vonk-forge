@@ -2,8 +2,9 @@
 
 Kept because no behaviour test sees a new writer: setting a stored claim back
 to active or promised hands its bytes back without re-checking the Spark, and
-other work may hold them by then (#3227). A new claim is a fresh row; a released
-one returns only under its node's admission key with the capacity re-checked.
+other work may hold them by then (#3227, an install retry that did this was
+deleted). A new claim is a fresh row; a released one returns only under its
+node's admission key with the capacity re-checked.
 """
 
 import ast
@@ -12,8 +13,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "control/src/vonk_control"
 # Run admission hands a profile's promise to its run and re-plans its fit under
-# the node keys; a failed profile load's restore re-checks the Spark under them;
-# the accepted-promise repair is reached only from run and build admission.
+# the node keys; a failed profile load's restore re-checks the Spark under them.
+# The accepted-promise repair is fit-checked by its run caller (``plan_run``),
+# but its build caller reopens a memory promise without checking the increment:
+# a known follow-up, not an example to copy.
 LIVE_STATE_OWNERS = {
     "runs/admission.py",
     "fleet_profiles/claim_restore.py",
