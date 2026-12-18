@@ -21,7 +21,7 @@ linter or behaviour test covers:
   the pull request's base; main and Release do not run it): a newly added
   `exclude_none=True` under `control/src` is refused unless its line carries
   `# output-only`, stating the dump is never stored or read back. The same guard refuses a
-  newly added `except` with an added line that catches `TypeError` or `KeyError` (or a bare
+  newly added `except` under `control/src/vonk_control/run_switch_operations/` that catches `TypeError` or `KeyError` (or a bare
   `except`, `Exception`, `BaseException`) and turns it into a wait: a call or name containing
   `retrylater` or `unavailable`. It is accepted when the wait is `raise
   retry_later_unless_deterministic(...)`, or an `if is_definite(<the caught name>)` (alone or

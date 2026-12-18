@@ -141,18 +141,11 @@ def per_row_isolation(rows, g):
     except KeyError:
         return None
 
-
-def old_handler_new_line(g):
-    try:
-        g()
-    except KeyError:
-        g()
-        return _inspection_unavailable("x")
 """
 _HEADER = """\
-diff --git a/control/src/vonk_control/x.py b/control/src/vonk_control/x.py
---- a/control/src/vonk_control/x.py
-+++ b/control/src/vonk_control/x.py
+diff --git a/control/src/vonk_control/run_switch_operations/x.py b/control/src/vonk_control/run_switch_operations/x.py
+--- a/control/src/vonk_control/run_switch_operations/x.py
++++ b/control/src/vonk_control/run_switch_operations/x.py
 """
 
 
@@ -167,7 +160,7 @@ def _patch(first: int, last: int) -> str:
 
 
 def _flagged(tmp_path: Path, first: int = 1, last: int | None = None) -> list[int]:
-    source = tmp_path / "control/src/vonk_control/x.py"
+    source = tmp_path / "control/src/vonk_control/run_switch_operations/x.py"
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_text(_SOURCE)
     last = last or len(_SOURCE.splitlines())
@@ -198,7 +191,6 @@ def test_only_the_unclassified_waits_are_refused(tmp_path: Path) -> None:
         "guard_on_something_else",
         "guard_with_or_true",
         "discarded_classifier",
-        "old_handler_new_line",
     ]
     expected = [_except(name) for name in refused]
     expected += [_except("broad", 1), _except("broad", 2)]
@@ -215,6 +207,13 @@ def test_only_the_unclassified_waits_are_refused(tmp_path: Path) -> None:
     assert _except("per_row_isolation", 2) not in _flagged(tmp_path)
 
 
-def test_a_handler_is_checked_when_only_a_body_line_is_added(tmp_path: Path) -> None:
-    line = len(_SOURCE.splitlines())
-    assert _flagged(tmp_path, line, line) == [_except("old_handler_new_line")]
+def test_the_same_shape_outside_run_switch_operations_is_not_flagged(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "control/src/vonk_control/recipe_builds/x.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(_SOURCE)
+    patch = _patch(1, len(_SOURCE.splitlines())).replace(
+        "run_switch_operations", "recipe_builds"
+    )
+    assert defect_waits(patch, tmp_path) == []

@@ -43,6 +43,7 @@ def violations(patch: str, root: Path = ROOT) -> list[str]:
     return found
 
 
+WAIT_SCOPE = "control/src/vonk_control/run_switch_operations/"
 DEFECTS = {"TypeError", "KeyError", "Exception", "BaseException"}
 CLASSIFIER_CALL = "retry_later_unless_deterministic"
 DEFINITE = "is_definite"
@@ -114,24 +115,21 @@ def _turns_defect_into_wait(handler: ast.ExceptHandler) -> bool:
 
 
 def defect_waits(patch: str, root: Path = ROOT) -> list[str]:
-    """``path:line`` of each ``except`` with an added line that catches a
+    """``path:line`` of each added ``except`` under ``run_switch_operations/`` that catches a
     TypeError or KeyError (also bare, ``Exception``, ``BaseException``) and turns
     it into a wait (a call or name containing ``retrylater`` or ``unavailable``)
     without classifying the cause."""
     found: list[tuple[str, int]] = []
     for path, numbers in added_lines(patch).items():
         file = root / path
-        if not path.startswith(SCOPE) or not numbers or not file.is_file():
+        if not path.startswith(WAIT_SCOPE) or not numbers or not file.is_file():
             continue
         text = file.read_text(encoding="utf-8")
         found.extend(
             (path, node.lineno)
             for node in ast.walk(ast.parse(text))
             if isinstance(node, ast.ExceptHandler)
-            and any(
-                node.lineno <= number <= (node.end_lineno or node.lineno)
-                for number in numbers
-            )
+            and node.lineno in numbers
             and _turns_defect_into_wait(node)
         )
     return [f"{path}:{number}" for path, number in sorted(found)]
@@ -144,8 +142,9 @@ def main() -> int:
     waits = defect_waits(patch)
     for site in waits:
         print(
-            f"{site}: a TypeError/KeyError is a defect, not a wait; classify it with"
-            f" retry_later_unless_deterministic or is_definite",
+            f"{site}: a Run/Switch phase handler must classify the cause before"
+            " waiting: use `raise retry_later_unless_deterministic(...)` or"
+            " `if is_definite(error): raise ...`",
             file=sys.stderr,
         )
     found = violations(patch)

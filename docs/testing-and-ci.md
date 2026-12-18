@@ -837,7 +837,7 @@ diff against the pull request's base (`VONK_GUARD_BASE`, set by CI for pull requ
 `exclude_none=True` under `control/src` is refused unless its line carries `# output-only`,
 stating that the dump is never read back. A document that is stored or validated again keeps
 its nulls, because a contract field can be nullable yet required; only API views, hash inputs
-and third-party documents drop them. The same guard refuses a newly added `except` with an added line that catches `TypeError` or
+and third-party documents drop them. The same guard refuses a newly added `except` under `control/src/vonk_control/run_switch_operations/` that catches `TypeError` or
 `KeyError` (or a bare `except`, `Exception`, `BaseException`) and turns it into a wait: a call
 or name containing `retrylater` or `unavailable`. It is accepted when the wait is `raise
 retry_later_unless_deterministic(...)`, or an `if is_definite(<the caught name>)` (alone or with
