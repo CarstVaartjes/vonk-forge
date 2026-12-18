@@ -218,6 +218,7 @@ PRODUCERS = {
             "rust-toolchain.toml",
             "scripts/ci/retry_dependency_fetch.py",
             "agent_protocol/fixtures/**",
+            "agent_protocol/src/vonk_agent_protocol/vectors/compiled-placement-working-disk-v1.json",
             "agent_protocol/src/vonk_agent_protocol/vectors/display-memory.json",
             "agent_protocol/src/vonk_agent_protocol/vectors/exit-causes-v1.json",
             "agent_protocol/src/vonk_agent_protocol/vectors/failure-diagnostics-v1.json",
