@@ -877,10 +877,10 @@ def prove_realtime(work: Path, client_key: str, database: str) -> None:
     # without openai_routes.
     RealtimeUpstream.handshakes.clear()
     outside = refused_upgrade(route, client_key)
-    check(outside in (401, 403), f"an out-of-scope realtime upgrade got {outside}")
+    check(outside == 403, f"an out-of-scope realtime upgrade got {outside}")
     narrow = narrow_key("proof-no-openai-routes-realtime", models=(route,))
     status = refused_upgrade(route, narrow)
-    check(status in (401, 403), f"a key without openai_routes got {status}")
+    check(status == 403, f"a key without openai_routes got {status}")
     check(not RealtimeUpstream.handshakes, "a refused upgrade reached the upstream")
 
     # A full route: the client's upgrade is accepted, then one error event and

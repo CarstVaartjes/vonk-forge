@@ -226,3 +226,20 @@ returns the engine's answer unchanged, and refuses a key without the exact
 `/vllm/detect` grant or without the model in its scope before the upstream. It
 forwards JSON only (multipart and raw bodies are dropped), which is why the
 detection route carries the image as a data URI.
+
+The realtime route relies on the pinned LiteLLM's own `/v1/realtime` WebSocket
+proxy, which the same proof pins with a WebSocket stub upstream: with the
+`openai` provider it dials `ws://<api_base host>/v1/realtime?model=<upstream
+name>` with the upstream key (never the client's), relays every server event
+unchanged and every client event unchanged except a beta-shaped
+`session.update`, which it lifts to the GA shape (`session.type: realtime`,
+`session.audio.input.turn_detection`) because it dials a GA upstream unless the
+client sends `OpenAI-Beta: realtime=v1`. It accepts a browser's
+`openai-insecure-api-key.` subprotocol, refuses a model outside the key's scope
+and a key without `openai_routes` with HTTP 403 before the upstream, turns an
+upstream handshake refused with HTTP 503 into an accepted socket, one `error`
+event and close 1011 (only 401/403 and 429 have their own codes), writes
+spend-log rows without audio or transcript, and opens one upstream session for
+`/health` on a realtime alias. A bump that changes one fails the proof; a 503
+mapped to 1013 (try again later) changes the operator documentation in
+[Realtime routes](operators/recipe-library.md#realtime-routes).

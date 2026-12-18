@@ -119,6 +119,18 @@ Caddy rewrite in both gateway listeners plus the inference path lists, and a
 client-key proof in `tests/acceptance/litellm_model_info_proof.py`. The
 passthrough forwards JSON only.
 
+The realtime WebSocket (`/v1/realtime`, API mode `realtime`) is not a native
+route: LiteLLM proxies it with the `openai` provider, it sits in the
+`openai_routes` every managed key holds, and the model scope is checked before
+the upgrade. It needs no grant, no Caddy rewrite and no `hosted_vllm`; its proofs
+are the realtime part of `tests/acceptance/litellm_model_info_proof.py` and
+`deploy/compose/tests/test_realtime_edge.py`. Every contract API mode needs a
+`build_model_info` branch (one exhaustive `match`), a `LiteLlmModelInfo.mode`
+word (platform-features `api_modes`) and a shared vector in
+`control/tests/fixtures/route_model_info/vectors.json`;
+`test_every_contract_mode_is_published_and_builds_model_info` fails a contracts
+pin that adds a mode without them.
+
 Persist request identity before effects and reconcile a lost response before
 retrying. Reconnect to the original operation. A client timeout, disconnect, or
 Ctrl-C stops observation; remote cancellation is explicit and retains its own
