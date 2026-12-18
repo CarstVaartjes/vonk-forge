@@ -17,6 +17,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from vonk_forge_contracts import RecipeDefinition, document_sha256
 
+from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
 from vonk_agent_protocol.runtime_preflight import (
     RuntimePreflightRequest,
     RuntimePreflightResult,
@@ -36,6 +37,7 @@ from vonk_control.inventory.repository import (
     NodeInventoryReport,
 )
 from vonk_control.model_cache.artifacts import ArtifactSetManifest, ArtifactSpec
+from vonk_control.model_cache.errors import ModelCacheStorageUnknown
 from vonk_control.model_cache.service import ModelCacheService
 from vonk_control.models.cache import ModelCacheSet, ModelCacheSetArtifact, RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
@@ -248,7 +250,11 @@ class ModelCacheManifestProvider(ModelCacheService):
 
     def resolve_artifact_set(self, **kwargs):
         if self.fail:
-            raise RuntimeError("trusted catalog manifest unavailable")
+            # What the real resolver raises when the catalog read is unavailable.
+            raise ModelCacheStorageUnknown(
+                ModelCacheCode.SOURCE_UNAVAILABLE,
+                "exact catalog observation is unavailable",
+            )
         model_digest = str(kwargs["model_content_sha256"])
         return ArtifactSetManifest(
             model_content_sha256=model_digest,
