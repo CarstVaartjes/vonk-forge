@@ -1276,8 +1276,9 @@ its task, default and largest `image_size`, and its classes.
 
 Realtime recipes (live voice, streaming transcription) serve OpenAI's Realtime
 WebSocket at `wss://<controller>/v1/realtime?model=<alias>` with the ordinary
-gateway key; no extra route is granted. `vonkctl profile endpoint` still prints
-the chat example for such an alias: connect to the WebSocket instead. With the
+gateway key; no extra route is granted. `vonkctl profile endpoint` prints that
+`Realtime URL (WebSocket)` for such an alias, under the API base (the chat
+examples below it do not apply: connect to the WebSocket instead). With the
 official OpenAI SDK (`pip install "openai[realtime]"`):
 
 ```python

@@ -228,12 +228,15 @@ def _profile_endpoints(view: FleetProfileEndpointsView, *, wide: bool = False) -
         if assignment.state == PUBLISHED and isinstance(endpoint, EndpointResponse):
             _field("Client model identifier", alias)
             _field("API base (inference gateway)", endpoint.api_base)
+            realtime_url = _set(endpoint.realtime_url)
+            if isinstance(realtime_url, str):
+                _field("Realtime URL (WebSocket)", terminal_text(realtime_url))
             if wide:
                 _field("Route generation", endpoint.generation)
                 _field("Route observed at", _time(endpoint.observed_at))
                 _field("Freshness", _freshness(endpoint.observed_at, view.observed_at))
                 _field("Spark backend (diagnostic)", endpoint.backend_api_base)
-            if isinstance(alias, str):
+            if isinstance(alias, str) and not isinstance(realtime_url, str):
                 _connection_examples(endpoint.api_base, alias, wide=wide)
             continue
         if alias is not None:

@@ -25,13 +25,24 @@ from sqlalchemy import select, update
 from vonk_forge_contracts import read_recipe, read_recipe_api
 from vonk_forge_contracts.api import ApiBlock
 
+from tests.token_support import TokenCodec
+from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.outcome import UnknownError
-from vonk_agent_protocol.state_machines import GatewayRouteState, RoutePublicationState
+from vonk_agent_protocol.state_machines import (
+    DesiredAssignmentState,
+    EndpointState,
+    GatewayRouteState,
+    RoutePublicationState,
+)
 from vonk_agent_protocol.state_machines import RouteState as RunRouteState
 from vonk_control.catalog.revision_contract import (
     read_catalog_document,
     rederive_projection,
     write_catalog_projection,
+)
+from vonk_control.fleet_profile_contract.endpoints import (
+    FleetProfileEndpointAssignmentIntent,
+    FleetProfileEndpointIntent,
 )
 from vonk_control.gateway import route_model_info as module
 from vonk_control.gateway.litellm import (
@@ -58,7 +69,10 @@ from vonk_control.gateway.route_runtime import (
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import RecipeRun, RunNode
 from vonk_control.models.mapping import ClusterMapping
-from vonk_control.operation_api.durable import _DurableOperationProjection
+from vonk_control.operation_api.durable import (
+    _DurableOperationProjection,
+    durable_operation_services,
+)
 from vonk_control.presence import ManagementAddressPolicy
 from vonk_control.recipe_operations.runtime_specs import split_option_choices
 from vonk_control.recipe_routes import publisher as publisher_module
@@ -69,6 +83,7 @@ from vonk_control.recipe_routes.shared import (
 )
 
 from .recipe_routes_support import (
+    GATEWAY,
     NOW,
     MutableClock,
     add_running_run,
@@ -767,3 +782,59 @@ def test_a_route_published_without_facts_gets_them_once_after_an_upgrade(
     assert service.maintain() is False
     after = _published_entries(live)["qwen"]
     assert after["model_info"]["vonk_reasoning_effort"]["kind"] == "levels"
+
+
+def test_profile_endpoint_gives_the_realtime_url_only_to_a_realtime_alias(
+    tmp_path: Path,
+) -> None:
+    clock = MutableClock(NOW)
+    base, _, _, first = setup(tmp_path / "database", clock=clock)
+    service = atomic_service(base, tmp_path / "live", clock)
+    realtime = _document("recipe-api-realtime.json")
+    realtime["identity"]["slug"] = "qwen"
+    _store_api(base, realtime)
+    service.publish_run(first)
+    _store_api(base, _source_build_api())
+    second = add_running_run(
+        base, first, alias="qwen-chat", route_state=RunRouteState.PENDING, identity=3
+    )
+    service.publish_run(second)
+
+    def intent(session, number):
+        return FleetProfileEndpointIntent(
+            number=number,
+            profile_id="00000000-0000-4000-8000-000000000101",
+            application_id="00000000-0000-4000-8000-000000000102",
+            application_state=LifecycleState.SUCCEEDED,
+            assignments=tuple(
+                FleetProfileEndpointAssignmentIntent(
+                    assignment_id=f"00000000-0000-4000-8000-00000000010{index}",
+                    recipe_title="Qwen",
+                    desired_state=DesiredAssignmentState.RUNNING,
+                    alias=alias,
+                    state=EndpointState.NOT_PUBLISHED_YET,
+                    expected_run_id=run_id,
+                )
+                for index, (alias, run_id) in enumerate(
+                    (("qwen", first), ("qwen-chat", second)), start=3
+                )
+            ),
+        )
+
+    projection = durable_operation_services(
+        base.sessions,
+        tmp_path / "live",
+        clock=lambda: NOW,
+        cursors=TokenCodec(b"k" * 32).cursor_codec(),
+        profile_endpoint_intent=intent,
+    )
+    assert projection.profile_endpoint is not None
+    answer = projection.profile_endpoint(3, None, GATEWAY)
+    assert answer.assignments is not None
+    endpoints = {a.alias: a.endpoint for a in answer.assignments}
+    assert endpoints["qwen"] is not None
+    assert endpoints["qwen-chat"] is not None
+    assert endpoints["qwen"].realtime_url == (
+        "wss://control.test.example/v1/realtime?model=qwen"
+    )
+    assert endpoints["qwen-chat"].realtime_url is None
