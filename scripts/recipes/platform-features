@@ -19,7 +19,10 @@ code does not have:
   downloads (``huggingface`` stands for a source with no provider word);
 * ``platform_environment_names``: the environment variable names a recipe may
   not set (writable paths, telemetry, process and fabric), from the runtime
-  policy's one owner.
+  policy's one owner;
+* ``launchers``: engine word to its platform launcher path, for each canonical
+  harness whose wrapper is under ``/opt/vonk/bin/``, from the one owner
+  ``harnesses/canonical_metadata.py``.
 
 Run it in the locked workspace environment:
 ``uv run --project control --frozen scripts/recipes/platform-features``.
@@ -36,10 +39,12 @@ from typing import Any, TypedDict, get_args
 
 from cluster_profiles.serving_execution import HTTP_KINDS
 from vonk_control.gateway.litellm import LiteLlmModelInfo, VonkReasoningEffort
+from vonk_control.harnesses.canonical_metadata import CANONICAL_HARNESSES
 from vonk_control.interface_adapters import INTERFACE_ADAPTERS
 from vonk_control.model_cache.providers import MODEL_SOURCE_PROVIDERS
 from vonk_control.runtime.writable_paths import PLATFORM_OWNED_ENVIRONMENT_NAMES
 
+LAUNCHER_DIRECTORY = "/opt/vonk/bin/"
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = ROOT / "control/packaging/public-contracts.lock"
 _LOCK_PACKAGE = re.compile(
@@ -59,6 +64,7 @@ class PlatformFeatures(TypedDict):
     adapters: list[str]
     source_providers: list[str]
     platform_environment_names: list[str]
+    launchers: dict[str, str]
 
 
 def _literal_words(annotation: Any) -> list[str]:
@@ -97,6 +103,11 @@ def features(lock_text: str) -> PlatformFeatures:
         adapters=sorted(INTERFACE_ADAPTERS),
         source_providers=sorted(MODEL_SOURCE_PROVIDERS),
         platform_environment_names=sorted(PLATFORM_OWNED_ENVIRONMENT_NAMES),
+        launchers={
+            harness.slug: harness.wrapper
+            for harness in sorted(CANONICAL_HARNESSES, key=lambda item: item.slug)
+            if harness.wrapper.startswith(LAUNCHER_DIRECTORY)
+        },
     )
 
 

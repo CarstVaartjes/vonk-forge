@@ -119,7 +119,9 @@ the entry point `scripts/recipes/validate-recipe-checkout LIBRARY_ROOT` (build
 the library in place, then validate it) and `platform-features.json`.
 `scripts/recipes/platform-features` writes that document from the tables the
 platform executes: serving check kinds, reasoning-effort kinds, gateway API
-modes, interface adapters, Model source providers and the environment
+modes, interface adapters, Model source providers, the engine launchers
+(`launchers`: engine word to its `/opt/vonk/bin/` wrapper, from
+`harnesses/canonical_metadata.py`) and the environment
 variable names a recipe may not set (`platform_environment_names`, from
 `PLATFORM_OWNED_ENVIRONMENT_NAMES` in `runtime/writable_paths.py`, the same set
 the recipe edge refuses), plus the locked
