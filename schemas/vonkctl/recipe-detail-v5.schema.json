@@ -33,7 +33,6 @@
       "items": {
         "$ref": "definitions.schema.json#/$defs/RecipeAlternative"
       },
-      "maxItems": 512,
       "title": "Alternatives",
       "type": "array"
     },
