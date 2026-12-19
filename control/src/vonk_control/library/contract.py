@@ -344,19 +344,21 @@ class LibraryModelProjection(StrictModel):
 
 
 class LibraryFacetValues(StrictModel):
-    usage: list[Text64] = Field(max_length=64)
-    family: list[Text128] = Field(max_length=_MAX_PAGE_RECIPES)
-    line: list[Text128] = Field(max_length=_MAX_PAGE_RECIPES)
-    version: list[Text128] = Field(max_length=_MAX_PAGE_RECIPES)
-    quantization: list[Text64] = Field(max_length=_MAX_PAGE_RECIPES)
+    """Every distinct value of the catalog; no count cap, the catalog grows."""
+
+    usage: list[Text64]
+    family: list[Text128]
+    line: list[Text128]
+    version: list[Text128]
+    quantization: list[Text64]
     # Creator and alignment are optional facets: a library with none still
     # projects a complete, filterable response.
-    publisher: list[Text128] = Field(default_factory=list, max_length=_MAX_PAGE_RECIPES)
-    alignment: list[Text64] = Field(default_factory=list, max_length=64)
-    sparks: list[int] = Field(default_factory=list, max_length=64)
+    publisher: list[Text128] = Field(default_factory=list)
+    alignment: list[Text64] = Field(default_factory=list)
+    sparks: list[int] = Field(default_factory=list)
     # Recipe-only facets: the runtime engine and the upstream creator.
-    engine: list[Text64] = Field(default_factory=list, max_length=64)
-    creator: list[Text128] = Field(default_factory=list, max_length=_MAX_PAGE_RECIPES)
+    engine: list[Text64] = Field(default_factory=list)
+    creator: list[Text128] = Field(default_factory=list)
 
 
 class LibraryFilterValues(StrictModel):
@@ -689,9 +691,7 @@ class RecipeAlternative(StrictModel):
 class RecipeDetailResponse(LibraryRecipeProjection):
     document: RecipeDefinition
     model_documents: list[LibraryRecipeModel] = Field(max_length=32)
-    alternatives: list[RecipeAlternative] = Field(
-        default_factory=list, max_length=_MAX_PAGE_RECIPES
-    )
+    alternatives: list[RecipeAlternative] = Field(default_factory=list)
 
 
 class LibraryRecipeAuthoringDetail(StrictModel):
