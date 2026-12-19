@@ -106,6 +106,7 @@ def canonical_start_payload(*, start_deadline: datetime) -> dict[str, object]:
             memory_floor_bytes=2048,
             memory_kind="unified",
             fabric_address="192.168.100.10",
+            working_disk_bytes=0,
         ),
         endpoint_address="192.168.100.10",
         master_address="192.168.100.10",

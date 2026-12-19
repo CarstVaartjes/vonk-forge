@@ -40,7 +40,10 @@ from vonk_control.models.execution import (
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
-from vonk_control.recipe_operations.execution_contract import parse_stored_run_plan
+from vonk_control.recipe_operations.execution_contract import (
+    parse_stored_installation_plan,
+    parse_stored_run_plan,
+)
 from vonk_control.recipe_operations.interfaces import UndispatchedStopView
 from vonk_control.recipe_operations.lifecycle_contract import (
     RecipeOperationResult,
@@ -656,6 +659,56 @@ def test_new_uninstall_intent_replans_after_unissued_old_uninstall(
         assert (
             _required(session.get(Job, new.id)).payload["workload_intent_ordinal"] == 3
         )
+
+
+def test_a_start_carries_its_roles_working_disk_and_the_install_plan_stays(
+    tmp_path: Path,
+) -> None:
+    # Break caught: an installed recipe starts without the disk its engine
+    # writes at start, so the agent makes no room for it (ds41f ENOSPC,
+    # 2026-12-15); or the figure enters the install plan and changes its digest.
+    def declare_working_disk(document: dict[str, object]) -> None:
+        topology = require_mapping(document["topology"], "recipe topology")
+        roles = require_sequence(topology["roles"], "recipe roles")
+        entrypoint = require_mapping(roles[0], "entrypoint role")
+        resources = require_mapping(entrypoint["resources"], "role resources")
+        disk = resources["disk"]
+        assert isinstance(disk, dict)
+        disk["working_bytes"] = 3000
+        disk["safety_margin_bytes"] = 500
+
+    sessions, service, _queue, mapping_id, build_id, nodes = setup_services(
+        tmp_path, recipe_transform=declare_working_disk
+    )
+    install_plan = service.preview_install(mapping_id, build_id)
+    install = service.install(
+        install_plan,
+        plan_digest=install_plan.plan_digest,
+        actor="admin",
+        request_id="4" * 36,
+    )
+    service.record_node_result(
+        install.id, nodes[0], succeeded=True, evidence={"installed_bytes": 120}
+    )
+    run_plan = service.preview_run(install.owner_id, "qwen")
+    start = service.start(
+        run_plan,
+        plan_digest=run_plan.plan_digest,
+        actor="admin",
+        request_id="5" * 36,
+    )
+
+    with sessions() as session:
+        installation = _required(session.get(RecipeInstallation, install.owner_id))
+        installed = parse_stored_installation_plan(
+            installation.plan
+        ).compiled_execution_plans[nodes[0]]
+        child = session.scalar(
+            select(AgentOperation).where(AgentOperation.parent_job_id == start.id)
+        )
+        assert child is not None
+        assert installed.runtime.placement.working_disk_bytes is None
+        assert _placement(child.payload)["working_disk_bytes"] == 3500
 
 
 def test_start_stop_and_uninstall_preserve_capacity_safely(tmp_path: Path) -> None:

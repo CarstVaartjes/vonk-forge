@@ -6,6 +6,8 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from vonk_forge_contracts.recipe import RecipeTopology
+
 from vonk_agent_protocol.compiled_execution_plan import (
     CompiledExecutionPlan as WireCompiledExecutionPlan,
 )
@@ -45,6 +47,17 @@ def start_peer_addresses(
     return tuple(address for address in addresses if address is not None)
 
 
+def role_working_disk_bytes(topology: RecipeTopology, role: str) -> int:
+    """The disk one role writes while it starts and runs, beyond its install:
+    its declared working bytes plus safety margin."""
+
+    for item in topology.roles:
+        if item.name == role:
+            disk = item.resources.disk
+            return disk.working_bytes + disk.safety_margin_bytes
+    raise RecipeStartPayloadError(f"role {role!r} is absent from the recipe topology")
+
+
 @dataclass(frozen=True, slots=True)
 class RecipeStartPlacement:
     node_id: str
@@ -55,6 +68,7 @@ class RecipeStartPlacement:
     memory_floor_bytes: int
     memory_kind: MemoryKind
     fabric_address: str | None
+    working_disk_bytes: int
 
 
 def build_recipe_start_payload(
@@ -146,6 +160,7 @@ def bind_compiled_execution_plan(
             "port": placement.port,
             "reserved_memory_bytes": placement.reserved_memory_bytes,
             "memory_floor_bytes": placement.memory_floor_bytes,
+            "working_disk_bytes": placement.working_disk_bytes,
         }
     )
     if peer_addresses:

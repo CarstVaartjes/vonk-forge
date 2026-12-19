@@ -57,6 +57,7 @@ from vonk_control.recipe_operations.start_payloads import (
     RecipeStartPayloadError,
     RecipeStartPlacement,
     build_recipe_start_payload,
+    role_working_disk_bytes,
     start_peer_addresses,
 )
 from vonk_control.runs.admission import RunAdmissionBusy, RunNodePlan, RunPlan
@@ -250,6 +251,7 @@ class StartMixin:
                             node.memory_floor_bytes,
                             node.memory_kind,
                             node.fabric_address,
+                            role_working_disk_bytes(topology, node.role),
                         ),
                         compiled_endpoint_address=(
                             presences[node_id] if endpoint_owner else None

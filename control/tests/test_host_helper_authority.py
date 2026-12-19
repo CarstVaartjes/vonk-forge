@@ -459,6 +459,7 @@ def runtime_service(
                     memory_floor_bytes=0,
                     memory_kind="unified",
                     fabric_address=local_address if distributed else None,
+                    working_disk_bytes=0,
                 ),
                 compiled_endpoint_address=("192.0.2.10" if rank == 0 else None)
                 if distributed
@@ -1830,7 +1831,7 @@ def _dual_start_placement(
         run_generation=1,
         plan_digest="c" * 64,
         placement=RecipeStartPlacement(
-            "node", 1, "worker", 8000, 80_000_000, 0, "unified", "192.0.2.11"
+            "node", 1, "worker", 8000, 80_000_000, 0, "unified", "192.0.2.11", 0
         ),
         compiled_endpoint_address=None,
         world_size=2,
