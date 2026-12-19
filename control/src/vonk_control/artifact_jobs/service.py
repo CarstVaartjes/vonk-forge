@@ -99,6 +99,7 @@ from vonk_control.recipe_operations.observation_helpers import run_takes_jobs
 from vonk_control.recipe_operations.start_payloads import (
     RecipeStartPlacement,
     bind_compiled_execution_plan,
+    role_working_disk_bytes,
     start_peer_addresses,
 )
 
@@ -642,7 +643,7 @@ class ArtifactJobService(OutputService):
                     "recipe job workload identity is unavailable",
                     reason=WaitReason.OBSERVATION_UNAVAILABLE,
                 )
-            revision, _recipe = resolved
+            revision, recipe = resolved
             ranks, master_address, master_port = self._job_ranks_in_session(
                 session, run
             )
@@ -716,6 +717,7 @@ class ArtifactJobService(OutputService):
                                     launch.memory_floor_bytes,
                                     rank.memory_kind,
                                     rank.fabric_address,
+                                    role_working_disk_bytes(recipe.topology, node.role),
                                 ),
                                 endpoint_address=None,
                                 master_address=master_address,

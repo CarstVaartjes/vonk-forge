@@ -312,7 +312,9 @@ uses, until the claim's remaining model writes, its runtime image, the working
 disk its role declares when the plan carries it (`placement.working_disk_bytes`:
 the recipe's `working_bytes` plus `safety_margin_bytes`; absent counts nothing)
 and 10 GB of headroom fit, so a start has room for the data its engine writes,
-such as packed weights or compile caches.
+such as packed weights or compile caches. The Controller binds the figure into
+every start and job plan, including recovery starts, from the role's recipe facts;
+installation plans do not carry it, so their digests and reuse are unchanged.
 
 Each pass that removes something, or whose answer changes, logs one
 `unused_storage.eviction_pass` line with, per Spark or NAS, why it ran, the bytes

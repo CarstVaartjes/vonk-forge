@@ -127,6 +127,17 @@ def test_job_apply_compiles_against_the_installed_build(installation):
     assert compiled.identity.recipe_revision_sha256 == (
         plan.identity.recipe_revision_sha256
     )
+    # The job carries its role's working disk; the installed plan never does.
+    role = next(
+        item
+        for item in revision.document["topology"]["roles"]
+        if item["name"] == installed.runtime.placement.role
+    )
+    disk = role["resources"]["disk"]
+    assert installed.runtime.placement.working_disk_bytes is None
+    assert compiled.runtime.placement.working_disk_bytes == (
+        disk["working_bytes"] + disk["safety_margin_bytes"]
+    )
 
 
 def test_job_apply_rejects_a_build_that_drifted_from_the_installed_plan(installation):
