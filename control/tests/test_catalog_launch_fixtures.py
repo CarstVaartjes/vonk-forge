@@ -35,6 +35,9 @@ publishes; it covers the basalt harness only.
 ``qwen4-35b-a3b-nvfp4-amarjeet-aldrise-single`` is hand-made (amarjeet's published vLLM
 single with the engine swapped to the aldrise wrapper's arguments) until an aldrise
 recipe publishes; it covers the aldrise harness only.
+``mistral-5-nano-95b-a7b-preview-dilolabs-nosia-single`` is the dilolabs recipe and its
+model document copied verbatim from its recipes PR, until it publishes; it covers the
+nosia harness only.
 
 Needs no recipe library checkout: everything is committed.
 """

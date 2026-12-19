@@ -51,6 +51,7 @@ BUILTINS = (
     "aldrise",
     "spark-engine",
     "atlas",
+    "nosia",
     "diffusers",
     "comfyui",
     "pytorch-pipeline",
@@ -77,6 +78,7 @@ OPENAI_BUILTINS = {
     "aldrise",
     "spark-engine",
     "atlas",
+    "nosia",
 }
 ENTRYPOINTS = {
     "vllm": ["/opt/vonk/bin/vllm", "serve", "/models"],
@@ -98,6 +100,7 @@ ENTRYPOINTS = {
     "aldrise": ["/opt/vonk/bin/aldrise-serve"],
     "spark-engine": ["/opt/vonk/bin/spark-engine-serve"],
     "atlas": ["/opt/vonk/bin/atlas-serve"],
+    "nosia": ["/opt/vonk/bin/nosia-serve"],
     "diffusers": ["/opt/vonk/bin/diffusers-job"],
     "comfyui": ["/opt/vonk/bin/comfyui-job"],
     "pytorch-pipeline": ["/opt/vonk/bin/pytorch-pipeline"],
@@ -193,6 +196,10 @@ ARGS = {
     "atlas": [
         {"name": "port", "value": 8000},
     ],
+    "nosia": [
+        {"name": "port", "value": 8000},
+        {"name": "sessions", "value": 4},
+    ],
     "diffusers": [
         {"name": "pipeline", "value": "text-to-image"},
         {"name": "output-mime", "value": "image/png"},
@@ -248,6 +255,13 @@ def test_atlas_serves_one_spark_or_several() -> None:
     # (topology mode is checked against this metadata).
     metadata = next(item for item in CANONICAL_HARNESSES if item.slug == "atlas")
     assert set(metadata.topology_modes) == {"single", "distributed"}
+
+
+def test_nosia_serves_one_spark_only() -> None:
+    # Break caught: a solo nosia recipe refused by the library validation
+    # (topology mode is checked against this metadata).
+    metadata = next(item for item in CANONICAL_HARNESSES if item.slug == "nosia")
+    assert metadata.topology_modes == ("single",)
 
 
 def test_vllm_omni_is_a_distributed_video_job_with_platform_owned_telemetry() -> None:
