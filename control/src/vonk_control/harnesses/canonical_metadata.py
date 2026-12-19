@@ -221,7 +221,7 @@ CANONICAL_HARNESSES: tuple[CanonicalHarnessMetadata, ...] = (
         capability_requirements=("nvidia-gpu",),
         topology_modes=("single",),
         security_exceptions=(),
-        executables=("nosia-serve",),
+        executables=("nosia-serve", "nosia-nano"),
         wrapper="/opt/vonk/bin/nosia-serve",
     ),
     CanonicalHarnessMetadata(
