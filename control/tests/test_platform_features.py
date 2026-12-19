@@ -78,3 +78,11 @@ def test_every_contract_model_source_downloads_through_the_provider_table() -> N
         assert source_provider_word(source) in published, source
     # A class no entry names is refused, never taken for Hugging Face.
     assert model_source_kind(ModelDefinition) is None
+
+
+def test_launchers_come_from_the_harness_table_under_the_platform_directory() -> None:
+    launchers = platform_features.features(LOCK)["launchers"]
+    assert launchers["spark-engine"] == "/opt/vonk/bin/spark-engine-serve"
+    assert launchers["tessera"] == "/opt/vonk/bin/tessera-serve"
+    assert "tensorrt-llm" not in launchers  # wrapper outside /opt/vonk/bin/
+    assert all(path.startswith("/opt/vonk/bin/") for path in launchers.values())
