@@ -119,6 +119,7 @@ _ENGINE_PATHS: dict[str, tuple[RuntimeWritablePath, ...]] = {
     "spark-engine": _COMMON_PATHS,
     "atlas": _COMMON_PATHS,
     "nosia": _COMMON_PATHS,
+    "rexl3": _COMMON_PATHS,
     "diffusers": (*_COMMON_PATHS, *_PYTHON_PATHS),
     "vllm-omni": (*_COMMON_PATHS, *_PYTHON_PATHS, *_VLLM_PATHS),
     "comfyui": (*_COMMON_PATHS, *_PYTHON_PATHS),
@@ -203,6 +204,8 @@ _ENGINE_TELEMETRY["spark-engine"] = _ENGINE_TELEMETRY["exllamav3"]
 _ENGINE_TELEMETRY["atlas"] = _ENGINE_TELEMETRY["exllamav3"]
 # nosia (dilolabs nosia-nano) has no agent parser either: launch identity only.
 _ENGINE_TELEMETRY["nosia"] = _ENGINE_TELEMETRY["exllamav3"]
+# rexl3 (REXL3 EXL3 server) has no agent parser either: launch identity only.
+_ENGINE_TELEMETRY["rexl3"] = _ENGINE_TELEMETRY["exllamav3"]
 # vLLM-Omni's API is loopback-only inside a job, so the monitor reads nothing
 # (unsupported, as ExLlamaV3); the usage-stats opt-out is platform-owned because
 # job ranks run on the host network. The opt-out names are vLLM's.
@@ -284,6 +287,7 @@ for _slug in (
     "spark-engine",
     "atlas",
     "nosia",
+    "rexl3",
 ):
     _ENGINE_ENVIRONMENT[_slug] = {
         _name: _ENGINE_ENVIRONMENT["ds4"][_name] for _name in _HOME_NAMES

@@ -38,6 +38,9 @@ recipe publishes; it covers the aldrise harness only.
 ``mistral-5-nano-95b-a7b-preview-dilolabs-nosia-single`` is the dilolabs recipe and its
 model document copied verbatim from its recipes PR, until it publishes; it covers the
 nosia harness only.
+``muse-glimmer-1-5-30b-sage-rexl3-4-38bpw-vcruz305-rexl3-single`` is the vcruz305 recipe and its
+target and draft model documents copied verbatim from its recipes PR, until it publishes; it
+covers the rexl3 harness only.
 
 Needs no recipe library checkout: everything is committed.
 """

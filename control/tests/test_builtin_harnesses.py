@@ -52,6 +52,7 @@ BUILTINS = (
     "spark-engine",
     "atlas",
     "nosia",
+    "rexl3",
     "diffusers",
     "comfyui",
     "pytorch-pipeline",
@@ -79,6 +80,7 @@ OPENAI_BUILTINS = {
     "spark-engine",
     "atlas",
     "nosia",
+    "rexl3",
 }
 ENTRYPOINTS = {
     "vllm": ["/opt/vonk/bin/vllm", "serve", "/models"],
@@ -101,6 +103,7 @@ ENTRYPOINTS = {
     "spark-engine": ["/opt/vonk/bin/spark-engine-serve"],
     "atlas": ["/opt/vonk/bin/atlas-serve"],
     "nosia": ["/opt/vonk/bin/nosia-serve"],
+    "rexl3": ["/opt/vonk/bin/rexl3-serve"],
     "diffusers": ["/opt/vonk/bin/diffusers-job"],
     "comfyui": ["/opt/vonk/bin/comfyui-job"],
     "pytorch-pipeline": ["/opt/vonk/bin/pytorch-pipeline"],
@@ -200,6 +203,10 @@ ARGS = {
         {"name": "port", "value": 8000},
         {"name": "sessions", "value": 4},
     ],
+    "rexl3": [
+        {"name": "port", "value": 8000},
+        {"name": "slots", "value": 4},
+    ],
     "diffusers": [
         {"name": "pipeline", "value": "text-to-image"},
         {"name": "output-mime", "value": "image/png"},
@@ -261,6 +268,13 @@ def test_nosia_serves_one_spark_only() -> None:
     # Break caught: a solo nosia recipe refused by the library validation
     # (topology mode is checked against this metadata).
     metadata = next(item for item in CANONICAL_HARNESSES if item.slug == "nosia")
+    assert metadata.topology_modes == ("single",)
+
+
+def test_rexl3_serves_one_spark_only() -> None:
+    # Break caught: a solo rexl3 recipe refused by the library validation
+    # (topology mode is checked against this metadata).
+    metadata = next(item for item in CANONICAL_HARNESSES if item.slug == "rexl3")
     assert metadata.topology_modes == ("single",)
 
 
