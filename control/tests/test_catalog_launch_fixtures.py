@@ -41,6 +41,9 @@ nosia harness only.
 ``muse-glimmer-1-5-30b-sage-rexl3-4-38bpw-vcruz305-rexl3-single`` is the vcruz305 recipe and its
 target and draft model documents copied verbatim from its recipes PR, until it publishes; it
 covers the rexl3 harness only.
+``mistral-5-nano-95b-a7b-preview-prestonlogan-hibana-single`` is the prestonlogan recipe copied
+verbatim from its recipes PR (file selection expanded; its model document is the nosia one), until it
+publishes; it covers the hibana harness only.
 
 Needs no recipe library checkout: everything is committed.
 """
