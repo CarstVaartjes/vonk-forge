@@ -10,7 +10,7 @@ dsgb10 four, the kimi-fast six, the ds41-fast four, the spark-engine dual, the a
 four, unpublished recipes copied from their recipes PRs (the kimi-fast six, the ds41-fast four, the atlas
 dual and the basalt four with their model documents), the hand-made aldrise single
 (amarjeet's published vLLM single with the engine swapped), until an aldrise recipe publishes,
-and the nosia single (an unpublished recipe and its model document copied from the recipes PR).
+the nosia single and the rexl3 single (unpublished recipes and their model documents copied from their recipes PRs).
 ``compile_recipe_payloads`` is the production compiler path with
 synthetic cache receipts; the payloads it produces are committed next to the
 agent protocol fixtures so the Rust agent parses exactly what the Controller
