@@ -117,6 +117,15 @@ CANONICAL_HARNESSES: tuple[CanonicalHarnessMetadata, ...] = (
         wrapper="/opt/vonk/bin/pytorch-server",
     ),
     CanonicalHarnessMetadata(
+        slug="hibana",
+        adapters=("openai",),
+        capability_requirements=("nvidia-gpu",),
+        topology_modes=("single",),
+        security_exceptions=(),
+        executables=("hibana-serve",),
+        wrapper="/opt/vonk/bin/hibana-serve",
+    ),
+    CanonicalHarnessMetadata(
         slug="gr8",
         adapters=("openai",),
         capability_requirements=("nvidia-gpu",),
