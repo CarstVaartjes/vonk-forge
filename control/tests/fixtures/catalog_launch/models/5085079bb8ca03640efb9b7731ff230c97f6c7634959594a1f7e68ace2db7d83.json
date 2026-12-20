@@ -1,0 +1,105 @@
+{
+ "dependencies": [],
+ "files": [
+  {
+   "id": "metadata-34448b82c17d-618cd5b83d",
+   "path": ".gitattributes",
+   "roles": [
+    "metadata"
+   ],
+   "sha256": "34448b82c17d60fec9b65b1f093c115ddbaadc04beb1b0140b6bfed2e012a930",
+   "size_bytes": 1570
+  },
+  {
+   "id": "license-cfc7749b96f6-c693279643",
+   "path": "LICENSE",
+   "roles": [
+    "metadata"
+   ],
+   "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+   "size_bytes": 11358
+  },
+  {
+   "id": "readme-d200b628488d-b335630551",
+   "path": "README.md",
+   "roles": [
+    "metadata"
+   ],
+   "sha256": "d200b628488d154054c267cf58856864b6a2200da13e60930a8c617c42d4e873",
+   "size_bytes": 1420
+  },
+  {
+   "id": "chat-template-ea996e9c9830-00824420d1",
+   "path": "chat_template.jinja",
+   "roles": [
+    "tokenizer"
+   ],
+   "sha256": "ea996e9c9830d740c1527fbd51a3dd88ef2633bbfce9a6e969b2d617af5f5be3",
+   "size_bytes": 17034
+  },
+  {
+   "id": "config-95cc5118840a-587cb980af",
+   "path": "config.json",
+   "roles": [
+    "configuration"
+   ],
+   "sha256": "95cc5118840ab82671bce4f68b05d670b27794a1c7eedc4fdfe15e39a404f92c",
+   "size_bytes": 1173
+  },
+  {
+   "id": "generation-config-2d4f50d0d337-97dd3d578b",
+   "path": "generation_config.json",
+   "roles": [
+    "configuration"
+   ],
+   "sha256": "2d4f50d0d337945659503d0f6398e624cb38b7d43f9efb61272dac9851c6cff9",
+   "size_bytes": 178
+  },
+  {
+   "id": "model-08c2a99e946f-9d75c1098f",
+   "path": "model.safetensors",
+   "roles": [
+    "weights"
+   ],
+   "sha256": "08c2a99e946f52e0be690924b616ee7fd147d340698ce3832cb0f8041d66c8e6",
+   "size_bytes": 1739419280
+  },
+  {
+   "id": "tokenizer-c9dbee66967b-224931eb13",
+   "path": "tokenizer.json",
+   "roles": [
+    "tokenizer"
+   ],
+   "sha256": "c9dbee66967b58f31a7c27f723c3760da3526ccd0427578e8905b0abb0031c4d",
+   "size_bytes": 28129897
+  },
+  {
+   "id": "tokenizer-config-69a5398d64dd-94d5c6ba8f",
+   "path": "tokenizer_config.json",
+   "roles": [
+    "tokenizer"
+   ],
+   "sha256": "69a5398d64dd4b539c8dda2cd66a36397950241d6846acd3e24c75ef3586137f",
+   "size_bytes": 79967
+  }
+ ],
+ "format": {
+  "precision": "mixed",
+  "quantization": "sage-rexl3-4-00bpw"
+ },
+ "identity": {
+  "model": {
+   "publisher": "meta",
+   "slug": "muse-glimmer-1-5-30b-dflash2-sage-rexl3-4-00bpw-36a66faf"
+  },
+  "publisher": "vcruz305",
+  "slug": "muse-glimmer-1-5-30b-dflash2-sage-rexl3-4-00bpw-36a66faf",
+  "variant": "Muse Glimmer 1.5 30B DFlash2 SAGE REXL3 4.00bpw 36a66faf",
+  "version": "Muse Glimmer 1.5 30B DFlash2 SAGE REXL3 4.00bpw 36a66faf"
+ },
+ "kind": "model",
+ "source": {
+  "repository": "https://huggingface.co/vcruz305/Muse-Glimmer-1.5-30B-DFlash2-SAGE-REXL3-4.00bpw",
+  "revision": "36a66fafd4b657938a041a3dc3a2460a2c3b61f5"
+ }
+}
