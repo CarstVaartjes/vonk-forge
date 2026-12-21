@@ -333,7 +333,7 @@ text of this section:
   comes only from the tables the platform executes (`scripts/recipes/platform-features`;
   a serving kind, adapter or source provider without a handler fails
   `control/tests/test_platform_features.py`; the platform-owned environment names come from
-  `PLATFORM_OWNED_ENVIRONMENT_NAMES`, the one set the recipe edge also refuses; `launchers` maps each engine word to its
+  `PLATFORM_OWNED_ENVIRONMENT_NAMES`, the one set the recipe edge also refuses; it includes the web-link media download maximum names (`runtime/writable_paths.py` holds the one number, `docs/runtime-writable-path-contract.md` the rendering); `launchers` maps each engine word to its
   `/opt/vonk/bin/` wrapper from `harnesses/canonical_metadata.py`); never type a
   feature value by hand.
   Recipes CI addresses the bundle's `scripts/recipes/validate-recipe-checkout`,
