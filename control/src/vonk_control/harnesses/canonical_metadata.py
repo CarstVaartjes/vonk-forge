@@ -131,7 +131,7 @@ CANONICAL_HARNESSES: tuple[CanonicalHarnessMetadata, ...] = (
         capability_requirements=("nvidia-gpu",),
         topology_modes=("distributed",),
         security_exceptions=(),
-        executables=("janght-serve", "ds41-serve", "ds41j_worker", "ds41j_pack"),
+        executables=("janght-serve",),
         wrapper="/opt/vonk/bin/janght-serve",
     ),
     CanonicalHarnessMetadata(

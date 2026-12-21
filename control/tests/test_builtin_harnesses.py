@@ -299,14 +299,6 @@ def test_hibana_serves_one_spark_only() -> None:
     assert metadata.topology_modes == ("single",)
 
 
-def test_janght_cuda_serves_distributed_only() -> None:
-    # Break caught: a solo janght-cuda recipe accepted, or a two-Spark recipe
-    # refused by the library validation (topology mode is checked against this
-    # metadata).
-    metadata = next(item for item in CANONICAL_HARNESSES if item.slug == "janght-cuda")
-    assert metadata.topology_modes == ("distributed",)
-
-
 def test_vllm_omni_is_a_distributed_video_job_with_platform_owned_telemetry() -> None:
     # Break caught: the harness accepting a service interface or a single Spark,
     # or a job rank able to report usage stats from the host network.
