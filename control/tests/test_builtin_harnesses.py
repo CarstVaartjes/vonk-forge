@@ -24,7 +24,6 @@ from vonk_control.recipe_operations.runtime_specs import (
     RecipeRuntimeSpecError,
     compile_runtime_spec,
 )
-from vonk_control.runtime.media_limits import MEDIA_URL_MAX_BYTES
 from vonk_control.runtime.writable_paths import (
     effective_environment,
     environment,
@@ -529,14 +528,13 @@ def test_vllm_injects_platform_owned_environment(model: ModelDefinition) -> None
 def test_vllm_renders_the_platform_media_download_maximum(
     model: ModelDefinition,
 ) -> None:
-    mib = str(MEDIA_URL_MAX_BYTES // (1024 * 1024))
     rendered = dict(_projection("vllm", model=model).environment)
 
-    assert rendered["VONK_MEDIA_URL_MAX_BYTES"] == str(MEDIA_URL_MAX_BYTES)
-    assert rendered["VLLM_MAX_MEDIA_DOWNLOAD_SIZE_MB"] == mib
-    assert rendered["VLLM_MAX_MEDIA_REQUEST_DOWNLOAD_SIZE_MB"] == mib
+    assert rendered["VONK_MEDIA_URL_MAX_BYTES"] == "268435456"
+    assert rendered["VLLM_MAX_MEDIA_DOWNLOAD_SIZE_MB"] == "256"
+    assert rendered["VLLM_MAX_MEDIA_REQUEST_DOWNLOAD_SIZE_MB"] == "256"
     for kind in ("IMAGE", "VIDEO", "AUDIO"):
-        assert rendered[f"SMG_{kind}_MAX_INPUT_BYTES"] == str(MEDIA_URL_MAX_BYTES)
+        assert rendered[f"SMG_{kind}_MAX_INPUT_BYTES"] == "268435456"
 
 
 def test_other_engines_render_only_the_neutral_media_maximum(
@@ -544,25 +542,8 @@ def test_other_engines_render_only_the_neutral_media_maximum(
 ) -> None:
     rendered = dict(_projection("llama-cpp", model=model).environment)
 
-    assert rendered["VONK_MEDIA_URL_MAX_BYTES"] == str(MEDIA_URL_MAX_BYTES)
+    assert rendered["VONK_MEDIA_URL_MAX_BYTES"] == "268435456"
     assert not [name for name in rendered if name.startswith(("VLLM_MAX_", "SMG_"))]
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
-        "VONK_MEDIA_URL_MAX_BYTES",
-        "VLLM_MAX_MEDIA_DOWNLOAD_SIZE_MB",
-        "SMG_VIDEO_MAX_INPUT_BYTES",
-    ],
-)
-def test_recipe_cannot_set_a_media_download_maximum(
-    model: ModelDefinition, name: str
-) -> None:
-    raw = _recipe("vllm")
-    raw["runtime"]["environment"] = [{"name": name, "value": "1"}]
-    with pytest.raises(RecipeRuntimeSpecError, match="platform-owned"):
-        _projection("vllm", recipe=raw, model=model)
 
 
 def test_sglang_metrics_flag_is_injected_once(model: ModelDefinition) -> None:

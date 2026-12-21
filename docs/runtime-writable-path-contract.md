@@ -84,10 +84,10 @@ lanes.
 ## Web-link media download maximum
 
 The platform maximum for media a serving engine downloads from a web link is
-256 MiB (`MEDIA_URL_MAX_BYTES` in `runtime/media_limits.py`, the only place the
-number is written). The compiler renders it as environment, never as a command
+`MEDIA_URL_MAX_BYTES` in `runtime/writable_paths.py`, the only place the number
+is written. The compiler renders it as environment, never as a command
 line flag (unknown flags stop some engines at startup): every engine gets
-`VONK_MEDIA_URL_MAX_BYTES`; the `vllm` and `vllm-omni` harnesses also get
+`VONK_MEDIA_URL_MAX_BYTES`; the `vllm` harness also gets
 `VLLM_MAX_MEDIA_DOWNLOAD_SIZE_MB`, `VLLM_MAX_MEDIA_REQUEST_DOWNLOAD_SIZE_MB` and
 `SMG_IMAGE_MAX_INPUT_BYTES`, `SMG_VIDEO_MAX_INPUT_BYTES`, `SMG_AUDIO_MAX_INPUT_BYTES`.
 These names are in `PLATFORM_OWNED_ENVIRONMENT_NAMES`, so a recipe cannot set

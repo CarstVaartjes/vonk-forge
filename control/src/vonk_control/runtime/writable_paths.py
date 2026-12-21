@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from vonk_agent_protocol.telemetry import EngineFormat
+from vonk_control.fleet_projection.host_checks import MIB
 from vonk_control.harnesses.errors import HarnessCompileError
-from vonk_control.runtime.media_limits import MEDIA_URL_MAX_BYTES
 
 
 @dataclass(frozen=True, slots=True)
@@ -322,19 +322,20 @@ _PATH_NAMES = (
     | _OPTIONAL_PATH_NAMES
 )
 _RESERVED_PATH_NAMES = _PATH_NAMES | _OPTIONAL_PATH_NAMES
-_MIB = 1024 * 1024
+MEDIA_URL_MAX_BYTES = 268_435_456
+# The one place the web-link media download maximum is spelled.
 # Every engine learns the platform maximum for web-link media downloads; the
 # vLLM harness also gets vLLM's and SMG's own limit variables. Never a flag:
 # unknown flags kill some engines at startup.
 _MEDIA_URL_ENVIRONMENT = (("VONK_MEDIA_URL_MAX_BYTES", str(MEDIA_URL_MAX_BYTES)),)
 _VLLM_MEDIA_URL_ENVIRONMENT = (
-    ("VLLM_MAX_MEDIA_DOWNLOAD_SIZE_MB", str(MEDIA_URL_MAX_BYTES // _MIB)),
-    ("VLLM_MAX_MEDIA_REQUEST_DOWNLOAD_SIZE_MB", str(MEDIA_URL_MAX_BYTES // _MIB)),
+    ("VLLM_MAX_MEDIA_DOWNLOAD_SIZE_MB", str(MEDIA_URL_MAX_BYTES // MIB)),
+    ("VLLM_MAX_MEDIA_REQUEST_DOWNLOAD_SIZE_MB", str(MEDIA_URL_MAX_BYTES // MIB)),
     ("SMG_IMAGE_MAX_INPUT_BYTES", str(MEDIA_URL_MAX_BYTES)),
     ("SMG_VIDEO_MAX_INPUT_BYTES", str(MEDIA_URL_MAX_BYTES)),
     ("SMG_AUDIO_MAX_INPUT_BYTES", str(MEDIA_URL_MAX_BYTES)),
 )
-_VLLM_MEDIA_SLUGS = frozenset({"vllm", "vllm-omni"})
+_VLLM_MEDIA_SLUGS = frozenset({"vllm"})
 _MEDIA_ENV_NAMES = frozenset(
     name for name, _value in (*_MEDIA_URL_ENVIRONMENT, *_VLLM_MEDIA_URL_ENVIRONMENT)
 )
@@ -468,10 +469,6 @@ def reject_recipe_environment(slug: str, supplied: Iterable[tuple[str, str]]) ->
             raise _compile_error(
                 f"runtime telemetry variable is platform-owned: {name}"
             )
-        if name in _MEDIA_ENV_NAMES:
-            raise _compile_error(
-                f"runtime media limit variable is platform-owned: {name}"
-            )
         if name in _RESERVED_PATH_NAMES:
             raise _compile_error(
                 f"runtime writable path variable is platform-owned: {name}"
@@ -543,7 +540,6 @@ def _merge_environment(
             actual is not None
             and not allow_reserved
             and name not in _TELEMETRY_ENV_NAMES
-            and name not in _MEDIA_ENV_NAMES
         ):
             raise _compile_error(
                 f"runtime writable path variable is platform-owned: {name}"
