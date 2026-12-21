@@ -525,6 +525,27 @@ def test_vllm_injects_platform_owned_environment(model: ModelDefinition) -> None
     assert ("VLLM_CACHE_ROOT", "/outputs/cache/vllm") in projection.environment
 
 
+def test_vllm_renders_the_platform_media_download_maximum(
+    model: ModelDefinition,
+) -> None:
+    rendered = dict(_projection("vllm", model=model).environment)
+
+    assert rendered["VONK_MEDIA_URL_MAX_BYTES"] == "268435456"
+    assert rendered["VLLM_MAX_MEDIA_DOWNLOAD_SIZE_MB"] == "256"
+    assert rendered["VLLM_MAX_MEDIA_REQUEST_DOWNLOAD_SIZE_MB"] == "256"
+    for kind in ("IMAGE", "VIDEO", "AUDIO"):
+        assert rendered[f"SMG_{kind}_MAX_INPUT_BYTES"] == "268435456"
+
+
+def test_other_engines_render_only_the_neutral_media_maximum(
+    model: ModelDefinition,
+) -> None:
+    rendered = dict(_projection("llama-cpp", model=model).environment)
+
+    assert rendered["VONK_MEDIA_URL_MAX_BYTES"] == "268435456"
+    assert not [name for name in rendered if name.startswith(("VLLM_MAX_", "SMG_"))]
+
+
 def test_sglang_metrics_flag_is_injected_once(model: ModelDefinition) -> None:
     injected = _projection("sglang", model=model).command
     assert injected.count("--enable-metrics") == 1
