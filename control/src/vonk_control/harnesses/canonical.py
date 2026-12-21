@@ -342,6 +342,7 @@ _PLACED_BY_ENVIRONMENT = frozenset(
         "dsgb10",
         "flare",
         "gr8",
+        "janght-cuda",
         "kimi-fast",
         "qwengb10",
         "spark-engine",

@@ -54,6 +54,7 @@ BUILTINS = (
     "nosia",
     "rexl3",
     "hibana",
+    "janght-cuda",
     "diffusers",
     "comfyui",
     "pytorch-pipeline",
@@ -83,6 +84,7 @@ OPENAI_BUILTINS = {
     "nosia",
     "rexl3",
     "hibana",
+    "janght-cuda",
 }
 ENTRYPOINTS = {
     "vllm": ["/opt/vonk/bin/vllm", "serve", "/models"],
@@ -107,6 +109,7 @@ ENTRYPOINTS = {
     "nosia": ["/opt/vonk/bin/nosia-serve"],
     "rexl3": ["/opt/vonk/bin/rexl3-serve"],
     "hibana": ["/opt/vonk/bin/hibana-serve"],
+    "janght-cuda": ["/opt/vonk/bin/janght-serve"],
     "diffusers": ["/opt/vonk/bin/diffusers-job"],
     "comfyui": ["/opt/vonk/bin/comfyui-job"],
     "pytorch-pipeline": ["/opt/vonk/bin/pytorch-pipeline"],
@@ -214,6 +217,10 @@ ARGS = {
         {"name": "host", "value": "0.0.0.0"},
         {"name": "port", "value": 8000},
     ],
+    "janght-cuda": [
+        {"name": "host", "value": "0.0.0.0"},
+        {"name": "port", "value": 8000},
+    ],
     "diffusers": [
         {"name": "pipeline", "value": "text-to-image"},
         {"name": "output-mime", "value": "image/png"},
@@ -290,6 +297,14 @@ def test_hibana_serves_one_spark_only() -> None:
     # (topology mode is checked against this metadata).
     metadata = next(item for item in CANONICAL_HARNESSES if item.slug == "hibana")
     assert metadata.topology_modes == ("single",)
+
+
+def test_janght_cuda_serves_distributed_only() -> None:
+    # Break caught: a solo janght-cuda recipe accepted, or a two-Spark recipe
+    # refused by the library validation (topology mode is checked against this
+    # metadata).
+    metadata = next(item for item in CANONICAL_HARNESSES if item.slug == "janght-cuda")
+    assert metadata.topology_modes == ("distributed",)
 
 
 def test_vllm_omni_is_a_distributed_video_job_with_platform_owned_telemetry() -> None:
