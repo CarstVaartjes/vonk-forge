@@ -44,6 +44,9 @@ covers the rexl3 harness only.
 ``mistral-5-nano-95b-a7b-preview-prestonlogan-hibana-single`` is the prestonlogan recipe copied
 verbatim from its recipes PR (file selection expanded; its model document is the nosia one), until it
 publishes; it covers the hibana harness only.
+``deepseek-v4-1-flash-1214-oceans12-blackwellboy-janght-dual`` is hand-made (the knapcio ds41-fast four
+with the engine swapped and two Sparks, on its model document) until the Blackwellboy recipe
+publishes; it covers the janght-cuda harness only.
 
 Needs no recipe library checkout: everything is committed.
 """

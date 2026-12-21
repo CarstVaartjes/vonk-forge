@@ -54,6 +54,7 @@ BUILTINS = (
     "nosia",
     "rexl3",
     "hibana",
+    "janght-cuda",
     "diffusers",
     "comfyui",
     "pytorch-pipeline",
@@ -83,6 +84,7 @@ OPENAI_BUILTINS = {
     "nosia",
     "rexl3",
     "hibana",
+    "janght-cuda",
 }
 ENTRYPOINTS = {
     "vllm": ["/opt/vonk/bin/vllm", "serve", "/models"],
@@ -107,6 +109,7 @@ ENTRYPOINTS = {
     "nosia": ["/opt/vonk/bin/nosia-serve"],
     "rexl3": ["/opt/vonk/bin/rexl3-serve"],
     "hibana": ["/opt/vonk/bin/hibana-serve"],
+    "janght-cuda": ["/opt/vonk/bin/janght-serve"],
     "diffusers": ["/opt/vonk/bin/diffusers-job"],
     "comfyui": ["/opt/vonk/bin/comfyui-job"],
     "pytorch-pipeline": ["/opt/vonk/bin/pytorch-pipeline"],
@@ -211,6 +214,10 @@ ARGS = {
         {"name": "slots", "value": 4},
     ],
     "hibana": [
+        {"name": "host", "value": "0.0.0.0"},
+        {"name": "port", "value": 8000},
+    ],
+    "janght-cuda": [
         {"name": "host", "value": "0.0.0.0"},
         {"name": "port", "value": 8000},
     ],
