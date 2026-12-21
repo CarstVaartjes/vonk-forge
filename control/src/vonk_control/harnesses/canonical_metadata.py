@@ -126,6 +126,15 @@ CANONICAL_HARNESSES: tuple[CanonicalHarnessMetadata, ...] = (
         wrapper="/opt/vonk/bin/hibana-serve",
     ),
     CanonicalHarnessMetadata(
+        slug="janght-cuda",
+        adapters=("openai",),
+        capability_requirements=("nvidia-gpu",),
+        topology_modes=("distributed",),
+        security_exceptions=(),
+        executables=("janght-serve",),
+        wrapper="/opt/vonk/bin/janght-serve",
+    ),
+    CanonicalHarnessMetadata(
         slug="gr8",
         adapters=("openai",),
         capability_requirements=("nvidia-gpu",),
