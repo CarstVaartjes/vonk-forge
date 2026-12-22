@@ -19,8 +19,13 @@ from typing import Any, cast
 import pytest
 from sqlalchemy import create_engine, func, select, update
 
+from vonk_agent_protocol.agent_words import ProfileAction
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.state_machines import RouteState, RunState
+from vonk_control.fleet_profiles.contracts import (
+    FleetProfileAdmissionBusy,
+    FleetProfileStalePlanConflict,
+)
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import RecipeInstallation, RecipeRun, RunNode
@@ -205,6 +210,10 @@ def test_a_workload_running_a_siblings_build_is_served(sim: Simulation) -> None:
 
     assert (_loads(world), _running(world)) == (loads, serving)
     _assert_served(sim, profile_id, number)
+    review = world.controller.profiles.preview(profile_id)
+    assert {run.run_id: run.action for run in review.effects.runs} == dict.fromkeys(
+        serving.values(), ProfileAction.KEEP
+    )
 
 
 # Three whole loads: the first, the repair and the requested one.
@@ -236,6 +245,38 @@ def test_a_repair_keeps_a_neighbour_whose_package_was_republished(
         moved = _running(world)
         assert _image_of(world, moved[kept]) == f"sha256:{_SECOND_IMAGE}"
         assert moved[lost] == repaired[lost]
+
+
+def test_a_repair_planned_again_while_it_waits_keeps_its_neighbour(
+    sim: Simulation, monkeypatch
+) -> None:
+    world = sim.world
+    _load(sim, SOLO, SOLO_B)
+    kept, lost = world.nodes
+    serving, loads = _running(world), _loads(world)
+    _republish(world, SOLO, _SECOND)
+    _stop(sim, lost)
+    profiles = world.controller.profiles
+    admit = profiles._queue_application
+    refusals: list[Exception] = [
+        FleetProfileAdmissionBusy("another admission holds the rows"),
+        FleetProfileStalePlanConflict("the fleet changed since the review"),
+    ]
+
+    def refused_first(*args: Any, **kwargs: Any) -> object:
+        if refusals:
+            raise refusals.pop(0)
+        return admit(*args, **kwargs)
+
+    monkeypatch.setattr(profiles, "_queue_application", refused_first)
+
+    _pass_time(sim, 60)
+
+    assert not refusals
+    assert _loads(world) == loads + 1  # the waiting load itself, planned again
+    repaired = _running(world)
+    assert repaired[kept] == serving[kept]
+    assert repaired[lost] != serving[lost]
 
 
 @pytest.mark.parametrize("accepted", ["another image", "no image"])
@@ -285,6 +326,8 @@ def test_a_repair_that_cannot_help_is_repeated_slowly_and_yields_to_a_request(
         waiting = read_wait(selection)
     assert waiting is not None
     assert waiting.next_check > world.clock()
+    _pass_time(sim, 45)
+    assert _loads(world) == loads + 2
 
     other, _number = world.create_profile(
         "other", [world.assignment(SOLO_B, world.nodes[1:])]
