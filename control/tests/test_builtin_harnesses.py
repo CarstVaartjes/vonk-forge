@@ -271,10 +271,11 @@ def test_every_distributed_harness_places_its_ranks() -> None:
         _distributed_args(cast(Any, recipe), [], role="worker", rank=1)
 
 
-def test_atlas_serves_one_spark_or_several() -> None:
-    # Break caught: a solo atlas recipe refused by the library validation
+@pytest.mark.parametrize("slug", ["atlas", "basalt"])
+def test_engine_serves_one_spark_or_several(slug: str) -> None:
+    # Break caught: a solo recipe of the engine refused by the library validation
     # (topology mode is checked against this metadata).
-    metadata = next(item for item in CANONICAL_HARNESSES if item.slug == "atlas")
+    metadata = next(item for item in CANONICAL_HARNESSES if item.slug == slug)
     assert set(metadata.topology_modes) == {"single", "distributed"}
 
 
