@@ -40,7 +40,10 @@ from vonk_control.fleet_profile_contract.effects import FleetProfileEffects
 from vonk_control.fleet_profile_contract.review import FleetProfilePreview
 from vonk_control.fleet_profile_contract.vocabulary import FLEET_PROFILE_ENDED_STATES
 from vonk_control.fleet_profiles import states as fleet_profile_states
-from vonk_control.fleet_profiles.assignment_assessment import _assignment_state
+from vonk_control.fleet_profiles.assignment_assessment import (
+    ImageBasis,
+    _assignment_state,
+)
 from vonk_control.fleet_profiles.capacity_repair import (
     capacity_document as _capacity_document,
 )
@@ -696,7 +699,9 @@ def sibling_profile_runs(
             reason=WaitReason.OBSERVATION_UNAVAILABLE,
         ) from error
     placement = sorted(node_ids)
-    images = review.accepted_images
+    images = {
+        item.assignment_id: item.runtime_image for item in review.preparation_decisions
+    }
     own = next(
         (
             assignment
@@ -711,7 +716,7 @@ def sibling_profile_runs(
         own,
         lambda assignment: (
             _assignment_state(
-                session, assignment, expected_image=images.get(assignment.id)
+                session, assignment, image=images.get(assignment.id, ImageBasis.LOADED)
             ).run
         ),
     )

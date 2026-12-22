@@ -63,7 +63,10 @@ from vonk_control.fleet_profiles.contracts import (
     FleetProfileStalePlanConflict,
     _FleetProfileSupersededIntentConflict,
 )
-from vonk_control.fleet_profiles.control_effects import _control_effects
+from vonk_control.fleet_profiles.control_effects import (
+    _control_effects,
+    _settled_images,
+)
 from vonk_control.fleet_profiles.dependencies import _INSTALLATION_POLICY_ADAPTER
 from vonk_control.fleet_profiles.external_alias import refuse_external_aliases
 from vonk_control.fleet_profiles.persistence import (
@@ -430,7 +433,11 @@ class FleetProfileService:
             }
             attempt = 1
             recovery_ordinal: int | None = None
-            accepted_images: dict[str, RuntimeImageIdentity] = {}
+            accepted_images: dict[str, RuntimeImageIdentity] | None = (
+                _settled_images(session, frozen_assignments)
+                if pending_roster_reconciliation
+                else None
+            )
             reviewed_application: FleetProfileApplication | None = None
             if retry_of_application_id is not None:
                 parent = retry_parent
@@ -478,7 +485,10 @@ class FleetProfileService:
                 _validate_remaining_effects(reviewed_plan.effects, preview.effects)
                 attempt = prior.attempt + 1
                 _require_recovery_preparations(reviewed_plan, preview)
-                accepted_images = reviewed_plan.accepted_images
+                accepted_images = {
+                    item.assignment_id: item.runtime_image
+                    for item in reviewed_plan.preparation_decisions
+                }
                 if automatic_cache_recovery:
                     # A receipt that recorded no workload intent takes a fresh one
                     # from the node fence below, like any other admission.

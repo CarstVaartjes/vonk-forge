@@ -27,6 +27,7 @@ from vonk_control.fleet_profile_contract.effects import (
 )
 from vonk_control.fleet_profiles import states as fleet_profile_states
 from vonk_control.fleet_profiles.assignment_assessment import (
+    ImageBasis,
     _assignment_rows,
     _assignment_state,
     _installation_node_ids,
@@ -57,6 +58,10 @@ from vonk_control.models.fleet import AgentNode, FleetProfileApplication
 from vonk_control.models.jobs import Job
 from vonk_control.models.mapping import ClusterMappingNode
 from vonk_control.preparation_contract import RuntimeImageIdentity
+from vonk_control.recipe_operations.execution_contract import (
+    RecipeExecutionContractError,
+)
+from vonk_control.revision_images import installed_runtime_image
 from vonk_control.run_switch_contract.requests import (
     RunSwitchProfileStopScope,
     SparkGroup,
@@ -96,16 +101,49 @@ def switch_step_scope(
     return scope
 
 
+def _settled_images(
+    session: Session, assignments: tuple[FleetProfileAssignment, ...]
+) -> dict[str, RuntimeImageIdentity]:
+    """The images a repair holds: those of the assignments that need no repair.
+
+    A repair restores what is loaded. Only a requested load moves a workload
+    that serves to another image.
+    """
+    rows = _assignment_rows(session, assignments)
+    images: dict[str, RuntimeImageIdentity] = {}
+    for assignment in assignments:
+        state = _assignment_state(
+            session, assignment, image=ImageBasis.LOADED, rows=rows
+        )
+        if (
+            state.installation is None
+            or state.current_state != assignment.desired_state
+        ):
+            continue
+        try:
+            image = installed_runtime_image(state.installation)
+        except RecipeExecutionContractError:
+            image = None  # an unreadable plan names none; the workload is kept
+        if image is not None:
+            images[assignment.id] = image
+    return images
+
+
 def _control_effects(
     session: Session,
     resolved_assignments: tuple[FleetProfileAssignment, ...],
     target_nodes: set[str],
     installation_policy: str,
     *,
-    expected_images: Mapping[str, RuntimeImageIdentity] | None = None,
+    expected_images: Mapping[str, RuntimeImageIdentity] | None,
     excluded_application_id: str | None = None,
 ) -> _ProfileControlEffects:
-    """Reconcile SQL-owned effects without cache, planner or external work."""
+    """Reconcile SQL-owned effects without cache, planner or external work.
+
+    ``expected_images`` are the exact images an accepted load or a repair holds
+    its assignments to; one it does not name keeps what is loaded. ``None`` is a
+    fresh review, which moves every assignment to its current image.
+    """
     adopted = _continuing_effects(
         session,
         resolved_assignments,
@@ -122,7 +160,9 @@ def _control_effects(
         assignment.id: _assignment_state(
             session,
             assignment,
-            expected_image=(expected_images or {}).get(assignment.id),
+            image=ImageBasis.FRESH
+            if expected_images is None
+            else expected_images.get(assignment.id, ImageBasis.LOADED),
             rows=assignment_rows,
         )
         for assignment in resolved_assignments

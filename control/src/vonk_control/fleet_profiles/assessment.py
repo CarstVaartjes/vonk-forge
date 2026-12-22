@@ -57,7 +57,10 @@ from vonk_control.fleet_profiles.contracts import (
     FleetProfileInvalid,
     planner_contract_defect,
 )
-from vonk_control.fleet_profiles.control_effects import _control_effects
+from vonk_control.fleet_profiles.control_effects import (
+    _control_effects,
+    _settled_images,
+)
 from vonk_control.fleet_profiles.dependencies import (
     _DISK_REFUSALS,
     _PREPARATION_RESOLVABLE_CODES,
@@ -124,11 +127,12 @@ class FleetProfileService:
         allow_pending_cache_rebuild: bool = False,
         profile_application_id: str | None = None,
         excluded_application_id: str | None = None,
+        repair: bool = False,
     ) -> FleetProfilePreview:
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
         now = _aware(self._clock())
         with self._sessions() as session:
-            recovery_images: dict[str, RuntimeImageIdentity] = {}
+            expected_images: dict[str, RuntimeImageIdentity] | None = None
             if profile_application_id is not None:
                 recovery = session.get(FleetProfileApplication, profile_application_id)
                 if recovery is None or recovery.profile_id != profile_id:
@@ -139,8 +143,13 @@ class FleetProfileService:
                 reviewed = _reviewed_profile_plan(recovery, session=session)
                 # An accepted plan that cannot be read names no exact images to
                 # hold the review to: it is planned against what is observed now.
-                recovery_images = (
-                    {} if isinstance(reviewed, Residue) else reviewed.accepted_images
+                expected_images = (
+                    None
+                    if isinstance(reviewed, Residue)
+                    else {
+                        item.assignment_id: item.runtime_image
+                        for item in reviewed.preparation_decisions
+                    }
                 )
             row = session.get(FleetProfile, profile_id)
             choices: tuple[FleetProfileAssignmentInput, ...] = ()
@@ -223,6 +232,8 @@ class FleetProfileService:
                 resolved_digest = _digest(_profile_document(row))
                 installation_policy = row.installation_policy
                 resolved_revision = row.revision
+            if repair:
+                expected_images = _settled_images(session, resolved_assignments)
             assignment_previews: list[FleetProfileAssignmentPreview] = []
             assignment_preparations: list[FleetProfileAssignmentPreparation] = []
             assignment_assessments: list[FleetProfileAssignmentAssessment] = []
@@ -258,7 +269,7 @@ class FleetProfileService:
                 resolved_assignments,
                 target_nodes,
                 installation_policy,
-                expected_images=recovery_images,
+                expected_images=expected_images,
                 excluded_application_id=excluded_application_id,
             )
             adapter_switch_needed = control.switch_needed
@@ -397,7 +408,9 @@ class FleetProfileService:
                             assignment,
                             expected_nodes,
                             allow_pending_cache_rebuild=allow_pending_cache_rebuild,
-                            expected_runtime_image=recovery_images.get(assignment.id),
+                            expected_runtime_image=(expected_images or {}).get(
+                                assignment.id
+                            ),
                             excluded_profile_application_ids=tuple(
                                 item.id
                                 for item in control.effects.superseded

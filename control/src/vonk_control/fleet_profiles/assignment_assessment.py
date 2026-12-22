@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from itertools import groupby
 from operator import attrgetter
 
@@ -44,6 +45,15 @@ from vonk_control.recipe_operations.observation_helpers import _run_is_one_shot
 from vonk_control.revision_images import installation_runs_current_image
 from vonk_control.runs.readiness import run_not_ready_for_profile
 from vonk_control.stored.states import ClusterMappingState
+
+
+class ImageBasis(StrEnum):
+    """How an assignment without one exact image to hold it to is judged."""
+
+    #: Whatever its load installed: that load's final verification proved it.
+    LOADED = "loaded"
+    #: As a new load would: another current image replaces the installed one.
+    FRESH = "fresh"
 
 
 @dataclass
@@ -193,18 +203,35 @@ def _assignment_rows(
     )
 
 
+def _runs_image(
+    session: Session,
+    installation: RecipeInstallation,
+    revision: CatalogDocumentRevision | None,
+    image: RuntimeImageIdentity | ImageBasis,
+) -> bool:
+    if image is ImageBasis.LOADED:
+        return True
+    if image is ImageBasis.FRESH:
+        return installation_runs_current_image(session, installation, revision)
+    return installation_matches_runtime_image(
+        installation,
+        image_digest=image.image_digest,
+        oci_layout_sha256=image.oci_layout_sha256,
+        image_bytes=image.image_bytes,
+    )
+
+
 def _assignment_state(
     session: Session,
     assignment: FleetProfileAssignment,
     *,
-    expected_image: RuntimeImageIdentity | None = None,
+    image: RuntimeImageIdentity | ImageBasis,
     rows: _AssignmentRows | None = None,
 ) -> _AssignmentState:
     """The live state of one assignment: whether its workload is served.
 
-    ``expected_image`` is the image an accepted load bound: every question about
-    a load that was accepted passes it. Without one the review is fresh, and the
-    installation is kept by the same rule the Run/Switch planner keeps it by.
+    ``image`` is what the installation must run: the exact image a load in
+    progress accepted, or an :class:`ImageBasis`.
     """
     rows = rows if rows is not None else _assignment_rows(session, [assignment])
     mappings = rows.mappings.get(
@@ -276,16 +303,7 @@ def _assignment_state(
         and {(node.node_id, node.rank, node.role) for node in install_members}
         == {(node.node_id, node.rank, node.role) for node in assignment.nodes}
         and all(rank_installed(node.state) for node in install_members)
-        and (
-            installation_matches_runtime_image(
-                installation,
-                image_digest=expected_image.image_digest,
-                oci_layout_sha256=expected_image.oci_layout_sha256,
-                image_bytes=expected_image.image_bytes,
-            )
-            if expected_image is not None
-            else installation_runs_current_image(session, installation, recipe_revision)
-        )
+        and _runs_image(session, installation, recipe_revision, image)
     )
     if not exact_installed:
         state: FleetProfileAssignmentState = (

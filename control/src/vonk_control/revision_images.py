@@ -30,15 +30,18 @@ from vonk_control.catalog.revision_contract import (
     CatalogRevisionContractError,
     read_catalog_projection,
 )
-from vonk_control.content_identity import build_source_bundles
+from vonk_control.content_identity import build_source_bundles, same_image
 from vonk_control.lifecycle.evidence import BookkeepingReason, retire_as_unknown
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import RecipeInstallation
+from vonk_control.preparation_contract import RuntimeImageIdentity
 from vonk_control.recipe_operations.execution_contract import (
     StoredInstallationPlan,
     installation_matches_runtime_image,
+    parse_stored_installation_plan,
 )
+from vonk_control.recipe_operations.runtime_specs import RUNTIME_INTERFACE
 from vonk_control.stored.states import RecipeBuildState
 
 
@@ -265,6 +268,27 @@ def succeeded_builds(revision_id: str, source: str | None) -> Select[RecipeBuild
     return query.order_by(RecipeBuild.updated_at.desc(), RecipeBuild.id.desc())
 
 
+def installed_runtime_image(
+    installation: RecipeInstallation, plan: StoredInstallationPlan | None = None
+) -> RuntimeImageIdentity | None:
+    """The one image every compiled rank of this installation runs, if it is one."""
+    plan = plan or parse_stored_installation_plan(installation.plan)
+    images = [item.runtime_image for item in plan.compiled_execution_plans.values()]
+    if not images or not all(
+        same_image(item, images[0]) and item.image_digest == installation.image_digest
+        for item in images
+    ):
+        return None
+    return RuntimeImageIdentity(
+        image_digest=images[0].image_digest,
+        oci_layout_sha256=images[0].oci_layout_sha256,
+        image_bytes=images[0].image_bytes,
+        architecture="linux-arm64",
+        runtime_interface=RUNTIME_INTERFACE,
+        build_id=images[0].build_id,
+    )
+
+
 def installation_runs_current_image(
     session: Session,
     installation: RecipeInstallation,
@@ -274,25 +298,23 @@ def installation_runs_current_image(
 ) -> bool:
     """Whether a fresh review keeps the image this installation runs.
 
-    The Run/Switch planner and the profile review both keep an installation by
-    this rule. The installed image is its content, and it decides: the builds
-    that recorded it only say which source bundles produce it, whichever recipe
-    asked first. It is replaced when none of those is the revision's bundle (a
-    republished bundle builds another image), or when the revision's own newest
-    build of that bundle is another image. A build of an earlier bundle is never
-    the one to compare with, and an image no build row records any more is kept.
+    The Run/Switch planner and the profile review both ask this. A republished
+    source bundle builds another image, so an installation whose build was of
+    another bundle is replaced; so is one that differs from the newest build of
+    this revision and bundle. A build of an earlier bundle is never compared.
     """
     source = revision_source_bundle(revision) if revision is not None else None
-    if source is not None:
-        recorded = set(
-            session.scalars(
-                select(RecipeBuild.source_bundle_sha256).where(
-                    RecipeBuild.image_digest == installation.image_digest
-                )
-            )
-        )
-        if recorded and source not in recorded:
-            return False
+    recorded = (
+        session.get(RecipeBuild, installation.recipe_build_id)
+        if installation.recipe_build_id
+        else None
+    )
+    if (
+        source is not None
+        and recorded is not None
+        and recorded.source_bundle_sha256 != source
+    ):
+        return False
     needed = session.scalars(
         succeeded_builds(installation.recipe_revision_id, source).limit(1)
     ).first()

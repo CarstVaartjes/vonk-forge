@@ -110,15 +110,19 @@ enrolled roster is unchanged. Missing or degraded assignments are reconciled
 through profile application, run recovery, and route recovery as appropriate;
 this does not change the accepted profile or grant new authority.
 
-An assignment is served when its installation runs the exact image its load
-accepted and its run is ready; the drift check, the endpoint projection and the
-profile view all ask this one question (`_assignment_state` with the plan's
-`accepted_images`). A build recorded after the load, by this recipe or another,
-is therefore not drift: a new image reaches a running workload through a load.
-A repair starts at the next pass. When the plan to carry out is exactly the one
-the selected load already completed, the load is repeated at the ceiling of the
-retry backoff (about a minute) and the profile selection shows that wait; any
-change in the plan, and any new request, goes ahead at once.
+An assignment of a loaded profile is served when its exact installation is
+complete and its run is ready. The drift check, the endpoint projection and the
+profile view all ask this one question, and none of them compares images: a
+build recorded or a package republished after the load is not drift. A repair,
+for drift or a changed roster, holds every assignment that is as desired to the
+image it runs, so it neither replaces a healthy neighbour nor waits for that
+neighbour's new image. A load a user requests moves each workload to its current
+image.
+
+A repair starts at the next pass. When its plan is exactly the one the selected
+load already completed, it is repeated at the ceiling of the retry backoff
+(about a minute after that load ended) and the profile selection shows that
+wait. Any change in the plan, and any new request, goes ahead at once.
 
 ## Load stall
 

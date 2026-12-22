@@ -1,41 +1,44 @@
 """The standing profile is loaded again only for a workload that is not served.
 
 The whole worker loop runs over a file database with a fake clock, one pass every
-few seconds as in production. Two single-Spark recipes share one source bundle
-and one image; the image was recorded as the build of the second recipe, and the
-first still has the build of its earlier bundle. That is what a catalog release
-leaves behind when it republishes packages without changing their recipes.
+few seconds as in production. Two single-Spark recipes run side by side, each
+built from its own source bundle. A catalog release may republish the first
+recipe's package in place: the revision stays, its source bundle becomes the one
+the second recipe was built from, so the new image is recorded only as the
+second recipe's build.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from copy import deepcopy
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from sqlalchemy import create_engine, func, select, update
 
-from vonk_agent_protocol.agent_words import ProfileAction
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
-from vonk_agent_protocol.state_machines import (
-    ObservedAssignmentState,
-    RouteState,
-    RunState,
-)
-from vonk_control.fleet_profiles import cancellation
-from vonk_control.fleet_profiles.assignment_assessment import _assignment_state
+from vonk_agent_protocol.state_machines import RouteState, RunState
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import RecipeInstallation, RecipeRun, RunNode
-from vonk_control.models.fleet import FleetProfileApplication, FleetProfileSelection
+from vonk_control.models.fleet import (
+    AgentNode,
+    FleetProfileApplication,
+    FleetProfileSelection,
+)
+from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
 from vonk_control.waits.persisted import read_wait
 
 from .lifecycle_simulation.simulation import Simulation
-from .lifecycle_simulation.world import PAIR, SOLO, SOLO_B, World, build_world
+from .lifecycle_simulation.world import SOLO, SOLO_B, World, build_world
+from .runtime_image_fixtures import place_test_image
 
 _TICK_SECONDS = 3
-_EARLIER, _CURRENT = "d" * 64, "a" * 64
+_FIRST, _SECOND, _UNBUILT = "b" * 64, "a" * 64, "e" * 64
+_FIRST_IMAGE, _SECOND_IMAGE = "2" * 64, "3" * 64
 
 
 @pytest.fixture
@@ -47,9 +50,16 @@ def sim(tmp_path: Path, monkeypatch) -> Iterator[Simulation]:
             connect_args={"check_same_thread": False},
         ),
     )
-    with world.sessions.begin() as session:
-        own, shared = (
-            session.scalars(
+    for recipe, bundle, image in (
+        (SOLO, _FIRST, _FIRST_IMAGE),
+        (SOLO_B, _SECOND, _SECOND_IMAGE),
+    ):
+        _republish(world, recipe, bundle)
+        place_test_image(
+            FilesystemRuntimeImageStorage(tmp_path / "runtime-images"), image, 30
+        )
+        with world.sessions.begin() as session:
+            build = session.scalars(
                 select(RecipeBuild)
                 .join(
                     CatalogDocumentRevision,
@@ -57,43 +67,52 @@ def sim(tmp_path: Path, monkeypatch) -> Iterator[Simulation]:
                 )
                 .where(CatalogDocumentRevision.slug == world.recipes[recipe])
             ).one()
-            for recipe in (SOLO, SOLO_B)
-        )
-        shared.source_bundle_sha256 = _CURRENT
-        own.source_bundle_sha256 = _EARLIER
-        own.image_digest = "sha256:" + "2" * 64
-        own.oci_layout_sha256 = "2" * 64
-        shared_id = shared.id
-        # As the catalog import replaces it: the revision itself is unchanged.
-        session.execute(
-            update(CatalogDocumentRevision)
-            .where(
-                CatalogDocumentRevision.id.in_(
-                    [own.recipe_revision_id, shared.recipe_revision_id]
+            build.source_bundle_sha256 = bundle
+            build.image_digest = f"sha256:{image}"
+            build.oci_layout_sha256 = image
+
+    def reusable(revision_id: str) -> str | None:
+        """Build resolution finds an image by its inputs, whoever built it."""
+        with world.sessions() as session:
+            return session.scalar(
+                select(RecipeBuild.id)
+                .join(
+                    CatalogDocumentRevision,
+                    CatalogDocumentRevision.source_bundle_sha256
+                    == RecipeBuild.source_bundle_sha256,
                 )
+                .where(CatalogDocumentRevision.id == revision_id)
+                .limit(1)
             )
-            .values(source_bundle_sha256=_CURRENT)
-            .execution_options(synchronize_session=False)
-        )
-    # Build resolution finds the image by its inputs, whichever recipe built it.
-    monkeypatch.setattr(
-        world.controller.lifecycle, "reusable_build_id", lambda _revision: shared_id
-    )
+
+    monkeypatch.setattr(world.controller.lifecycle, "reusable_build_id", reusable)
     simulation = Simulation(world, seed=0)
     simulation.round()
     yield simulation
     world.close()
 
 
-def _load_both(sim: Simulation) -> tuple[str, int]:
-    """Both recipes, each on its own Spark, loaded and serving."""
+def _republish(world: World, recipe: str, bundle: str) -> None:
+    """As the catalog import does it: the revision itself is unchanged."""
+
+    with world.sessions.begin() as session:
+        session.execute(
+            update(CatalogDocumentRevision)
+            .where(CatalogDocumentRevision.slug == world.recipes[recipe])
+            .values(source_bundle_sha256=bundle)
+            .execution_options(synchronize_session=False)
+        )
+
+
+def _load(sim: Simulation, *recipes: str) -> tuple[str, int]:
+    """The recipes, each on its own Spark, loaded and serving."""
 
     world = sim.world
     profile_id, number = world.create_profile(
-        "two recipes",
+        "standing",
         [
-            world.assignment(SOLO, world.nodes[:1]),
-            world.assignment(SOLO_B, world.nodes[1:]),
+            world.assignment(recipe, (node,))
+            for recipe, node in zip(recipes, world.nodes, strict=False)
         ],
     )
     assert sim.settle(_apply(world, profile_id)) == LifecycleState.SUCCEEDED
@@ -136,99 +155,144 @@ def _running(world: World) -> dict[str, str]:
         }
 
 
-def test_a_served_profile_is_not_loaded_again(sim: Simulation) -> None:
-    world = sim.world
-    profile_id, number = _load_both(sim)
-    serving = _running(world)
-    loads = _loads(world)
-    # The same image is also recorded as the build of a third recipe's earlier
-    # bundle. Which of its rows an installation names is provenance only.
-    with world.sessions.begin() as session:
-        third = session.scalars(
-            select(RecipeBuild)
-            .join(
-                CatalogDocumentRevision,
-                RecipeBuild.recipe_revision_id == CatalogDocumentRevision.id,
-            )
-            .where(CatalogDocumentRevision.slug == world.recipes[PAIR])
+def _image_of(world: World, run_id: str) -> str:
+    with world.sessions() as session:
+        return session.scalars(
+            select(RecipeInstallation.image_digest)
+            .join(RecipeRun, RecipeRun.installation_id == RecipeInstallation.id)
+            .where(RecipeRun.id == run_id)
         ).one()
-        for installation in session.scalars(select(RecipeInstallation)):
-            assert installation.image_digest == third.image_digest
-            installation.recipe_build_id = third.id
 
-    _pass_time(sim, 60)
 
-    assert _loads(world) == loads
-    assert _running(world) == serving
-    # Every other reader gives the same answer about the same workloads.
+def _assert_served(sim: Simulation, profile_id: str, number: int) -> None:
+    """Every reader names the running workloads as the loaded profile's."""
+
+    world = sim.world
     profiles = world.controller.profiles
     with world.sessions() as session:
         intent = profiles.endpoint_intent(session, number)
     assert intent.assignments is not None
     assert {item.expected_run_id for item in intent.assignments} == set(
-        serving.values()
+        _running(world).values()
     )
     assert {item.observed_state for item in profiles.get(profile_id).assignments} == {
         "Running"
     }
-    review = profiles.preview(profile_id)
-    assert {run.run_id: run.action for run in review.effects.runs} == dict.fromkeys(
-        serving.values(), ProfileAction.KEEP
-    )
 
 
-def test_a_stopped_workload_is_repaired_by_one_load(sim: Simulation) -> None:
-    world = sim.world
-    _load_both(sim)
-    kept, lost = world.nodes
-    serving = _running(world)
-    loads = _loads(world)
-    with world.sessions.begin() as session:
-        run = session.get(RecipeRun, serving[lost])
+def _stop(sim: Simulation, node: str) -> None:
+    """The workload on ``node`` ends by itself."""
+
+    run_id = _running(sim.world)[node]
+    with sim.world.sessions.begin() as session:
+        run = session.get(RecipeRun, run_id)
         assert run is not None
         run.state = RunState.STOPPED.value
         run.route_state = RouteState.WITHDRAWN.value
-        for rank in session.scalars(select(RunNode).where(RunNode.run_id == run.id)):
+        for rank in session.scalars(select(RunNode).where(RunNode.run_id == run_id)):
             rank.state = RunState.STOPPED.value
-    sim.sparks.by_node[lost].serving.discard(serving[lost])
+    sim.sparks.by_node[node].serving.discard(run_id)
+
+
+def test_a_workload_running_a_siblings_build_is_served(sim: Simulation) -> None:
+    world = sim.world
+    _republish(world, SOLO, _SECOND)
+    profile_id, number = _load(sim, SOLO, SOLO_B)
+    serving, loads = _running(world), _loads(world)
+    assert _image_of(world, serving[world.nodes[0]]) == f"sha256:{_SECOND_IMAGE}"
+
+    _pass_time(sim, 30)
+
+    assert (_loads(world), _running(world)) == (loads, serving)
+    _assert_served(sim, profile_id, number)
+
+
+# Three whole loads: the first, the repair and the requested one.
+@pytest.mark.slow(20)
+@pytest.mark.parametrize(
+    "bundle", [_SECOND, _UNBUILT], ids=["image built", "image not built"]
+)
+def test_a_repair_keeps_a_neighbour_whose_package_was_republished(
+    sim: Simulation, bundle: str
+) -> None:
+    world = sim.world
+    profile_id, _number = _load(sim, SOLO, SOLO_B)
+    kept, lost = world.nodes
+    serving, loads = _running(world), _loads(world)
+    _republish(world, SOLO, bundle)
+    _stop(sim, lost)
 
     _pass_time(sim, _TICK_SECONDS)
     assert _loads(world) == loads + 1  # at the next pass, not after a backoff
-    _pass_time(sim, 60)
+    _pass_time(sim, 30)
 
     assert _loads(world) == loads + 1
     repaired = _running(world)
     assert repaired[kept] == serving[kept]
     assert repaired[lost] != serving[lost]
+    if bundle == _SECOND:
+        # Only a requested load moves the neighbour to the new image.
+        assert sim.settle(_apply(world, profile_id)) == LifecycleState.SUCCEEDED
+        moved = _running(world)
+        assert _image_of(world, moved[kept]) == f"sha256:{_SECOND_IMAGE}"
+        assert moved[lost] == repaired[lost]
 
 
-def test_a_load_that_changes_nothing_is_repeated_slowly_and_yields_to_a_request(
-    sim: Simulation, monkeypatch
+@pytest.mark.parametrize("accepted", ["another image", "no image"])
+def test_a_stored_load_does_not_need_to_name_the_running_image(
+    sim: Simulation, accepted: str
 ) -> None:
-    """Whatever makes the reconciler see drift that its own load cannot change."""
+    """A load that kept a workload may have recorded the image it would build."""
 
     world = sim.world
-    profile_id, _number = _load_both(sim)
+    profile_id, number = _load(sim, SOLO, SOLO_B)
+    serving, loads = _running(world), _loads(world)
+    _republish(world, SOLO, _SECOND)
+    with world.sessions.begin() as session:
+        row = session.scalars(select(FleetProfileApplication)).one()
+        plan = cast("dict[str, Any]", deepcopy(row.plan))
+        if accepted == "no image":
+            plan["preparation_decisions"] = []
+        for item in plan["preparation_decisions"]:
+            item["runtime_image"]["image_digest"] = f"sha256:{'4' * 64}"
+            item["runtime_image"]["oci_layout_sha256"] = "4" * 64
+        row.plan = plan
+
+    _pass_time(sim, 30)
+
+    assert (_loads(world), _running(world)) == (loads, serving)
+    _assert_served(sim, profile_id, number)
+
+
+def test_a_repair_that_cannot_help_is_repeated_slowly_and_yields_to_a_request(
+    sim: Simulation,
+) -> None:
+    """The only Spark of a workload left the fleet: no load can place it."""
+
+    world = sim.world
+    _load(sim, SOLO)
+    with world.sessions.begin() as session:
+        node = session.get(AgentNode, world.nodes[0])
+        assert node is not None
+        node.revoked_at = world.clock()
     loads = _loads(world)
+    _pass_time(sim, 30)
 
-    def never_running(session, assignment, **kwargs):
-        state = _assignment_state(session, assignment, **kwargs)
-        state.current_state = ObservedAssignmentState.DEGRADED
-        return state
-
-    monkeypatch.setattr(cancellation, "_assignment_state", never_running)
-    _pass_time(sim, 15)
-
-    # The drift is loaded for at once; the repeat waits, and shows it.
-    assert _loads(world) == loads + 1
+    assert _loads(world) == loads + 1  # for the changed roster
     with world.sessions() as session:
         selection = session.get(FleetProfileSelection, 1)
         assert selection is not None
         waiting = read_wait(selection)
     assert waiting is not None
     assert waiting.next_check > world.clock()
+
+    other, _number = world.create_profile(
+        "other", [world.assignment(SOLO_B, world.nodes[1:])]
+    )
+    requested = _apply(world, other)
     _pass_time(sim, 60)
-
-    assert _loads(world) == loads + 2
-
-    assert sim.settle(_apply(world, profile_id)) == LifecycleState.SUCCEEDED
+    with world.sessions() as session:
+        load = session.get(FleetProfileApplication, requested)
+        assert load is not None
+        assert load.state == LifecycleState.SUCCEEDED
+    assert world.nodes[1] in _running(world)

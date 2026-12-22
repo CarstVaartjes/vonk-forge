@@ -38,7 +38,10 @@ from vonk_control.fleet_profiles.assessment_support import (
     _profile_preview_is_waitable,
     _storage_wait_of,
 )
-from vonk_control.fleet_profiles.assignment_assessment import _assignment_state
+from vonk_control.fleet_profiles.assignment_assessment import (
+    ImageBasis,
+    _assignment_state,
+)
 from vonk_control.fleet_profiles.continuing_effects import _adopted_application_scope
 from vonk_control.fleet_profiles.contracts import (
     FleetProfileAdmissionBusy,
@@ -470,9 +473,6 @@ class FleetProfileService:
                 application is not None
                 and application.state == LifecycleState.SUCCEEDED.value
             ):
-                # Judged by the images the load accepted, as its own final
-                # verification was: a build recorded since is not drift.
-                accepted_images = selected.plan.accepted_images
                 drift_signature = tuple(
                     sorted(
                         (assignment.id, state.current_state)
@@ -482,7 +482,7 @@ class FleetProfileService:
                             _assignment_state(
                                 session,
                                 assignment,
-                                expected_image=accepted_images.get(assignment.id),
+                                image=ImageBasis.LOADED,
                             ),
                         )
                         if state.current_state != ObservedAssignmentState.RUNNING
@@ -548,6 +548,7 @@ class FleetProfileService:
             accepted_intent=accepted,
             accepted_profile_revision=selected.profile_revision,
             accepted_profile_definition=selected.plan.profile_definition,
+            repair=True,
         )
         if preview.plan_digest == previous_reviewed_digest:
             # The same completed request has the same result. Its failure is

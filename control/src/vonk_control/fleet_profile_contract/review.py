@@ -46,7 +46,6 @@ from vonk_control.fleet_profile_contract.vocabulary import (
 )
 from vonk_control.identifiers import UuidId
 from vonk_control.operations.blockers import OperationBlocker
-from vonk_control.preparation_contract import RuntimeImageIdentity
 from vonk_control.strict_json import StrictModel
 from vonk_control.waits.contract import QueueWait
 
@@ -90,18 +89,6 @@ class FleetProfileReviewedDecision(StrictModel):
     #: True when preparation is all that stands between this plan and admission.
     waits_for_preparation: bool = False
     reasons: list[FleetProfileReason] = Field(max_length=128)
-
-    @property
-    def accepted_images(self) -> dict[str, RuntimeImageIdentity]:
-        """The exact image this plan accepted for each assignment it prepared.
-
-        A load of this plan, and everything that later asks whether the load is
-        still served, judges its workloads by these images.
-        """
-        return {
-            item.assignment_id: item.runtime_image
-            for item in self.preparation_decisions
-        }
 
 
 def _stops_a_workload(decision: FleetProfileReviewedDecision) -> bool:
