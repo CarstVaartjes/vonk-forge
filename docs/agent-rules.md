@@ -553,7 +553,11 @@ membership and effects, and any membership change before acceptance requires a
 fresh review. Report cleanup only when the exact effect is confirmed; removal
 or unreachability alone does not prove a Spark stopped. The selected-profile
 worker also checks accepted running assignments for live-state drift and uses
-the existing run and route recovery paths.
+the existing run and route recovery paths. Every reader of an accepted load
+judges its assignments by that load's `accepted_images`, never by the newest
+build row of the recipe revision: an image is its content, and a sibling
+recipe's build can have recorded it. A fresh review keeps an installation by
+`installation_runs_current_image`, the rule the Run/Switch planner uses.
 
 ## Checkout, pull requests, and worktree lifecycle
 

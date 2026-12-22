@@ -138,11 +138,12 @@ class FleetProfileService:
             # The application worker owns failing that receipt explicitly.
             selection = None
             warnings.append("The selected profile application is unreadable")
-        loaded_assignments = (
-            selection.intended.assignments
+        loaded = (
+            selection
             if selection is not None and selection.profile_id == row.id
             else None
         )
+        loaded_assignments = loaded.intended.assignments if loaded is not None else None
         assignment_rows = (
             _assignment_rows(session, loaded_assignments)
             if observe and loaded_assignments
@@ -203,7 +204,7 @@ class FleetProfileService:
                     self._attention_assignment(
                         session,
                         choice,
-                        loaded_assignments=loaded_assignments,
+                        loaded=loaded,
                         observe=observe,
                         rows=assignment_rows,
                     )
@@ -221,7 +222,7 @@ class FleetProfileService:
                     self._attention_assignment(
                         session,
                         choice,
-                        loaded_assignments=loaded_assignments,
+                        loaded=loaded,
                         observe=observe,
                         rows=assignment_rows,
                     )
@@ -302,7 +303,7 @@ class FleetProfileService:
                     self._attention_assignment(
                         session,
                         choice,
-                        loaded_assignments=loaded_assignments,
+                        loaded=loaded,
                         observe=observe,
                         rows=assignment_rows,
                     )
@@ -353,7 +354,7 @@ class FleetProfileService:
                     observed_state=(
                         self._observed_assignment_state(
                             session,
-                            loaded_assignments,
+                            loaded,
                             recipe_id=recipe.id,
                             spark_ids=choice.spark_ids,
                             rows=assignment_rows,
@@ -464,7 +465,7 @@ class FleetProfileService:
     def _observed_assignment_state(
         cls,
         session: Session,
-        loaded_assignments: Sequence[FleetProfileAssignment] | None,
+        loaded: _SelectedProfileSnapshot | None,
         *,
         recipe_id: str,
         spark_ids: Sequence[str],
@@ -475,26 +476,32 @@ class FleetProfileService:
         Only the currently selected application's exact assignment says what
         is loaded; a saved edit that application does not contain is honestly
         "Not loaded".  The label comes from the same assignment-state predicate
-        that planning and endpoint publication use, never a second opinion.
+        that reconciliation and endpoint publication use, with the images the
+        application accepted, never a second opinion.
         """
         cls = _typing_cast("type[_FleetProfileService]", cls)  # noqa: PLW0642 -- assembled mixin interface
 
-        if loaded_assignments is None:
+        if loaded is None:
             return "Not loaded"
         nodes = set(spark_ids)
-        loaded = next(
+        assignment = next(
             (
                 assignment
-                for assignment in loaded_assignments
+                for assignment in loaded.intended.assignments
                 if assignment.recipe_id == recipe_id
                 and {node.node_id for node in assignment.nodes} == nodes
             ),
             None,
         )
-        if loaded is None:
+        if assignment is None:
             return "Not loaded"
         return _OBSERVED_ASSIGNMENT_LABELS[
-            _assignment_state(session, loaded, rows=rows).current_state
+            _assignment_state(
+                session,
+                assignment,
+                expected_image=loaded.plan.accepted_images.get(assignment.id),
+                rows=rows,
+            ).current_state
         ]
 
     def _attention_assignment(
@@ -502,7 +509,7 @@ class FleetProfileService:
         session: Session,
         choice: FleetProfileAssignmentInput,
         *,
-        loaded_assignments: Sequence[FleetProfileAssignment] | None,
+        loaded: _SelectedProfileSnapshot | None,
         observe: bool = True,
         rows: _AssignmentRows | None = None,
     ) -> FleetProfileAssignmentView:
@@ -530,7 +537,7 @@ class FleetProfileService:
             observed_state=(
                 self._observed_assignment_state(
                     session,
-                    loaded_assignments,
+                    loaded,
                     recipe_id=document_id,
                     spark_ids=choice.spark_ids,
                     rows=rows,

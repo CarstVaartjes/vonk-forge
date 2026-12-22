@@ -8,7 +8,7 @@ from itertools import groupby
 from operator import attrgetter
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, defer
+from sqlalchemy.orm import Session
 from vonk_forge_contracts import RecipeDefinition
 
 from vonk_agent_protocol.state_machines import (
@@ -25,7 +25,6 @@ from vonk_control.fleet_profiles.persistence import _stored_recipe
 from vonk_control.fleet_profiles.projection_support import _effective_option_choices
 from vonk_control.installations.transitions import IN_FLIGHT
 from vonk_control.machine_states import rank_installed
-from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import (
     STOPPABLE_RUN_STATES,
@@ -42,13 +41,13 @@ from vonk_control.recipe_operations.execution_contract import (
     installation_serves_authorised_ports,
 )
 from vonk_control.recipe_operations.observation_helpers import _run_is_one_shot
+from vonk_control.revision_images import installation_runs_current_image
 from vonk_control.runs.readiness import run_not_ready_for_profile
-from vonk_control.stored.states import ClusterMappingState, RecipeBuildState
+from vonk_control.stored.states import ClusterMappingState
 
 
 @dataclass
 class _AssignmentRows:
-    builds: dict[str, tuple[RecipeBuild, ...]]
     mappings: dict[tuple[str, str], tuple[ClusterMapping, ...]]
     mapping_nodes: tuple[ClusterMappingNode, ...]
     installations: dict[tuple[str, str], tuple[RecipeInstallation, ...]]
@@ -75,18 +74,6 @@ def _assignment_rows(
         }
         if revisions
         else {}
-    )
-    builds = tuple(
-        session.scalars(
-            # A state reads a build's image columns, never its plan or policy.
-            select(RecipeBuild)
-            .options(defer(RecipeBuild.plan), defer(RecipeBuild.policy_report))
-            .where(
-                catalog_reference_membership(RecipeBuild.recipe_revision_id, revisions),
-                RecipeBuild.state == RecipeBuildState.SUCCEEDED.value,
-            )
-            .order_by(RecipeBuild.updated_at.desc(), RecipeBuild.id.desc())
-        )
     )
     mappings = tuple(
         session.scalars(
@@ -183,13 +170,6 @@ def _assignment_rows(
         {
             key: tuple(items)
             for key, items in groupby(
-                sorted(builds, key=attrgetter("recipe_revision_id")),
-                attrgetter("recipe_revision_id"),
-            )
-        },
-        {
-            key: tuple(items)
-            for key, items in groupby(
                 sorted(mappings, key=attrgetter("recipe_revision_id", "topology_name")),
                 attrgetter("recipe_revision_id", "topology_name"),
             )
@@ -220,23 +200,13 @@ def _assignment_state(
     expected_image: RuntimeImageIdentity | None = None,
     rows: _AssignmentRows | None = None,
 ) -> _AssignmentState:
+    """The live state of one assignment: whether its workload is served.
+
+    ``expected_image`` is the image an accepted load bound: every question about
+    a load that was accepted passes it. Without one the review is fresh, and the
+    installation is kept by the same rule the Run/Switch planner keeps it by.
+    """
     rows = rows if rows is not None else _assignment_rows(session, [assignment])
-    build = (
-        (
-            session.get(RecipeBuild, expected_image.build_id)
-            if expected_image.build_id is not None
-            else None
-        )
-        if expected_image is not None
-        else next(
-            (
-                item
-                for item in rows.builds.get(assignment.recipe_revision_id, ())
-                if item.state == RecipeBuildState.SUCCEEDED.value
-            ),
-            None,
-        )
-    )
     mappings = rows.mappings.get(
         (assignment.recipe_revision_id, assignment.topology_name), ()
     )
@@ -314,15 +284,7 @@ def _assignment_state(
                 image_bytes=expected_image.image_bytes,
             )
             if expected_image is not None
-            else (
-                build is None
-                or installation_matches_runtime_image(
-                    installation,
-                    image_digest=build.image_digest,
-                    oci_layout_sha256=build.oci_layout_sha256,
-                    image_bytes=build.image_bytes,
-                )
-            )
+            else installation_runs_current_image(session, installation, recipe_revision)
         )
     )
     if not exact_installed:

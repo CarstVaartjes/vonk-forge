@@ -696,9 +696,7 @@ def sibling_profile_runs(
             reason=WaitReason.OBSERVATION_UNAVAILABLE,
         ) from error
     placement = sorted(node_ids)
-    images = {
-        item.assignment_id: item.runtime_image for item in review.preparation_decisions
-    }
+    images = review.accepted_images
     own = next(
         (
             assignment

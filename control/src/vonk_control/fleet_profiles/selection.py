@@ -34,8 +34,7 @@ from vonk_control.fleet_profiles.contracts import (
     _SelectedProfileSnapshot,
 )
 from vonk_control.fleet_profiles.persistence import (
-    _intended_profile,
-    _persisted_profile_plan,
+    _accepted_profile,
 )
 from vonk_control.fleet_profiles.projection_support import _aware, _roster_digest
 from vonk_control.lifecycle.evidence import Damaged, Residue, read_or_rebuild
@@ -87,13 +86,13 @@ class FleetProfileService:
             if application.selection_generation != selection.generation:
                 return Damaged("selected profile generation is inconsistent")
             try:
-                intended = _intended_profile(application, session=session)
+                accepted = _accepted_profile(application, session=session)
             except FleetProfileConflict as error:
                 # The reviewed intent's integrity check refused it.
                 return Damaged(str(error))
-            plan = _persisted_profile_plan(application)
-            if isinstance(intended, Residue) or isinstance(plan, Residue):
+            if isinstance(accepted, Residue):
                 return Damaged("selected profile evidence is unavailable")
+            intended, plan = accepted
             if (
                 application.profile_digest != intended.profile_digest
                 or tuple(intended.scope.node_ids) != tuple(plan.scope.node_ids)

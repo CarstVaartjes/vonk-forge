@@ -140,12 +140,7 @@ class FleetProfileService:
                 # An accepted plan that cannot be read names no exact images to
                 # hold the review to: it is planned against what is observed now.
                 recovery_images = (
-                    {}
-                    if isinstance(reviewed, Residue)
-                    else {
-                        item.assignment_id: item.runtime_image
-                        for item in reviewed.preparation_decisions
-                    }
+                    {} if isinstance(reviewed, Residue) else reviewed.accepted_images
                 )
             row = session.get(FleetProfile, profile_id)
             choices: tuple[FleetProfileAssignmentInput, ...] = ()

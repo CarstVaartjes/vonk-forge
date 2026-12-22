@@ -542,10 +542,7 @@ class FleetProfileService:
                             )
                         ):
                             owner_pending = True
-                    expected_images = {
-                        item.assignment_id: item.runtime_image
-                        for item in owner_plan.preparation_decisions
-                    }
+                    expected_images = owner_plan.accepted_images
                     assignments = [
                         item
                         for item in plan.resolved_assignments

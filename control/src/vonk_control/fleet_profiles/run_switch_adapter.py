@@ -316,10 +316,7 @@ class RunSwitchFleetProfileAdapter(
                 application_id=application_id,
                 installation_policy=intended.installation_policy,
                 reviewed_effects=plan.effects,
-                expected_images={
-                    item.assignment_id: item.runtime_image
-                    for item in reviewed_plan.preparation_decisions
-                },
+                expected_images=reviewed_plan.accepted_images,
             )
             state = FleetProfileSwitchAdapterState(
                 child_id=application_id,

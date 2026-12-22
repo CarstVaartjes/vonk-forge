@@ -478,10 +478,7 @@ class FleetProfileService:
                 _validate_remaining_effects(reviewed_plan.effects, preview.effects)
                 attempt = prior.attempt + 1
                 _require_recovery_preparations(reviewed_plan, preview)
-                accepted_images = {
-                    item.assignment_id: item.runtime_image
-                    for item in reviewed_plan.preparation_decisions
-                }
+                accepted_images = reviewed_plan.accepted_images
                 if automatic_cache_recovery:
                     # A receipt that recorded no workload intent takes a fresh one
                     # from the node fence below, like any other admission.

@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Collection
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from vonk_control.catalog.queries import WITHOUT_DOCUMENT
@@ -34,6 +34,11 @@ from vonk_control.content_identity import build_source_bundles
 from vonk_control.lifecycle.evidence import BookkeepingReason, retire_as_unknown
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
+from vonk_control.models.execution import RecipeInstallation
+from vonk_control.recipe_operations.execution_contract import (
+    StoredInstallationPlan,
+    installation_matches_runtime_image,
+)
 from vonk_control.stored.states import RecipeBuildState
 
 
@@ -245,6 +250,61 @@ def _stated(projected: object | None, name: str) -> str | None:
 def _pinned_digest(projected: object | None) -> str | None:
     image = getattr(projected, "prebuilt_image", None)
     return image.digest if image is not None else None
+
+
+def succeeded_builds(
+    revision_id: str, source: str | None
+) -> Select[tuple[RecipeBuild]]:
+    """Newest first: the SUCCEEDED builds of this revision and source bundle."""
+    query = select(RecipeBuild).where(
+        RecipeBuild.recipe_revision_id == revision_id,
+        RecipeBuild.state == RecipeBuildState.SUCCEEDED.value,
+        RecipeBuild.image_digest.is_not(None),
+        RecipeBuild.image_bytes.is_not(None),
+    )
+    if source is not None:
+        query = query.where(RecipeBuild.source_bundle_sha256 == source)
+    return query.order_by(RecipeBuild.updated_at.desc(), RecipeBuild.id.desc())
+
+
+def installation_runs_current_image(
+    session: Session,
+    installation: RecipeInstallation,
+    revision: CatalogDocumentRevision | None,
+    *,
+    plan: StoredInstallationPlan | None = None,
+) -> bool:
+    """Whether a fresh review keeps the image this installation runs.
+
+    The Run/Switch planner and the profile review both keep an installation by
+    this rule. The installed image is its content, and it decides: the builds
+    that recorded it only say which source bundles produce it, whichever recipe
+    asked first. It is replaced when none of those is the revision's bundle (a
+    republished bundle builds another image), or when the revision's own newest
+    build of that bundle is another image. A build of an earlier bundle is never
+    the one to compare with, and an image no build row records any more is kept.
+    """
+    source = revision_source_bundle(revision) if revision is not None else None
+    if source is not None:
+        recorded = set(
+            session.scalars(
+                select(RecipeBuild.source_bundle_sha256).where(
+                    RecipeBuild.image_digest == installation.image_digest
+                )
+            )
+        )
+        if recorded and source not in recorded:
+            return False
+    needed = session.scalars(
+        succeeded_builds(installation.recipe_revision_id, source).limit(1)
+    ).first()
+    return needed is None or installation_matches_runtime_image(
+        installation,
+        image_digest=needed.image_digest,
+        oci_layout_sha256=needed.oci_layout_sha256,
+        image_bytes=needed.image_bytes,
+        plan=plan,
+    )
 
 
 def revision_source_bundle(revision: CatalogDocumentRevision) -> str | None:
