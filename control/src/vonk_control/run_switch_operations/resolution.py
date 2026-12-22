@@ -35,11 +35,13 @@ from vonk_control.recipe_operations.execution_contract import (
 )
 from vonk_control.recipe_operations.runtime_specs import (
     OPTION_CHOICES_KEY,
-    RUNTIME_INTERFACE,
     RecipeRuntimeSpecError,
     resolve_recipe_entities,
 )
-from vonk_control.revision_images import revision_source_bundle
+from vonk_control.revision_images import (
+    installed_runtime_image,
+    revision_source_bundle,
+)
 from vonk_control.run_switch_contract.evidence import MappingSelection, RunSwitchReason
 from vonk_control.run_switch_contract.requests import SparkGroup, SparkGroupNode
 from vonk_control.run_switch_operations.planning_helpers import _as_reason
@@ -395,21 +397,9 @@ class ResolutionMixin:
         """
         if installation.state != InstallationState.INSTALLED:
             return None
-        images = [item.runtime_image for item in plan.compiled_execution_plans.values()]
-        if not images or not all(
-            same_image(item, images[0])
-            and item.image_digest == installation.image_digest
-            for item in images
-        ):
+        installed = installed_runtime_image(installation, plan)
+        if installed is None:
             return None
-        installed = RuntimeImageIdentity(
-            image_digest=images[0].image_digest,
-            oci_layout_sha256=images[0].oci_layout_sha256,
-            image_bytes=images[0].image_bytes,
-            architecture="linux-arm64",
-            runtime_interface=RUNTIME_INTERFACE,
-            build_id=images[0].build_id,
-        )
         if expected_image is not None:
             return installed if same_image(expected_image, installed) else None
         source = revision_source_bundle(revision)

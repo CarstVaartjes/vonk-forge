@@ -35,7 +35,10 @@ from vonk_control.fleet_profile_contract.applications import (
 )
 from vonk_control.fleet_profile_contract.switch_state import FleetProfileStepResult
 from vonk_control.fleet_profiles import states as fleet_profile_states
-from vonk_control.fleet_profiles.assignment_assessment import _assignment_state
+from vonk_control.fleet_profiles.assignment_assessment import (
+    ImageBasis,
+    _assignment_state,
+)
 from vonk_control.fleet_profiles.continuing_effects import (
     _adopted_application_scope,
     _application_is_current_selection,
@@ -555,7 +558,7 @@ class FleetProfileService:
                         _assignment_state(
                             session,
                             item,
-                            expected_image=expected_images.get(item.id),
+                            image=expected_images.get(item.id, ImageBasis.LOADED),
                         ).current_state
                         != item.desired_state
                         for item in assignments

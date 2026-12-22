@@ -30,10 +30,17 @@ from vonk_control.catalog.revision_contract import (
     CatalogRevisionContractError,
     read_catalog_projection,
 )
-from vonk_control.content_identity import build_source_bundles
+from vonk_control.content_identity import build_source_bundles, same_image
 from vonk_control.lifecycle.evidence import BookkeepingReason, retire_as_unknown
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
+from vonk_control.models.execution import RecipeInstallation
+from vonk_control.preparation_contract import RuntimeImageIdentity
+from vonk_control.recipe_operations.execution_contract import (
+    StoredInstallationPlan,
+    parse_stored_installation_plan,
+)
+from vonk_control.recipe_operations.runtime_specs import RUNTIME_INTERFACE
 from vonk_control.stored.states import RecipeBuildState
 
 
@@ -245,6 +252,27 @@ def _stated(projected: object | None, name: str) -> str | None:
 def _pinned_digest(projected: object | None) -> str | None:
     image = getattr(projected, "prebuilt_image", None)
     return image.digest if image is not None else None
+
+
+def installed_runtime_image(
+    installation: RecipeInstallation, plan: StoredInstallationPlan | None = None
+) -> RuntimeImageIdentity | None:
+    """The one image every compiled rank of this installation runs, if it is one."""
+    plan = plan or parse_stored_installation_plan(installation.plan)
+    images = [item.runtime_image for item in plan.compiled_execution_plans.values()]
+    if not images or not all(
+        same_image(item, images[0]) and item.image_digest == installation.image_digest
+        for item in images
+    ):
+        return None
+    return RuntimeImageIdentity(
+        image_digest=images[0].image_digest,
+        oci_layout_sha256=images[0].oci_layout_sha256,
+        image_bytes=images[0].image_bytes,
+        architecture="linux-arm64",
+        runtime_interface=RUNTIME_INTERFACE,
+        build_id=images[0].build_id,
+    )
 
 
 def revision_source_bundle(revision: CatalogDocumentRevision) -> str | None:

@@ -553,7 +553,13 @@ membership and effects, and any membership change before acceptance requires a
 fresh review. Report cleanup only when the exact effect is confirmed; removal
 or unreachability alone does not prove a Spark stopped. The selected-profile
 worker also checks accepted running assignments for live-state drift and uses
-the existing run and route recovery paths.
+the existing run and route recovery paths. Every caller of
+`_assignment_state` names what the installation is held to: the exact image a
+load in progress accepted, `ImageBasis.LOADED` for a load that succeeded (its
+final verification proved the image, so the image is not judged again), or
+`ImageBasis.FRESH` for a requested load, which replaces a workload whose recipe
+has its own newer build of its current source bundle. A repair the Controller
+makes by itself replaces no workload for its image.
 
 ## Checkout, pull requests, and worktree lifecycle
 

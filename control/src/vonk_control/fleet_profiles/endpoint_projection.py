@@ -26,10 +26,13 @@ from vonk_control.fleet_profile_contract.endpoints import (
     FleetProfileEndpointIntent,
     FleetProfileEndpointProjectionIssue,
 )
-from vonk_control.fleet_profiles.assignment_assessment import _assignment_state
+from vonk_control.fleet_profiles.assignment_assessment import (
+    ImageBasis,
+    _assignment_state,
+)
 from vonk_control.fleet_profiles.contracts import FleetProfileConflict
 from vonk_control.fleet_profiles.persistence import (
-    _intended_profile,
+    _accepted_profile,
     _persisted_profile_progress,
     _residue_detail,
 )
@@ -129,21 +132,21 @@ class FleetProfileService:
             )
         issue_detail: str | None = None
         try:
-            intended = _intended_profile(application, session=session)
+            accepted = _accepted_profile(application, session=session)
         except (FleetProfileConflict, ValidationError) as error:
             cause = error.__cause__
             issue_detail = stored_document_detail(error)
             if issue_detail is None and isinstance(cause, Exception):
                 issue_detail = stored_document_detail(cause)
-            intended = None
-        if isinstance(intended, Residue) or intended is None:
+            accepted = None
+        if isinstance(accepted, Residue) or accepted is None:
             # Broken historical plan or progress blocks execution, but it
             # should not hide the rest of this read-only endpoint projection.
             # The exact reviewed assignments remain unknown; never reconstruct
             # them from today's mutable saved profile.
             detail = (
-                _residue_detail(intended)
-                if isinstance(intended, Residue)
+                _residue_detail(accepted)
+                if isinstance(accepted, Residue)
                 else issue_detail
             )
             return FleetProfileEndpointIntent(
@@ -158,6 +161,17 @@ class FleetProfileService:
                     or "Stored application intent is invalid or inconsistent.",
                 ),
             )
+        intended, plan = accepted
+        # A load that has not succeeded serves what it accepted: a run it is
+        # about to replace is not its endpoint.
+        images = (
+            {}
+            if application_state == LifecycleState.SUCCEEDED
+            else {
+                item.assignment_id: item.runtime_image
+                for item in plan.preparation_decisions
+            }
+        )
         projected: list[FleetProfileEndpointAssignmentIntent] = []
         for assignment in intended.assignments:
             if assignment.desired_state == DesiredAssignmentState.INSTALLED:
@@ -176,7 +190,11 @@ class FleetProfileService:
                 state = EndpointState.UNAVAILABLE
                 run_id = None
             else:
-                current = _assignment_state(session, assignment)
+                current = _assignment_state(
+                    session,
+                    assignment,
+                    image=images.get(assignment.id, ImageBasis.LOADED),
+                )
                 run = current.run
                 if run is not None and _run_is_one_shot(session, run):
                     # A job member never has an endpoint: it serves by holding

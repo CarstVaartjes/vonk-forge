@@ -27,6 +27,7 @@ from vonk_control.fleet_profile_contract.effects import (
 )
 from vonk_control.fleet_profiles import states as fleet_profile_states
 from vonk_control.fleet_profiles.assignment_assessment import (
+    ImageBasis,
     _assignment_rows,
     _assignment_state,
     _installation_node_ids,
@@ -102,10 +103,15 @@ def _control_effects(
     target_nodes: set[str],
     installation_policy: str,
     *,
-    expected_images: Mapping[str, RuntimeImageIdentity] | None = None,
+    expected_images: Mapping[str, RuntimeImageIdentity] | None,
     excluded_application_id: str | None = None,
 ) -> _ProfileControlEffects:
-    """Reconcile SQL-owned effects without cache, planner or external work."""
+    """Reconcile SQL-owned effects without cache, planner or external work.
+
+    ``expected_images`` are the exact images an accepted load holds its
+    assignments to; one it does not name keeps what is loaded, so a repair names
+    none. ``None`` is a fresh review, for a requested load.
+    """
     adopted = _continuing_effects(
         session,
         resolved_assignments,
@@ -122,7 +128,9 @@ def _control_effects(
         assignment.id: _assignment_state(
             session,
             assignment,
-            expected_image=(expected_images or {}).get(assignment.id),
+            image=ImageBasis.FRESH
+            if expected_images is None
+            else expected_images.get(assignment.id, ImageBasis.LOADED),
             rows=assignment_rows,
         )
         for assignment in resolved_assignments

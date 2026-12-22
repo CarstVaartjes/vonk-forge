@@ -430,7 +430,9 @@ class FleetProfileService:
             }
             attempt = 1
             recovery_ordinal: int | None = None
-            accepted_images: dict[str, RuntimeImageIdentity] = {}
+            accepted_images: dict[str, RuntimeImageIdentity] | None = (
+                {} if pending_roster_reconciliation else None
+            )
             reviewed_application: FleetProfileApplication | None = None
             if retry_of_application_id is not None:
                 parent = retry_parent
