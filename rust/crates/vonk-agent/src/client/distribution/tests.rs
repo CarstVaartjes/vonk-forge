@@ -605,6 +605,36 @@ async fn distribution_acceptance_resumes_partial_object_and_rejects_corruption()
     assert_eq!(corrupt_server.finish().unwrap().len(), 2);
 }
 
+/// A model may be split into thousands of files. The largest assignment the
+/// contract allows must be readable, or its install can never finish.
+#[tokio::test]
+async fn the_largest_valid_assignment_manifest_is_read() {
+    let assignment = DistributionAssignment {
+        objects: (0..4096)
+            .map(|index| vonk_agent_protocol::DistributionObject {
+                name: format!("{index:0>512}"),
+                sha256: format!("{index:064x}"),
+                bytes: 1,
+                kind: "model".to_owned(),
+            })
+            .collect(),
+        ..distribution_assignment_fixture(b"model")
+    };
+    assignment.validate().unwrap();
+    let (client, server) = distribution_fixture_server(
+        assignment.clone(),
+        HashMap::new(),
+        1,
+        DistributionFixtureMode::Good,
+    );
+    let read = client
+        .distribution_manifest(TEST_PLAN_DIGEST)
+        .await
+        .unwrap();
+    assert_eq!(read, assignment);
+    server.finish().unwrap();
+}
+
 #[tokio::test]
 async fn a_finished_object_installations_link_to_is_still_a_trusted_final_object() {
     use std::os::unix::fs::PermissionsExt;
