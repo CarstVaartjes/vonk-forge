@@ -252,9 +252,7 @@ def _pinned_digest(projected: object | None) -> str | None:
     return image.digest if image is not None else None
 
 
-def succeeded_builds(
-    revision_id: str, source: str | None
-) -> Select[tuple[RecipeBuild]]:
+def succeeded_builds(revision_id: str, source: str | None) -> Select[RecipeBuild]:
     """Newest first: the SUCCEEDED builds of this revision and source bundle."""
     query = select(RecipeBuild).where(
         RecipeBuild.recipe_revision_id == revision_id,
