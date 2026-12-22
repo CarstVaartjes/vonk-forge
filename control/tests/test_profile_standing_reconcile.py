@@ -67,18 +67,7 @@ def sim(tmp_path: Path, monkeypatch) -> Iterator[Simulation]:
         place_test_image(
             FilesystemRuntimeImageStorage(tmp_path / "runtime-images"), image, 30
         )
-        with world.sessions.begin() as session:
-            build = session.scalars(
-                select(RecipeBuild)
-                .join(
-                    CatalogDocumentRevision,
-                    RecipeBuild.recipe_revision_id == CatalogDocumentRevision.id,
-                )
-                .where(CatalogDocumentRevision.slug == world.recipes[recipe])
-            ).one()
-            build.source_bundle_sha256 = bundle
-            build.image_digest = f"sha256:{image}"
-            build.oci_layout_sha256 = image
+        _built(world, recipe, bundle, image)
 
     def reusable(revision_id: str) -> str | None:
         """Build resolution finds an image by its inputs, whoever built it."""
@@ -111,6 +100,23 @@ def _republish(world: World, recipe: str, bundle: str) -> None:
             .values(source_bundle_sha256=bundle)
             .execution_options(synchronize_session=False)
         )
+
+
+def _built(world: World, recipe: str, bundle: str, image: str) -> None:
+    """The recipe's own build made this image from this source bundle."""
+
+    with world.sessions.begin() as session:
+        build = session.scalars(
+            select(RecipeBuild)
+            .join(
+                CatalogDocumentRevision,
+                RecipeBuild.recipe_revision_id == CatalogDocumentRevision.id,
+            )
+            .where(CatalogDocumentRevision.slug == world.recipes[recipe])
+        ).one()
+        build.source_bundle_sha256 = bundle
+        build.image_digest = f"sha256:{image}"
+        build.oci_layout_sha256 = image
 
 
 def _load(sim: Simulation, *recipes: str) -> tuple[str, int]:
@@ -257,7 +263,7 @@ def test_an_unfinished_load_names_the_runs_it_serves(sim: Simulation) -> None:
 
 
 @pytest.mark.parametrize(
-    "bundle", [_SECOND, _UNBUILT], ids=["image built", "image not built"]
+    "bundle", [_SECOND, _UNBUILT], ids=["newer own build", "image not built"]
 )
 def test_a_repair_keeps_a_neighbour_whose_package_was_republished(
     sim: Simulation, bundle: str
@@ -267,6 +273,8 @@ def test_a_repair_keeps_a_neighbour_whose_package_was_republished(
     kept, lost = world.nodes
     serving, loads = _running(world), _loads(world)
     _republish(world, SOLO, bundle)
+    if bundle == _SECOND:
+        _built(world, SOLO, _SECOND, _SECOND_IMAGE)
     _stop(sim, lost)
 
     _pass_time(sim, _TICK_SECONDS)
@@ -336,6 +344,7 @@ def test_a_repair_planned_again_while_it_waits_keeps_its_neighbour(
     kept, lost = world.nodes
     serving, loads = _running(world), _loads(world)
     _republish(world, SOLO, _SECOND)
+    _built(world, SOLO, _SECOND, _SECOND_IMAGE)
     _stop(sim, lost)
     profiles = world.controller.profiles
     admit = profiles._queue_application
