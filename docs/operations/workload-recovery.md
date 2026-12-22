@@ -120,8 +120,9 @@ still do, and a run about to be replaced is not.
 
 A repair, for drift or a changed roster, holds every assignment that is as
 desired to the image it runs, so it neither replaces a healthy neighbour nor
-waits for that neighbour's new image. A load a user requests moves each
-workload to its current image.
+waits for that neighbour's new image. A load a user requests replaces a workload
+only when its recipe has its own newer build of its current source bundle; a
+build that another recipe recorded does not count.
 
 A repair starts at the next pass. When its plan is exactly the one the selected
 load already completed, it is repeated at the ceiling of the retry backoff

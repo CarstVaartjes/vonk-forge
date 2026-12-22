@@ -39,10 +39,8 @@ from vonk_control.recipe_operations.runtime_specs import (
     resolve_recipe_entities,
 )
 from vonk_control.revision_images import (
-    installation_runs_current_image,
     installed_runtime_image,
     revision_source_bundle,
-    succeeded_builds,
 )
 from vonk_control.run_switch_contract.evidence import MappingSelection, RunSwitchReason
 from vonk_control.run_switch_contract.requests import SparkGroup, SparkGroupNode
@@ -360,11 +358,24 @@ class ResolutionMixin:
             yield found
         revision = session.get(CatalogDocumentRevision, revision_id)
         yield from session.scalars(
-            succeeded_builds(
+            self._succeeded_builds(
                 revision_id,
                 revision_source_bundle(revision) if revision is not None else None,
             )
         )
+
+    @staticmethod
+    def _succeeded_builds(revision_id: str, source: str | None):
+        """Newest first: the SUCCEEDED builds of this revision and source bundle."""
+        query = select(RecipeBuild).where(
+            RecipeBuild.recipe_revision_id == revision_id,
+            RecipeBuild.state == RecipeBuildState.SUCCEEDED.value,
+            RecipeBuild.image_digest.is_not(None),
+            RecipeBuild.image_bytes.is_not(None),
+        )
+        if source is not None:
+            query = query.where(RecipeBuild.source_bundle_sha256 == source)
+        return query.order_by(RecipeBuild.updated_at.desc(), RecipeBuild.id.desc())
 
     def _installed_image(
         self,
@@ -391,13 +402,23 @@ class ResolutionMixin:
             return None
         if expected_image is not None:
             return installed if same_image(expected_image, installed) else None
-        return (
-            installed
-            if installation_runs_current_image(
-                session, installation, revision, plan=plan
-            )
+        source = revision_source_bundle(revision)
+        recorded = (
+            session.get(RecipeBuild, installation.recipe_build_id)
+            if installation.recipe_build_id
             else None
         )
+        if (
+            source is not None
+            and recorded is not None
+            and recorded.source_bundle_sha256 != source
+        ):
+            # A republished source bundle builds another image.
+            return None
+        needed = session.scalars(
+            self._succeeded_builds(revision.id, source).limit(1)
+        ).first()
+        return installed if needed is None or same_image(needed, installed) else None
 
     def _matching_build(
         self,

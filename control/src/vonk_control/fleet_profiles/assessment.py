@@ -57,10 +57,7 @@ from vonk_control.fleet_profiles.contracts import (
     FleetProfileInvalid,
     planner_contract_defect,
 )
-from vonk_control.fleet_profiles.control_effects import (
-    _control_effects,
-    _settled_images,
-)
+from vonk_control.fleet_profiles.control_effects import _control_effects
 from vonk_control.fleet_profiles.dependencies import (
     _DISK_REFUSALS,
     _PREPARATION_RESOLVABLE_CODES,
@@ -84,6 +81,7 @@ from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.fleet import AgentNode, FleetProfile, FleetProfileApplication
 from vonk_control.preparation_contract import RolloutPreparation, RuntimeImageIdentity
 from vonk_control.recipe_operations.runtime_specs import recipe_topology
+from vonk_control.revision_images import installed_runtime_image
 from vonk_control.run_switch_contract.plans import RunSwitchAssessment
 
 if TYPE_CHECKING:
@@ -132,7 +130,9 @@ class FleetProfileService:
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
         now = _aware(self._clock())
         with self._sessions() as session:
-            expected_images: dict[str, RuntimeImageIdentity] | None = None
+            expected_images: dict[str, RuntimeImageIdentity] | None = (
+                {} if repair else None
+            )
             if profile_application_id is not None:
                 recovery = session.get(FleetProfileApplication, profile_application_id)
                 if recovery is None or recovery.profile_id != profile_id:
@@ -144,7 +144,7 @@ class FleetProfileService:
                 # An accepted plan that cannot be read names no exact images to
                 # hold the review to: it is planned against what is observed now.
                 expected_images = (
-                    None
+                    expected_images
                     if isinstance(reviewed, Residue)
                     else {
                         item.assignment_id: item.runtime_image
@@ -232,8 +232,6 @@ class FleetProfileService:
                 resolved_digest = _digest(_profile_document(row))
                 installation_policy = row.installation_policy
                 resolved_revision = row.revision
-            if repair:
-                expected_images = _settled_images(session, resolved_assignments)
             assignment_previews: list[FleetProfileAssignmentPreview] = []
             assignment_preparations: list[FleetProfileAssignmentPreparation] = []
             assignment_assessments: list[FleetProfileAssignmentAssessment] = []
@@ -403,14 +401,20 @@ class FleetProfileService:
                         preparation_unavailable_reported = True
                 else:
                     try:
+                        image = (expected_images or {}).get(assignment.id)
+                        if (
+                            image is None
+                            and state.installation is not None
+                            and state.current_state == assignment.desired_state
+                        ):
+                            # A kept workload is accepted with the image it runs.
+                            image = installed_runtime_image(state.installation)
                         assessment = self._assessment_provider(
                             session,
                             assignment,
                             expected_nodes,
                             allow_pending_cache_rebuild=allow_pending_cache_rebuild,
-                            expected_runtime_image=(expected_images or {}).get(
-                                assignment.id
-                            ),
+                            expected_runtime_image=image,
                             excluded_profile_application_ids=tuple(
                                 item.id
                                 for item in control.effects.superseded

@@ -22,6 +22,10 @@ from sqlalchemy import create_engine, func, select, update
 from vonk_agent_protocol.agent_words import ProfileAction
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.state_machines import RouteState, RunState
+from vonk_control.fleet_profile_contract.review import (
+    ProfileLoadAction,
+    profile_load_action,
+)
 from vonk_control.fleet_profiles.contracts import (
     FleetProfileAdmissionBusy,
     FleetProfileStalePlanConflict,
@@ -252,8 +256,6 @@ def test_an_unfinished_load_names_the_runs_it_serves(sim: Simulation) -> None:
     assert set(endpoints().values()) == {_running(world)[slow], None}
 
 
-# Three whole loads: the first, the repair and the requested one.
-@pytest.mark.slow(20)
 @pytest.mark.parametrize(
     "bundle", [_SECOND, _UNBUILT], ids=["image built", "image not built"]
 )
@@ -261,7 +263,7 @@ def test_a_repair_keeps_a_neighbour_whose_package_was_republished(
     sim: Simulation, bundle: str
 ) -> None:
     world = sim.world
-    profile_id, _number = _load(sim, SOLO, SOLO_B)
+    _load(sim, SOLO, SOLO_B)
     kept, lost = world.nodes
     serving, loads = _running(world), _loads(world)
     _republish(world, SOLO, bundle)
@@ -275,12 +277,55 @@ def test_a_repair_keeps_a_neighbour_whose_package_was_republished(
     repaired = _running(world)
     assert repaired[kept] == serving[kept]
     assert repaired[lost] != serving[lost]
-    if bundle == _SECOND:
-        # Only a requested load moves the neighbour to the new image.
-        assert sim.settle(_apply(world, profile_id)) == LifecycleState.SUCCEEDED
-        moved = _running(world)
-        assert _image_of(world, moved[kept]) == f"sha256:{_SECOND_IMAGE}"
-        assert moved[lost] == repaired[lost]
+
+
+def test_a_requested_load_keeps_a_member_only_a_sibling_has_a_new_image_for(
+    sim: Simulation,
+) -> None:
+    world = sim.world
+    _load(sim, SOLO)
+    kept, added = world.nodes
+    serving = _running(world)
+    _republish(world, SOLO, _SECOND)
+
+    profile_id, number = world.create_profile(
+        "one more member",
+        [world.assignment(SOLO, (kept,)), world.assignment(SOLO_B, (added,))],
+    )
+    load = _apply(world, profile_id)
+    # Planned again while it waits, the load still keeps what it accepted to keep.
+    review = world.controller.profiles.preview(profile_id, profile_application_id=load)
+    assert [run.action for run in review.effects.runs] == [ProfileAction.KEEP]
+    assert sim.settle(load) == LifecycleState.SUCCEEDED
+
+    loads, running = _loads(world), _running(world)
+    assert running[kept] == serving[kept]
+    assert set(running) == {kept, added}
+    _pass_time(sim, 30)
+
+    assert (_loads(world), _running(world)) == (loads, running)
+    _assert_served(sim, profile_id, number)
+
+
+def test_one_image_built_from_two_bundles_is_nothing_to_change(sim: Simulation) -> None:
+    """Which of its build rows an installation names is provenance only."""
+
+    world = sim.world
+    with world.sessions.begin() as session:
+        for build in session.scalars(select(RecipeBuild)):
+            build.image_digest = f"sha256:{_FIRST_IMAGE}"
+            build.oci_layout_sha256 = _FIRST_IMAGE
+    profile_id, _number = _load(sim, SOLO, SOLO_B)
+    with world.sessions.begin() as session:
+        first, second = session.scalars(select(RecipeInstallation))
+        first.recipe_build_id, second.recipe_build_id = (
+            second.recipe_build_id,
+            first.recipe_build_id,
+        )
+
+    review = world.controller.profiles.preview(profile_id)
+
+    assert profile_load_action(review) == ProfileLoadAction.NOTHING_TO_CHANGE
 
 
 def test_a_repair_planned_again_while_it_waits_keeps_its_neighbour(

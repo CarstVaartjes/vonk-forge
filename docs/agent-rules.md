@@ -557,9 +557,9 @@ the existing run and route recovery paths. Every caller of
 `_assignment_state` names what the installation is held to: the exact image a
 load in progress accepted, `ImageBasis.LOADED` for a load that succeeded (its
 final verification proved the image, so the image is not judged again), or
-`ImageBasis.FRESH` for a review that may move the workload to its current image.
-A repair the Controller makes by itself holds every assignment that needs no
-repair to the image it runs; only a requested load moves it.
+`ImageBasis.FRESH` for a requested load, which replaces a workload whose recipe
+has its own newer build of its current source bundle. A repair the Controller
+makes by itself replaces no workload for its image.
 
 ## Checkout, pull requests, and worktree lifecycle
 

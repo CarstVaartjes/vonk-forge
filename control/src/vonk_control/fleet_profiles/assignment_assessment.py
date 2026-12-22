@@ -9,7 +9,7 @@ from itertools import groupby
 from operator import attrgetter
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 from vonk_forge_contracts import RecipeDefinition
 
 from vonk_agent_protocol.state_machines import (
@@ -26,6 +26,7 @@ from vonk_control.fleet_profiles.persistence import _stored_recipe
 from vonk_control.fleet_profiles.projection_support import _effective_option_choices
 from vonk_control.installations.transitions import IN_FLIGHT
 from vonk_control.machine_states import rank_installed
+from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import (
     STOPPABLE_RUN_STATES,
@@ -42,9 +43,9 @@ from vonk_control.recipe_operations.execution_contract import (
     installation_serves_authorised_ports,
 )
 from vonk_control.recipe_operations.observation_helpers import _run_is_one_shot
-from vonk_control.revision_images import installation_runs_current_image
+from vonk_control.revision_images import revision_source_bundle
 from vonk_control.runs.readiness import run_not_ready_for_profile
-from vonk_control.stored.states import ClusterMappingState
+from vonk_control.stored.states import ClusterMappingState, RecipeBuildState
 
 
 class ImageBasis(StrEnum):
@@ -52,12 +53,13 @@ class ImageBasis(StrEnum):
 
     #: Whatever its load installed: that load's final verification proved it.
     LOADED = "loaded"
-    #: As a new load would: another current image replaces the installed one.
+    #: As a new load would: a newer build of its recipe replaces its image.
     FRESH = "fresh"
 
 
 @dataclass
 class _AssignmentRows:
+    builds: dict[str, tuple[RecipeBuild, ...]]
     mappings: dict[tuple[str, str], tuple[ClusterMapping, ...]]
     mapping_nodes: tuple[ClusterMappingNode, ...]
     installations: dict[tuple[str, str], tuple[RecipeInstallation, ...]]
@@ -84,6 +86,18 @@ def _assignment_rows(
         }
         if revisions
         else {}
+    )
+    builds = tuple(
+        session.scalars(
+            # A state reads a build's image columns, never its plan or policy.
+            select(RecipeBuild)
+            .options(defer(RecipeBuild.plan), defer(RecipeBuild.policy_report))
+            .where(
+                catalog_reference_membership(RecipeBuild.recipe_revision_id, revisions),
+                RecipeBuild.state == RecipeBuildState.SUCCEEDED.value,
+            )
+            .order_by(RecipeBuild.updated_at.desc(), RecipeBuild.id.desc())
+        )
     )
     mappings = tuple(
         session.scalars(
@@ -180,6 +194,13 @@ def _assignment_rows(
         {
             key: tuple(items)
             for key, items in groupby(
+                sorted(builds, key=attrgetter("recipe_revision_id")),
+                attrgetter("recipe_revision_id"),
+            )
+        },
+        {
+            key: tuple(items)
+            for key, items in groupby(
                 sorted(mappings, key=attrgetter("recipe_revision_id", "topology_name")),
                 attrgetter("recipe_revision_id", "topology_name"),
             )
@@ -200,24 +221,6 @@ def _assignment_rows(
         run_nodes,
         live,
         documents,
-    )
-
-
-def _runs_image(
-    session: Session,
-    installation: RecipeInstallation,
-    revision: CatalogDocumentRevision | None,
-    image: RuntimeImageIdentity | ImageBasis,
-) -> bool:
-    if image is ImageBasis.LOADED:
-        return True
-    if image is ImageBasis.FRESH:
-        return installation_runs_current_image(session, installation, revision)
-    return installation_matches_runtime_image(
-        installation,
-        image_digest=image.image_digest,
-        oci_layout_sha256=image.oci_layout_sha256,
-        image_bytes=image.image_bytes,
     )
 
 
@@ -243,6 +246,20 @@ def _assignment_state(
     }
     recipe_revision = rows.revisions.get(assignment.recipe_revision_id)
     recipe = _stored_recipe(recipe_revision) if recipe_revision else None
+    if image is ImageBasis.FRESH:
+        # A build of an earlier source bundle, which a republished package leaves
+        # behind, is not the recipe's image.
+        source = revision_source_bundle(recipe_revision) if recipe_revision else None
+        wanted = next(
+            (
+                item
+                for item in rows.builds.get(assignment.recipe_revision_id, ())
+                if source is None or item.source_bundle_sha256 == source
+            ),
+            None,
+        )
+    else:
+        wanted = None if image is ImageBasis.LOADED else image
     # An installation and run made with other option choices are not this
     # assignment's, even for the same recipe revision and Sparks.  A revision
     # that is gone or no longer readable is matched by the choices the
@@ -303,7 +320,15 @@ def _assignment_state(
         and {(node.node_id, node.rank, node.role) for node in install_members}
         == {(node.node_id, node.rank, node.role) for node in assignment.nodes}
         and all(rank_installed(node.state) for node in install_members)
-        and _runs_image(session, installation, recipe_revision, image)
+        and (
+            wanted is None
+            or installation_matches_runtime_image(
+                installation,
+                image_digest=wanted.image_digest,
+                oci_layout_sha256=wanted.oci_layout_sha256,
+                image_bytes=wanted.image_bytes,
+            )
+        )
     )
     if not exact_installed:
         state: FleetProfileAssignmentState = (

@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Collection
 from dataclasses import dataclass
 
-from sqlalchemy import Select, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from vonk_control.catalog.queries import WITHOUT_DOCUMENT
@@ -38,7 +38,6 @@ from vonk_control.models.execution import RecipeInstallation
 from vonk_control.preparation_contract import RuntimeImageIdentity
 from vonk_control.recipe_operations.execution_contract import (
     StoredInstallationPlan,
-    installation_matches_runtime_image,
     parse_stored_installation_plan,
 )
 from vonk_control.recipe_operations.runtime_specs import RUNTIME_INTERFACE
@@ -255,19 +254,6 @@ def _pinned_digest(projected: object | None) -> str | None:
     return image.digest if image is not None else None
 
 
-def succeeded_builds(revision_id: str, source: str | None) -> Select[RecipeBuild]:
-    """Newest first: the SUCCEEDED builds of this revision and source bundle."""
-    query = select(RecipeBuild).where(
-        RecipeBuild.recipe_revision_id == revision_id,
-        RecipeBuild.state == RecipeBuildState.SUCCEEDED.value,
-        RecipeBuild.image_digest.is_not(None),
-        RecipeBuild.image_bytes.is_not(None),
-    )
-    if source is not None:
-        query = query.where(RecipeBuild.source_bundle_sha256 == source)
-    return query.order_by(RecipeBuild.updated_at.desc(), RecipeBuild.id.desc())
-
-
 def installed_runtime_image(
     installation: RecipeInstallation, plan: StoredInstallationPlan | None = None
 ) -> RuntimeImageIdentity | None:
@@ -286,44 +272,6 @@ def installed_runtime_image(
         architecture="linux-arm64",
         runtime_interface=RUNTIME_INTERFACE,
         build_id=images[0].build_id,
-    )
-
-
-def installation_runs_current_image(
-    session: Session,
-    installation: RecipeInstallation,
-    revision: CatalogDocumentRevision | None,
-    *,
-    plan: StoredInstallationPlan | None = None,
-) -> bool:
-    """Whether a fresh review keeps the image this installation runs.
-
-    The Run/Switch planner and the profile review both ask this. A republished
-    source bundle builds another image, so an installation whose build was of
-    another bundle is replaced; so is one that differs from the newest build of
-    this revision and bundle. A build of an earlier bundle is never compared.
-    """
-    source = revision_source_bundle(revision) if revision is not None else None
-    recorded = (
-        session.get(RecipeBuild, installation.recipe_build_id)
-        if installation.recipe_build_id
-        else None
-    )
-    if (
-        source is not None
-        and recorded is not None
-        and recorded.source_bundle_sha256 != source
-    ):
-        return False
-    needed = session.scalars(
-        succeeded_builds(installation.recipe_revision_id, source).limit(1)
-    ).first()
-    return needed is None or installation_matches_runtime_image(
-        installation,
-        image_digest=needed.image_digest,
-        oci_layout_sha256=needed.oci_layout_sha256,
-        image_bytes=needed.image_bytes,
-        plan=plan,
     )
 
 

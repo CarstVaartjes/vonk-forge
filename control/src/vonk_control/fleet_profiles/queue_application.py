@@ -63,10 +63,7 @@ from vonk_control.fleet_profiles.contracts import (
     FleetProfileStalePlanConflict,
     _FleetProfileSupersededIntentConflict,
 )
-from vonk_control.fleet_profiles.control_effects import (
-    _control_effects,
-    _settled_images,
-)
+from vonk_control.fleet_profiles.control_effects import _control_effects
 from vonk_control.fleet_profiles.dependencies import _INSTALLATION_POLICY_ADAPTER
 from vonk_control.fleet_profiles.external_alias import refuse_external_aliases
 from vonk_control.fleet_profiles.persistence import (
@@ -434,9 +431,7 @@ class FleetProfileService:
             attempt = 1
             recovery_ordinal: int | None = None
             accepted_images: dict[str, RuntimeImageIdentity] | None = (
-                _settled_images(session, frozen_assignments)
-                if pending_roster_reconciliation
-                else None
+                {} if pending_roster_reconciliation else None
             )
             reviewed_application: FleetProfileApplication | None = None
             if retry_of_application_id is not None:
