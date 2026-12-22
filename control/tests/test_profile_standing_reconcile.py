@@ -216,6 +216,42 @@ def test_a_workload_running_a_siblings_build_is_served(sim: Simulation) -> None:
     )
 
 
+def test_an_unfinished_load_names_the_runs_it_serves(sim: Simulation) -> None:
+    world = sim.world
+    slow, replaced = world.nodes[1], world.nodes[0]
+    _republish(world, SOLO, _SECOND)
+    profile_id, number = world.create_profile(
+        "one slow member",
+        [world.assignment(SOLO, (replaced,)), world.assignment(SOLO_B, (slow,))],
+    )
+
+    def endpoints() -> dict[str, str | None]:
+        with world.sessions() as session:
+            intent = world.controller.profiles.endpoint_intent(session, number)
+        assert intent.assignments is not None
+        return {str(item.alias): item.expected_run_id for item in intent.assignments}
+
+    sim.sparks.by_node[slow].late_rounds = 1000
+    _apply(world, profile_id)
+    _pass_time(sim, 60)
+
+    serving = _running(world)
+    assert set(serving) == {replaced}
+    # The member that runs a sibling's build does not wait for its neighbour.
+    assert set(endpoints().values()) == {serving[replaced], None}
+
+    sim.sparks.by_node[slow].late_rounds = 0
+    _pass_time(sim, 60)
+    assert set(endpoints().values()) == set(_running(world).values())
+
+    # A requested load to another image does not name the run it replaces.
+    _republish(world, SOLO, _FIRST)
+    sim.sparks.by_node[replaced].late_rounds = 1000
+    _apply(world, profile_id)
+    assert _running(world)[replaced] == serving[replaced]
+    assert set(endpoints().values()) == {_running(world)[slow], None}
+
+
 # Three whole loads: the first, the repair and the requested one.
 @pytest.mark.slow(20)
 @pytest.mark.parametrize(

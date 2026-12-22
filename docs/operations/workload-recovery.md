@@ -113,11 +113,15 @@ this does not change the accepted profile or grant new authority.
 An assignment of a loaded profile is served when its exact installation is
 complete and its run is ready. The drift check, the endpoint projection and the
 profile view all ask this one question, and none of them compares images: a
-build recorded or a package republished after the load is not drift. A repair,
-for drift or a changed roster, holds every assignment that is as desired to the
-image it runs, so it neither replaces a healthy neighbour nor waits for that
-neighbour's new image. A load a user requests moves each workload to its current
-image.
+build recorded or a package republished after the load is not drift. While a
+load is unfinished, the endpoint projection holds each member to the image that
+load accepted: a member is named as soon as it serves, whatever its neighbours
+still do, and a run about to be replaced is not.
+
+A repair, for drift or a changed roster, holds every assignment that is as
+desired to the image it runs, so it neither replaces a healthy neighbour nor
+waits for that neighbour's new image. A load a user requests moves each
+workload to its current image.
 
 A repair starts at the next pass. When its plan is exactly the one the selected
 load already completed, it is repeated at the ceiling of the retry backoff
