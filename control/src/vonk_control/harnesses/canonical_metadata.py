@@ -248,7 +248,7 @@ CANONICAL_HARNESSES: tuple[CanonicalHarnessMetadata, ...] = (
         capability_requirements=("nvidia-gpu",),
         topology_modes=("single",),
         security_exceptions=(),
-        executables=("nemochonk-serve", "nemochonk_engine"),
+        executables=("nemochonk-serve",),
         wrapper="/opt/vonk/bin/nemochonk-serve",
     ),
     CanonicalHarnessMetadata(

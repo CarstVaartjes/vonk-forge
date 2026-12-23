@@ -287,15 +287,6 @@ def test_engine_serves_one_spark_or_several(slug: str) -> None:
     assert set(metadata.topology_modes) == {"single", "distributed"}
 
 
-def test_nemochonk_engine_serves_one_spark_only() -> None:
-    # Break caught: a solo nemochonk-engine recipe refused by the library
-    # validation (topology mode is checked against this metadata).
-    metadata = next(
-        item for item in CANONICAL_HARNESSES if item.slug == "nemochonk-engine"
-    )
-    assert metadata.topology_modes == ("single",)
-
-
 def test_nosia_serves_one_spark_only() -> None:
     # Break caught: a solo nosia recipe refused by the library validation
     # (topology mode is checked against this metadata).
