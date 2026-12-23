@@ -1,0 +1,1311 @@
+{
+ "execution": {
+  "build": {
+   "base_image": {
+    "digest": "bbfc230dfd4c3bb2eadacdc22cb7e2ea3453e93bb3ee40e241357eb0bcd5c6a6",
+    "repository": "nvcr.io/nvidia/cuda"
+   },
+   "context": {
+    "path": "adapters/deepseek/blackwellboy-oceans14-aldrise-four"
+   },
+   "dockerfile": "adapters/deepseek/blackwellboy-oceans14-aldrise-four/Dockerfile",
+   "network": {
+    "hosts": [
+     "archive.ubuntu.com",
+     "ports.ubuntu.com",
+     "security.ubuntu.com",
+     "codeload.github.com"
+    ]
+   },
+   "patches": []
+  }
+ },
+ "identity": {
+  "publisher": "vonk-forge",
+  "slug": "deepseek-v4-1-flash-1214-oceans14-blackwellboy-aldrise-four"
+ },
+ "interfaces": [
+  {
+   "adapter": "openai",
+   "health_path": "/health",
+   "model_aliases": [
+    "deepseek-v4.1-flash-1214"
+   ],
+   "port": 8000
+  }
+ ],
+ "kind": "recipe",
+ "models": [
+  {
+   "id": "primary",
+   "model": {
+    "content_sha256": "474774fe8a443c6eac93ce54fab76d50cbe77e5c1a8be2dd74d6ba8716bea0c7",
+    "kind": "model",
+    "publisher": "dealignai",
+    "slug": "deepseek-v4-1-flash-1214-uncensored-01c54b3f"
+   },
+   "files": [
+    {
+     "file_id": "metadata-35d73a6643b7-618cd5b83d",
+     "id": "primary-metadata-35d73a6643b7-618cd5b83d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "license-2fc802fca37b-c693279643",
+     "id": "primary-license-2fc802fca37b-c693279643",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "license-f2c6c6028156-dfb5811e86",
+     "id": "primary-license-f2c6c6028156-dfb5811e86",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "readme-ae9d361c71fa-b335630551",
+     "id": "primary-readme-ae9d361c71fa-b335630551",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "dsv41-pareto-53ec0bf0ac20-a4d6630896",
+     "id": "primary-dsv41-pareto-53ec0bf0ac20-a4d6630896",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "chat-template-fdcec095c496-00824420d1",
+     "id": "primary-chat-template-fdcec095c496-00824420d1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "config-8be45ce04760-587cb980af",
+     "id": "primary-config-8be45ce04760-587cb980af",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "dealign-logo-9bd558de27a0-dcea40d089",
+     "id": "primary-dealign-logo-9bd558de27a0-dcea40d089",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "dealign-mascot-c47f6575ec94-e30f6a6541",
+     "id": "primary-dealign-mascot-c47f6575ec94-e30f6a6541",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "readme-f1d7b98f9968-5728b2733a",
+     "id": "primary-readme-f1d7b98f9968-5728b2733a",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "encoding-cpython-312-4d643c8faa0e-abf6541200",
+     "id": "primary-encoding-cpython-312-4d643c8faa0e-abf6541200",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "encoding-bd194ea0bb5f-498d5dc375",
+     "id": "primary-encoding-bd194ea0bb5f-498d5dc375",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "test-encoding-df2ac146c17a-d3add5cc1f",
+     "id": "primary-test-encoding-df2ac146c17a-d3add5cc1f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "test-input-1-6a5a86694e47-c2c0cf1c63",
+     "id": "primary-test-input-1-6a5a86694e47-c2c0cf1c63",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "test-input-2-fd985cda88e8-1e915f673a",
+     "id": "primary-test-input-2-fd985cda88e8-1e915f673a",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "test-input-3-4207613f15c7-a9bea918ca",
+     "id": "primary-test-input-3-4207613f15c7-a9bea918ca",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "test-input-4-4c3890a7bc04-8eeffe20fa",
+     "id": "primary-test-input-4-4c3890a7bc04-8eeffe20fa",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "test-input-5-88289b0aac8d-b4b029e5d9",
+     "id": "primary-test-input-5-88289b0aac8d-b4b029e5d9",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "test-output-1-91f79aa95571-61eeac8704",
+     "id": "primary-test-output-1-91f79aa95571-61eeac8704",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "test-output-2-9fa162587b73-5cee9cd964",
+     "id": "primary-test-output-2-9fa162587b73-5cee9cd964",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "test-output-3-cf2b801d0738-8f31f9617b",
+     "id": "primary-test-output-3-cf2b801d0738-8f31f9617b",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "test-output-4-94433b68370d-11e6eaf31c",
+     "id": "primary-test-output-4-94433b68370d-11e6eaf31c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "test-output-5-4d6730917465-dcf742ed02",
+     "id": "primary-test-output-5-4d6730917465-dcf742ed02",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "readme-283440282319-ec778488b2",
+     "id": "primary-readme-283440282319-ec778488b2",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "engram-cpython-312-8c5fd507c2a5-e34c02dde2",
+     "id": "primary-engram-cpython-312-8c5fd507c2a5-e34c02dde2",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "image-processor-cpython-312-6c825a8cc428-84ebd3af8d",
+     "id": "primary-image-processor-cpython-312-6c825a8cc428-84ebd3af8d",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "kernel-cpython-312-a331357c3bab-55d55c1917",
+     "id": "primary-kernel-cpython-312-a331357c3bab-55d55c1917",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-cpython-312-0583c77bbb13-45e92b9e91",
+     "id": "primary-model-cpython-312-0583c77bbb13-45e92b9e91",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "vision-cpython-312-f120ec616bb5-0a580e04b1",
+     "id": "primary-vision-cpython-312-f120ec616bb5-0a580e04b1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "config-2e84f45cf1da-ea2d4a0a9f",
+     "id": "primary-config-2e84f45cf1da-ea2d4a0a9f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "convert-035028340479-a1490d76d2",
+     "id": "primary-convert-035028340479-a1490d76d2",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "engram-11f35ecbead8-fbcb887da8",
+     "id": "primary-engram-11f35ecbead8-fbcb887da8",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "example-8456a2f1d5a1-3e2198e0f0",
+     "id": "primary-example-8456a2f1d5a1-3e2198e0f0",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "example-harmony-44ae84a3cbd3-ef0d50472f",
+     "id": "primary-example-harmony-44ae84a3cbd3-ef0d50472f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "carrots-5df896a4a07e-6c7ec88b9b",
+     "id": "primary-carrots-5df896a4a07e-6c7ec88b9b",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "corn-251fe7ad58f4-d2664369a5",
+     "id": "primary-corn-251fe7ad58f4-d2664369a5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "generate-6ebc1484a2d5-8c6ee707d6",
+     "id": "primary-generate-6ebc1484a2d5-8c6ee707d6",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "image-processor-a7879f4e2459-ddb7651b96",
+     "id": "primary-image-processor-a7879f4e2459-ddb7651b96",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "kernel-1236c3507019-baff7826cd",
+     "id": "primary-kernel-1236c3507019-baff7826cd",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-e5decd76fe70-8aa37e8d7b",
+     "id": "primary-model-e5decd76fe70-8aa37e8d7b",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "requirements-be82bcd5775c-95abf76140",
+     "id": "primary-requirements-be82bcd5775c-95abf76140",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "run-91eddd7895f9-0aebcba945",
+     "id": "primary-run-91eddd7895f9-0aebcba945",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "vision-5d49edc196a4-2d1a4e3962",
+     "id": "primary-vision-5d49edc196a4-2d1a4e3962",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "lyber-icon-cfe50d1c2ae7-6783464320",
+     "id": "primary-lyber-icon-cfe50d1c2ae7-6783464320",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00001-of-00048-17a6baca72a6-7503e94149",
+     "id": "primary-model-00001-of-00048-17a6baca72a6-7503e94149",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00002-of-00048-c388fc7b24d9-3129ab801a",
+     "id": "primary-model-00002-of-00048-c388fc7b24d9-3129ab801a",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00003-of-00048-d21bd1bb0ff0-9dce6062d8",
+     "id": "primary-model-00003-of-00048-d21bd1bb0ff0-9dce6062d8",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00004-of-00048-df9647aaa102-de51bb7f11",
+     "id": "primary-model-00004-of-00048-df9647aaa102-de51bb7f11",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00005-of-00048-a9e7c1cb22db-f4aed197f1",
+     "id": "primary-model-00005-of-00048-a9e7c1cb22db-f4aed197f1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00006-of-00048-49d6fa14c060-4aa3071889",
+     "id": "primary-model-00006-of-00048-49d6fa14c060-4aa3071889",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00007-of-00048-35b724ce3b1b-b313c363ec",
+     "id": "primary-model-00007-of-00048-35b724ce3b1b-b313c363ec",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00008-of-00048-d48a9f1e7bcb-b1e9247c4c",
+     "id": "primary-model-00008-of-00048-d48a9f1e7bcb-b1e9247c4c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00009-of-00048-3abbfa827334-9778952f4f",
+     "id": "primary-model-00009-of-00048-3abbfa827334-9778952f4f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00010-of-00048-dc7810691df8-afedcb2470",
+     "id": "primary-model-00010-of-00048-dc7810691df8-afedcb2470",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00011-of-00048-38b50133df30-402f6b34e5",
+     "id": "primary-model-00011-of-00048-38b50133df30-402f6b34e5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00012-of-00048-1b27622a7f17-816565fe3c",
+     "id": "primary-model-00012-of-00048-1b27622a7f17-816565fe3c",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00013-of-00048-035360a9e75f-c418f94e02",
+     "id": "primary-model-00013-of-00048-035360a9e75f-c418f94e02",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00014-of-00048-902a296d88fc-06c36c01d2",
+     "id": "primary-model-00014-of-00048-902a296d88fc-06c36c01d2",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00015-of-00048-bcd129d600e0-6db0eca0da",
+     "id": "primary-model-00015-of-00048-bcd129d600e0-6db0eca0da",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00016-of-00048-3c61e54a02ad-6f452915bf",
+     "id": "primary-model-00016-of-00048-3c61e54a02ad-6f452915bf",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00017-of-00048-9eefae42cbb3-919276ec38",
+     "id": "primary-model-00017-of-00048-9eefae42cbb3-919276ec38",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00018-of-00048-6dc3ff80c092-77ad887f88",
+     "id": "primary-model-00018-of-00048-6dc3ff80c092-77ad887f88",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00019-of-00048-1eec008b40b6-791959afb0",
+     "id": "primary-model-00019-of-00048-1eec008b40b6-791959afb0",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00020-of-00048-e6d2e2fdda1b-448bd8d570",
+     "id": "primary-model-00020-of-00048-e6d2e2fdda1b-448bd8d570",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00021-of-00048-0c7d6b776aee-7092987a96",
+     "id": "primary-model-00021-of-00048-0c7d6b776aee-7092987a96",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00022-of-00048-52d80518caff-3ec9491126",
+     "id": "primary-model-00022-of-00048-52d80518caff-3ec9491126",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00023-of-00048-f2f088aa4f9c-3d230147a1",
+     "id": "primary-model-00023-of-00048-f2f088aa4f9c-3d230147a1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00024-of-00048-32cd7b1e1525-5cd6f2c0a1",
+     "id": "primary-model-00024-of-00048-32cd7b1e1525-5cd6f2c0a1",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00025-of-00048-e06b8b43080a-f5a206308a",
+     "id": "primary-model-00025-of-00048-e06b8b43080a-f5a206308a",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00026-of-00048-eaf93a62287c-1eae34d6f4",
+     "id": "primary-model-00026-of-00048-eaf93a62287c-1eae34d6f4",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00027-of-00048-6208f14c751c-c320f0d9b9",
+     "id": "primary-model-00027-of-00048-6208f14c751c-c320f0d9b9",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00028-of-00048-6260c7011138-8e5061611f",
+     "id": "primary-model-00028-of-00048-6260c7011138-8e5061611f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00029-of-00048-ea275e6b1484-e9124db7b0",
+     "id": "primary-model-00029-of-00048-ea275e6b1484-e9124db7b0",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00030-of-00048-3937eb749679-e5e9dcc777",
+     "id": "primary-model-00030-of-00048-3937eb749679-e5e9dcc777",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00031-of-00048-abe2d0f195de-5e29ac41c6",
+     "id": "primary-model-00031-of-00048-abe2d0f195de-5e29ac41c6",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00032-of-00048-ca4bee74e84f-08ffad6e53",
+     "id": "primary-model-00032-of-00048-ca4bee74e84f-08ffad6e53",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00033-of-00048-a2330ea67653-cf17d9fd38",
+     "id": "primary-model-00033-of-00048-a2330ea67653-cf17d9fd38",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00034-of-00048-d9abfc798959-37b7920bb2",
+     "id": "primary-model-00034-of-00048-d9abfc798959-37b7920bb2",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00035-of-00048-3bfdf2a7b241-c4628b9b35",
+     "id": "primary-model-00035-of-00048-3bfdf2a7b241-c4628b9b35",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00036-of-00048-e4776953a21c-00f0b500e5",
+     "id": "primary-model-00036-of-00048-e4776953a21c-00f0b500e5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00037-of-00048-19d7ced70c0e-3a963e436b",
+     "id": "primary-model-00037-of-00048-19d7ced70c0e-3a963e436b",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00038-of-00048-1edf55fee449-d9b93682b0",
+     "id": "primary-model-00038-of-00048-1edf55fee449-d9b93682b0",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00039-of-00048-53bd0e3ede2b-ce14a411ca",
+     "id": "primary-model-00039-of-00048-53bd0e3ede2b-ce14a411ca",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00040-of-00048-376d9b32f3cd-c54b06dae5",
+     "id": "primary-model-00040-of-00048-376d9b32f3cd-c54b06dae5",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00041-of-00048-71d18457aaf4-430b34d049",
+     "id": "primary-model-00041-of-00048-71d18457aaf4-430b34d049",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00042-of-00048-85330b69167d-bb5eb54519",
+     "id": "primary-model-00042-of-00048-85330b69167d-bb5eb54519",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00043-of-00048-e9de22078362-1d4f26e371",
+     "id": "primary-model-00043-of-00048-e9de22078362-1d4f26e371",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00044-of-00048-bcd15715bae3-7d0adfa649",
+     "id": "primary-model-00044-of-00048-bcd15715bae3-7d0adfa649",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00045-of-00048-03776448a589-b3fd5b3f76",
+     "id": "primary-model-00045-of-00048-03776448a589-b3fd5b3f76",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00046-of-00048-2e165d944b2c-12e46b941b",
+     "id": "primary-model-00046-of-00048-2e165d944b2c-12e46b941b",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00047-of-00048-d2f2b00b1913-a8608c02bd",
+     "id": "primary-model-00047-of-00048-d2f2b00b1913-a8608c02bd",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-00048-of-00048-56f2a0e34e77-aff6c0ae41",
+     "id": "primary-model-00048-of-00048-56f2a0e34e77-aff6c0ae41",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "model-safetensors-index-defec104573a-0a05be8238",
+     "id": "primary-model-safetensors-index-defec104573a-0a05be8238",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "tokenizer-c90dfa01249d-224931eb13",
+     "id": "primary-tokenizer-c90dfa01249d-224931eb13",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    },
+    {
+     "file_id": "tokenizer-config-6ac8c8dc065e-94d5c6ba8f",
+     "id": "primary-tokenizer-config-6ac8c8dc065e-94d5c6ba8f",
+     "mount": {
+      "target": "/models/target"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    }
+   ]
+  },
+  {
+   "files": [
+    {
+     "file_id": "fp8-u11-spark-super-59c4db4dbc3e-5f4b9662e2",
+     "id": "draft-overlay",
+     "mount": {
+      "target": "/models/draft"
+     },
+     "roles": [
+      "entrypoint",
+      "worker"
+     ]
+    }
+   ],
+   "id": "draft",
+   "model": {
+    "content_sha256": "f6a70c79daeb3962c88c6b3035d918b135ab811cfe69a0e2835700c84b350805",
+    "kind": "model",
+    "publisher": "aldrise",
+    "slug": "deepseek-v4-1-flash-1214-aldrise-sm121-50871d35"
+   }
+  }
+ ],
+ "options": [
+  {
+   "choices": [
+    {
+     "default": true,
+     "help": "The creator's default preset.",
+     "label": "Off",
+     "value": "off"
+    },
+    {
+     "args": [
+      {
+       "name": "preset",
+       "value": "interactive_agent_flags"
+      }
+     ],
+     "help": "Keeps two chats warm instead of one, so an agent's side request does not push out the main chat; keeps the read text when thinking is switched on or off; and ends thinking after 16,384 tokens or half of the reply limit. Uses up to 2.5 GiB more memory on each Spark.",
+     "label": "On",
+     "memory": {
+      "entrypoint": {
+       "peak_bytes": 121536425984,
+       "reserve_bytes": 8000000000
+      },
+      "worker": {
+       "peak_bytes": 121536425984,
+       "reserve_bytes": 8000000000
+      }
+     },
+     "value": "on"
+    }
+   ],
+   "help": "The engine's own preset for coding agents (configs/interactive_agent_flags.json), which the creator suggests for that use. Off is the creator's default.",
+   "label": "Coding agent preset",
+   "name": "coding_agent"
+  }
+ ],
+ "provenance": {
+  "attribution": [
+   "Blackwellboy",
+   "ALDRISE (engine and draft file)",
+   "dealignai",
+   "Lyber AI",
+   "DeepSeek AI"
+  ],
+  "source_reference": "https://github.com/Blackwellboy/dsv41-1214-oceans14-be/tree/169640ec545240102e7fa68d512ec5a3bac832ee"
+ },
+ "release": {
+  "released_at": "2026-12-23",
+  "version": "0.1.0"
+ },
+ "runtime": {
+  "arguments": [
+   {
+    "name": "host",
+    "setting": null,
+    "value": "0.0.0.0"
+   },
+   {
+    "name": "port",
+    "setting": null,
+    "value": 8000
+   },
+   {
+    "name": "max-ctx",
+    "setting": "context_tokens",
+    "value": null
+   },
+   {
+    "name": "max-batch",
+    "setting": "concurrency",
+    "value": null
+   },
+   {
+    "name": "preset",
+    "setting": null,
+    "value": "golden_w72_flags"
+   }
+  ],
+  "engine": "aldrise",
+  "entrypoint": [
+   "/opt/vonk/bin/aldrise-serve"
+  ],
+  "environment": [],
+  "lifecycle": {
+   "stop_timeout_seconds": 30
+  }
+ },
+ "settings": {
+  "concurrency": {
+   "change_effect": "restart",
+   "value": 8
+  },
+  "context_tokens": {
+   "change_effect": "restart",
+   "value": 270336
+  },
+  "kind": "generation",
+  "knobs": {},
+  "max_batch_tokens": null
+ },
+ "topology": {
+  "name": "four",
+  "node_count": 4,
+  "parallelism": {
+   "backend": "native",
+   "data": 1,
+   "pipeline": 1,
+   "tensor": 4
+  },
+  "roles": [
+   {
+    "count": 1,
+    "endpoint_owner": true,
+    "name": "entrypoint",
+    "resources": {
+     "disk": {
+      "artifact_bytes": 518244708548,
+      "image_bytes": 8000000000,
+      "safety_margin_bytes": 10000000000,
+      "working_bytes": 50000000000
+     },
+     "memory": {
+      "peak_bytes": 118852071424,
+      "reserve_bytes": 8000000000
+     }
+    }
+   },
+   {
+    "count": 3,
+    "endpoint_owner": false,
+    "name": "worker",
+    "resources": {
+     "disk": {
+      "artifact_bytes": 518244708548,
+      "image_bytes": 8000000000,
+      "safety_margin_bytes": 10000000000,
+      "working_bytes": 50000000000
+     },
+     "memory": {
+      "peak_bytes": 118852071424,
+      "reserve_bytes": 8000000000
+     }
+    }
+   }
+  ],
+  "start_order": [
+   "worker",
+   "entrypoint"
+  ]
+ },
+ "validation": {
+  "serving": {
+   "checks": [
+    {
+     "assertions": [
+      "endpoint.healthy"
+     ],
+     "kind": "openai.health",
+     "name": "health",
+     "request": {
+      "body": null,
+      "method": "GET",
+      "path": "/health",
+      "transport": "http"
+     }
+    },
+    {
+     "assertions": [
+      "chat.nonempty",
+      "chat.output-cap"
+     ],
+     "kind": "openai.chat",
+     "name": "bounded-chat",
+     "request": {
+      "body": {
+       "max_tokens": 2048,
+       "messages": [
+        {
+         "content": "hello",
+         "role": "user"
+        }
+       ],
+       "model": "deepseek-v4.1-flash-1214"
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "transport": "http"
+     }
+    }
+   ],
+   "interface": "openai"
+  }
+ }
+}
