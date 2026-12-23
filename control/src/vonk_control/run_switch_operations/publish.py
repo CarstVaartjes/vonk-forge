@@ -331,22 +331,11 @@ def _persist_run_switch_runtime_image_reference(
             build_id=parsed_receipt.build_id,
             build_input_sha256=parsed_receipt.build_input_sha256,
         )
-        prior_intent = current.runtime_image_reference_intent
-        if prior_intent is not None:
-            try:
-                parsed_prior = prior_intent
-            except (TypeError, ValueError) as error:
-                raise _RuntimeImageIdentityUnknown(
-                    "stored RunSwitch image reference is invalid"
-                ) from error
-            if parsed_prior == intent:
-                return
-            # A re-plan leaves the earlier plan's reference behind; this plan's
-            # phase now owns the image. Within one plan it never changes.
-            if parsed_prior.plan_digest == intent.plan_digest:
-                raise _RuntimeImageIdentityUnknown(
-                    "RunSwitch image reference changed during publication"
-                )
+        # The checks above bind this publication to its owner, plan and image,
+        # so it replaces any earlier reference. A newer release computes other
+        # execution keys for the same plan.
+        if current.runtime_image_reference_intent == intent:
+            return
         current.runtime_image_reference_intent = intent
         job.result = _persisted_result(current)
         job.updated_at = now

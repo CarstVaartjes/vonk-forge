@@ -14,7 +14,8 @@ the nosia, rexl3, hibana and nemochonk-engine singles (unpublished recipes and t
 ``compile_recipe_payloads`` is the production compiler path with
 synthetic cache receipts; the payloads it produces are committed next to the
 agent protocol fixtures so the Rust agent parses exactly what the Controller
-emits.
+emits. The Blackwellboy aldrise four is also copied from its recipes PR, with its model
+documents and the entrypoint set to aldrise-serve.
 
 Refresh after an intentional compiler or release change with::
 
