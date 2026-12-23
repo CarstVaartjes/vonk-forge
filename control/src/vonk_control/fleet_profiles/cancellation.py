@@ -38,7 +38,10 @@ from vonk_control.fleet_profiles.assessment_support import (
     _profile_preview_is_waitable,
     _storage_wait_of,
 )
-from vonk_control.fleet_profiles.assignment_assessment import _assignment_state
+from vonk_control.fleet_profiles.assignment_assessment import (
+    ImageBasis,
+    _assignment_state,
+)
 from vonk_control.fleet_profiles.continuing_effects import _adopted_application_scope
 from vonk_control.fleet_profiles.contracts import (
     FleetProfileAdmissionBusy,
@@ -46,6 +49,7 @@ from vonk_control.fleet_profiles.contracts import (
     FleetProfileConflict,
     FleetProfileInvalid,
     _FleetProfileSupersededIntentConflict,
+    _SelectedProfileSnapshot,
 )
 from vonk_control.fleet_profiles.persistence import (
     _application_effect_scope,
@@ -57,6 +61,7 @@ from vonk_control.fleet_profiles.persistence import (
     _stored_progress,
 )
 from vonk_control.fleet_profiles.projection_support import _aware
+from vonk_control.lifecycle.core import OBSERVE_BUDGET
 from vonk_control.lifecycle.evidence import (
     BookkeepingReason,
     Residue,
@@ -70,7 +75,7 @@ from vonk_control.models.fleet import (
     FleetProfileApplication,
     FleetProfileSelection,
 )
-from vonk_control.operations.blockers import make_blocker
+from vonk_control.operations.blockers import OperationBlocker, make_blocker
 from vonk_control.settings import PROFILE_STALL_WINDOW_SECONDS
 from vonk_control.strict_json import read_stored_model
 from vonk_control.waits.contract import typed_wait_reason
@@ -392,12 +397,46 @@ class FleetProfileService:
                 session, row, plan, current, now
             )
 
+    def _wait_on_selection(
+        self,
+        selected: _SelectedProfileSnapshot,
+        due: datetime,
+        blockers: list[OperationBlocker],
+        now: datetime,
+    ) -> None:
+        """Show what the standing profile waits for, unless a newer one is selected."""
+        self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
+        with self._sessions.begin() as session:
+            selection = session.scalar(
+                select(FleetProfileSelection)
+                .where(FleetProfileSelection.singleton_id == 1)
+                .with_for_update(skip_locked=True)
+            )
+            if (
+                selection is not None
+                and selection.application_id == selected.application_id
+                and selection.generation == selected.generation
+            ):
+                schedule_wait(
+                    selection,
+                    due,
+                    now=now,
+                    blockers=blockers,
+                    reason=typed_wait_reason(
+                        blockers[0].code, WaitReason.OBSERVATION_UNAVAILABLE
+                    ),
+                    deadline=stall_deadline(
+                        now, None, timedelta(seconds=PROFILE_STALL_WINDOW_SECONDS)
+                    ),
+                )
+
     def _reconcile_selected_roster(self, now: datetime) -> bool:
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
         drift_signature: tuple[tuple[str, str], ...] = ()
         followed: tuple[FleetProfileIntendedConfiguration, str] | None = None
         previous_request_id: str | None = None
         previous_reviewed_digest: str | None = None
+        repeat_due = now
         with self._sessions.begin() as session:
             selected = self._selected_profile_snapshot(session)
             if selected is None or isinstance(selected, Residue):
@@ -439,10 +478,41 @@ class FleetProfileService:
                         (assignment.id, state.current_state)
                         for assignment in selected.intended.assignments
                         if assignment.desired_state == DesiredAssignmentState.RUNNING
-                        for state in (_assignment_state(session, assignment),)
+                        for state in (
+                            _assignment_state(
+                                session,
+                                assignment,
+                                image=ImageBasis.LOADED,
+                            ),
+                        )
                         if state.current_state != ObservedAssignmentState.RUNNING
                     )
                 )
+                before = (
+                    session.scalar(
+                        select(FleetProfileApplication).where(
+                            FleetProfileApplication.selection_generation
+                            == selected.generation - 1,
+                            FleetProfileApplication.state
+                            == LifecycleState.SUCCEEDED.value,
+                        )
+                    )
+                    if drift_signature
+                    else None
+                )
+                carried_out = (
+                    _persisted_profile_progress(before).intended_profile
+                    if before is not None
+                    else None
+                )
+                if (
+                    carried_out is not None
+                    and carried_out.reviewed_plan_digest
+                    == selected.intended.reviewed_plan_digest
+                ):
+                    repeat_due = FleetProfileAdapter.next_retry(
+                        application.id, OBSERVE_BUDGET, _aware(application.updated_at)
+                    )
             elif application is not None and self._retry_eligible(session, application):
                 # The selected load backs off or failed, and cannot be replayed:
                 # an accepted recipe revision no longer reads. A fresh load follows
@@ -500,10 +570,37 @@ class FleetProfileService:
             accepted_intent=accepted,
             accepted_profile_revision=selected.profile_revision,
             accepted_profile_definition=selected.plan.profile_definition,
+            repair=True,
         )
         if preview.plan_digest == previous_reviewed_digest:
             # The same completed request has the same result. Its failure is
             # already visible; only changed content warrants another attempt.
+            return False
+        if (
+            drift_signature
+            and preview.plan_digest == selected.intended.reviewed_plan_digest
+            and now < repeat_due
+        ):
+            # This very plan was carried out twice in a row and the drift is
+            # still there: doing it again now gives the same result. It is
+            # repeated at the ceiling of the backoff; changed content at once.
+            self._wait_on_selection(
+                selected,
+                repeat_due,
+                [
+                    make_blocker(
+                        WaitReason.RUNTIME_EFFECT_UNCONFIRMED,
+                        f"Load {selected.application_id} succeeded and left the same plan to do: "
+                        + ", ".join(
+                            f"{item.recipe_title} is still {state}"
+                            for identifier, state in drift_signature
+                            for item in assignments
+                            if item.id == identifier
+                        ),
+                    )
+                ],
+                now,
+            )
             return False
         request_key = str(
             uuid.uuid5(
@@ -525,35 +622,18 @@ class FleetProfileService:
             # Standing desired state owns this admission wait even though no
             # replacement application can be accepted yet. Never leave drift
             # as a silent "Not placed" with no scheduled reconciliation.
-            with self._sessions.begin() as session:
-                selection = session.scalar(
-                    select(FleetProfileSelection)
-                    .where(FleetProfileSelection.singleton_id == 1)
-                    .with_for_update(skip_locked=True)
-                )
-                if (
-                    selection is not None
-                    and selection.application_id == selected.application_id
-                    and selection.generation == selected.generation
-                ):
-                    blockers = _preview_blockers(preview) or [
-                        make_blocker(
-                            WaitReason.OBSERVATION_UNAVAILABLE,
-                            "Standing profile admission observation is unavailable",
-                        )
-                    ]
-                    schedule_wait(
-                        selection,
-                        FleetProfileAdapter.next_retry(selected.application_id, 1, now),
-                        now=now,
-                        blockers=blockers,
-                        reason=typed_wait_reason(
-                            blockers[0].code, WaitReason.OBSERVATION_UNAVAILABLE
-                        ),
-                        deadline=stall_deadline(
-                            now, None, timedelta(seconds=PROFILE_STALL_WINDOW_SECONDS)
-                        ),
+            self._wait_on_selection(
+                selected,
+                FleetProfileAdapter.next_retry(selected.application_id, 1, now),
+                _preview_blockers(preview)
+                or [
+                    make_blocker(
+                        WaitReason.OBSERVATION_UNAVAILABLE,
+                        "Standing profile admission observation is unavailable",
                     )
+                ],
+                now,
+            )
             return False
         pending: FleetProfileApplicationView | None = None
         try:

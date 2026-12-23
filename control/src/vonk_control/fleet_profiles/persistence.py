@@ -609,7 +609,18 @@ def _intended_profile(
     *,
     session: Session,
 ) -> FleetProfileIntendedConfiguration | Residue:
-    """The accepted intent of an application, or why none can be established.
+    """The accepted intent of an application; see :func:`_accepted_profile`."""
+
+    accepted = _accepted_profile(application, session=session)
+    return accepted if isinstance(accepted, Residue) else accepted[0]
+
+
+def _accepted_profile(
+    application: FleetProfileApplication,
+    *,
+    session: Session,
+) -> tuple[FleetProfileIntendedConfiguration, FleetProfilePreview] | Residue:
+    """An application's accepted intent and plan, or why none can be established.
 
     An application whose accepted intent cannot be read (never recorded, or
     its reviewed plan is damaged) is a :class:`Residue`: the caller retires or
@@ -692,7 +703,7 @@ def _intended_profile(
             BookkeepingReason.EVIDENCE_MISMATCH,
             "persisted application effects exceed its reviewed intent",
         )
-    return intended
+    return intended, plan
 
 
 def _reviewed_profile_plan(

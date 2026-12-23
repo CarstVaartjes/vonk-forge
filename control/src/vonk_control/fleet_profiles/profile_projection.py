@@ -30,6 +30,7 @@ from vonk_control.fleet_profile_contract.definitions import (
     profile_load_due,
 )
 from vonk_control.fleet_profiles.assignment_assessment import (
+    ImageBasis,
     _assignment_rows,
     _assignment_state,
     _AssignmentRows,
@@ -494,7 +495,9 @@ class FleetProfileService:
         if loaded is None:
             return "Not loaded"
         return _OBSERVED_ASSIGNMENT_LABELS[
-            _assignment_state(session, loaded, rows=rows).current_state
+            _assignment_state(
+                session, loaded, image=ImageBasis.LOADED, rows=rows
+            ).current_state
         ]
 
     def _attention_assignment(
