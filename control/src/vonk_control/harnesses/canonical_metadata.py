@@ -243,6 +243,15 @@ CANONICAL_HARNESSES: tuple[CanonicalHarnessMetadata, ...] = (
         wrapper="/opt/vonk/bin/nosia-serve",
     ),
     CanonicalHarnessMetadata(
+        slug="nemochonk-engine",
+        adapters=("openai",),
+        capability_requirements=("nvidia-gpu",),
+        topology_modes=("single",),
+        security_exceptions=(),
+        executables=("nemochonk-serve", "nemochonk_engine"),
+        wrapper="/opt/vonk/bin/nemochonk-serve",
+    ),
+    CanonicalHarnessMetadata(
         slug="rexl3",
         adapters=("openai",),
         capability_requirements=("nvidia-gpu",),
