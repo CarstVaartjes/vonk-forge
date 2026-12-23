@@ -334,6 +334,7 @@ def _model_mounts(
 
 _PLACED_BY_ENVIRONMENT = frozenset(
     {
+        "aldrise",
         "atlas",
         "basalt",
         "diffusers",
