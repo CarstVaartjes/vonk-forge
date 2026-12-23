@@ -10,12 +10,12 @@ dsgb10 four, the kimi-fast six, the ds41-fast four, the spark-engine dual, the a
 four, unpublished recipes copied from their recipes PRs (the kimi-fast six, the ds41-fast four, the atlas
 dual and the basalt four with their model documents), the hand-made aldrise single
 (amarjeet's published vLLM single with the engine swapped), until an aldrise recipe publishes,
-the Blackwellboy aldrise four (copied from its recipes PR with its model documents, entrypoint set to aldrise-serve),
 the nosia, rexl3 and hibana singles (unpublished recipes and their model documents copied from their recipes PRs), and the hand-made janght-cuda dual (the knapcio ds41-fast four with the engine swapped and two Sparks), until its recipe publishes.
 ``compile_recipe_payloads`` is the production compiler path with
 synthetic cache receipts; the payloads it produces are committed next to the
 agent protocol fixtures so the Rust agent parses exactly what the Controller
-emits.
+emits. The Blackwellboy aldrise four is also copied from its recipes PR, with its model
+documents and the entrypoint set to aldrise-serve.
 
 Refresh after an intentional compiler or release change with::
 
