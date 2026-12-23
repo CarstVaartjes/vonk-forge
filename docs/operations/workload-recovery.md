@@ -124,10 +124,10 @@ waits for that neighbour's new image. A load a user requests replaces a workload
 only when its recipe has its own newer build of its current source bundle; a
 build that another recipe recorded does not count.
 
-A repair starts at the next pass. When its plan is exactly the one the selected
-load already completed, it is repeated at the ceiling of the retry backoff
-(about a minute after that load ended) and the profile selection shows that
-wait. Any change in the plan, and any new request, goes ahead at once.
+A repair starts at the next pass. Only when the selected load is itself a repair
+that completed exactly this plan is it repeated at the ceiling of the retry
+backoff (about a minute after that repair ended), and the profile selection
+shows that wait. Any change in the plan, and any new request, goes ahead at once.
 
 ## Load stall
 

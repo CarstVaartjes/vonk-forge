@@ -488,9 +488,16 @@ class FleetProfileService:
                         if state.current_state != ObservedAssignmentState.RUNNING
                     )
                 )
-                repeat_due = FleetProfileAdapter.next_retry(
-                    application.id, OBSERVE_BUDGET, _aware(application.updated_at)
-                )
+                if (
+                    # Only the Controller derives a request key (UUIDv5), for a
+                    # repair and for a retry; a client's key is random.
+                    uuid.UUID(application.request_key).version == 5
+                    and _persisted_profile_progress(application).retry_of_application_id
+                    is None
+                ):
+                    repeat_due = FleetProfileAdapter.next_retry(
+                        application.id, OBSERVE_BUDGET, _aware(application.updated_at)
+                    )
             elif application is not None and self._retry_eligible(session, application):
                 # The selected load backs off or failed, and cannot be replayed:
                 # an accepted recipe revision no longer reads. A fresh load follows
@@ -559,9 +566,9 @@ class FleetProfileService:
             and preview.plan_digest == selected.intended.reviewed_plan_digest
             and now < repeat_due
         ):
-            # The selected load carried out this very plan and what it found is
-            # unchanged: repeating it now gives the same result. It is repeated
-            # at the ceiling of the backoff; changed content is loaded at once.
+            # The selected load is a repair that carried out this very plan and
+            # changed nothing: repeating it now gives the same result. It is
+            # repeated at the ceiling of the backoff; changed content at once.
             self._wait_on_selection(
                 selected,
                 repeat_due,

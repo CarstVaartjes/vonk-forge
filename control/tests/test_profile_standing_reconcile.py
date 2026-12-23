@@ -209,6 +209,15 @@ def _stop(sim: Simulation, node: str) -> None:
     sim.sparks.by_node[node].serving.discard(run_id)
 
 
+def _revoke(world: World, node_id: str) -> None:
+    """The Spark leaves the fleet."""
+
+    with world.sessions.begin() as session:
+        node = session.get(AgentNode, node_id)
+        assert node is not None
+        node.revoked_at = world.clock()
+
+
 def test_a_workload_running_a_siblings_build_is_served(sim: Simulation) -> None:
     world = sim.world
     _republish(world, SOLO, _SECOND)
@@ -340,12 +349,11 @@ def test_a_repair_planned_again_while_it_waits_keeps_its_neighbour(
     sim: Simulation, monkeypatch
 ) -> None:
     world = sim.world
-    _load(sim, SOLO, SOLO_B)
-    kept, lost = world.nodes
+    _load(sim, SOLO)
     serving, loads = _running(world), _loads(world)
     _republish(world, SOLO, _SECOND)
     _built(world, SOLO, _SECOND, _SECOND_IMAGE)
-    _stop(sim, lost)
+    _revoke(world, world.nodes[1])
     profiles = world.controller.profiles
     admit = profiles._queue_application
     refusals: list[Exception] = [
@@ -360,13 +368,11 @@ def test_a_repair_planned_again_while_it_waits_keeps_its_neighbour(
 
     monkeypatch.setattr(profiles, "_queue_application", refused_first)
 
-    _pass_time(sim, 60)
+    _pass_time(sim, 15)
 
     assert not refusals
     assert _loads(world) == loads + 1  # the waiting load itself, planned again
-    repaired = _running(world)
-    assert repaired[kept] == serving[kept]
-    assert repaired[lost] != serving[lost]
+    assert _running(world) == serving
 
 
 @pytest.mark.parametrize("accepted", ["another image", "no image"])
@@ -402,10 +408,7 @@ def test_a_repair_that_cannot_help_is_repeated_slowly_and_yields_to_a_request(
 
     world = sim.world
     _load(sim, SOLO)
-    with world.sessions.begin() as session:
-        node = session.get(AgentNode, world.nodes[0])
-        assert node is not None
-        node.revoked_at = world.clock()
+    _revoke(world, world.nodes[0])
     loads = _loads(world)
     _pass_time(sim, 30)
 
@@ -423,9 +426,8 @@ def test_a_repair_that_cannot_help_is_repeated_slowly_and_yields_to_a_request(
         "other", [world.assignment(SOLO_B, world.nodes[1:])]
     )
     requested = _apply(world, other)
-    _pass_time(sim, 60)
+    _pass_time(sim, _TICK_SECONDS)
     with world.sessions() as session:
         load = session.get(FleetProfileApplication, requested)
         assert load is not None
-        assert load.state == LifecycleState.SUCCEEDED
-    assert world.nodes[1] in _running(world)
+        assert load.state == LifecycleState.RUNNING  # it does not wait for the repeat
