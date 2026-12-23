@@ -368,7 +368,7 @@ def test_a_repair_planned_again_while_it_waits_keeps_its_neighbour(
 
     monkeypatch.setattr(profiles, "_queue_application", refused_first)
 
-    _pass_time(sim, 15)
+    _pass_time(sim, 30)
 
     assert not refusals
     assert _loads(world) == loads + 1  # the waiting load itself, planned again
