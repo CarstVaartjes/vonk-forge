@@ -218,6 +218,8 @@ class FleetProfileService:
                 if row is None:
                     return None
                 intended = _intended_profile(row, session=session)
+                # A waiting load names a selection only when it repairs it.
+                repair = row.selection_generation is not None
             if isinstance(intended, Residue):
                 self._step_unissued(application_id, intended)
                 return None
@@ -257,6 +259,7 @@ class FleetProfileService:
                     accepted_profile_revision=blocked.profile_revision,
                     accepted_profile_definition=blocked.profile_definition,
                     excluded_application_id=application_id,
+                    repair=repair,
                 )
         except (FleetProfileConflict, KeyError) as error:
             self._defer_pending_application(
@@ -370,6 +373,7 @@ class FleetProfileService:
                     accepted_profile_revision=plan.profile_revision,
                     accepted_profile_definition=plan.profile_definition,
                     excluded_application_id=application_id,
+                    repair=row.selection_generation is not None,
                 )
         except FleetProfileConflict, ValidationError, KeyError:
             # The ordinary admission path reports whatever is unresumable.

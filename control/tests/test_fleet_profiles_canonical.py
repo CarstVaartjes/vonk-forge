@@ -45,7 +45,10 @@ from vonk_control.fleet_profile_contract.definitions import (
 from vonk_control.fleet_profile_contract.review import FleetProfilePreview
 from vonk_control.fleet_profiles import read_observation as observation
 from vonk_control.fleet_profiles import read_observation as profile_read_observation
-from vonk_control.fleet_profiles.assignment_assessment import _assignment_state
+from vonk_control.fleet_profiles.assignment_assessment import (
+    ImageBasis,
+    _assignment_state,
+)
 from vonk_control.fleet_profiles.contracts import FleetProfileConflict
 from vonk_control.fleet_profiles.projection_support import _profile_document
 from vonk_control.fleet_profiles.read_observation import (
@@ -1272,11 +1275,16 @@ def test_a_run_made_with_other_option_choices_is_not_the_assignments_state() -> 
         )
         session.flush()
         # The mapping was made for "standard": not this assignment's.
-        assert _assignment_state(session, assignment).current_state == ("not-placed")
+        assert _assignment_state(
+            session, assignment, image=ImageBasis.FRESH
+        ).current_state == ("not-placed")
         matching = assignment.model_copy(
             update={"option_choices": {"verification": "standard"}}
         )
-        assert _assignment_state(session, matching).current_state == "placed"
+        assert (
+            _assignment_state(session, matching, image=ImageBasis.FRESH).current_state
+            == "placed"
+        )
 
 
 @pytest.mark.parametrize(

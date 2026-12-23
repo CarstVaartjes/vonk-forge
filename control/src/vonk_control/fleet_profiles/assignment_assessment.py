@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from itertools import groupby
 from operator import attrgetter
 
@@ -42,8 +43,18 @@ from vonk_control.recipe_operations.execution_contract import (
     installation_serves_authorised_ports,
 )
 from vonk_control.recipe_operations.observation_helpers import _run_is_one_shot
+from vonk_control.revision_images import revision_source_bundle
 from vonk_control.runs.readiness import run_not_ready_for_profile
 from vonk_control.stored.states import ClusterMappingState, RecipeBuildState
+
+
+class ImageBasis(StrEnum):
+    """How an assignment without one exact image to hold it to is judged."""
+
+    #: Whatever its load installed: that load's final verification proved it.
+    LOADED = "loaded"
+    #: As a new load would: a newer build of its recipe replaces its image.
+    FRESH = "fresh"
 
 
 @dataclass
@@ -217,26 +228,15 @@ def _assignment_state(
     session: Session,
     assignment: FleetProfileAssignment,
     *,
-    expected_image: RuntimeImageIdentity | None = None,
+    image: RuntimeImageIdentity | ImageBasis,
     rows: _AssignmentRows | None = None,
 ) -> _AssignmentState:
+    """The live state of one assignment: whether its workload is served.
+
+    ``image`` is what the installation must run: the exact image a load in
+    progress accepted, or an :class:`ImageBasis`.
+    """
     rows = rows if rows is not None else _assignment_rows(session, [assignment])
-    build = (
-        (
-            session.get(RecipeBuild, expected_image.build_id)
-            if expected_image.build_id is not None
-            else None
-        )
-        if expected_image is not None
-        else next(
-            (
-                item
-                for item in rows.builds.get(assignment.recipe_revision_id, ())
-                if item.state == RecipeBuildState.SUCCEEDED.value
-            ),
-            None,
-        )
-    )
     mappings = rows.mappings.get(
         (assignment.recipe_revision_id, assignment.topology_name), ()
     )
@@ -246,6 +246,20 @@ def _assignment_state(
     }
     recipe_revision = rows.revisions.get(assignment.recipe_revision_id)
     recipe = _stored_recipe(recipe_revision) if recipe_revision else None
+    if image is ImageBasis.FRESH:
+        # A build of an earlier source bundle, which a republished package leaves
+        # behind, is not the recipe's image.
+        source = revision_source_bundle(recipe_revision) if recipe_revision else None
+        wanted = next(
+            (
+                item
+                for item in rows.builds.get(assignment.recipe_revision_id, ())
+                if source is None or item.source_bundle_sha256 == source
+            ),
+            None,
+        )
+    else:
+        wanted = None if image is ImageBasis.LOADED else image
     # An installation and run made with other option choices are not this
     # assignment's, even for the same recipe revision and Sparks.  A revision
     # that is gone or no longer readable is matched by the choices the
@@ -307,21 +321,12 @@ def _assignment_state(
         == {(node.node_id, node.rank, node.role) for node in assignment.nodes}
         and all(rank_installed(node.state) for node in install_members)
         and (
-            installation_matches_runtime_image(
+            wanted is None
+            or installation_matches_runtime_image(
                 installation,
-                image_digest=expected_image.image_digest,
-                oci_layout_sha256=expected_image.oci_layout_sha256,
-                image_bytes=expected_image.image_bytes,
-            )
-            if expected_image is not None
-            else (
-                build is None
-                or installation_matches_runtime_image(
-                    installation,
-                    image_digest=build.image_digest,
-                    oci_layout_sha256=build.oci_layout_sha256,
-                    image_bytes=build.image_bytes,
-                )
+                image_digest=wanted.image_digest,
+                oci_layout_sha256=wanted.oci_layout_sha256,
+                image_bytes=wanted.image_bytes,
             )
         )
     )
