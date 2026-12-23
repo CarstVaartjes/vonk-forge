@@ -52,6 +52,7 @@ BUILTINS = (
     "spark-engine",
     "atlas",
     "nosia",
+    "nemochonk-engine",
     "rexl3",
     "hibana",
     "janght-cuda",
@@ -82,6 +83,7 @@ OPENAI_BUILTINS = {
     "spark-engine",
     "atlas",
     "nosia",
+    "nemochonk-engine",
     "rexl3",
     "hibana",
     "janght-cuda",
@@ -107,6 +109,7 @@ ENTRYPOINTS = {
     "spark-engine": ["/opt/vonk/bin/spark-engine-serve"],
     "atlas": ["/opt/vonk/bin/atlas-serve"],
     "nosia": ["/opt/vonk/bin/nosia-serve"],
+    "nemochonk-engine": ["/opt/vonk/bin/nemochonk-serve"],
     "rexl3": ["/opt/vonk/bin/rexl3-serve"],
     "hibana": ["/opt/vonk/bin/hibana-serve"],
     "janght-cuda": ["/opt/vonk/bin/janght-serve"],
@@ -208,6 +211,11 @@ ARGS = {
     "nosia": [
         {"name": "port", "value": 8000},
         {"name": "sessions", "value": 4},
+    ],
+    "nemochonk-engine": [
+        {"name": "port", "value": 8000},
+        {"name": "max-seq-len", "value": 4096},
+        {"name": "slots", "value": 4},
     ],
     "rexl3": [
         {"name": "port", "value": 8000},

@@ -120,6 +120,7 @@ _ENGINE_PATHS: dict[str, tuple[RuntimeWritablePath, ...]] = {
     "spark-engine": _COMMON_PATHS,
     "atlas": _COMMON_PATHS,
     "nosia": _COMMON_PATHS,
+    "nemochonk-engine": _COMMON_PATHS,
     "rexl3": _COMMON_PATHS,
     "hibana": (*_COMMON_PATHS, *_PYTHON_PATHS),
     "janght-cuda": _COMMON_PATHS,
@@ -207,6 +208,8 @@ _ENGINE_TELEMETRY["spark-engine"] = _ENGINE_TELEMETRY["exllamav3"]
 _ENGINE_TELEMETRY["atlas"] = _ENGINE_TELEMETRY["exllamav3"]
 # nosia (dilolabs nosia-nano) has no agent parser either: launch identity only.
 _ENGINE_TELEMETRY["nosia"] = _ENGINE_TELEMETRY["exllamav3"]
+# nemochonk-engine (MiaAI-Lab) has no agent parser either: launch identity only.
+_ENGINE_TELEMETRY["nemochonk-engine"] = _ENGINE_TELEMETRY["exllamav3"]
 # rexl3 (REXL3 EXL3 server) has no agent parser either: launch identity only.
 _ENGINE_TELEMETRY["rexl3"] = _ENGINE_TELEMETRY["exllamav3"]
 # hibana (Python/PyTorch server) has no agent parser either: launch identity only.
@@ -295,6 +298,7 @@ for _slug in (
     "spark-engine",
     "atlas",
     "nosia",
+    "nemochonk-engine",
     "rexl3",
     "janght-cuda",
 ):
