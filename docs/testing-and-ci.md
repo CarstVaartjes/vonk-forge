@@ -277,7 +277,8 @@ A sweep that iterates a whole corpus, such as
 `control/tests/test_catalog_dry_run.py` over every recipe of the pinned
 library, runs a fixed share of it on the `pr` tier plus every entry with a
 known defect, so a strict xfail that starts passing is still caught before
-merge. The complete sweep stays the evidence on main. A test owns its own
+merge. The complete sweep stays the evidence on main. That file sets its own
+300-second hang guard, because every worker first imports the whole library. A test owns its own
 tiering; the tier never skips a test outright.
 
 The per-test budget is a gate for the tests a change adds or touches.

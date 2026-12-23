@@ -274,7 +274,6 @@ def import_catalog(root: Path, work: Path) -> Iterator[CatalogDryRun]:
             work / "packages"
         )
         snapshot = reader.list()
-        reader.prepare(snapshot)
         ManagedRecipeCatalogSyncService(
             sessions, catalog=catalog, reader=reader, clock=clock
         ).sync(
