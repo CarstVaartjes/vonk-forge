@@ -31,6 +31,7 @@ from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.distribution_executor.preparation import (
     CompositeDistributionPhaseExecutor,
 )
+from vonk_control.harnesses.canonical_metadata import CanonicalHarnessMetadata
 from vonk_control.inventory.repository import (
     InventoryRepository,
     NodeInventoryReport,
@@ -669,6 +670,44 @@ def test_a_replan_after_publication_republishes_the_image_reference(
         job = session.get(Job, switch.operation_id)
         assert job is not None
         assert intent.plan_digest == job.payload["plan_digest"]
+
+
+def test_an_upgrade_after_publication_republishes_the_image_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A newer release may compile other execution keys for the same plan.
+
+    The Controller stops after publishing the reference and before consuming
+    the preparation, then restarts with a changed harness digest.
+    """
+
+    switch = _background_image_switch(tmp_path)
+    try:
+        _drive_until(
+            switch,
+            lambda view: (
+                view.result is not None
+                and view.result.runtime_image_reference_intent is not None
+            ),
+        )
+        published = switch.view()
+        assert published.progress.subphase == "runtime-image"
+        before = published.result.runtime_image_reference_intent
+        monkeypatch.setattr(
+            CanonicalHarnessMetadata,
+            "content_sha256",
+            property(lambda _metadata: "f" * 64),
+        )
+        switch.restart()
+        _drive_until(switch, _past_image)
+    finally:
+        switch.worker.composite.close()
+    view = switch.view()
+    assert view.progress.subphase == "runtime-plan", (view.state, view.status_reason)
+    after = view.result.runtime_image_reference_intent
+    assert after is not None
+    assert after.plan_digest == before.plan_digest
+    assert after.execution_keys != before.execution_keys
 
 
 def test_unreadable_model_revision_ends_the_load_with_its_cause(
