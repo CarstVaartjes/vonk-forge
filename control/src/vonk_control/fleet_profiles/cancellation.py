@@ -488,12 +488,27 @@ class FleetProfileService:
                         if state.current_state != ObservedAssignmentState.RUNNING
                     )
                 )
+                before = (
+                    session.scalar(
+                        select(FleetProfileApplication).where(
+                            FleetProfileApplication.selection_generation
+                            == selected.generation - 1,
+                            FleetProfileApplication.state
+                            == LifecycleState.SUCCEEDED.value,
+                        )
+                    )
+                    if drift_signature
+                    else None
+                )
+                carried_out = (
+                    _persisted_profile_progress(before).intended_profile
+                    if before is not None
+                    else None
+                )
                 if (
-                    # Only the Controller derives a request key (UUIDv5), for a
-                    # repair and for a retry; a client's key is random.
-                    uuid.UUID(application.request_key).version == 5
-                    and _persisted_profile_progress(application).retry_of_application_id
-                    is None
+                    carried_out is not None
+                    and carried_out.reviewed_plan_digest
+                    == selected.intended.reviewed_plan_digest
                 ):
                     repeat_due = FleetProfileAdapter.next_retry(
                         application.id, OBSERVE_BUDGET, _aware(application.updated_at)
@@ -566,8 +581,8 @@ class FleetProfileService:
             and preview.plan_digest == selected.intended.reviewed_plan_digest
             and now < repeat_due
         ):
-            # The selected load is a repair that carried out this very plan and
-            # changed nothing: repeating it now gives the same result. It is
+            # This very plan was carried out twice in a row and the drift is
+            # still there: doing it again now gives the same result. It is
             # repeated at the ceiling of the backoff; changed content at once.
             self._wait_on_selection(
                 selected,

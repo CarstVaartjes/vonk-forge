@@ -135,8 +135,10 @@ def _load(sim: Simulation, *recipes: str) -> tuple[str, int]:
 
 
 def _apply(world: World, profile_id: str) -> str:
+    # A client may derive its key, as the hardware sweep does.
+    key = uuid.uuid5(uuid.NAMESPACE_URL, str(uuid.uuid4()))
     return world.controller.profiles.apply(
-        profile_id, request_key=str(uuid.uuid4()), actor="admin"
+        profile_id, request_key=str(key), actor="admin"
     ).id
 
 
@@ -407,12 +409,15 @@ def test_a_repair_that_cannot_help_is_repeated_slowly_and_yields_to_a_request(
     """The only Spark of a workload left the fleet: no load can place it."""
 
     world = sim.world
-    _load(sim, SOLO)
+    profile_id, _number = _load(sim, SOLO)
     _revoke(world, world.nodes[0])
+    _apply(world, profile_id)  # with the very plan of the repairs that follow
     loads = _loads(world)
+    _pass_time(sim, _TICK_SECONDS)
+    assert _loads(world) == loads + 1  # the first repair does not wait
     _pass_time(sim, 30)
 
-    assert _loads(world) == loads + 1  # for the changed roster
+    assert _loads(world) == loads + 1  # now this plan was carried out twice
     with world.sessions() as session:
         selection = session.get(FleetProfileSelection, 1)
         assert selection is not None
