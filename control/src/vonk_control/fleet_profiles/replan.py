@@ -24,6 +24,10 @@ from vonk_control.fleet_profiles.assessment_support import (
     _profile_preview_is_waitable,
     _progress_with_blockers,
 )
+from vonk_control.fleet_profiles.assignment_assessment import (
+    ImageBasis,
+    _assignment_state,
+)
 from vonk_control.fleet_profiles.contracts import FleetProfileConflict
 from vonk_control.fleet_profiles.dependencies import _LOGGER
 from vonk_control.fleet_profiles.persistence import (
@@ -322,9 +326,10 @@ class FleetProfileService:
         touched no Spark yet, so nothing running is swapped by following the
         recipe: profile loads always use the newest revision.  The saved
         profile must be the one that was accepted; a changed profile is a new
-        intent and keeps superseding this one.  Returns ``True`` when the
-        application was re-planned against the newest revisions and the current
-        Fleet.
+        intent and keeps superseding this one.  A repair the Controller makes by
+        itself moves only the members it repairs: one that serves keeps the
+        revision it was accepted with.  Returns ``True`` when the application was
+        re-planned against the newest revisions and the current Fleet.
         """
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
 
@@ -353,6 +358,22 @@ class FleetProfileService:
                 accepted = {item.id: item for item in intended.assignments}
                 if set(accepted) != {item.id for item in newest}:
                     return False
+                repair = row.selection_generation is not None
+                if repair:
+                    unreadable = _unreadable_revisions(session, intended.assignments)
+                    served = {
+                        item.id
+                        for item in intended.assignments
+                        if item.id not in unreadable
+                        and _assignment_state(
+                            session, item, image=ImageBasis.LOADED
+                        ).current_state
+                        == item.desired_state
+                    }
+                    newest = tuple(
+                        accepted[item.id] if item.id in served else item
+                        for item in newest
+                    )
                 moved = [
                     item
                     for item in newest
@@ -373,7 +394,7 @@ class FleetProfileService:
                     accepted_profile_revision=plan.profile_revision,
                     accepted_profile_definition=plan.profile_definition,
                     excluded_application_id=application_id,
-                    repair=row.selection_generation is not None,
+                    repair=repair,
                 )
         except FleetProfileConflict, ValidationError, KeyError:
             # The ordinary admission path reports whatever is unresumable.
