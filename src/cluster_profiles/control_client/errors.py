@@ -8,12 +8,15 @@ from email.message import Message
 from typing import Any, Protocol, Self, TypedDict
 
 from cluster_profiles.error_reporting import (
+    NAMED_SECRET,
     ClientCode,
     ErrorContext,
     decision_for,
+    named_value,
     safe_code,
     safe_endpoint,
     safe_request_id,
+    scheme_value,
 )
 from cluster_profiles.generated_control.models.bounded_error_response import (
     BoundedErrorResponse,
@@ -41,18 +44,11 @@ _PEM_BLOCK = re.compile(
 )
 
 
-_AUTHORIZATION = re.compile(r"(?i)(authorization\s*:\s*)(?:bearer|basic)\s+[^\s,;]+")
+_BEARER = scheme_value("bearer|basic")
 
 
-_BEARER = re.compile(r"(?i)\b(?:bearer|basic)\s+[^\s,;]+")
-
-
-_SENSITIVE_ASSIGNMENT = re.compile(
-    r"(?i)\b(authorization|api[_-]?key|cert[_-]?pem|chain[_-]?pem|"
-    r"client[_-]?certificate(?:[_-]?pem)?|"
-    r"certificate(?:[_-]?(?:body|chain|data|pem))?|credential|password|"
-    r"private[_-]?key|secret|token|x509)\b(\s*[:=]\s*)"
-    r"(?:\"[^\"]*\"|'[^']*'|[^\s,;]+)"
+_CERTIFICATE = named_value(
+    r"cert[_-]?pem|chain[_-]?pem|certificate(?:[_-]?(?:body|chain|data|pem))?|x509"
 )
 
 
@@ -438,11 +434,9 @@ def _sanitize_remote_text(
     text = _PEM_BLOCK.sub("<redacted pem>", text)
     if "-----BEGIN " in text:
         text = text.split("-----BEGIN ", 1)[0] + "<redacted pem>"
-    text = _AUTHORIZATION.sub(r"\1<redacted>", text)
     text = _BEARER.sub("<redacted>", text)
-    text = _SENSITIVE_ASSIGNMENT.sub(
-        lambda match: f"{match.group(1)}{match.group(2)}<redacted>", text
-    )
+    text = NAMED_SECRET.sub(r"\1<redacted>", text)
+    text = _CERTIFICATE.sub(r"\1<redacted>", text)
     text = _URL_CREDENTIALS.sub(r"\1<redacted>@", text)
     text = "".join(
         character for character in text if character in "\n\t" or ord(character) >= 32

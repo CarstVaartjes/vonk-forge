@@ -293,8 +293,10 @@ def test_a_typed_field_survives_the_opaque_value_rule() -> None:
         assert safe_text(case["text"]) == case["redacted"], case["text"]
     # A field keeps only a contract code, never a UUID: a credential
     # behind a name, however short, never survives.
-    for case in vector["must_not_contain"]:
+    for case in vector["must_not_contain"] + vector["named_secrets"]:
         assert case["secret"] not in safe_text(case["text"]), case["text"]
+    for text in vector["named_configuration"]:
+        assert safe_text(text) == text
 
 
 def test_a_configuration_line_that_names_tokens_is_not_redacted() -> None:
