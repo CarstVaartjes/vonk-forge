@@ -832,9 +832,10 @@ def _main(
         except (CliUpdateError, ControlClientError, OSError) as error:
             result = dict(failure_document(_sanitize_text(error), CliErrorType.UPDATE))
             if isinstance(error, CliInstallError):
+                # Redact first: a cut line may lose the word that marks a secret.
                 result["log_excerpt"] = _sanitize_text(
-                    error.log_excerpt, limit=None, terminal=False
-                )
+                    error.log_tail, limit=None, terminal=False
+                )[-2000:]
             status = 2
         if args.global_json or getattr(args, "json", False):
             print(_json_text(stamp_document(args, result, error=status != 0)))

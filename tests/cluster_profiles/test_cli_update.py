@@ -1754,7 +1754,9 @@ def test_a_refused_install_reports_the_end_of_uvs_log(tmp_path, monkeypatch, cap
         tmp_path,
         "for i in $(seq 1 300); do echo DEBUG line $i; done\n"
         "echo 'index https://me:hunter2@pypi.example/simple token=abc123'\n"
-        "echo 'error: no matching wheel'\nexit 2\n",
+        # The size limit cuts inside this value, after the word that marks it.
+        "echo token=invented-wxyz\n"
+        "printf 'error: no matching wheel%01970d\\n' 0\nexit 2\n",
     )
     key, objects = _signed_publication(tmp_path, source_sha="b" * 40)
     monkeypatch.setattr(cli_update.shutil, "which", lambda _: uv)
@@ -1774,10 +1776,12 @@ def test_a_refused_install_reports_the_end_of_uvs_log(tmp_path, monkeypatch, cap
     document = json.loads(capsys.readouterr().out)
     assert document["error_type"] == "update"
     excerpt = document["log_excerpt"]
-    assert excerpt.endswith("error: no matching wheel")
+    assert "error: no matching wheel" in excerpt
+    assert len(excerpt) <= 2000
     assert "line 1\n" not in excerpt
     assert "hunter2" not in excerpt
     assert "abc123" not in excerpt
+    assert "wxyz" not in excerpt
 
 
 def test_an_install_that_goes_silent_ends_as_unknown(tmp_path, monkeypatch):

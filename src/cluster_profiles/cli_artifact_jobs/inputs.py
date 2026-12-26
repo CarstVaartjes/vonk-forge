@@ -151,8 +151,12 @@ def _canonical_create(
     transport = _mapping(capabilities.get("transport"), "artifact job capabilities")
     output_limits = _mapping(body["output_limits"], "artifact output limits")
     media_types = output_limits.get("allowed_media_types")
-    if not isinstance(media_types, list):
-        raise LocalInputError("artifact output limits must list allowed_media_types")
+    if not isinstance(media_types, list) or not all(
+        isinstance(item, str) for item in media_types
+    ):
+        raise LocalInputError(
+            "artifact output limits must list allowed_media_types as strings"
+        )
     output_limits = {
         **output_limits,
         "allowed_media_types": canonical_media_types(cast(list[str], media_types)),

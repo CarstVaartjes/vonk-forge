@@ -73,13 +73,13 @@ class CliUpdateError(ValueError):
 
 
 class CliInstallError(CliUpdateError):
-    """uv refused the verified wheel; ``log_excerpt`` is the end of its log."""
+    """uv refused the verified wheel; ``log_tail`` is the end of its log, unredacted."""
 
     def __init__(self, completed: subprocess.CompletedProcess[str]) -> None:
         super().__init__(
             f"uv could not install the verified CLI (exit {completed.returncode})"
         )
-        self.log_excerpt = "\n".join(completed.stdout.splitlines()[-10:])[-2000:]
+        self.log_tail = "\n".join(completed.stdout.splitlines()[-10:])
 
 
 class CliUpdateIngressError(CliUpdateError):

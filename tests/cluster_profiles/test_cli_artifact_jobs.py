@@ -1858,6 +1858,7 @@ def test_each_local_cause_has_its_own_code_and_exit_status(tmp_path, vonkctl_jso
     [
         {"create": {}, "input_paths": []},
         {"create": {"inputs": [{"name": "a.png", "slot": 1}]}, "input_paths": {}},
+        {"create": {"output_limits": {"allowed_media_types": [1]}}, "input_paths": {}},
     ],
 )
 def test_a_wrong_type_in_the_input_file_is_invalid_input(
