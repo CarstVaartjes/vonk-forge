@@ -190,6 +190,7 @@ class RetryHoldsMixin:
         reason: str,
         detail: str | None = None,
         awaited: RunSwitchAwaitedInventory | None = None,
+        contended: bool = False,
     ) -> bool:
         """An unchanged capacity handoff uses bounded exponential backoff.
 
@@ -201,6 +202,10 @@ class RetryHoldsMixin:
         made due when the Spark reports newer inventory
         (``evidence_waits.wake_evidence_waits``), and otherwise once the
         inventory it judged is too old to admit anything.
+
+        A row another writer held or changed (``contended``) says nothing about
+        the image preparation that lost to it, so it neither starts nor spends
+        the window that bounds the preparation's failures.
         """
         service = typing_cast("RunSwitchOperationService", self)
         now = _now(service._clock)
@@ -239,7 +244,8 @@ class RetryHoldsMixin:
                         f"at {due.isoformat()}."
                     )
 
-                if preparing_runtime_image(job, progress):
+                preparing = preparing_runtime_image(job, progress)
+                if preparing and not contended:
                     # Each attempt restarts the preparation, so what it waits
                     # for is bounded like its failures.
                     service._schedule_checkpoint_retry(
@@ -259,7 +265,8 @@ class RetryHoldsMixin:
                     ),
                     describe=describe,
                 )
-                progress.observation_deadline_at = job.next_action_at
+                if not preparing:
+                    progress.observation_deadline_at = job.next_action_at
                 job.result = _persisted_result(progress)
                 job.updated_at = now
         return True

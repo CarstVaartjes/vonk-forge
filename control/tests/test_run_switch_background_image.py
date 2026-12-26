@@ -48,6 +48,7 @@ from vonk_control.run_switch_contract.requests import (
     SparkGroup,
     SparkGroupNode,
 )
+from vonk_control.run_switch_operations import publish
 from vonk_control.run_switch_operations.errors import RunSwitchRetryLater
 from vonk_control.run_switch_operations.interfaces import PhaseExecution
 from vonk_control.run_switch_operations.observation_helpers import _phase_request_key
@@ -603,6 +604,26 @@ def test_a_preparation_that_keeps_failing_ends_after_one_window(
     assert spent <= RECOVERY_STALL_WINDOW + timedelta(minutes=10)
 
 
+def _prepare_for_three_windows(switch) -> None:
+    """The next attempt runs, and is polled, for three recovery windows."""
+
+    composite = switch.worker.composite
+    release = threading.Event()
+    prepare = composite._prepare_runtime_image
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        assert release.wait(30)
+        return prepare(*args, **kwargs)
+
+    composite._prepare_runtime_image = slow
+    begun = switch.clock.now
+    while switch.clock.now < begun + 3 * RECOVERY_STALL_WINDOW:
+        switch.clock.now += timedelta(minutes=10)
+        switch.worker.service.tick()
+        assert switch.view().state != LifecycleState.FAILED
+    release.set()
+
+
 def test_a_long_preparation_after_a_failure_is_not_ended(tmp_path: Path) -> None:
     """The window bounds failing again, never an attempt that is still running."""
 
@@ -612,29 +633,75 @@ def test_a_long_preparation_after_a_failure_is_not_ended(tmp_path: Path) -> None
             RuntimeImagePreparationUnknown(ArtifactLifecycleCode.REFERENCE_BUSY, "busy")
         ],
     )
-    composite = switch.worker.composite
     try:
         _drive_until(switch, lambda view: view.result.retry_reason is not None)
-        release = threading.Event()
-        prepare = composite._prepare_runtime_image
-
-        def slow(*args: Any, **kwargs: Any) -> Any:
-            assert release.wait(30)
-            return prepare(*args, **kwargs)
-
-        composite._prepare_runtime_image = slow
-        begun = switch.clock.now
-        while switch.clock.now < begun + 3 * RECOVERY_STALL_WINDOW:
-            switch.clock.now += timedelta(minutes=10)
-            switch.worker.service.tick()
-            assert switch.view().state != LifecycleState.FAILED
-        release.set()
+        _prepare_for_three_windows(switch)
         _drive_until(switch, _past_image)
     finally:
         switch.worker.composite.close()
     final = switch.view()
     assert final.state != LifecycleState.FAILED, final.status_reason
     assert _past_image(final)
+
+
+def _assert_a_lost_write_is_published_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, engine=None
+) -> None:
+    """Another writer of the operation row wins four times, then no more.
+
+    PostgreSQL refuses the publication the row the other writer locked; SQLite
+    has no row locks, so the write itself finds a newer version.
+    """
+
+    failed = RuntimeImagePreparationUnknown(RecipeImageCode.PREPARATION_FAILED, "once")
+    switch = _background_image_switch(tmp_path, failures=[failed], engine=engine)
+    lost = 4
+    lock_phase_owner = publish._lock_phase_owner
+
+    def outrun(session, *args: Any) -> Job | None:
+        nonlocal lost
+        if not lost:
+            return lock_phase_owner(session, *args)
+        lost -= 1
+        with switch.sessions.begin() as tick:
+            row = tick.get(Job, switch.operation_id, with_for_update=True)
+            assert row is not None
+            job = lock_phase_owner(session, *args)
+            row.updated_at = switch.clock.now + timedelta(seconds=lost + 1)
+        return job
+
+    monkeypatch.setattr(publish, "_lock_phase_owner", outrun)
+    try:
+        _drive_until(switch, lambda view: view.result.retry_reason is not None)
+        _prepare_for_three_windows(switch)
+        (future, _started), *_ = switch.worker.composite._runtime_image_futures.values()
+        wait([future], timeout=10)
+        switch.drive()
+        held = switch.view()
+        assert held.state != LifecycleState.FAILED, held.status_reason
+        assert held.result.retry_reason == ArtifactLifecycleCode.REFERENCE_BUSY
+        assert held.next_attempt_at is not None
+        _drive_until(switch, _past_image)
+    finally:
+        switch.worker.composite.close()
+    assert lost == 0
+    assert _past_image(switch.view()), switch.view().status_reason
+
+
+def test_a_long_preparation_that_loses_its_write_is_published_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A conflict is redone; it is not a failure of the preparation."""
+
+    _assert_a_lost_write_is_published_again(tmp_path, monkeypatch)
+
+
+def test_a_long_preparation_that_loses_its_write_is_published_again_on_postgres(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, postgres_engine
+) -> None:
+    """The same, with the production database's NOWAIT row locks."""
+
+    _assert_a_lost_write_is_published_again(tmp_path, monkeypatch, postgres_engine)
 
 
 def test_an_unexpected_preparation_error_is_a_visible_retry_that_heals(

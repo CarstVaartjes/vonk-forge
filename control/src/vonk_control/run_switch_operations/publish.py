@@ -8,6 +8,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_words import ProfileChildJobKind
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
@@ -24,6 +25,7 @@ from vonk_control.artifact_jobs.lifecycle import (
     require_reference_open,
 )
 from vonk_control.content_identity import ImageContent, differing_image_fields
+from vonk_control.failures.classification import wait_reason
 from vonk_control.fleet_profiles.capacity import accepted_profile_runtime_image
 from vonk_control.jobs import states as job_states
 from vonk_control.models.fleet import AgentNode
@@ -68,6 +70,21 @@ from vonk_control.runtime_image_preparation.contracts import (
 )
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import read_stored_model
+
+
+def _reference_busy(what: str, error: Exception) -> RuntimeImagePreparationUnknown:
+    """Another writer holds or changed the row: publish again, decide afresh.
+
+    The reason tells lost contention (``SCOPE_CHANGED``) from a database that
+    could not be read.
+    """
+
+    return RuntimeImagePreparationUnknown(
+        ArtifactLifecycleCode.REFERENCE_BUSY,
+        f"RunSwitch {what} ownership is changing; image publication will retry",
+        retryable=True,
+        reason=wait_reason(error),
+    )
 
 
 def _persist_run_switch_runtime_image_reference(
@@ -143,22 +160,14 @@ def _persist_run_switch_runtime_image_reference(
                 ),
             )["runtime-image-targets"]
         except AdmissionLockBusy as error:
-            raise RuntimeImagePreparationUnknown(
-                ArtifactLifecycleCode.REFERENCE_BUSY,
-                "RunSwitch target ownership is changing; image publication will retry",
-                retryable=True,
-            ) from error
+            raise _reference_busy("target", error) from error
         except DBAPIError as error:
             state = getattr(error.orig, "sqlstate", None) or getattr(
                 error.orig, "pgcode", None
             )
             if state == "42501" or (isinstance(state, str) and state.startswith("28")):
                 raise
-            raise RuntimeImagePreparationUnknown(
-                ArtifactLifecycleCode.REFERENCE_BUSY,
-                "RunSwitch target ownership is changing; image publication will retry",
-                retryable=True,
-            ) from error
+            raise _reference_busy("target", error) from error
         if len(nodes) != len(target_nodes) or any(
             node.state != NodeIdentityState.ACTIVE and node.revoked_at is None
             for node in nodes
@@ -193,11 +202,7 @@ def _persist_run_switch_runtime_image_reference(
             )
             if state == "42501" or (isinstance(state, str) and state.startswith("28")):
                 raise
-            raise RuntimeImagePreparationUnknown(
-                ArtifactLifecycleCode.REFERENCE_BUSY,
-                "RunSwitch operation ownership is changing; image publication will retry",
-                retryable=True,
-            ) from error
+            raise _reference_busy("operation", error) from error
         if (
             job is None
             or job.kind != ProfileChildJobKind.RUN_SWITCH.value
@@ -339,3 +344,7 @@ def _persist_run_switch_runtime_image_reference(
         current.runtime_image_reference_intent = intent
         job.result = _persisted_result(current)
         job.updated_at = now
+        try:
+            session.flush()
+        except StaleDataError as error:
+            raise _reference_busy("operation", error) from error
