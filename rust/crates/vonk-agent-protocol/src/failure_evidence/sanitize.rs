@@ -47,8 +47,24 @@ fn is_word_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric()
 }
 
-/// True when `rest` begins with an assignment that carries a value.
+/// `text` after its opening or closing quote, which JSON inside a string escapes.
+fn after_quote(text: &str) -> Option<&str> {
+    text.strip_prefix('\\')
+        .unwrap_or(text)
+        .strip_prefix(['\'', '"'])
+}
+
+/// True when `rest` begins with an assignment that carries a value. A quoted
+/// name (`'hf_token': 'value'`, a dict or JSON dump) carries one only when the
+/// value is quoted too: `'hf_token': None` is configuration.
 fn carries_value(rest: &str) -> bool {
+    if let Some(quoted) = after_quote(rest) {
+        return quoted
+            .trim_start()
+            .strip_prefix(':')
+            .and_then(|value| after_quote(value.trim_start()))
+            .is_some_and(|value| !value.is_empty() && !value.starts_with(['\'', '"', '\\']));
+    }
     let rest = rest.trim_start();
     match rest.strip_prefix(':').or_else(|| rest.strip_prefix('=')) {
         Some(value) => !value.trim().is_empty(),

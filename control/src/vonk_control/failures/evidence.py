@@ -75,9 +75,12 @@ _SENSITIVE = re.compile(
 # ``token`` alternative redacted any line that mentioned
 # ``num_speculative_tokens`` -- both are exactly the configuration and history a
 # failed workload is diagnosed from.  Assignment and authentication shapes still
-# match, and ``redact_text`` removes the credential inside them.
+# match, and ``redact_text`` removes the credential inside them.  So does a quoted
+# key with a quoted value, as in a dict or JSON dump; the agent applies the same
+# rule (the shared vector below).
 _SECRET_LINE = re.compile(
-    r"(?:password|passwd|secret|token|authorization|cookie|credential)\s*[:=]"
+    r"(?:password|passwd|secret|token|authorization|cookie|credential)"
+    r"(?:\s*[:=]|\\?['\"]\s*:\s*\\?['\"][^'\"\\])"
     r"|private[ _-]?key|api[ _-]?key"
     r"|(?:bearer|basic)\s+\S"
     r"|-----BEGIN|-----END",
