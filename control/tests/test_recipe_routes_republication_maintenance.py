@@ -6,7 +6,7 @@ import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -1000,3 +1000,58 @@ def test_publish_run_claims_and_publishes_once_per_pass(
     with pytest.raises(RecipeRouteNotReady):
         service.publish_run(run_id)
     assert calls[0] == 1
+
+
+def test_a_route_whose_rank_stays_stopped_is_withdrawn_once(tmp_path: Path) -> None:
+    clock = MutableClock(NOW)
+    base, _publisher, _applied, run_id = setup(tmp_path / "database", clock=clock)
+    service = atomic_service(base, tmp_path / "live", clock)
+    service.publish_run(run_id)
+    with service.sessions.begin() as session:
+        failed = session.query(RunNode).filter_by(run_id=run_id, rank=1).one()
+        failed.state = RunState.FAILED
+    worker = RecipeOperationWorker(service.sessions, service, clock=clock)
+    progressed = []
+    for _ in range(20):
+        progressed.append(worker.tick())
+        clock.now += timedelta(seconds=3)
+
+    assert progressed == [True] + [False] * 19
+    with service.sessions() as session:
+        assert _recipe_run(session, run_id).route_state == RouteState.WITHDRAWN
+
+
+def test_a_bundle_that_never_reads_back_is_published_again_slowly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = MutableClock(NOW)
+    base, _publisher, _applied, run_id = setup(tmp_path / "database", clock=clock)
+    service = atomic_service(base, tmp_path / "live", clock)
+    service.publish_run(run_id)
+    published: list[datetime] = []
+    publish = service._publish
+
+    def counted(candidate):
+        published.append(clock.now)
+        return publish(candidate)
+
+    monkeypatch.setattr(service, "_publish", counted)
+    worker = RecipeOperationWorker(service.sessions, service, clock=clock)
+
+    def pass_time(minutes: int) -> int:
+        before = len(published)
+        for _ in range(minutes * 20):
+            worker.tick()
+            clock.now += timedelta(seconds=3)
+        return len(published) - before
+
+    with monkeypatch.context() as damaged:
+        damaged.setattr(service._publisher, "active_marker_digest", lambda: None)
+        assert 2 <= pass_time(10) <= 25
+        assert published[0] == NOW  # the first repair does not wait
+    # Readable again: one publication at most settles it, and the route serves.
+    assert pass_time(3) <= 1
+    assert pass_time(3) == 0
+    with service.sessions() as session:
+        assert _recipe_run(session, run_id).route_state == RouteState.PUBLISHED
+        assert _publication_owner(session).next_action_at is None
