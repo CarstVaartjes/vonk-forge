@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// What the Controller did with one inventory report.
+enum InventoryAnswer {
+    Recorded(Option<Box<InventoryVerdict>>),
+    /// It refused the report's bytes; the fields its refusal names.
+    Refused(Box<ControllerError>, Vec<String>),
+}
+
 impl AgentHttpClient {
     pub async fn report_inventory(
         &self,
@@ -16,9 +23,9 @@ impl AgentHttpClient {
     /// none, answers nothing (`None`).
     ///
     /// An older Controller refuses optional evidence it does not know (HTTP
-    /// 422 on an unknown field). The capacity core must still arrive, so a
-    /// refused report that carried optional evidence is sent once more as its
-    /// core alone.
+    /// 422 on an unknown field). Only the evidence its refusal names is left
+    /// out, so it keeps seeing everything else; a refusal that names none is
+    /// answered with the capacity core alone, which must always arrive.
     pub async fn report_inventory_request(
         &self,
         mut request: InventoryRequest,
@@ -28,24 +35,33 @@ impl AgentHttpClient {
         }
         request.validate().map_err(|_| ClientError::Protocol)?;
         let core = inventory_core(&request);
-        match self.post_inventory(&request).await {
-            Err(ClientError::Controller(error))
-                if error.refusal().refuses_bytes() && core != request =>
-            {
-                eprintln!(
-                    "vonk-agent: the Controller refused the inventory's optional evidence (HTTP {}); reporting its core",
-                    error.status
-                );
-                self.post_inventory(&core).await
+        // Every refusal leaves out at least one part, so this ends at the core.
+        loop {
+            let (error, refused) = match self.post_inventory(&request).await? {
+                InventoryAnswer::Recorded(verdict) => return Ok(verdict.map(|verdict| *verdict)),
+                InventoryAnswer::Refused(error, fields) => (error, fields),
+            };
+            if request == core {
+                return Err(ClientError::Controller(error));
             }
-            answer => answer,
+            let reduced = without_refused_evidence(&request, &core, &refused);
+            eprintln!(
+                "vonk-agent: the Controller refused the inventory's optional evidence (HTTP {}); reporting {}",
+                error.status,
+                if reduced.is_some() {
+                    "the rest"
+                } else {
+                    "its core"
+                }
+            );
+            request = reduced.unwrap_or_else(|| core.clone());
         }
     }
 
     async fn post_inventory(
         &self,
         request: &InventoryRequest,
-    ) -> Result<Option<InventoryVerdict>, ClientError> {
+    ) -> Result<InventoryAnswer, ClientError> {
         let body = canonical_generated_json(request).map_err(|_| ClientError::Protocol)?;
         let mut response = self
             .current_client()
@@ -57,7 +73,7 @@ impl AgentHttpClient {
             .send()
             .await?;
         match response.status() {
-            StatusCode::NO_CONTENT => Ok(None),
+            StatusCode::NO_CONTENT => Ok(InventoryAnswer::Recorded(None)),
             StatusCode::OK => {
                 // The inventory is recorded; a verdict that cannot be read is
                 // no verdict, and nothing is removed on it.
@@ -68,12 +84,16 @@ impl AgentHttpClient {
                 if verdict.is_none() {
                     eprintln!("vonk-agent: the Controller's inventory verdict is unreadable");
                 }
-                Ok(verdict)
+                Ok(InventoryAnswer::Recorded(verdict.map(Box::new)))
             }
-            _ => {
-                classify_response(&mut response).await?;
-                Err(ClientError::Protocol)
-            }
+            _ => match classify_response(&mut response).await {
+                Err(ClientError::Controller(error)) if error.refusal().refuses_bytes() => {
+                    let body = bounded_body(response).await.unwrap_or_default();
+                    Ok(InventoryAnswer::Refused(error, refused_body_fields(&body)))
+                }
+                Err(error) => Err(error),
+                Ok(()) => Err(ClientError::Protocol),
+            },
         }
     }
 
@@ -138,6 +158,40 @@ impl AgentHttpClient {
             Err(ClientError::Protocol)
         }
     }
+}
+
+/// The top-level fields of the request body a validation refusal names.
+fn refused_body_fields(body: &[u8]) -> Vec<String> {
+    use RequestValidationIssueLocItem::String as Name;
+    parse_strict::<RequestValidationProblem>(body)
+        .map_or_default(|problem| problem.issues)
+        .into_iter()
+        .filter_map(|issue| match issue.loc.as_slice() {
+            [Name(root), Name(field), ..] if root == "body" => Some(field.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The report without the optional evidence a refusal names, or `None` when it
+/// names none of it. What depended on the dropped part goes with it.
+fn without_refused_evidence(
+    request: &InventoryRequest,
+    core: &InventoryRequest,
+    refused: &[String],
+) -> Option<InventoryRequest> {
+    let mut fields = serde_json::to_value(request).ok()?;
+    let core = serde_json::to_value(core).ok()?;
+    let fields = fields.as_object_mut()?;
+    let sent = fields.len();
+    fields.retain(|name, _| core.get(name).is_some() || !refused.contains(name));
+    if fields.len() == sent {
+        return None;
+    }
+    let mut reduced = serde_json::from_value(fields.clone().into()).ok()?;
+    clamp_inventory_request(&mut reduced);
+    reduced.validate().ok()?;
+    Some(reduced)
 }
 
 /// Bring locally observed inventory inside the wire contract instead of
