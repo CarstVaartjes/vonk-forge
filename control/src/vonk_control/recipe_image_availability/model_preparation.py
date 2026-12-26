@@ -287,7 +287,7 @@ def _resumes_exhausted(
     """
     with self._sessions() as session:
         ended = session.scalars(
-            select(ModelCacheOperation)
+            select(ModelCacheOperation.progress)
             .join(Job, Job.request_id == parent_request_key)
             .where(
                 ModelCacheOperation.artifact_set_sha256 == artifact_set_sha256,
@@ -302,7 +302,7 @@ def _resumes_exhausted(
         received = [
             progress.downloaded_bytes if progress is not None else 0
             for progress in (
-                _read(ModelCacheOperationProgress, row.progress) for row in ended
+                _read(ModelCacheOperationProgress, value) for value in ended
             )
         ]
     return RECOVERY.exhausted(sum(held >= received[0] for held in received))

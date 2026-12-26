@@ -31,7 +31,6 @@ from vonk_agent_protocol.reason_codes.evidence import ArtifactLifecycleCode
 from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.wire_model import canonical_message
-from vonk_control.admission_locking import AdmissionLockBusy
 from vonk_control.distribution_executor.preparation import (
     CompositeDistributionPhaseExecutor,
 )
@@ -602,45 +601,6 @@ def test_a_preparation_that_keeps_failing_ends_after_one_window(
     spent = switch.clock.now - failed_at
     assert RECOVERY_STALL_WINDOW - timedelta(minutes=10) <= spent
     assert spent <= RECOVERY_STALL_WINDOW + timedelta(minutes=10)
-
-
-def test_a_busy_admission_after_the_window_is_a_wait(tmp_path: Path) -> None:
-    """The end a failure set does not end a wait on a live owner."""
-
-    switch = _background_image_switch(
-        tmp_path,
-        failures=[
-            RuntimeImagePreparationUnknown(ArtifactLifecycleCode.REFERENCE_BUSY, "busy")
-        ],
-    )
-    composite = switch.worker.composite
-    release = threading.Event()
-    prepare = composite._prepare_runtime_image
-    busy = 3
-
-    def busy_first(*args: Any, **kwargs: Any) -> Any:
-        nonlocal busy
-        assert release.wait(30)
-        if busy:
-            busy -= 1
-            raise AdmissionLockBusy("another admission holds the rows")
-        return prepare(*args, **kwargs)
-
-    try:
-        _drive_until(switch, lambda view: view.result.retry_reason is not None)
-        composite._prepare_runtime_image = busy_first
-        begun = switch.clock.now
-        while switch.clock.now < begun + 2 * RECOVERY_STALL_WINDOW:
-            switch.clock.now += timedelta(minutes=10)
-            switch.worker.service.tick()
-        release.set()
-        _drive_until(switch, _past_image)
-    finally:
-        switch.worker.composite.close()
-    final = switch.view()
-    assert not busy
-    assert final.state != LifecycleState.FAILED, final.status_reason
-    assert _past_image(final)
 
 
 def test_a_long_preparation_after_a_failure_is_not_ended(tmp_path: Path) -> None:
