@@ -67,7 +67,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             RecipeOperationRequest::Stop(stop) => boundary.reobserve_stop(stop).await,
             RecipeOperationRequest::JobRun(job) => {
                 if let Ok(Some(receipt)) = self.runtime.retained_job_completion(job) {
-                    return self.observe_job_outputs(claim, job, receipt);
+                    return self.observe_job_outputs(claim, job, receipt).await;
                 }
                 boundary.reobserve_job(job).await
             }
@@ -133,7 +133,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
                 ))
             }
             (RecipeOperationRequest::JobRun(job), RuntimeReobservation::Exited(outcome)) => {
-                self.observe_job_exit(claim, &job, outcome)
+                self.observe_job_exit(claim, &job, outcome).await
             }
             (
                 RecipeOperationRequest::JobRun(job),

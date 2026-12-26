@@ -129,9 +129,10 @@ async fn checking_a_retained_package_leaves_the_runtime_free() {
     fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
     let bytes = vec![7_u8; 8 * 1024 * 1024];
     let digest = hex::encode(Sha256::digest(&bytes));
-    let partial = root.path().join(format!(".{digest}.partial"));
-    fs::write(&partial, &bytes).unwrap();
-    fs::set_permissions(&partial, fs::Permissions::from_mode(0o600)).unwrap();
+    // The finished package is the first thing the download looks at.
+    let retained = root.path().join(format!("{digest}.deb"));
+    fs::write(&retained, &bytes).unwrap();
+    fs::set_permissions(&retained, fs::Permissions::from_mode(0o600)).unwrap();
     let client = AgentHttpClient::for_http_test("http://127.0.0.1:1/", "spk_test");
     let upgrades = AgentUpgradeExecutor {
         client: &client,
