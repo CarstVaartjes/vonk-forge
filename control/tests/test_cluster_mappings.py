@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import copy
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from importlib.resources import files
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import Engine, create_engine, select, update
 from sqlalchemy.orm import Session, sessionmaker
 from vonk_forge_contracts import ModelDefinition, RecipeDefinition, document_sha256
 
@@ -33,6 +34,7 @@ from vonk_control.models.catalog import (
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.mapping import ClusterMapping, ClusterMappingNode
 
+from .lock_wait_support import backend_pid, lock_waits_behind
 from .runtime_identity_support import PACKAGED_RUNTIME_IDENTITY, inventory_items_fixture
 
 MODEL_DOCUMENT_ID = "00000000-0000-4000-8000-000000000010"
@@ -169,6 +171,7 @@ def _seed_canonical_catalog(
                 ),
             ]
         )
+        session.flush()
         session.add_all(
             [
                 CatalogDocumentHead(
@@ -202,8 +205,8 @@ def _seed_canonical_catalog(
         return revision
 
 
-def setup(tmp_path: Path, *, options: bool = False):
-    engine = create_engine(f"sqlite:///{tmp_path / 'mapping.sqlite'}")
+def setup(tmp_path: Path, *, options: bool = False, engine: Engine | None = None):
+    engine = engine or create_engine(f"sqlite:///{tmp_path / 'mapping.sqlite'}")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine, expire_on_commit=False)
     now = datetime(2026, 8, 7, 12, tzinfo=UTC)
@@ -372,6 +375,52 @@ def test_mapping_preview_is_actor_bound_and_ready_nodes_are_immutable(
         )
         == mapping_id
     )
+
+
+@pytest.mark.postgres
+def test_a_mapping_is_stored_beside_a_writer_of_its_sparks(
+    tmp_path: Path, postgres_engine: Engine
+) -> None:
+    sessions, now, node_ids, revision = setup(tmp_path, engine=postgres_engine)
+    service = ClusterMappingService(sessions)
+    plan = service.preview(revision.id, node_ids, {}, "admin")
+    with ThreadPoolExecutor(1) as pool, sessions.begin() as writer:
+        writer.execute(update(AgentNode).values(workload_intent_ordinal=1))
+        work = pool.submit(service.materialize, plan, actor="admin", now=now)
+        waits = lock_waits_behind(sessions, backend_pid(writer), work)
+    assert not waits
+    with sessions() as session:
+        assert session.get(ClusterMapping, work.result()) is not None
+
+
+@pytest.mark.postgres
+def test_two_requests_for_one_placement_share_its_mapping(
+    tmp_path: Path, postgres_engine: Engine
+) -> None:
+    sessions, now, node_ids, revision = setup(tmp_path, engine=postgres_engine)
+    service = ClusterMappingService(sessions)
+    plan = service.preview(revision.id, node_ids, {}, "admin")
+    with ThreadPoolExecutor(1) as pool, sessions.begin() as first:
+        stored = ClusterMapping(
+            recipe_revision_id=plan.recipe_revision_id,
+            topology_name=plan.topology_name,
+            generation=plan.generation,
+            node_count=len(plan.nodes),
+            state="ready",
+            parameters=dict(plan.parameters),
+            placement_digest=plan.placement_digest,
+            endpoint_owner_node_id=node_ids[0],
+            created_by="admin",
+            created_at=now,
+            updated_at=now,
+        )
+        first.add(stored)
+        first.flush()
+        second = pool.submit(service.materialize, plan, actor="admin", now=now)
+        # The second insert waits for the first one's outcome, then takes it.
+        assert lock_waits_behind(sessions, backend_pid(first), second)
+        first.commit()
+        assert second.result(timeout=60) == stored.id
 
 
 def test_mapping_rejects_wrong_node_count_and_missing_required_fabric(

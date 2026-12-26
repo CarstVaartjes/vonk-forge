@@ -190,7 +190,10 @@ A Spark's keyed compile cache (`compile-cache/`, the derived engine state under
 `/outputs/cache`) is not part of that 24-hour rule: an unused key stays until the
 Spark's free space falls below the shared low-space line or a waiting load needs
 the space, then the oldest unused keys go first, re-checking free space after
-each removal; a key mounted by a container is not removed. A serving container
+each removal; a key mounted by a container is not removed. A key built only from
+model objects that accepted work needs (the retention request's
+`protected_model_objects`) goes after all others, because that work may reuse it;
+it still goes when the others do not free enough. A serving container
 whose process ended stops counting as a mount once the agent has dropped the
 run's lifecycle claim, so its key is unused from then on, not only after the
 container's own 24-hour grace. An agent that lost its local state has no claims

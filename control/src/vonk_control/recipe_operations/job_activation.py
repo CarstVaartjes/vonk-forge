@@ -18,7 +18,7 @@ from vonk_agent_protocol.outcome import (
     SecurityRefusalError,
     UnknownOutcomeError,
 )
-from vonk_agent_protocol.state_machines import RouteState, RunState
+from vonk_agent_protocol.state_machines import RunState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.admission_locking import (
     ConstraintReplay,
@@ -53,7 +53,9 @@ from vonk_control.runs.admission import require_admissible as require_run_admiss
 from vonk_control.runs.admission import (
     require_same_execution as require_same_run_execution,
 )
+from vonk_control.runs.route_transitions import withdraw_route
 from vonk_control.stored.rows import read_row_column
+from vonk_control.stored.states import RouteHold
 from vonk_control.strict_json import serialize_json_value
 
 if TYPE_CHECKING:
@@ -156,7 +158,7 @@ class JobActivationMixin:
             assert run is not None
             assert revision is not None
             run.state = RunState.RUNNING
-            run.route_state = RouteState.WITHDRAWN
+            withdraw_route(run, RouteHold.JOB_RUN)
             # The run row was written by this very transaction: its plan must
             # accept the one-shot mode before anything can commit it.
             try:

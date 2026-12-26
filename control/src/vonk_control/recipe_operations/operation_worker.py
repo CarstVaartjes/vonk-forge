@@ -16,7 +16,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
     TERMINAL_LIFECYCLE_STATES,
     WaitReason,
 )
-from vonk_agent_protocol.outcome import SecurityRefusalError, UnknownOutcomeError
+from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.state_machines import RouteState, RunState
 from vonk_control.categorized_errors import InvalidValue
 from vonk_control.failures.classification import disposition, error_detail, wait_reason
@@ -34,11 +34,14 @@ from vonk_control.recipe_operations.execution_contract import (
 )
 from vonk_control.recipe_operations.lifecycle_contract import RecipeOperationResult
 from vonk_control.recipe_routes.shared import (
+    RecipeEndpointAuthorityRefused,
     RecipeRouteOwnerBusy,
     _RecipeRunContended,
     publication_disposition,
 )
 from vonk_control.recovery_policy import RECOVERY, ROUTE_RECOVERY, WAIT_STEP, schedule
+from vonk_control.runs.route_transitions import advance_route, withdraw_route
+from vonk_control.stored.states import RouteHold
 from vonk_control.waits.persisted import schedule_wait
 from vonk_control.waits.stall_window import stall_deadline
 
@@ -278,13 +281,15 @@ class RecipeOperationWorker:
             except RecipeRouteOwnerBusy:
                 raise
             except Exception as error:  # noqa: BLE001 - failure is scoped to this run
-                # A refusal ends the publication; anything else (evidence not
-                # there yet included) is deferred on the one retry clock.  A
-                # contended record waits for this run only: later runs still
-                # publish in this pass.
+                # A refusal of this run's own endpoint ends its publication (the
+                # reaper then stops the run).  Anything else follows the error's
+                # disposition: a wait or an unknown outcome is tried again, any
+                # other refusal or failure fails the route at once and shows the
+                # error.  A contended record waits for this run only: later runs
+                # still publish in this pass.
                 record = (
                     self._end_publication
-                    if isinstance(error, SecurityRefusalError)
+                    if isinstance(error, RecipeEndpointAuthorityRefused)
                     else self._defer_publication
                 )
                 try:
@@ -345,7 +350,7 @@ class RecipeOperationWorker:
             schedule_wait(run, step.next_at, now=now, detail=run.route_error)
             if run.next_action_at is None:
                 # End publication observation, never invent a remote stop.
-                run.route_state = RouteState.FAILED
+                advance_route(run, RouteState.FAILED)
                 # Initial observation has its own persisted lifetime. Publication
                 # exhaustion cannot erase it before the expiry pass reconciles it.
                 # End only this owner's route-observation job. No rank stop or
@@ -386,7 +391,7 @@ class RecipeOperationWorker:
         def decide(session: Session) -> None:
             run = session.get(RecipeRun, run_id)
             if run is not None and run.route_state == RouteState.PENDING:
-                run.route_state = RouteState.WITHDRAWN
+                withdraw_route(run, RouteHold.PUBLICATION_ENDED)
                 schedule_wait(run, None)
                 run.route_error = str(error)[:512]
                 run.updated_at = self._clock()
@@ -472,7 +477,7 @@ class RecipeOperationWorker:
                 # Missing telemetry from a present Spark ends the observation
                 # episode; it proves neither rank failure nor a stopped process
                 # or free capacity.
-                run.route_state = RouteState.WITHDRAWN
+                withdraw_route(run, RouteHold.OBSERVATION_MISSING)
                 schedule_wait(run, None)
                 run.observation_deadline_at = None
                 run.route_error = "initial exact observation deadline elapsed"
