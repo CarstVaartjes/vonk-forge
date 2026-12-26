@@ -178,14 +178,6 @@ pub struct InstallationReconciliationProgress {
     pub complete: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JobOutputState {
-    pub output_path: &'static str,
-    pub file_count: usize,
-    pub total_bytes: u64,
-    pub manifest_sha256: String,
-}
-
 const INSTALLATION_METADATA_SCHEMA_VERSION: u8 = 2;
 const INSTALLATION_METADATA_FILE: &str = "model-metadata.json";
 const INSTALLATION_RECONCILIATION_SCHEMA_VERSION: u8 = 3;
@@ -263,8 +255,7 @@ use metadata::{
     unique_plan_artifacts, write_installation_metadata,
 };
 use storage::{
-    atomic_write, canonical_uuid, ensure_runtime_tmp, lower_hex, spec_references_model,
-    sync_parent, visit_files,
+    atomic_write, canonical_uuid, ensure_runtime_tmp, lower_hex, spec_references_model, sync_parent,
 };
 
 #[cfg(test)]
