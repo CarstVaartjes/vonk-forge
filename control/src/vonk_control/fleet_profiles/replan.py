@@ -26,6 +26,7 @@ from vonk_control.fleet_profiles.assessment_support import (
 )
 from vonk_control.fleet_profiles.assignment_assessment import (
     ImageBasis,
+    _assignment_rows,
     _assignment_state,
 )
 from vonk_control.fleet_profiles.contracts import FleetProfileConflict
@@ -358,22 +359,6 @@ class FleetProfileService:
                 accepted = {item.id: item for item in intended.assignments}
                 if set(accepted) != {item.id for item in newest}:
                     return False
-                repair = row.selection_generation is not None
-                if repair:
-                    unreadable = _unreadable_revisions(session, intended.assignments)
-                    served = {
-                        item.id
-                        for item in intended.assignments
-                        if item.id not in unreadable
-                        and _assignment_state(
-                            session, item, image=ImageBasis.LOADED
-                        ).current_state
-                        == item.desired_state
-                    }
-                    newest = tuple(
-                        accepted[item.id] if item.id in served else item
-                        for item in newest
-                    )
                 moved = [
                     item
                     for item in newest
@@ -381,6 +366,27 @@ class FleetProfileService:
                 ]
                 if not moved:
                     return False
+                repair = row.selection_generation is not None
+                if repair:
+                    current = [accepted[item.id] for item in moved]
+                    unreadable = _unreadable_revisions(session, current)
+                    rows = _assignment_rows(session, current)
+                    served = {
+                        item.id
+                        for item in current
+                        if item.id not in unreadable
+                        and _assignment_state(
+                            session, item, image=ImageBasis.LOADED, rows=rows
+                        ).current_state
+                        == item.desired_state
+                    }
+                    moved = [item for item in moved if item.id not in served]
+                    if not moved:
+                        return False
+                    newest = tuple(
+                        accepted[item.id] if item.id in served else item
+                        for item in newest
+                    )
                 versions = [_revision_label(session, item) for item in moved]
                 followed = intended.model_copy(
                     update={"assignments": sorted(newest, key=lambda item: item.id)}
