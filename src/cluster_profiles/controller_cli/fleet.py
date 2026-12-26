@@ -345,6 +345,12 @@ def _fleet(
             path,
             {},
             args,
+            query=_query(
+                operation_cursor=args.operation_cursor,
+                target_cursor=args.target_cursor,
+                limit=args.limit,
+            )
+            or None,
             validate=same_job,
             fetch_initial=True,
             terminal=None if args.follow else lambda _: True,

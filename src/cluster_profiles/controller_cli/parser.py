@@ -174,6 +174,21 @@ def add_controller_commands[ControllerParserT: argparse.ArgumentParser](
     fleet_progress.add_argument(
         "--follow", action="store_true", help="Keep following until it finishes"
     )
+    fleet_progress.add_argument(
+        "--limit",
+        type=_activity_limit,
+        help="Operations and targets per page, 1 to 100",
+    )
+    fleet_progress.add_argument(
+        "--operation-cursor",
+        type=_activity_cursor,
+        help="Show the operations after this page's operation_next_cursor",
+    )
+    fleet_progress.add_argument(
+        "--target-cursor",
+        type=_activity_cursor,
+        help="Show the targets after this page's target_next_cursor",
+    )
     _watch_controls(fleet_progress)
     _add_output(fleet_progress)
 
