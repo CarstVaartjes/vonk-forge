@@ -404,7 +404,7 @@ def _workload_fence_nodes(plan: FleetProfilePreview) -> set[str]:
 def _kept_fence_ordinal(
     nodes: Sequence[AgentNode], ordinal: int, fenced_node_ids: Sequence[str]
 ) -> int | None:
-    """The ordinal a waiting load keeps for its fence, or ``None`` to fence anew.
+    """The ordinal a waiting or recovering load keeps, or ``None`` to fence anew.
 
     A Spark the load fenced that carries another ordinal now was taken by a
     newer intent: the newest request steers, so the load is superseded. A Spark
@@ -412,8 +412,10 @@ def _kept_fence_ordinal(
     ended, say) and still carries its older owner's ordinal, which proves
     nothing: each load numbers only its own Sparks, so that ordinal can be
     higher or lower. The load then fences anew, above every Spark of the fence,
-    as a first fence does; it has issued nothing, so renumbering is safe. A
-    load recorded before ``fenced_node_ids`` existed fences anew the same way.
+    as a first fence does. A waiting load has issued nothing, and a recovery
+    replaces an attempt that ended, as a requested retry does, so renumbering
+    is safe. A waiting load without recorded ``fenced_node_ids`` fences anew
+    the same way.
     """
 
     fenced = set(fenced_node_ids)

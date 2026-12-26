@@ -38,6 +38,7 @@ from .fleet_profiles_support import (
     _uuid,
 )
 from .runtime_identity_support import PACKAGED_RUNTIME_IDENTITY, inventory_items_fixture
+from .test_profile_claim_restore import _assessment_with_promises
 
 
 def _world():
@@ -414,3 +415,47 @@ def test_a_continuing_executors_refused_replay_ends_superseded_by_its_adopter(
     assert not requested
     with sessions() as session:
         assert session.get_one(FleetProfileSelection, 1).application_id == second.id
+
+
+@pytest.mark.parametrize("taken", [False, True])
+def test_a_recovery_takes_a_spark_that_joined_its_fence_but_not_one_it_lost(
+    taken: bool,
+):
+    """A load continues another load's lane, so it never fenced that Spark. The
+    lane ends and the load recovers by itself, now with that Spark in its fence:
+    the higher ordinal there is no newer request. One on the Spark it did fence is.
+    """
+    sessions, service, _adapter, first, _original, second_profile = _world()
+    with sessions.begin() as session:
+        # The lane's owner numbered its Spark higher than this load will.
+        session.get_one(AgentNode, _node_id(1)).workload_intent_ordinal = 50
+        row = session.get_one(FleetProfileApplication, first.id)
+        row.progress = {**row.progress, "workload_intent_ordinal": 50}
+    assert service.preview(second_profile.id).effects.adopted
+    second = service.apply(second_profile.id, request_key=_uuid(18061), actor="admin")
+    with sessions.begin() as session:
+        for application_id, state in ((first.id, "failed"), (second.id, "backoff")):
+            row = session.get_one(FleetProfileApplication, application_id)
+            row.state = state
+            row.current_operation_id = None
+        if taken:
+            session.get_one(AgentNode, _node_id(2)).workload_intent_ordinal += 1
+    service._assessment_provider = _assessment_with_promises
+
+    recovered = service.retry(
+        second.id,
+        request_key=_uuid(18062),
+        actor="admin",
+        automatic_cache_recovery=True,
+    )
+
+    if taken:
+        assert recovered.id == second.id
+        assert recovered.state == "superseded"
+        return
+    assert recovered.id != second.id, recovered.status_reason
+    assert recovered.state in {"queued", "running"}
+    with sessions() as session:
+        assert {
+            node.workload_intent_ordinal for node in session.scalars(select(AgentNode))
+        } == {recovered.progress.workload_intent_ordinal}
