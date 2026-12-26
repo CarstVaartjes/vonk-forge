@@ -185,7 +185,12 @@ class Upstream(BaseHTTPRequestHandler):
         if self.path != "/v1/models":
             self.send_error(HTTPStatus.NOT_FOUND)
             return
-        cards = [{"id": "plain", "object": "model", "max_model_len": DISCOVERED_LIMIT}]
+        # A card for every route: published facts must win over it.
+        names = ["plain", *(str(vector["name"]) for vector in vectors())]
+        cards = [
+            {"id": name, "object": "model", "max_model_len": DISCOVERED_LIMIT}
+            for name in names
+        ]
         answer = json.dumps({"object": "list", "data": cards}).encode()
         self.reply(200, "application/json", answer)
 
@@ -1052,13 +1057,25 @@ def prove_external_entries(entries: dict[str, dict[str, Any]]) -> None:
         check(secret not in json.dumps(listing), "a resolved secret is in discovery")
 
 
+def discovered_entries() -> dict[str, dict[str, Any]]:
+    """Every listed route, once LiteLLM has read the engine's model cards.
+
+    LiteLLM reads them in the background and retries a failed read after 60 s.
+    """
+    deadline = time.monotonic() + 120
+    while True:
+        status, info = call("/v1/model/info")
+        check(status == 200 and isinstance(info, dict), f"model info answered {status}")
+        entries = {entry["model_name"]: entry for entry in info["data"]}  # type: ignore[index]
+        plain = listed(entries, alias_of("plain"))["model_info"]
+        if plain.get("max_input_tokens") or time.monotonic() > deadline:
+            return entries
+        time.sleep(2)
+
+
 def prove(work: Path, database: str) -> None:
     client_key = prove_client_key(work)
-    entries: dict[str, dict[str, Any]] = {}
-    status, info = call("/v1/model/info")
-    check(status == 200 and isinstance(info, dict), f"/v1/model/info answered {status}")
-    for entry in info["data"]:  # type: ignore[index]
-        entries[entry["model_name"]] = entry
+    entries = discovered_entries()
     for vector in vectors():
         name = str(vector["name"])
         served = listed(entries, alias_of(name))["model_info"]
@@ -1072,8 +1089,7 @@ def prove(work: Path, database: str) -> None:
     )
     check(
         plain["model_info"].get("max_input_tokens") == DISCOVERED_LIMIT,
-        "a route without facts does not show its engine's context limit: "
-        f"{plain['model_info'].get('max_input_tokens')!r}",
+        "a route without facts does not show its engine's context limit",
     )
     decision = entries[alias_of("decision")]["model_info"]
     check(
