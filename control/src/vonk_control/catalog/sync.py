@@ -45,6 +45,7 @@ from vonk_control.catalog.sync_contract import (
     ManagedCatalogWithdrawnRecipe,
     reviewed_catalog_content,
 )
+from vonk_control.failures.classification import error_code
 from vonk_control.models.cache import RecipeLibrarySyncRun
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.owner_liveness import OwnerKind, OwnerRef, owner
@@ -389,6 +390,7 @@ class ManagedRecipeCatalogSyncService:
     ) -> _AutomaticSyncStep:
         """One automatic observation and its durable next check."""
         errors: list[Exception] = []
+        started = self._clock()
         observed_id = None
         catalog_failed = True
         try:
@@ -415,14 +417,45 @@ class ManagedRecipeCatalogSyncService:
             if asked is not None:
                 delay = max(delay, math.ceil(asked))
         try:
-            self.record_automatic_wait(
-                delay, failed=catalog_failed, observed_id=observed_id
-            )
+            if observed_id is None:
+                observed_id = self._failed_automatic_run(started, errors[0])
+            if observed_id is not None:
+                self.record_automatic_wait(
+                    delay, failed=catalog_failed, observed_id=observed_id
+                )
         except SQLAlchemyError as error:
             errors.append(error)
         for error in errors:
             _log_automatic_failure(error, delay)
         return _AutomaticSyncStep(failures, delay)
+
+    def _failed_automatic_run(self, started: datetime, error: Exception) -> str | None:
+        """The run that carries the wait of an automatic step that ended in ``error``.
+
+        ``None`` when another sync holds the slot: its own run says so, and a wait
+        written to it would name an owner that never waited.
+        """
+        if (
+            isinstance(error, CatalogSyncUnsettled)
+            and error.code == CatalogSyncCode.IN_PROGRESS
+        ):
+            return None
+        with self._sessions() as session:
+            ended = session.scalar(
+                select(RecipeLibrarySyncRun.id)
+                .where(
+                    RecipeLibrarySyncRun.repository == self._repository,
+                    RecipeLibrarySyncRun.trigger == CatalogSyncTrigger.AUTOMATIC,
+                    RecipeLibrarySyncRun.state == LibrarySyncRunState.FAILED,
+                    RecipeLibrarySyncRun.completed_at >= started,
+                )
+                .order_by(RecipeLibrarySyncRun.completed_at.desc())
+                .limit(1)
+            )
+        return ended or self._record_read_failure(
+            error_code(error) or CatalogSyncCode.FAILED,
+            str(getattr(error, "detail", None) or type(error).__name__),
+        )
 
     def last_completed_at(self) -> datetime | None:
         """When the newest sync run finished: the API compares it to notice a sync."""
@@ -460,21 +493,10 @@ class ManagedRecipeCatalogSyncService:
             )
 
     def record_automatic_wait(
-        self, delay_seconds: int, *, failed: bool, observed_id: str | None = None
+        self, delay_seconds: int, *, failed: bool, observed_id: str
     ) -> None:
         with self._sessions.begin() as session:
-            run = (
-                session.get(RecipeLibrarySyncRun, observed_id)
-                if observed_id is not None
-                else session.scalar(
-                    select(RecipeLibrarySyncRun)
-                    .where(RecipeLibrarySyncRun.repository == self._repository)
-                    .order_by(
-                        RecipeLibrarySyncRun.created_at.desc(), RecipeLibrarySyncRun.id
-                    )
-                    .limit(1)
-                )
-            )
+            run = session.get(RecipeLibrarySyncRun, observed_id)
             if run is not None:
                 now = self._clock()
                 previous = tuple(
@@ -653,8 +675,11 @@ class ManagedRecipeCatalogSyncService:
                         return False
         return not snapshot.problems
 
-    def _record_read_failure(self, code: str, detail: str) -> None:
-        """Persist one automatic read failure; a repeat only refreshes its time."""
+    def _record_read_failure(self, code: str, detail: str) -> str:
+        """Persist one automatic failure and return its run.
+
+        A repeat only refreshes the time of the run it already has.
+        """
         code, detail = code[:128], detail[:256]
         now = self._clock()
         with self._sessions.begin() as session:
@@ -674,37 +699,38 @@ class ManagedRecipeCatalogSyncService:
                 and (latest.error_code, latest.error_detail) == (code, detail)
             ):
                 latest.completed_at = now
-                return
+                return latest.id
             failed = _empty_result()
             failed.state = CatalogSyncState.FAILED
             failed.problems = [
                 ManagedCatalogSyncProblem(recipe_uri=None, code=code, detail=detail)
             ]
-            session.add(
-                RecipeLibrarySyncRun(
-                    request_key=str(uuid.uuid4()),
-                    trigger="automatic",
-                    state=LibrarySyncRunState.FAILED.value,
-                    active_slot=None,
-                    repository=self._repository,
-                    expected_commit=None,
-                    observed_commit=None,
-                    total_count=0,
-                    processed_count=0,
-                    imported_count=0,
-                    updated_count=0,
-                    current_count=0,
-                    conflict_count=0,
-                    missing_count=0,
-                    result=json.loads(canonical_message(failed)),
-                    error_code=code,
-                    error_detail=detail,
-                    actor="system:recipe-library-sync",
-                    created_at=now,
-                    started_at=now,
-                    completed_at=now,
-                )
+            run = RecipeLibrarySyncRun(
+                request_key=str(uuid.uuid4()),
+                trigger="automatic",
+                state=LibrarySyncRunState.FAILED.value,
+                active_slot=None,
+                repository=self._repository,
+                expected_commit=None,
+                observed_commit=None,
+                total_count=0,
+                processed_count=0,
+                imported_count=0,
+                updated_count=0,
+                current_count=0,
+                conflict_count=0,
+                missing_count=0,
+                result=json.loads(canonical_message(failed)),
+                error_code=code,
+                error_detail=detail,
+                actor="system:recipe-library-sync",
+                created_at=now,
+                started_at=now,
+                completed_at=now,
             )
+            session.add(run)
+            session.flush()
+            return run.id
 
     def _apply(
         self,
