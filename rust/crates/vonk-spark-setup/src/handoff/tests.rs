@@ -2,6 +2,10 @@
 use super::*;
 
 #[cfg(target_os = "linux")]
+#[path = "../../tests/support/executable.rs"]
+mod executable;
+
+#[cfg(target_os = "linux")]
 #[test]
 fn foreground_sudo_authentication_uses_controlling_terminal() {
     if let Ok(sudo) = std::env::var("VONK_SUDO_PTY_CHILD") {
@@ -29,8 +33,13 @@ fn foreground_sudo_authentication_uses_controlling_terminal() {
     let directory = tempfile::tempdir().unwrap();
     let sudo = directory.path().join("sudo");
     let ticket = directory.path().join("ticket");
-    fs::write(&sudo, format!("#!/bin/sh\n[ \"$1\" = -v ] || exit 20\n[ -t 0 ] || exit 21\nIFS= read -r password </dev/tty\n[ \"$password\" = test-password ] || exit 22\nprintf authenticated > '{}'\n", ticket.display())).unwrap();
-    fs::set_permissions(&sudo, fs::Permissions::from_mode(0o700)).unwrap();
+    executable::write_executable(
+        &sudo,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = -v ] || exit 20\n[ -t 0 ] || exit 21\nIFS= read -r password </dev/tty\n[ \"$password\" = test-password ] || exit 22\nprintf authenticated > '{}'\n",
+            ticket.display()
+        ),
+    );
     let command = format!(
         "{} --exact handoff::tests::foreground_sudo_authentication_uses_controlling_terminal",
         std::env::current_exe().unwrap().display()
