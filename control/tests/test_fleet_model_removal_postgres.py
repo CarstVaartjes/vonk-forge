@@ -24,6 +24,7 @@ from vonk_control.artifact_jobs.lifecycle import (
     ArtifactIdentity,
     require_reference_open,
 )
+from vonk_control.artifact_reference_scan.model_sets import require_model_sets_open
 from vonk_control.cache_removal_review import CacheAssetDisposition
 from vonk_control.capabilities import CapabilityRegistry
 from vonk_control.catalog.entities import CatalogEntityService
@@ -36,7 +37,6 @@ from vonk_control.fleet_profile_contract.definitions import (
     FleetProfileAssignmentInput,
     FleetProfileInput,
 )
-from vonk_control.fleet_profiles.contracts import FleetProfileAdmissionEffectBusy
 from vonk_control.fleet_profiles.service import FleetProfileService
 from vonk_control.inventory.repository import (
     InventoryRepository,
@@ -71,7 +71,7 @@ from .lifecycle_simulation.reach_world import (
     WEIGHTS,
     build_reach_world,
 )
-from .lifecycle_simulation.world import SOLO
+from .lifecycle_simulation.world import PAIR
 from .model_cache_support import _artifact, _download
 from .recipe_operations_support import (
     NOW,
@@ -1077,13 +1077,15 @@ def test_changed_persisted_scope_never_authorizes_remote_eviction(
         cache.close()
 
 
-@pytest.mark.parametrize("spark_copy", [False, True])
-def test_profile_draft_cannot_cross_accepted_fleet_object_fence(
-    postgres_engine, tmp_path: Path, spark_copy: bool
+@pytest.mark.parametrize(
+    ("spark_copy", "begun"), [(False, False), (True, False), (False, True)]
+)
+def test_a_profile_saved_during_a_fleet_removal_is_accepted_and_can_load(
+    postgres_engine, tmp_path: Path, spark_copy: bool, begun: bool
 ) -> None:
-    """Catches narrowing the draft guard to remote objects only: a fleet
-    removal also owns NAS bytes before a Spark has copied them.
-    """
+    """The profile is the newer request: the save is accepted at once. A waiting
+    removal ends and keeps the model; one that already deletes finishes. Either
+    way the gates a load needs open again."""
 
     world = build_reach_world(tmp_path, postgres_engine)
     cache = world.reach.cache
@@ -1093,39 +1095,53 @@ def test_profile_draft_cannot_cross_accepted_fleet_object_fence(
         )
         cache.run_pending()
         assert cache.get_operation(downloaded.id).state == LifecycleState.SUCCEEDED
-        now = cache._clock() + timedelta(seconds=1)
+        weights = hashlib.sha256(WEIGHTS).hexdigest()
         for node in world.nodes:
             inventory(
                 world.sessions,
                 node,
-                now,
-                [
-                    ModelStoreObject(
-                        sha256=hashlib.sha256(WEIGHTS).hexdigest(), bytes=len(WEIGHTS)
-                    )
-                ]
+                cache._clock() + timedelta(seconds=1),
+                [ModelStoreObject(sha256=weights, bytes=len(WEIGHTS))]
                 if spark_copy
                 else [],
             )
         review = cache.review_fleet_model_removal(MODEL_SELECTOR)
-        cache.remove_fleet_model_selector(
+        removal = cache.remove_fleet_model_selector(
             MODEL_SELECTOR,
             actor="admin",
             request_key=str(uuid4()),
             review_digest=review.review_digest,
         )
-        with pytest.raises(FleetProfileAdmissionEffectBusy):
-            world.controller.profiles.create(
-                FleetProfileInput(
-                    name="New owner profile",
-                    assignments=[
-                        FleetProfileAssignmentInput.model_validate(
-                            world.assignment(SOLO, world.nodes[:1])
-                        )
-                    ],
-                ),
-                actor="admin",
-            )
+        with world.sessions() as session:
+            model_set = session.scalars(select(ModelCacheSet.artifact_set_sha256)).one()
+        if begun:
+            assert cache.advance_removals() == 1
+            assert not cache._model_object_size(weights)
+
+        world.controller.profiles.create(
+            FleetProfileInput(
+                name="New owner profile",
+                assignments=[
+                    FleetProfileAssignmentInput.model_validate(
+                        world.assignment(PAIR, world.nodes)
+                    )
+                ],
+            ),
+            actor="admin",
+        )
+
+        for _ in range(3):
+            world.advance(60)
+            cache.advance_removals()
+        ended = LifecycleState.SUCCEEDED if begun else LifecycleState.FAILED
+        assert cache.get_operation(removal.id).state == ended
+        assert bool(cache._model_object_size(weights)) is not begun
+        # A Spark may still act on the last retention request it was sent.
+        world.advance(STORE_RETENTION_MAX_AGE.total_seconds())
+        for _ in range(3):  # the pass pages through the gates
+            cache.reconcile_removal_gates()
+        with world.sessions() as session:
+            require_model_sets_open(session, [model_set], now=cache._clock())
     finally:
         world.close()
 

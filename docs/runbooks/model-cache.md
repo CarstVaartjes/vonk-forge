@@ -375,9 +375,10 @@ mid-install) is listed under the model as an uninstall, and the removal
 performs it first, then removes the model on the NAS and every Spark. A run
 that ended failed or lost (a finished sweep try) does not keep it either: the
 removal queues that run's exact Stop first, because only its Spark proves the
-process gone, and uninstalls once the run is recorded stopped. While a fleet
-removal holds its fences, saving a profile that names the model is refused as
-busy until the removal ends. `--unused --yes`
+process gone, and uninstalls once the run is recorded stopped. A profile
+saved while a fleet removal waits is the newer request: the save is accepted,
+and the removal ends without deleting the NAS copy. A load of that profile
+waits until the removal's fences clear. `--unused --yes`
 submits the per-model fleet removals for the removable ones and lists their
 operations (follow each with `vonkctl model progress`). A removal whose scope
 moved because an earlier one ran is reviewed again and submitted only if the
@@ -404,8 +405,8 @@ retains that maximum authority deadline even if its operation row is lost;
 a lost owner cannot renew it. A fresh request reviews current evidence. No SSH
 or sweep-state changes are involved.
 
-Profile saves take the same object reference gates as removal. A save that
-conflicts with an accepted deletion waits for that owner rather than acquiring
-a reference to bytes being removed. The nullable model-object inventory column
+A profile save takes no object reference gates: it names a model and needs none
+of its bytes. A removal that already deletes NAS bytes finishes, and a load of
+the profile then downloads the model again. The nullable model-object inventory column
 and the nullable remote-authority deadline on object gates are reconciled by
 Controller startup; missing observations remain unknown.

@@ -368,15 +368,7 @@ class FleetProfileService:
                     reason=InvalidRequestReason.CONFLICT,
                 )
             label_transaction(session, f"profile-save:{row.number}")
-            assignments, notes = self._validated_assignments(
-                session,
-                value.assignments,
-                retained_selectors=frozenset(
-                    item.recipe_selector for item in previous.assignments
-                )
-                if previous is not None
-                else frozenset(),
-            )
+            assignments, notes = self._validated_assignments(session, value.assignments)
             row.name = value.name
             row.description = value.description
             row.installation_policy = value.installation_policy

@@ -385,7 +385,11 @@ class RemovalReconcileMixin:
             payload = cache._removal_or_none(operation)
             if payload is None or payload.removal_fence != fence:
                 return None  # unreadable: the step's entry retires the row
-            if payload.fleet is not None and payload.model_content_sha256 is not None:
+            if (
+                payload.fleet is not None
+                and payload.model_content_sha256 is not None
+                and _untouched(payload)
+            ):
                 effects = cache._fleet_effects(session, payload.model_content_sha256)
                 if not effects.nas_remove:
                     return None

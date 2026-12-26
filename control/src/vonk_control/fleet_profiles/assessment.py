@@ -187,13 +187,7 @@ class FleetProfileService:
                     reviewed = stored
                 else:
                     canonical, _notes = self._validated_assignments(
-                        session,
-                        draft_definition.assignments,
-                        retained_selectors=frozenset(
-                            item.recipe_selector for item in stored.assignments
-                        )
-                        if stored is not None
-                        else frozenset(),
+                        session, draft_definition.assignments
                     )
                     reviewed = draft_definition.model_copy(
                         update={"assignments": canonical}
