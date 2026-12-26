@@ -33,6 +33,8 @@ SUITE is one of:
 --durations FILE  schema-1 per-file durations (scripts/ci/pytest-durations collect)
 
 Arguments after -- go to pytest unchanged (for example -x or --junitxml=...).
+A test path or node ID among them runs instead of the whole suite, in this
+suite's environment and with its markers.
 USAGE
 }
 
@@ -153,6 +155,16 @@ elif [[ -n "$shard" ]]; then
         exit 1
     fi
 fi
+
+# Paths after -- replace the suite's own; the value of an option is not a path.
+previous=
+for argument in "$@"; do
+    case "$previous" in
+        --deselect | --ignore | --ignore-glob | --junitxml | --rootdir | --confcutdir | --basetemp | -[ckmnop]) ;;
+        *) if [[ "$argument" != -* && -e "${argument%%::*}" ]]; then paths=(); fi ;;
+    esac
+    previous=$argument
+done
 
 run "${selection[@]}" "${parallel[@]}" "$@" "${paths[@]}"
 
