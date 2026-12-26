@@ -153,7 +153,8 @@ class FleetProfileApplicationProgress(StrictModel):
     workload_intent_ordinal: int | None = Field(
         le=MAX_DATABASE_INTEGER, default=None, ge=1
     )
-    #: The Sparks this load stamped with its ordinal. A Spark of its fence
+    #: The Sparks this load stamped with its ordinal, also in an earlier
+    #: attempt that carried the same ordinal. A Spark of its fence
     #: that is not here joined it later (its plan changed): no newer intent
     #: took it.
     fenced_node_ids: list[NodeId] = Field(default_factory=list)

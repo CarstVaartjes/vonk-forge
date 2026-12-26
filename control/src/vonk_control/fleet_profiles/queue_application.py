@@ -604,7 +604,11 @@ class FleetProfileService:
             kept_ordinal = (
                 recovery_ordinal if recovery_ordinal is not None else pending_ordinal
             )
+            fenced_node_ids = set(affected_ids)
             if kept_ordinal is not None:
+                # A Spark an earlier attempt stamped still carries this ordinal,
+                # also when this attempt does not need it.
+                fenced_node_ids.update(recovery_fence, pending_fence)
                 workload_intent_ordinal: int | None = kept_ordinal
                 if raise_workload_intent(session, affected_ids, kept_ordinal) != len(
                     affected_ids
@@ -739,7 +743,7 @@ class FleetProfileService:
                 ),
                 intended_profile=intended,
                 workload_intent_ordinal=workload_intent_ordinal,
-                fenced_node_ids=list(affected_ids),
+                fenced_node_ids=sorted(fenced_node_ids),
                 completed_steps=0,
                 total_steps=len(preview.steps),
             ).model_dump(mode="json")
