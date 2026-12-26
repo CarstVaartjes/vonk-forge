@@ -316,7 +316,7 @@ def test_a_configuration_line_that_names_tokens_is_not_redacted() -> None:
     assert safe_text("token: hunter2") == "[redacted diagnostic line]"
 
 
-def test_a_refusal_that_names_the_api_key_flag_is_kept() -> None:
+def test_a_refusal_for_a_missing_api_key_is_named_without_its_text() -> None:
     """An engine that refuses to start without a key says so in one line."""
 
     for refusal in (
@@ -325,7 +325,10 @@ def test_a_refusal_that_names_the_api_key_flag_is_kept() -> None:
         "ValueError: set api_key or the ENGINE_API_KEY variable",
         "error: --api-key is required when --host is not loopback",
     ):
-        assert safe_text(refusal) == refusal
+        named = safe_text(refusal)
+        assert named not in {refusal, safe_text("api_key=hunter")}
+        # Evidence is sanitized again when it is read.
+        assert safe_text(named) == named
 
 
 @pytest.mark.parametrize(
@@ -342,6 +345,10 @@ def test_a_refusal_that_names_the_api_key_flag_is_kept() -> None:
         "serve --api-key or-hunter",
         "Incorrect API key provided: hunter2",
         "API key is required, got hunter2",
+        "API key is required (got hunter2)",
+        "API key is not set. Falling back to hunter2",
+        "got 'hunter2': missing API key",
+        "serve --key hunter2 without --api-key",
         "error: invalid value 'hunter2' for '--api-key'",
         "hunter2 is not a valid API key",
     ],

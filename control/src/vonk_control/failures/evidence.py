@@ -83,17 +83,16 @@ _SECRET_LINE = re.compile(
     r"|-----BEGIN|-----END",
     re.IGNORECASE,
 )
-# An API key is also a flag an engine names when it refuses to start.  Only these
-# phrases, which say that a key is absent, are kept; any other line with the name
-# is dropped, since a value can stand on either side of it.
+# An engine that refuses to start without an API key names it too.  Such a line can
+# also carry a value, on either side of the phrase, so its text is never kept: only
+# the marker says what it was about.  The marker matches, so a second pass keeps it.
 _ABSENT_KEY = re.compile(
-    r"\b(?:without|missing|requires?|pass|set)\s+(?:an?\s+|the\s+)?"
-    r"['\"`]?[\w-]{0,32}api[ _-]?key['\"`]?[.)]*\s*$"
-    r"|api[ _-]?key['\"`]?\s+(?:or the \w{1,32}api_key variable|(?:variable )?"
-    r"(?:is required|is missing|is not set|must be (?:set|configured)))\b"
-    r"(?=[^,:;='\"`]*$)",
+    r"(?:without|missing|requires?) (?:an? )?['\"`]?[\w-]{0,32}api[ _-]?key"
+    r"|api[ _-]?key['\"`]? (?:is required|is missing|is not set|must be set|or the)",
     re.IGNORECASE,
 )
+_SECRET_LINE_MARKER = "[redacted diagnostic line]"
+_ABSENT_KEY_MARKER = "[redacted diagnostic line: it says an API key is missing]"
 # An opaque value is a whole token.  Matching a run inside a longer word cut the
 # module out of every Python frame path, so a traceback arrived as
 # ``python3.[redacted opaque value].py`` and named no frame at all.
@@ -222,8 +221,10 @@ def safe_text(value: str) -> str:
     # PEM blocks and encoded values without trying to understand credentials.
     lines = []
     for line in value.splitlines():
-        if _SECRET_LINE.search(_ABSENT_KEY.sub("", line)):
-            lines.append("[redacted diagnostic line]")
+        if _SECRET_LINE.search(line):
+            lines.append(
+                _ABSENT_KEY_MARKER if _ABSENT_KEY.search(line) else _SECRET_LINE_MARKER
+            )
         else:
             lines.append(_OPAQUE_SECRET.sub(_redact_opaque, redact_text(line)))
     return "\n".join(lines) + ("\n" if value.endswith("\n") else "")
