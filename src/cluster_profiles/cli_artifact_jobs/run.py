@@ -13,7 +13,6 @@ from typing import Any, cast
 from cluster_profiles.cli_artifact_jobs.client import (
     ArtifactJobClient,
     _recover,
-    _transient_failure,
 )
 from cluster_profiles.cli_artifact_jobs.contract import _contract
 from cluster_profiles.cli_artifact_jobs.outputs import _download
@@ -70,9 +69,7 @@ def run_artifact_job(
                 raise ControlMalformedResponse("artifact job list is invalid")
             return {"jobs": [_job(item, expected_run=args.run) for item in jobs]}
 
-        return dict(
-            _recover(client, read, lambda _timeout: None, retry_if=_transient_failure)
-        )
+        return dict(_recover(client, read, lambda _timeout: None))
     if action == "contract":
         return _contract(args, client, quote)
     if action == "create":
@@ -95,7 +92,6 @@ def run_artifact_job(
                 expected_id=args.job_id,
             ),
             lambda _timeout: None,
-            retry_if=_transient_failure,
         )
         if not args.follow:
             return result
@@ -115,7 +111,6 @@ def run_artifact_job(
             client,
             lambda timeout: _download(args, client, quote, timeout),
             lambda _timeout: None,
-            retry_if=_transient_failure,
         )
     raise ValueError(f"unsupported job action: {action}")
 
@@ -181,5 +176,4 @@ def _run_job(
         client,
         lambda timeout: _download(args, client, quote, timeout),
         lambda _timeout: None,
-        retry_if=_transient_failure,
     )

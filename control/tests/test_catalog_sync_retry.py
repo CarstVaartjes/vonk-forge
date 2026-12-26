@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 import pytest
 from psycopg.errors import InFailedSqlTransaction
@@ -18,6 +19,11 @@ from vonk_control.catalog.sync import (
     catalog_sync_failure_reason,
     catalog_sync_retry_delay,
 )
+from vonk_control.catalog.sync_contract import (
+    CatalogSyncTrigger,
+    ManagedCatalogSyncRequest,
+)
+from vonk_control.models.cache import RecipeLibrarySyncRun
 from vonk_control.recipe_packages.contracts import RecipePackageError
 
 from .signed_recipe_release import signed_recipe_releases
@@ -31,6 +37,12 @@ class _PeriodicCatalog(ManagedRecipeCatalogSyncService):
     def __init__(self) -> None:
         pass
 
+    def _clock(self) -> datetime:
+        return datetime(2026, 11, 20, tzinfo=UTC)
+
+    def _failed_automatic_run(self, started: datetime, error: Exception) -> str | None:
+        return None
+
     def automatic_wait_delay(self) -> float:
         return 0.0
 
@@ -38,7 +50,7 @@ class _PeriodicCatalog(ManagedRecipeCatalogSyncService):
         return False
 
     def record_automatic_wait(
-        self, delay_seconds: int, *, failed: bool, observed_id: str | None = None
+        self, delay_seconds: int, *, failed: bool, observed_id: str
     ) -> None:
         pass
 
@@ -176,6 +188,56 @@ def test_partial_receipts_back_off_then_success_resets_the_retry_episode(
     fresh = _sync(tmp_path, _Catalog(None), _item(_example("recipe-source-build.json")))
     assert fresh.id != completed.id
     assert fresh.completed_at is not None
+
+
+@pytest.mark.usefixtures(signed_recipe_releases.__name__)
+@pytest.mark.parametrize("request_led_runs", [True, False])
+def test_a_failed_automatic_sync_never_writes_its_wait_to_a_request_led_run(
+    tmp_path, monkeypatch, request_led_runs: bool
+) -> None:
+    """The run a person started keeps its own story when an automatic one fails."""
+
+    sessions, catalog, reader, _item = _fixture(tmp_path)
+    now = [datetime(2026, 11, 20, tzinfo=UTC)]
+    service = ManagedRecipeCatalogSyncService(
+        sessions, catalog=catalog, reader=reader, clock=lambda: now[0]
+    )
+    requested = service.sync(
+        ManagedCatalogSyncRequest(
+            request_key=str(UUID(int=1)),
+            trigger=CatalogSyncTrigger.MANUAL,
+            actor="admin",
+        )
+    )
+    now[0] += timedelta(seconds=60)
+    if request_led_runs:
+        with sessions.begin() as session:
+            run = session.get(RecipeLibrarySyncRun, requested.id)
+            assert run is not None
+            run.state, run.active_slot = "running", "managed-recipes"
+            run.completed_at, run.heartbeat_at = None, now[0]
+        reader.snapshot = replace(reader.snapshot, commit="b" * 40)
+    else:
+
+        def broken() -> None:
+            raise RuntimeError("reader defect")
+
+        monkeypatch.setattr(reader, "list", broken)
+
+    assert service.advance_automatic(60).failures == 1
+
+    assert service.get(requested.id).wait is None
+    latest = service.latest()
+    assert latest is not None
+    if request_led_runs:
+        # The live run says itself what the automatic one waits for.
+        assert latest.wait is None
+        assert latest.last_error is None
+    else:
+        assert latest.wait is not None
+        assert latest.wait.owner.id != requested.id
+        assert latest.last_error is not None
+        assert latest.last_error.code == CatalogSyncCode.FAILED
 
 
 @pytest.mark.usefixtures(signed_recipe_releases.__name__)

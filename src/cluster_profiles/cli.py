@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, NoReturn, cast, overload
 
 from cluster_profiles.build_identity import current_build
-from cluster_profiles.cli_artifact_jobs.client import _may_have_completed
+from cluster_profiles.cli_artifact_jobs.client import _outcome_unknown
 from cluster_profiles.cli_auth import AuthAction, run_auth
 from cluster_profiles.cli_auth import render as render_auth
 from cluster_profiles.cli_completion import completion_script
@@ -46,6 +46,7 @@ from cluster_profiles.cli_render.common import terminal_text
 from cluster_profiles.cli_render.dispatch import render_payload
 from cluster_profiles.cli_render.follow import FollowFeed
 from cluster_profiles.cli_update import (
+    CliInstallError,
     CliUpdateError,
     begin_interactive_update_check,
     cache_update_notice,
@@ -55,6 +56,7 @@ from cluster_profiles.cli_update import (
 )
 from cluster_profiles.control_client.connection import resolve_credential
 from cluster_profiles.control_client.errors import (
+    _URL_CREDENTIALS,
     CommandInterrupted,
     ControlClientError,
     ControlNotConfigured,
@@ -69,15 +71,11 @@ from cluster_profiles.controller_cli.common import ControllerClient, NoLoadedPro
 from cluster_profiles.controller_cli.confirmation import ActionDeclined
 from cluster_profiles.controller_cli.dispatch import run_controller
 from cluster_profiles.controller_cli.parser import add_controller_commands
-from cluster_profiles.error_reporting import ClientCode
+from cluster_profiles.error_reporting import NAMED_SECRET, ClientCode, scheme_value
 from cluster_profiles.runtime_identity import packaged_runtime_identity
 
 _MAX_TEXT_CHARS = 1_024
-_SENSITIVE_ASSIGNMENT = re.compile(
-    r"(?i)\b(authorization|api[_-]?key|password|secret|token)\b"
-    r"(\s*[:=]\s*)(?:bearer\s+)?[^\s,;]+"
-)
-_BEARER = re.compile(r"(?i)\bbearer\s+[^\s,;]+")
+_BEARER = scheme_value("bearer")
 _SENSITIVE_OPTION = re.compile(
     r"(?i)^--(?:[a-z0-9]+-)*(?:authorization|api-key|password|secret|token|private-key)(?:=|$)"
 )
@@ -252,10 +250,9 @@ def _sanitize_text(
     value: object, *, limit: int | None = _MAX_TEXT_CHARS, terminal: bool = True
 ) -> str:
     text = str(value)
-    text = _SENSITIVE_ASSIGNMENT.sub(
-        lambda match: f"{match.group(1)}: <redacted>", text
-    )
     text = _BEARER.sub("Bearer <redacted>", text)
+    text = _URL_CREDENTIALS.sub(r"\1<redacted>@", text)
+    text = NAMED_SECRET.sub(r"\1<redacted>", text)
     if "-----BEGIN " in text:
         text = text.split("-----BEGIN ", 1)[0] + "<redacted private key>"
     if limit is not None and len(text) > limit:
@@ -295,7 +292,7 @@ def _connected_origin() -> str | None:
 def _arguments_may_contain_secrets(argv: Sequence[str]) -> bool:
     return any(
         _SENSITIVE_OPTION.match(argument.replace("_", "-"))
-        or _SENSITIVE_ASSIGNMENT.search(argument)
+        or NAMED_SECRET.search(argument)
         or _BEARER.search(argument)
         or "-----BEGIN " in argument
         for argument in argv
@@ -327,11 +324,15 @@ def _control_error(
     code = getattr(error, "code", None) or (
         ClientCode.LOCAL_IO_FAILED.value
         if unreadable
+        else ClientCode.INTERNAL_ERROR.value
+        if isinstance(error, TypeError)
         else ClientCode.INVALID_INPUT.value
         if local
         else ClientCode.CONTROL_API_ERROR.value
     )
     detail = getattr(error, "detail", str(error))
+    if code == ClientCode.INTERNAL_ERROR:
+        detail = f"internal vonkctl error: {type(error).__name__}: {error}"
     message = _plain_language_error(detail)
     message = (
         "control API unavailable"
@@ -393,7 +394,7 @@ def _control_error(
     if isinstance(submission, Submission):
         acceptance_may_exist = submission.acceptance in {"unknown", "accepted"}
     else:
-        acceptance_may_exist = _may_have_completed(error)
+        acceptance_may_exist = _outcome_unknown(error)
     result = {key: value for key, value in result.items() if value is not None}
     request_key = getattr(args, "request_key", None) if args is not None else None
     profile_load_not_submitted = (
@@ -824,6 +825,11 @@ def _main(
             status = 0
         except (CliUpdateError, ControlClientError, OSError) as error:
             result = dict(failure_document(_sanitize_text(error), CliErrorType.UPDATE))
+            if isinstance(error, CliInstallError):
+                # Redact first: a cut line may lose the word that marks a secret.
+                result["log_excerpt"] = _sanitize_text(
+                    error.log_tail, limit=None, terminal=False
+                )[-2000:]
             status = 2
         if args.global_json or getattr(args, "json", False):
             print(_json_text(stamp_document(args, result, error=status != 0)))

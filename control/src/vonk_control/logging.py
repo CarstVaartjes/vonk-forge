@@ -20,10 +20,24 @@ current_request_id: ContextVar[str | None] = ContextVar(
 _SENSITIVE_KEY = re.compile(
     r"(?i)(authorization|api.?key|password|secret|token|private.?key|credential)"
 )
-_AUTHORIZATION = re.compile(r"(?i)authorization\s*:\s*(?:bearer|basic)\s+[^\s,;]+")
-_BEARER = re.compile(r"(?i)\b(?:bearer|basic)\s+[^\s,;]+")
+# A name counts with any prefix (``hf_token``), but not inside a longer word
+# (``max_tokens``). A quoted name, as in a dict or JSON dump, carries a value only
+# when that is quoted too. The shared vector ``opaque-value-redaction-v1.json``
+# holds this, the evidence sanitizers, vonkctl and the web UI to the same names.
+_NAMED = (
+    r"(?:password|secret|token|api[_-]?key)"
+    r"(?:\s*[:=]\s*|\\?['\"]\s*:\s*(?=\\?['\"][^'\"\\]))"
+)
 _ASSIGNMENT = re.compile(
-    r"(?i)\b(password|secret|token|api[_-]?key)\s*[:=]\s*(?:'(?:[^'\\]|\\.)*'|\"[^\"]*\"|[^\s,;]+)"
+    rf"(?i)(?<![a-z0-9])({_NAMED})"
+    r"(?:(?:\\\".*?\\\"|\\'.*?\\'|'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\""
+    r"|'[^']*'|\"[^\"]*\")[^\s,;]*|[^\s,;]+)"
+)
+# A secret's name behind the scheme ("bearer token: X") is not the value: the rule
+# above hides X.
+_BEARER = re.compile(
+    r"(?i)\b(?:bearer|basic)\s+"
+    rf"(?![\\'\"]*(?:\w{{1,32}}[_-])?{_NAMED}(?=[^\s,;]))[^\s,;]+"
 )
 _PRIVATE_BLOCK = re.compile(
     r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----", re.DOTALL
@@ -95,9 +109,8 @@ def redact_text(value: object) -> str:
     text = str(value).replace("\x00", "")
     text = _PRIVATE_BLOCK.sub("<redacted>", text)
     text = _HTTP_URL.sub(_redact_url, text)
-    text = _AUTHORIZATION.sub("Authorization: <redacted>", text)
     text = _BEARER.sub("<redacted>", text)
-    text = _ASSIGNMENT.sub(lambda match: f"{match.group(1)}=<redacted>", text)
+    text = _ASSIGNMENT.sub(lambda match: f"{match.group(1)}<redacted>", text)
     if len(text) > _MAX_FIELD:
         text = text[: _MAX_FIELD - len("<truncated>")] + "<truncated>"
     return text

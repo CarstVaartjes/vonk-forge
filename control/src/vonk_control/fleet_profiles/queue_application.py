@@ -430,6 +430,7 @@ class FleetProfileService:
             }
             attempt = 1
             recovery_ordinal: int | None = None
+            recovery_fence: list[str] = []
             accepted_images: dict[str, RuntimeImageIdentity] | None = (
                 {} if pending_roster_reconciliation else None
             )
@@ -488,6 +489,7 @@ class FleetProfileService:
                     # A receipt that recorded no workload intent takes a fresh one
                     # from the node fence below, like any other admission.
                     recovery_ordinal = prior.workload_intent_ordinal
+                    recovery_fence = prior.fenced_node_ids
             control = _control_effects(
                 session,
                 frozen_assignments,
@@ -592,11 +594,21 @@ class FleetProfileService:
                 pending_ordinal = _kept_fence_ordinal(
                     affected_nodes, pending_ordinal, pending_fence
                 )
+            if recovery_ordinal is not None and recovery_fence:
+                # A receipt admitted before it recorded its fence cannot tell a
+                # joined Spark from a taken one, so it keeps its ordinal below.
+                recovery_ordinal = _kept_fence_ordinal(
+                    affected_nodes, recovery_ordinal, recovery_fence
+                )
             affected_ids = tuple(node.node_id for node in affected_nodes)
             kept_ordinal = (
                 recovery_ordinal if recovery_ordinal is not None else pending_ordinal
             )
+            fenced_node_ids = set(affected_ids)
             if kept_ordinal is not None:
+                # A Spark an earlier attempt stamped still carries this ordinal,
+                # also when this attempt does not need it.
+                fenced_node_ids.update(recovery_fence, pending_fence)
                 workload_intent_ordinal: int | None = kept_ordinal
                 if raise_workload_intent(session, affected_ids, kept_ordinal) != len(
                     affected_ids
@@ -731,6 +743,7 @@ class FleetProfileService:
                 ),
                 intended_profile=intended,
                 workload_intent_ordinal=workload_intent_ordinal,
+                fenced_node_ids=sorted(fenced_node_ids),
                 completed_steps=0,
                 total_steps=len(preview.steps),
             ).model_dump(mode="json")

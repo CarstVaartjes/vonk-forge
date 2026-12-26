@@ -45,6 +45,8 @@ class ClientCode(StrEnum):
     LOCAL_IO_FAILED = "local.io_failed"
     #: A command-line value or local input is not valid; nothing was sent.
     INVALID_INPUT = "cli.invalid_input"
+    #: vonkctl itself went wrong; no input can fix it.
+    INTERNAL_ERROR = "cli.internal_error"
     #: The job the command needs a result from has not finished yet.
     JOB_NOT_FINISHED = "job.not_finished"
     #: The job ended without producing result files.
@@ -55,6 +57,41 @@ class ClientCode(StrEnum):
 CODE_PATTERN = r"[a-z][a-z0-9_.:-]{0,95}\Z"
 _CODE = re.compile(CODE_PATTERN)
 _REQUEST_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
+
+
+_SECRET_NAMES = (
+    r"authorization|api[_-]?key|credential|password|private[_-]?key|secret|token"
+)
+# After a name: its separator. A quoted name needs a quoted value.
+_SEPARATOR = r"(?:\s*[:=]\s*|\\?['\"]\s*:\s*(?=\\?['\"][^'\"\\]))"
+# A secret's name behind a scheme ("bearer token: X"): X is the value, not "token:".
+_NAME_AFTER_SCHEME = (
+    rf"[\\'\"]*(?:\w{{1,32}}[_-])?(?:{_SECRET_NAMES}){_SEPARATOR}(?=[^\s,;])"
+)
+
+
+def named_value(names: str) -> re.Pattern[str]:
+    """An assignment to one of ``names``: the name with its separator, then the value.
+
+    A name counts with any prefix (``hf_token``), but not inside a longer word
+    (``max_tokens``). A quoted name, as in a dict or JSON dump, carries a value only
+    when that is quoted too. The Controller's logs follow the same rule; the shared
+    vector ``opaque-value-redaction-v1.json`` holds both to it.
+    """
+    return re.compile(
+        rf"(?i)(?<![a-z0-9])((?:{names}){_SEPARATOR})"
+        rf"(?:(?:bearer|basic)\s+(?:{_NAME_AFTER_SCHEME})?)?"
+        r"(?:(?:\\\".*?\\\"|\\'.*?\\'|'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\""
+        r"|'[^']*'|\"[^\"]*\")[^\s,;]*|[^\s,;]+)"
+    )
+
+
+NAMED_SECRET = named_value(_SECRET_NAMES)
+
+
+def scheme_value(schemes: str) -> re.Pattern[str]:
+    """An authentication scheme with its value; ``NAMED_SECRET`` hides a named one."""
+    return re.compile(rf"(?i)\b(?:{schemes})\s+(?!{_NAME_AFTER_SCHEME})[^\s,;]+")
 
 
 def safe_endpoint(value: object) -> str | None:

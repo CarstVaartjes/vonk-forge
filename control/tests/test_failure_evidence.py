@@ -293,8 +293,10 @@ def test_a_typed_field_survives_the_opaque_value_rule() -> None:
         assert safe_text(case["text"]) == case["redacted"], case["text"]
     # A field keeps only a contract code, never a UUID: a credential
     # behind a name, however short, never survives.
-    for case in vector["must_not_contain"]:
+    for case in vector["must_not_contain"] + vector["named_secrets"]:
         assert case["secret"] not in safe_text(case["text"]), case["text"]
+    for text in vector["named_configuration"]:
+        assert safe_text(text) == text
 
 
 def test_a_configuration_line_that_names_tokens_is_not_redacted() -> None:
@@ -314,6 +316,47 @@ def test_a_configuration_line_that_names_tokens_is_not_redacted() -> None:
     )
     assert safe_text("HF_TOKEN=hunter2") == "[redacted diagnostic line]"
     assert safe_text("token: hunter2") == "[redacted diagnostic line]"
+
+
+def test_a_refusal_for_a_missing_api_key_is_named_without_its_text() -> None:
+    """An engine that refuses to start without a key says so in one line."""
+
+    for refusal in (
+        "error: refusing to bind 0.0.0.0 without --api-key",
+        "an API key is required to listen on a non-loopback address",
+        "ValueError: set api_key or the ENGINE_API_KEY variable",
+        "error: --api-key is required when --host is not loopback",
+    ):
+        named = safe_text(refusal)
+        assert named not in {refusal, safe_text("api_key=hunter")}
+        # Evidence is sanitized again when it is read.
+        assert safe_text(named) == named
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "api_key=hunter",
+        "ENGINE_API_KEY: hunter",
+        "args: {'model': 'm', 'api_key': 'hunter'}",
+        '{"api-key": "hunter"}',
+        "args: ['serve', '--api-key', 'hunter2abc']",
+        r"env {\"api_key\": \"hunter2abc\"}",
+        "OPENAI_API_KEY_1=hunter2",
+        "serve --api-key hunter",
+        "serve --api-key or-hunter",
+        "Incorrect API key provided: hunter2",
+        "API key is required, got hunter2",
+        "API key is required (got hunter2)",
+        "API key is not set. Falling back to hunter2",
+        "got 'hunter2': missing API key",
+        "serve --key hunter2 without --api-key",
+        "error: invalid value 'hunter2' for '--api-key'",
+        "hunter2 is not a valid API key",
+    ],
+)
+def test_a_line_that_carries_an_api_key_is_redacted(line: str) -> None:
+    assert "hunter" not in safe_text(line)
 
 
 @pytest.mark.parametrize("prior_count", [0, None, 2**64 - 1])
@@ -1271,7 +1314,9 @@ def test_a_failed_parent_job_carries_its_failed_childs_diagnostics(
                 )
             )
     with service.sessions() as session:
-        diagnostics = service._application_child_diagnostics(session, application_id)
+        diagnostics, _others = service._application_child_diagnostics(
+            session, application_id
+        )
     assert diagnostics is not None
     assert diagnostics.stderr.text == "Killed\n"
 
@@ -1384,15 +1429,19 @@ def test_a_failed_run_switch_carries_the_stderr_of_its_phase_childs_spark_work(
     assert "libllama-server-impl.so" in bundle.diagnostics.stderr.text
     assert "agent-observations-unavailable" not in bundle.diagnostics.collector_errors
     with service.sessions() as session:
-        diagnostics = service._application_child_diagnostics(session, application_id)
+        diagnostics, _others = service._application_child_diagnostics(
+            session, application_id
+        )
     assert diagnostics is not None
     assert "libllama-server-impl.so" in diagnostics.stderr.text
 
 
+@pytest.mark.parametrize("peer_state", ["failed", "cancelled"])
 def test_a_run_switch_download_names_the_rank_the_host_killed_not_its_newer_peer(
-    service,
+    service, peer_state: str
 ):
-    """Catches the peer's consequent exit (the newest rank) being the diagnostics."""
+    """Catches the peer's consequent exit (the newest rank) being the diagnostics,
+    and its own last words being dropped."""
 
     job_id = str(uuid4())
     start_job_id = str(uuid4())
@@ -1427,10 +1476,10 @@ def test_a_run_switch_download_names_the_rank_the_host_killed_not_its_newer_peer
                     updated_at=NOW,
                 )
             )
-        for index, (node_id, cause, stderr) in enumerate(
+        for index, (node_id, cause, stderr, state) in enumerate(
             (
-                (NODE_B, "host_memory_exhausted", "killed by the guard"),
-                (NODE_A, "python_exception", "RuntimeError: cancelled"),
+                (NODE_B, "host_memory_exhausted", "killed by the guard", "failed"),
+                (NODE_A, "python_exception", "rendezvous refused", peer_state),
             )
         ):
             operation_id = str(uuid4())
@@ -1445,7 +1494,7 @@ def test_a_run_switch_download_names_the_rank_the_host_killed_not_its_newer_peer
                     payload_digest="b" * 64,
                     payload={},
                     authority_revision=COMMIT,
-                    state="failed",
+                    state=state,
                     status_reason="failed",
                     current_attempt=1,
                     created_at=NOW,
@@ -1461,7 +1510,7 @@ def test_a_run_switch_download_names_the_rank_the_host_killed_not_its_newer_peer
                     fence=str(uuid4()),
                     lease_deadline=NOW,
                     agent_certificate_serial="test-serial",
-                    state="failed",
+                    state=state,
                     progress=None,
                     result={
                         "error_code": "recipe_start_failed",
@@ -1501,8 +1550,12 @@ def test_a_run_switch_download_names_the_rank_the_host_killed_not_its_newer_peer
                 updated_at=NOW,
             )
         )
-    bundle = service.read(application_id, 1)
-    assert bundle.diagnostics.stderr.text == "killed by the guard"
+    for operation_id in (application_id, job_id):
+        bundle = service.read(operation_id, 1)
+        assert bundle.diagnostics.stderr.text == "killed by the guard"
+        assert [
+            (other.node_id, other.stderr.text) for other in bundle.other_sparks
+        ] == [(NODE_A, "rendezvous refused")]
 
 
 def test_oversized_failure_evidence_keeps_the_container_diagnostics():
