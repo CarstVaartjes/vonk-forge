@@ -41,6 +41,7 @@ from vonk_control.run_switch_contract.progress_view import (
 from vonk_control.run_switch_operations.awaited_children import start_request_key
 from vonk_control.run_switch_operations.errors import RunSwitchOperationConflict
 from vonk_control.run_switch_operations.observation_window import (
+    TARGET_WAITS,
     checkpoint_deadline,
     checkpoint_verdict,
 )
@@ -52,7 +53,7 @@ from vonk_control.run_switch_operations.planning_helpers import (
     _aware,
     _now,
     _stored_job_plan,
-    prepares_runtime_image,
+    preparing_runtime_image,
 )
 from vonk_control.run_switch_operations.provider import _ADAPTER
 from vonk_control.run_switch_operations.result_helpers import _read_progress
@@ -435,8 +436,8 @@ class EndingsMixin:
             held is not None
             and progress.retry_attempt
             and verdict is not Verdict.WAITING
-            and plan is not None
-            and prepares_runtime_image(plan.phases[progress.phase_index])
+            and reason not in TARGET_WAITS
+            and preparing_runtime_image(job, progress)
         ):
             # A running image preparation restarts the recovery window, so its
             # first failure sets the end of its retries; only success clears it.

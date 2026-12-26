@@ -11,6 +11,7 @@ from typing import cast as typing_cast
 
 import httpx2
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import ProfileChildPhase, ProfileReportedPhase
@@ -398,6 +399,18 @@ class PhaseDispatchMixin:
                 # check, a validation error, a 4xx refusal, a programming error)
                 # raises the same way on every attempt: it ends the load after
                 # this one attempt, with the error text as its evidence.
+                fail(
+                    error_detail(error),
+                    failure_code=_failure_code_of(error),
+                    definite=is_definite(error),
+                    cause=error,
+                )
+                return True
+            except SQLAlchemyError as error:
+                if not prepares_runtime_image(phase):
+                    raise
+                # This phase only collects its background attempt here, so the
+                # error is that attempt's: a failure like any other of it.
                 fail(
                     error_detail(error),
                     failure_code=_failure_code_of(error),

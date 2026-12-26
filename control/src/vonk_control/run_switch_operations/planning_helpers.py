@@ -174,6 +174,16 @@ def _stored_job_plan(job: Job) -> RunSwitchPlan | None:
     return payload.plan if payload is not None else None
 
 
+def preparing_runtime_image(job: Job, progress: RunSwitchOperationResult) -> bool:
+    """Whether the operation is at its runtime image preparation."""
+    plan = _stored_job_plan(job)
+    return (
+        plan is not None
+        and progress.phase_index < len(plan.phases)
+        and prepares_runtime_image(plan.phases[progress.phase_index])
+    )
+
+
 def _start_parent(job: Job | None) -> RecipeStartParent | None:
     payload = read_row_column(job, "payload") if job is not None else None
     return payload if isinstance(payload, RecipeStartParent) else None

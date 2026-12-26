@@ -39,8 +39,7 @@ from vonk_control.run_switch_operations.planning_helpers import (
     _aware,
     _now,
     _start_parent,
-    _stored_job_plan,
-    prepares_runtime_image,
+    preparing_runtime_image,
 )
 from vonk_control.run_switch_operations.provider import _ADAPTER
 from vonk_control.run_switch_operations.result_helpers import _read_progress
@@ -240,10 +239,7 @@ class RetryHoldsMixin:
                         f"at {due.isoformat()}."
                     )
 
-                plan = _stored_job_plan(job)
-                if plan is not None and prepares_runtime_image(
-                    plan.phases[phase_index]
-                ):
+                if preparing_runtime_image(job, progress):
                     # Each attempt restarts the preparation, so what it waits
                     # for is bounded like its failures.
                     service._schedule_checkpoint_retry(

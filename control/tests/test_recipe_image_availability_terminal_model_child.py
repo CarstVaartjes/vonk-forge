@@ -9,11 +9,15 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
-from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
+from vonk_agent_protocol.reason_codes.model_cache import (
+    ModelAccessReason,
+    ModelCacheCode,
+)
 from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
 from vonk_control.model_cache.contract import ModelCacheCounters
 from vonk_control.model_cache.progress import cache_progress, progress_document
 from vonk_control.model_primitives import Base
+from vonk_control.models.cache import ModelCacheOperation
 from vonk_control.operations.contract import AvailabilityOperationFailure
 from vonk_control.recovery_policy import RECOVERY
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
@@ -92,7 +96,13 @@ def _rig(tmp_path: Path) -> SimpleNamespace:
         child.state = "failed"
         child.progress = progress_at(downloaded)
         child.failure = AvailabilityOperationFailure.model_validate(
-            failure | {"code": code}
+            failure
+            | {
+                "code": code,
+                "recovery_actions": ["check_access_and_resume"]
+                if code in set(ModelAccessReason)
+                else [],
+            }
         )
         _persist_fake_model_cache_child(
             sessions, child=child, model_content_sha256=model_sha, now=clock[0]
@@ -138,6 +148,16 @@ def _rig(tmp_path: Path) -> SimpleNamespace:
         def retry(
             self, _operation_id: str, *, request_key: str, **_: object
         ) -> SimpleNamespace:
+            return child_for(request_key)
+
+        def check_access_and_resume(
+            self, operation_id: str, *, request_key: str, **_: object
+        ) -> SimpleNamespace:
+            # The real owner settles the operation the recheck replaces.
+            with sessions.begin() as session:
+                replaced = session.get(ModelCacheOperation, operation_id)
+                assert replaced is not None
+                replaced.state = LifecycleState.CANCELLED
             return child_for(request_key)
 
     service = _service(
@@ -267,7 +287,12 @@ def test_operator_retry_parent_still_heals_a_transient_child_failure(
     assert rig.service.get(retry.id).state == LifecycleState.SUCCEEDED
 
 
-def _fail_every_download(rig: SimpleNamespace, operation_id: str, gained: int) -> int:
+def _fail_every_download(
+    rig: SimpleNamespace,
+    operation_id: str,
+    gained: int,
+    code: str = ModelCacheCode.SOURCE_UNAVAILABLE.value,
+) -> int:
     """Fail each child the preparation starts, until it ends; count the children."""
 
     before, handled = len(rig.children), 0
@@ -276,30 +301,38 @@ def _fail_every_download(rig: SimpleNamespace, operation_id: str, gained: int) -
         started = len(rig.children) - before
         if started > handled:
             handled = started
-            rig.fail(
-                rig.newest(),
-                ModelCacheCode.SOURCE_UNAVAILABLE.value,
-                downloaded=handled * gained,
-            )
+            rig.fail(rig.newest(), code, downloaded=handled * gained)
         if rig.service.get(operation_id).state in _ENDED:
             break
     return handled
 
 
-def test_a_download_that_keeps_failing_ends_the_preparation(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "code",
+    [ModelCacheCode.SOURCE_UNAVAILABLE.value, ModelAccessReason.ACCESS_DENIED.value],
+)
+def test_a_download_that_keeps_failing_ends_the_preparation(
+    tmp_path: Path, code: str
+) -> None:
     rig = _rig(tmp_path)
     queued = rig.start()
 
-    assert _fail_every_download(rig, queued.id, gained=0) == RECOVERY.max_failures
+    assert (
+        _fail_every_download(rig, queued.id, gained=0, code=code)
+        == RECOVERY.max_failures
+    )
 
     ended = rig.service.get(queued.id)
     assert ended.state in _ENDED
     assert ended.failure is not None
     assert ended.failure["code"] == RecipeImageCode.PREPARATION_EXHAUSTED
-    assert ModelCacheCode.SOURCE_UNAVAILABLE.value in ended.failure["detail"]
+    assert code in ended.failure["detail"]
     # A new request starts over.
     again = rig.start("r")
-    assert _fail_every_download(rig, again.id, gained=0) == RECOVERY.max_failures
+    assert (
+        _fail_every_download(rig, again.id, gained=0, code=code)
+        == RECOVERY.max_failures
+    )
 
 
 def test_a_download_that_gains_bytes_each_time_is_resumed(tmp_path: Path) -> None:

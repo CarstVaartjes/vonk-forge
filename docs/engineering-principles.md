@@ -159,7 +159,7 @@ message says "budget". A forecast and an enforced limit have different meanings:
 | Workload estimate or heuristic forecast | Report value, unit, observed capacity, source, and uncertainty. Warn or use an already authorized recovery path; an estimate alone must not permanently poison otherwise admissible work. |
 | Actual resource or isolation limit | Enforce allocator, device/kernel, container, storage, reservation, and concurrency boundaries. A temporary shortage waits with a visible dependency, bounded retry, and resume condition; an invalid request receives an actionable refusal. |
 | Authorization, contract, integrity, or exact identity | Fail closed. Retry cannot broaden grants, ignore corruption, revive cancelled/revoked intent, or silently change the model, image, topology, context, or plan. An alternative must be explicitly permitted and bound in the accepted plan. |
-| Time, attempts, and retry rate | Bound attempts and waiting dependencies; persist deadlines across restart and show the next check. Reconcile at expiry. An exhausted attempt must not permanently ban a fresh authorized request, and repeated deadline resets cannot make stuck work healthy. |
+| Time, attempts, and retry rate | Bound attempts and waiting dependencies; persist deadlines across restart and show the next check. Reconcile at expiry. An exhausted attempt must not permanently ban a fresh authorized request, and repeated deadline resets cannot make stuck work healthy: measured progress, success or a new request renews a bound, the retry itself never does. |
 
 Admission retains accepted capacity promises and existing reservations.
 Distinguish estimated recipe demand from the platform memory floor described

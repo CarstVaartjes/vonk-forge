@@ -280,18 +280,21 @@ def _resumes_exhausted(
     """Whether the last model downloads of this preparation gained nothing.
 
     Each automatic resume is a new operation with its own attempts, so the bound
-    is read from the failed ones: those that hold no fewer bytes than the newest
-    failed without progress between them. Received bytes, or a new request (a new
-    parent), start over.
+    is read from the ended ones (an access recheck cancels the operation it
+    replaces): those that hold no fewer bytes than the newest ended without
+    progress between them. Received bytes, or a new request (a new parent), start
+    over.
     """
     with self._sessions() as session:
-        failed = session.scalars(
+        ended = session.scalars(
             select(ModelCacheOperation)
             .join(Job, Job.request_id == parent_request_key)
             .where(
                 ModelCacheOperation.artifact_set_sha256 == artifact_set_sha256,
                 ModelCacheOperation.kind.in_(("download", "repair")),
-                ModelCacheOperation.state == LifecycleState.FAILED,
+                ModelCacheOperation.state.in_(
+                    (LifecycleState.FAILED, LifecycleState.CANCELLED)
+                ),
                 ModelCacheOperation.created_at >= Job.created_at,
             )
             .order_by(ModelCacheOperation.created_at.desc())
@@ -299,7 +302,7 @@ def _resumes_exhausted(
         received = [
             progress.downloaded_bytes if progress is not None else 0
             for progress in (
-                _read(ModelCacheOperationProgress, row.progress) for row in failed
+                _read(ModelCacheOperationProgress, row.progress) for row in ended
             )
         ]
     return RECOVERY.exhausted(sum(held >= received[0] for held in received))
