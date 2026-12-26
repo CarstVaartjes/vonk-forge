@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
+from vonk_agent_protocol.state_machines import RouteState
 from vonk_control.categorized_errors import MissingRecord
 from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.evidence import Residue
@@ -263,6 +264,7 @@ class RunObservationMixin:
                     if run.next_action_at is not None
                     else None
                 ),
-                route_recovery_pending=run.route_hold == RouteHold.HEALTH_RECOVERY,
+                route_recovery_pending=run.route_state == RouteState.WITHDRAWN
+                and run.route_hold == RouteHold.HEALTH_RECOVERY,
                 recovery_owners=tuple(recovery_owners),
             )

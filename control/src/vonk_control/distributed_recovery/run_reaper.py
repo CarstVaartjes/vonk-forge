@@ -32,7 +32,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
-from vonk_agent_protocol.state_machines import RunState
+from vonk_agent_protocol.state_machines import RouteState, RunState
 from vonk_control.distributed_recovery.common import settle_absent_run_in_session
 from vonk_control.logging import log_event
 from vonk_control.models.execution import IN_FLIGHT_RUN_STATES, RecipeRun, RunNode
@@ -104,6 +104,7 @@ def end_orphaned_runs_in_session(
     unowned = or_(
         RecipeRun.state.in_(IN_FLIGHT_RUN_STATES),
         (RecipeRun.state == RunState.RUNNING)
+        & (RecipeRun.route_state == RouteState.WITHDRAWN)
         & (RecipeRun.route_hold == RouteHold.PUBLICATION_ENDED),
     )
     rows = {

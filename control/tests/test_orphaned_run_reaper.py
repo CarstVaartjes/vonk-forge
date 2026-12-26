@@ -451,6 +451,14 @@ def test_a_run_refused_its_route_for_good_is_stopped_and_frees_its_sparks(
     )
 
     assert not world.tick(NOW + timedelta(minutes=1))  # inside the settle grace
+    # An older Controller that published the route again left the hold behind.
+    for route_state in ("published", "withdrawn"):
+        with world.sessions.begin() as session:
+            run = session.get(RecipeRun, run_id)
+            assert run is not None
+            run.route_state = route_state
+        if route_state == "published":
+            assert not world.tick()
     assert world.tick()
     assert world.tick() is False  # its Stop owns it now
     (stop,) = world.stops(run_id)
