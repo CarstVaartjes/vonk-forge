@@ -20,7 +20,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.identifiers import NodeId
 from vonk_agent_protocol.lifecycle_vocabulary import (
-    OperatorActionName,
     SecurityRefusalReason,
     WaitReason,
 )
@@ -33,28 +32,23 @@ from vonk_control.gateway.litellm import LiteLlmGeneration, LiteLlmPolicy, Route
 from vonk_control.gateway.route_bundle_contract import RouteEndpointDocument
 from vonk_control.models.jobs import Job
 from vonk_control.models.routes import RoutePublication, RoutePublicationOwner
+from vonk_control.stored.states import RouteHold
 
 _NODE_ID = TypeAdapter(NodeId)
 _UPSTREAM_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/+-]{0,119}\Z")
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
-_HEALTH_RECOVERY_ERROR = "recipe rank health requires recovery"
 # A serving route is kept while its Sparks keep talking to the Controller,
 # even when their rank reports are missing; a Spark silent this long is gone.
 _LOGGER = logging.getLogger(__name__)
 _WITHDRAWAL_ATTEMPTS = 5
 _WITHDRAWAL_BACKOFF_SECONDS = 0.05
-#: Why a running run's route is withdrawn: a Stop claimed it and has not been
-#: dispatched. Shown with the run; the maintenance pass restores the route when
-#: no Stop follows within the grace period (longer than the acknowledgement wait).
-STOP_WITHDRAWAL_PENDING = "route withdrawn for a Stop that is not dispatched yet"
+#: A Stop's withdrawal is restored when no Stop follows within this grace
+#: (longer than the acknowledgement wait).
 STOP_DISPATCH_GRACE = timedelta(minutes=5)
-#: The same, for a distributed recovery that withdrew a failed run's route and
-#: has not queued its recovery yet. The existing health-recovery rule restores
-#: the route once the ranks are healthy again.
-RECOVERY_WITHDRAWAL_PENDING = f"{_HEALTH_RECOVERY_ERROR}: recovery withdrawal pending"
-_FOLLOW_UP_REASONS = {
-    OperatorActionName.STOP: STOP_WITHDRAWAL_PENDING,
-    OperatorActionName.RETRY: RECOVERY_WITHDRAWAL_PENDING,
+#: What a person reads while the withdrawn route of a running run is held.
+HOLD_NOTES = {
+    RouteHold.STOP_PENDING: "route withdrawn for a Stop that is not dispatched yet",
+    RouteHold.HEALTH_RECOVERY: "recipe rank health requires recovery",
 }
 _SQLITE_ROUTE_PUBLICATION_LOCK = threading.RLock()
 # The one in-flight publication claim lives beside the active publication, in
@@ -63,17 +57,6 @@ _SQLITE_ROUTE_PUBLICATION_LOCK = threading.RLock()
 RECIPE_ROUTE_CLAIM_ID = str(
     uuid.uuid5(uuid.NAMESPACE_URL, "https://vonkforge.ai/local-recipes/claim")
 )
-
-
-def route_health_recovery_pending(route_error: str | None) -> bool:
-    """Return whether a run is waiting for its exact rank-health recovery owner."""
-
-    if route_error is not None and route_error.startswith(
-        f"{_HEALTH_RECOVERY_ERROR}: "
-    ):
-        return True
-
-    return route_error == _HEALTH_RECOVERY_ERROR
 
 
 class RecipeRouteError(RuntimeError):
@@ -202,8 +185,8 @@ class _RecipeCandidate:
 @dataclass(frozen=True)
 class _RecipeWithdrawal:
     candidate: _RecipeCandidate
-    excluded: frozenset[str]
-    initial: frozenset[str]
+    #: The runs left out, each with what refused it (``None``: the caller asked).
+    excluded: Mapping[str, str | None]
 
 
 @dataclass(frozen=True)

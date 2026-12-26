@@ -12,6 +12,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
     LifecycleState,
 )
+from vonk_agent_protocol.state_machines import NodeIdentityState
 from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.evidence import (
     BookkeepingReason,
@@ -80,6 +81,22 @@ def _intent_is_current(session: Session, ordinal: int, targets: Sequence[str]) -
     )
     return tuple(node.node_id for node in nodes) == tuple(sorted(set(targets))) and all(
         node.workload_intent_ordinal == ordinal for node in nodes
+    )
+
+
+def _enrolled_targets(session: Session, targets: Sequence[str]) -> tuple[str, ...]:
+    """The targets that can still take an order: a revoked Spark never does."""
+
+    return tuple(
+        session.scalars(
+            select(AgentNode.node_id)
+            .where(
+                AgentNode.node_id.in_(targets),
+                AgentNode.state == NodeIdentityState.ACTIVE,
+                AgentNode.revoked_at.is_(None),
+            )
+            .order_by(AgentNode.node_id)
+        )
     )
 
 

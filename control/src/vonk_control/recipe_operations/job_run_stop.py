@@ -21,7 +21,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 )
 from vonk_agent_protocol.recipe_jobs import RecipeJobRunRequest
 from vonk_agent_protocol.recipe_operations import RecipeStopPayload
-from vonk_agent_protocol.state_machines import RouteState, RunState
+from vonk_agent_protocol.state_machines import RunState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.admission_locking import is_admission_contention
 from vonk_control.agent_jobs.service import AgentJobService
@@ -75,6 +75,7 @@ from vonk_control.recipe_operations.rank_authority import _profile_jobrun_parent
 from vonk_control.recipe_operations.results import _validated_result
 from vonk_control.recipe_operations.stop_payloads import stop_payload_from_job_run
 from vonk_control.runs.admission import RunAdmissionBusy
+from vonk_control.runs.route_transitions import withdraw_route
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import read_stored_model, serialize_json_value
 from vonk_control.workload_intent import allocate_workload_intent
@@ -352,7 +353,7 @@ class JobRunStopMixin:
                 run.state = (
                     RunState.LOST if admitted.missing_node_ids else RunState.STOPPED
                 )
-                run.route_state = RouteState.WITHDRAWN
+                withdraw_route(run)
                 run.stopped_at = None if admitted.missing_node_ids else now
                 if admitted.missing_node_ids:
                     run.route_error = (
