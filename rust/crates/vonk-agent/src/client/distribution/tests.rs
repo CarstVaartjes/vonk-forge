@@ -600,7 +600,7 @@ async fn distribution_acceptance_resumes_partial_object_and_rejects_corruption()
         corrupt_client
             .download_distribution(TEST_PLAN_DIGEST, corrupt_root.path())
             .await,
-        Err(ClientError::Protocol)
+        Err(ClientError::Unusable(_))
     ));
     assert_eq!(corrupt_server.finish().unwrap().len(), 2);
 }
@@ -633,6 +633,40 @@ async fn the_largest_valid_assignment_manifest_is_read() {
         .unwrap();
     assert_eq!(read, assignment);
     server.finish().unwrap();
+}
+
+/// Catches an unusable file list read as an uncertain effect: one install was
+/// then repeated 69 times on the same bytes before it ended.
+#[tokio::test]
+async fn an_unusable_assignment_manifest_is_refused_on_the_first_answer() {
+    let valid = distribution_assignment_fixture(b"model");
+    let mut breaks_contract = valid.clone();
+    breaks_contract.objects.push(valid.objects[0].clone());
+    let body = canonical_json(&breaks_contract).unwrap();
+    for (length, body) in [
+        (body.len(), body),
+        (MAX_CLAIM_BODY_BYTES + 1, b"{".to_vec()),
+    ] {
+        let listener = TcpListener::bind(FIXTURE_BIND).unwrap();
+        let address = listener.local_addr().unwrap();
+        let client = authenticated_test_client(&format!("http://{address}/"), TEST_NODE_ID);
+        let server = spawn_peer(move || {
+            let mut stream = accept_peer(&listener, std::time::Instant::now() + PEER_BUDGET);
+            assert!(stream.read(&mut [0_u8; 4096]).unwrap() > 0);
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n"
+            )
+            .unwrap();
+            stream.write_all(&body).unwrap();
+        });
+        let error = client
+            .distribution_manifest(TEST_PLAN_DIGEST)
+            .await
+            .unwrap_err();
+        server.finish().unwrap();
+        assert_eq!(error.disposition(), Disposition::Fail);
+    }
 }
 
 #[tokio::test]
@@ -956,7 +990,7 @@ async fn direct_distribution_retries_service_unavailability_but_not_bad_identity
         if succeeds {
             result.unwrap();
         } else {
-            assert!(matches!(result, Err(ClientError::Protocol)));
+            assert!(matches!(result, Err(ClientError::Unusable(_))));
         }
         assert_eq!(server.finish().unwrap().len(), request_count);
     }

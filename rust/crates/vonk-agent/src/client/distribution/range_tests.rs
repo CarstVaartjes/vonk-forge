@@ -156,7 +156,7 @@ async fn an_interrupted_object_resumes_only_its_unrecorded_ranges() {
     let one_stream = StreamGovernor::new(1, 1);
     assert!(matches!(
         download(&url, root.path(), &one_stream).await,
-        Err(ClientError::Protocol)
+        Err(ClientError::Unusable(_))
     ));
     let landed = first.0.lock().unwrap().ranges[..2].to_vec();
     // The checkpoint is longer than the object: an earlier agent discards
@@ -214,7 +214,7 @@ async fn a_last_range_continues_the_prefix_without_a_record() {
     let (url, served) = range_server(0, Some(1));
     assert!(matches!(
         download(&url, root.path(), &StreamGovernor::default()).await,
-        Err(ClientError::Protocol)
+        Err(ClientError::Unusable(_))
     ));
     assert_eq!(ranges(&served), [(33, 39)]);
     assert_eq!(fs::read(&partial).unwrap(), &BODY[..33]);

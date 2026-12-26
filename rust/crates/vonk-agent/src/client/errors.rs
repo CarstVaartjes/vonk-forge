@@ -29,6 +29,11 @@ pub enum ClientError {
     Unsettled(&'static str),
     #[error("controller protocol response is invalid")]
     Protocol,
+    /// A read-only answer that arrived whole and cannot be used, with its
+    /// cause. Nothing changed on this Spark and the same request gets the same
+    /// answer, so it is a definite refusal, never an uncertain effect.
+    #[error("controller answer cannot be used: {0}")]
+    Unusable(&'static str),
     // The Controller did not accept this result: the attempt is no longer
     // current, or its outcome was already consumed.  It is deliberately
     // distinct from an accepted result and from a transport failure, because
@@ -166,6 +171,7 @@ impl ClientError {
             | Self::Retryable
             | Self::Unsettled(_)
             | Self::Protocol
+            | Self::Unusable(_)
             | Self::ResultSuperseded
             | Self::ResultRejected(_)
             | Self::Pin => None,
@@ -214,6 +220,7 @@ impl ClientError {
             | Self::Retryable
             | Self::Unsettled(_)
             | Self::Protocol
+            | Self::Unusable(_)
             | Self::ResultSuperseded
             | Self::Pin => None,
         }
@@ -230,6 +237,7 @@ impl ClientError {
             | Self::Retryable
             | Self::Unsettled(_)
             | Self::Protocol
+            | Self::Unusable(_)
             | Self::ResultSuperseded
             | Self::Pin => None,
         }
@@ -257,6 +265,7 @@ impl ClientError {
             | Self::Retryable
             | Self::Unsettled(_)
             | Self::Protocol
+            | Self::Unusable(_)
             | Self::ResultSuperseded
             | Self::Pin => None,
         }
@@ -274,6 +283,7 @@ impl ClientError {
             | Self::Retryable
             | Self::Unsettled(_)
             | Self::Protocol
+            | Self::Unusable(_)
             | Self::ResultSuperseded
             | Self::ResultRejected(_)
             | Self::Pin => None,
@@ -309,6 +319,7 @@ impl ClientError {
             | Self::Retryable
             | Self::Unsettled(_)
             | Self::Protocol
+            | Self::Unusable(_)
             | Self::ResultSuperseded
             | Self::ResultRejected(_)
             | Self::Pin => None,
@@ -328,6 +339,7 @@ impl ClientError {
             | Self::Retryable
             | Self::Unsettled(_)
             | Self::Protocol
+            | Self::Unusable(_)
             | Self::ResultSuperseded
             | Self::Pin => None,
         }
@@ -344,6 +356,7 @@ impl ClientError {
             | Self::Retryable
             | Self::Unsettled(_)
             | Self::Protocol
+            | Self::Unusable(_)
             | Self::ResultSuperseded
             | Self::ResultRejected(_)
             | Self::Pin => None,
@@ -365,7 +378,9 @@ impl ClientError {
             // observation, never the Controller's refusal of this agent.
             Self::CredentialRead(_) | Self::Identity => Disposition::Wait,
             Self::Controller(error) => error.disposition(),
-            Self::ResultRejected(_) | Self::ResultSuperseded => Disposition::Fail,
+            Self::ResultRejected(_) | Self::ResultSuperseded | Self::Unusable(_) => {
+                Disposition::Fail
+            }
             Self::Retryable | Self::Unsettled(_) | Self::Stalled(_) => Disposition::Wait,
             Self::Transport(error) if transport_retryable(error) => Disposition::Wait,
             Self::Transport(_) | Self::Protocol => Disposition::Observe,

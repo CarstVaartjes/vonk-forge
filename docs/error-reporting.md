@@ -179,6 +179,15 @@ binding.
 These are terminal launch rejections, not permission to select another network
 interface. Kernel observation I/O failures retain the helper I/O classification.
 
+## A Controller answer the agent cannot use
+
+A model file list, or a part of a model file, that arrived and cannot be used
+(over its size limit, against its contract, another file's digest) changed
+nothing on the Spark, and the same request gets the same answer. The agent ends
+that work on the first answer as a definite failure, and its diagnostic names
+the cause (`unusable=...`). An answer to a request that may have changed
+something stays an uncertain effect and is observed again.
+
 ## Optional agent evidence never fails a mandatory report
 
 An agent report is a mandatory core (identity, lease, capacity, the outcome of

@@ -99,10 +99,18 @@ impl AgentHttpClient {
                 classify_response(&mut response).await?;
                 // The manifest names the plan's own model files, so it is read
                 // under the plan's bound, never the small-answer one.
-                let body = bounded_claim_body(response).await?;
-                let assignment: DistributionAssignment =
-                    parse_strict(&body).map_err(|_| ClientError::Protocol)?;
-                assignment.validate().map_err(|_| ClientError::Protocol)?;
+                let body = bounded_claim_body(response).await.map_err(|error| {
+                    if matches!(error, ClientError::Protocol) {
+                        ClientError::Unusable("model file list is over the size limit")
+                    } else {
+                        error
+                    }
+                })?;
+                let assignment: DistributionAssignment = parse_strict(&body)
+                    .map_err(|_| ClientError::Unusable("model file list is unreadable"))?;
+                assignment
+                    .validate()
+                    .map_err(|_| ClientError::Unusable("model file list breaks its contract"))?;
                 Ok::<_, ClientError>(assignment)
             })
             .await
@@ -500,7 +508,7 @@ impl AgentHttpClient {
                 // A present substituted digest is an ingress identity failure.
                 // Missing/unreadable framing is only an unusable observation.
                 if etag.is_some_and(|value| value != expected_etag) {
-                    return Err(ClientError::Protocol);
+                    return Err(ClientError::Unusable("answer carries another file"));
                 }
                 if response.status() != StatusCode::PARTIAL_CONTENT
                     || response.content_length() != Some(end - offset + 1)
