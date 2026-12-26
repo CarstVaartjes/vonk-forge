@@ -11,7 +11,6 @@ from typing import Any
 from cluster_profiles.cli_artifact_jobs.client import (
     ArtifactJobClient,
     _recover,
-    _transient_failure,
 )
 from cluster_profiles.cli_artifact_jobs.values import _integer, _mapping
 from cluster_profiles.cli_render.artifact_jobs import Knob
@@ -87,7 +86,7 @@ def _capabilities(client: ArtifactJobClient) -> dict[str, object]:
             parse=ArtifactJobCapabilitiesResponse.from_dict,
         )
 
-    return _recover(client, read, lambda _timeout: None, retry_if=_transient_failure)
+    return _recover(client, read, lambda _timeout: None)
 
 
 def _knob_value(knob: Knob, raw: str) -> object:

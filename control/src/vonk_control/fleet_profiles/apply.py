@@ -164,6 +164,8 @@ class FleetProfileService:
                         "Pending profile intent was superseded by a later accepted request"
                     )
                 ordinal = progress.workload_intent_ordinal
+                # A Spark an earlier pass stamped still carries a kept ordinal.
+                fenced_node_ids = {*fence_nodes, *progress.fenced_node_ids}
                 if ordinal is not None:
                     ordinal = _kept_fence_ordinal(
                         nodes, ordinal, progress.fenced_node_ids
@@ -172,6 +174,7 @@ class FleetProfileService:
                     ordinal = allocate_workload_intent(
                         session, tuple(node.node_id for node in nodes)
                     )
+                    fenced_node_ids = set(fence_nodes)
                 self._switch_adapter.request_superseded_workload_cancellation_in_session(
                     session, fence_nodes, ordinal, now
                 )
@@ -245,7 +248,7 @@ class FleetProfileService:
                     )
                 progress_data = progress.model_dump(mode="json")
                 progress_data["workload_intent_ordinal"] = ordinal
-                progress_data["fenced_node_ids"] = list(fence_nodes)
+                progress_data["fenced_node_ids"] = sorted(fenced_node_ids)
                 row.progress = read_stored_model(
                     FleetProfileApplicationProgress,
                     canonical_message(progress_data),

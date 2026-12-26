@@ -11,13 +11,12 @@ from typing import Any, Protocol, runtime_checkable
 from cluster_profiles.control_client.errors import (
     ControlClientError,
     ControlHTTPError,
-    ControlMalformedResponse,
     ControlNotFound,
-    ControlResponseTooLarge,
     ControlTransportError,
     TransferUnavailable,
 )
 from cluster_profiles.control_client.transfers import TransferReceipt
+from cluster_profiles.controller_cli.common import _known_http_refusal_status
 
 
 @runtime_checkable
@@ -72,31 +71,26 @@ def _transfer_client(client: ArtifactJobClient) -> ArtifactJobClient:
     return client
 
 
-def _transient_failure(error: BaseException) -> bool:
-    """A pure read repeats only after a fault the next try can differ on."""
-    if isinstance(error, ControlHTTPError):
-        return error.status_code >= 500 or error.status_code in {408, 429}
-    return _may_have_completed(error)
+def _outcome_unknown(error: BaseException) -> bool:
+    """Whether the request may have been carried out, or a repeat may go through.
 
-
-def _may_have_completed(error: BaseException) -> bool:
-    if isinstance(error, ControlHTTPError):
-        return error.status_code not in {401, 403}
-    if isinstance(error, (ControlMalformedResponse, ControlResponseTooLarge)):
-        status = error.context.http_status if error.context is not None else None
-        return status not in {401, 403}
-    return isinstance(error, (ControlClientError, OSError))
+    An intact 4xx answer is the Controller's verdict on the request, so a repeat
+    gets the same one; 408 and 429 only say "not now"."""
+    if isinstance(error, ControlClientError):
+        return _known_http_refusal_status(error) in {None, 408, 429}
+    return isinstance(error, OSError)
 
 
 def _recover[T](
     client: ArtifactJobClient,
     send: Callable[[float], T],
     observe: Callable[[float], T | None],
-    *,
-    retry_if: Callable[[BaseException], bool] = _may_have_completed,
 ) -> T:
     """Reconcile an unknown effect, then replay only identical authorized intent.
 
+    A refused send is never repeated. It is observed first, because an earlier
+    send whose reply was lost may have had its effect; without an observed
+    effect, also when the read fails, the refusal is the answer.
     There is one total deadline and at most three sends and six observations.
     Unknown reads never become state-based admission decisions.
     """
@@ -115,12 +109,13 @@ def _recover[T](
         return min(timeout, budget)
 
     for attempt in range(_RECOVERY_ATTEMPTS):
+        refusal: BaseException | None = None
         try:
             return send(remaining())
         except (ControlClientError, OSError) as error:
-            if not retry_if(error):
-                raise
             last = error
+            if not _outcome_unknown(error):
+                refusal = error
         for _ in range(2):
             try:
                 observed = observe(remaining())
@@ -130,9 +125,13 @@ def _recover[T](
             except ControlNotFound:
                 break
             except (ControlClientError, OSError) as error:
-                if not retry_if(error):
-                    raise
+                if not _outcome_unknown(error):
+                    if refusal is None:
+                        raise
+                    break
                 last = error
+        if refusal is not None:
+            raise refusal
         delay = min(0.1 * 2**attempt, max(0.0, deadline - time.monotonic()))
         retry_after = getattr(last, "retry_after_seconds", None)
         if retry_after is not None:

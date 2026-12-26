@@ -13,7 +13,6 @@ from typing import NamedTuple, cast
 from cluster_profiles.cli_artifact_jobs.client import (
     ArtifactJobClient,
     _recover,
-    _transient_failure,
 )
 from cluster_profiles.cli_artifact_jobs.contract import (
     _binding_from_flags,
@@ -80,9 +79,7 @@ def _content_key_for_rerun(
             )
 
         try:
-            return _recover(
-                client, read, lambda _timeout: None, retry_if=_transient_failure
-            )
+            return _recover(client, read, lambda _timeout: None)
         except ControlNotFound:
             return None
 
@@ -127,7 +124,7 @@ def _resolve_run(client: ArtifactJobClient, selector: str | None) -> str:
             "GET", "/api/fleet", timeout_seconds=timeout, parse=FleetSnapshot.from_dict
         )
 
-    fleet = _recover(client, read, lambda _timeout: None, retry_if=_transient_failure)
+    fleet = _recover(client, read, lambda _timeout: None)
     nodes = fleet.get("nodes")
     if not isinstance(nodes, list):
         raise ControlMalformedResponse("fleet membership is unavailable")
