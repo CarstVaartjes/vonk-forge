@@ -67,6 +67,14 @@ fn start_authority_binds_generation_plan_identity_and_projected_arguments() {
         .authorize_runtime_effect(&request, grant)
         .unwrap()
         .unwrap();
+    // The compile-cache identity is the mounted files' content: a Model
+    // document digest here would rebuild every pack on a metadata-only move.
+    let file_digests: BTreeSet<_> = start_plan
+        .compiled_execution_plan
+        .artifacts
+        .iter()
+        .map(|artifact| artifact.sha256.clone())
+        .collect();
     assert!(matches!(
         authorized,
         AuthorizedRuntimeEffect::Start {
@@ -77,11 +85,13 @@ fn start_authority_binds_generation_plan_identity_and_projected_arguments() {
             },
             logical_run_id,
             plan_digest,
+            model_digests,
             ..
         } if run_generation == i64::MAX as u64 && runtime_id == start_plan.run_id
             && installation_id == start_plan.installation_id
             && logical_run_id == start_plan.run_id
             && plan_digest == start_plan.plan_digest
+            && model_digests == file_digests
     ));
 
     let mut caller_argv = request.clone();

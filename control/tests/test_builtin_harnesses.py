@@ -279,7 +279,7 @@ def test_every_distributed_harness_places_its_ranks() -> None:
         _distributed_args(cast(Any, recipe), [], role="worker", rank=1)
 
 
-@pytest.mark.parametrize("slug", ["atlas", "basalt"])
+@pytest.mark.parametrize("slug", ["atlas", "basalt", "ds41-fast", "rexl3"])
 def test_engine_serves_one_spark_or_several(slug: str) -> None:
     # Break caught: a solo recipe of the engine refused by the library validation
     # (topology mode is checked against this metadata).
@@ -291,13 +291,6 @@ def test_nosia_serves_one_spark_only() -> None:
     # Break caught: a solo nosia recipe refused by the library validation
     # (topology mode is checked against this metadata).
     metadata = next(item for item in CANONICAL_HARNESSES if item.slug == "nosia")
-    assert metadata.topology_modes == ("single",)
-
-
-def test_rexl3_serves_one_spark_only() -> None:
-    # Break caught: a solo rexl3 recipe refused by the library validation
-    # (topology mode is checked against this metadata).
-    metadata = next(item for item in CANONICAL_HARNESSES if item.slug == "rexl3")
     assert metadata.topology_modes == ("single",)
 
 

@@ -46,7 +46,9 @@ recipes PR (file selection expanded; its model document is the nosia one), until
 publishes; it covers the nemochonk-engine harness only.
 ``muse-glimmer-1-5-30b-sage-rexl3-4-38bpw-vcruz305-rexl3-single`` is the vcruz305 recipe and its
 target and draft model documents copied verbatim from its recipes PR, until it publishes; it
-covers the rexl3 harness only.
+covers the rexl3 harness on one Spark.
+``muse-glimmer-1-5-30b-sage-rexl3-4-38bpw-vcruz305-rexl3-dual`` is hand-made (that recipe on two
+Sparks) until a two-Spark rexl3 recipe publishes; it covers the rexl3 harness on two Sparks.
 ``mistral-5-nano-95b-a7b-preview-prestonlogan-hibana-single`` is the prestonlogan recipe copied
 verbatim from its recipes PR (file selection expanded; its model document is the nosia one), until it
 publishes; it covers the hibana harness only.
