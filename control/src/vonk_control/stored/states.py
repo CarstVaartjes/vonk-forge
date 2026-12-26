@@ -39,6 +39,25 @@ class LibrarySyncRunState(WireEnum):
     FAILED = "failed"
 
 
+class RouteHold(WireEnum):
+    """Why a running run's route is withdrawn: one rule per value brings it on.
+
+    The route maintenance pass publishes the route again for the first three; the
+    run reaper stops a run whose publication ended; a job run never serves one.
+    """
+
+    #: A Stop claimed the withdrawal; back when no Stop follows within its grace.
+    STOP_PENDING = "stop-pending"
+    #: A rank stopped or failed; back once every rank runs again.
+    HEALTH_RECOVERY = "health-recovery"
+    #: The first telemetry stayed away; back once every rank has reported.
+    OBSERVATION_MISSING = "observation-missing"
+    #: A security edge refused this run's route for good: the run is stopped.
+    PUBLICATION_ENDED = "publication-ended"
+    #: One-shot jobs run in it; it has no route by design.
+    JOB_RUN = "job-run"
+
+
 class ClusterMappingState(WireEnum):
     """The standing of one cluster mapping of a recipe revision onto Sparks."""
 

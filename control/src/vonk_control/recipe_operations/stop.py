@@ -18,7 +18,6 @@ from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
     LifecycleState,
-    OperatorActionName,
     WaitReason,
 )
 from vonk_agent_protocol.outcome import UnknownOutcomeError
@@ -61,6 +60,7 @@ from vonk_control.recipe_routes.shared import (
 )
 from vonk_control.runs.admission import RunAdmissionBusy
 from vonk_control.stored.rows import read_row_column
+from vonk_control.stored.states import RouteHold
 from vonk_control.waits.persisted import schedule_wait
 
 if TYPE_CHECKING:
@@ -267,7 +267,7 @@ class StopMixin:
                 try:
                     service._route_publications.withdraw_run(
                         run_id,
-                        pending=OperatorActionName.STOP,
+                        hold=RouteHold.STOP_PENDING,
                         before_withdrawal=claim_withdrawal,
                     )
                 except PermissionError:

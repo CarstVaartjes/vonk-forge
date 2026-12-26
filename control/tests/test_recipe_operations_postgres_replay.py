@@ -289,8 +289,8 @@ def test_postgres_duplicate_stop_waiting_on_withdrawal_claim_replays(
     release_first = threading.Event()
     withdrawal_publication = routes._withdrawal_publication
 
-    def held_withdrawal_publication(session, withdrawal, *, after=None):
-        publication = withdrawal_publication(session, withdrawal, after=after)
+    def held_withdrawal_publication(session, withdrawal, hold):
+        publication = withdrawal_publication(session, withdrawal, hold)
         if getattr(role, "value", None) == "first" and not first_claimed.is_set():
             backend_pids["first"] = _postgres_backend_pid(session.connection())
             first_claimed.set()

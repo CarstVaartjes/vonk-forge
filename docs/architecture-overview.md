@@ -378,11 +378,23 @@ with no transaction open, and the Stop (or recovery) is dispatched in its own
 short transaction only while the live bundle is still the one without the run
 (a competing publication that lists it again sends the dispatch back to
 withdraw). A crash in between resumes from the durable withdrawal intent; the
-maintenance pass also converges the bundle on it. A Stop's withdrawal is
-shown with the run ("route withdrawn for a Stop that is not dispatched yet"); if
-no Stop follows within five minutes the Controller restores the route itself,
-and a recovery's withdrawal is restored by the rank-health rule once the ranks
-are healthy. Rank health comes from one transition (`runs/rank_liveness.py`)
+maintenance pass also converges the bundle on it. A running run whose route is
+withdrawn carries a typed `route_hold`, written with the route state by one
+owner (`runs/route_transitions.py`), and each value has one rule that brings the
+run on:
+
+| `route_hold` | Why the route is withdrawn | What brings the run on |
+| --- | --- | --- |
+| `stop-pending` | A Stop claimed it and is not dispatched yet. | Published again when no accepted Stop follows within five minutes. |
+| `health-recovery` | A rank stopped or failed. | Published again once every rank runs. |
+| `observation-missing` | The first telemetry stayed away. | Published again once every rank has reported. |
+| `publication-ended` | A security edge refused the run's route for good (a revoked Spark). | The run reaper queues the exact Stop on the Sparks that are still enrolled, which frees them; the run ends `lost`. |
+| `job-run` | The run hosts one-shot jobs. | Nothing: it has no route. |
+
+`route_error` is what a person reads; no rule decides on its text. A row without
+a hold (written by a Controller that lacks the column) follows the health rule.
+
+Rank health comes from one transition (`runs/rank_liveness.py`)
 applied to every run observation: a process that exited, a readiness probe that
 failed for two minutes, or a request stall (requests pending and the engine's
 own per-step metrics flat for two minutes, latched for its run generation; see
