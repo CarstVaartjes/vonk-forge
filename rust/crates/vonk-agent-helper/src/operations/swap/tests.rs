@@ -277,6 +277,53 @@ fn insufficient_disk_waits_with_its_typed_reason_and_creates_nothing() {
 }
 
 #[test]
+fn a_swap_file_waiting_for_disk_gets_the_space_of_caches_idle_for_a_day() {
+    // Catches a swap file that waits forever between the low-space line and
+    // its own need, and one that takes the cache of a workload just stopped.
+    let temp = tempfile::tempdir().unwrap();
+    let kernel = Kernel::new();
+    kernel.state().disk_available = 447 * GIB;
+    let helper = helper(temp.path(), &kernel);
+    let store = temp.path().join("compile-cache");
+    ensure_private_directory(&store, None).unwrap();
+    let now = std::time::SystemTime::now();
+    let [idle, recent] = [("idle", 2), ("recent", 0)].map(|(name, days)| {
+        let key = store.join(name);
+        fs::create_dir(&key).unwrap();
+        File::open(&key)
+            .unwrap()
+            .set_modified(now - Duration::from_hours(24) * days)
+            .unwrap();
+        key
+    });
+    let collect = || {
+        helper.collect_compile_caches(
+            now,
+            Instant::now() + Duration::from_secs(10),
+            &HashSet::new(),
+        );
+    };
+    collect();
+    assert!(idle.exists(), "nothing waits for space");
+    helper.reconcile_swap_at(None, false, 1000).unwrap();
+    collect();
+    assert!(!idle.exists());
+    assert!(recent.exists());
+    // The freed space lets the next attempt through, and the demand ends.
+    kernel.state().disk_available = 460 * GIB;
+    helper.reconcile_swap_at(None, false, 1060).unwrap();
+    assert_eq!(kernel.total(), 64 * GIB);
+    fs::create_dir(&idle).unwrap();
+    File::open(&idle)
+        .unwrap()
+        .set_modified(now - Duration::from_hours(48))
+        .unwrap();
+    kernel.state().disk_available = 410 * GIB;
+    collect();
+    assert!(idle.exists());
+}
+
+#[test]
 fn a_failed_swapon_leaves_no_file_and_retries_until_the_deadline_then_hourly() {
     let temp = tempfile::tempdir().unwrap();
     let kernel = Kernel::new();

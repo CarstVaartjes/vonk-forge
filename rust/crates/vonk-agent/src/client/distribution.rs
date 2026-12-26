@@ -99,10 +99,18 @@ impl AgentHttpClient {
                 classify_response(&mut response).await?;
                 // The manifest names the plan's own model files, so it is read
                 // under the plan's bound, never the small-answer one.
-                let body = bounded_claim_body(response).await?;
-                let assignment: DistributionAssignment =
-                    parse_strict(&body).map_err(|_| ClientError::Protocol)?;
-                assignment.validate().map_err(|_| ClientError::Protocol)?;
+                let body = bounded_claim_body(response).await.map_err(|error| {
+                    if matches!(error, ClientError::Protocol) {
+                        ClientError::Unusable(UnusableAnswer::OverSizeLimit)
+                    } else {
+                        error
+                    }
+                })?;
+                let assignment: DistributionAssignment = parse_strict(&body)
+                    .map_err(|_| ClientError::Unusable(UnusableAnswer::Unreadable))?;
+                assignment
+                    .validate()
+                    .map_err(|_| ClientError::Unusable(UnusableAnswer::BreaksContract))?;
                 Ok::<_, ClientError>(assignment)
             })
             .await

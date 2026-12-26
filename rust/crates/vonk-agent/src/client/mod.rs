@@ -219,8 +219,8 @@ use buffering::{
 };
 pub(crate) use errors::endpoint_name;
 pub use errors::{
-    ClientError, ControllerError, Disposition, Refusal, http_status_disposition, local_disposition,
-    local_storage_full,
+    ClientError, ControllerError, Disposition, Refusal, UnusableAnswer, http_status_disposition,
+    local_disposition, local_storage_full,
 };
 #[cfg(test)]
 pub(crate) use grants::build_host_runtime_grant_request;

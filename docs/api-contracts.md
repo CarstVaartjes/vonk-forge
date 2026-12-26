@@ -311,6 +311,12 @@ Bootstrap also has one response: the helper authority key is required, and the
 address and hostname list are explicit even when they are `null` and `[]`.
 There is no setup-schema selector or older bootstrap variant.
 
+`/agent/result` answers 409 only for a result that can never be recorded: the
+agent then drops it. A result whose attempt still holds its lease but can no
+longer be settled by it (for example, the agent's certificate was replaced while
+the order ran) is a wait (503 with `Retry-After`). The agent keeps it and sends
+it again, and once the lease has lapsed it is recorded as late evidence (202).
+
 Host runtime grants and agent upgrade grants (`/agent/host-runtime/grant`,
 the agent upgrade and package activation grants) answer three ways. A wrong
 identity (certificate, node, operation, action kind, package digest) is a 403

@@ -172,6 +172,77 @@ async fn an_output_the_agent_is_refused_ends_the_job_as_a_breach_naming_it() {
     Exited::allow(&job.outputs.join("result.png"));
 }
 
+/// Catches hashing a job's outputs on the async worker: nothing else on it, a
+/// heartbeat included, runs until every output is read. Both readers of an
+/// exited job are held to it, the claim's own and the re-observation.
+#[tokio::test]
+async fn reading_an_exited_jobs_outputs_leaves_the_runtime_free() {
+    let mut job = exited_job(60, 30);
+    let bytes = 8 * 1024 * 1024;
+    job.request.output_limits.max_file_bytes = bytes;
+    job.request.output_limits.max_total_bytes = bytes;
+    fs::write(
+        job.outputs.join("result.png"),
+        vec![7_u8; usize::try_from(bytes).unwrap()],
+    )
+    .unwrap();
+    let client = AgentHttpClient::for_http_test("http://127.0.0.1:9/", NODE_ID);
+    let data = job.outputs.ancestors().nth(3).unwrap();
+    let executor = RecipeExecutor {
+        client: &client,
+        helper_socket: Path::new(crate::host_runtime::HELPER_SOCKET),
+        runtime: OciRuntime {
+            runner: &NoProcess,
+            data_root: &DataRoot::new(StoreRoot::Agent, data),
+        },
+        runtime_root: data,
+    };
+    let receipt = job_receipt(
+        &job.request,
+        0,
+        Instant::now(),
+        empty_job_output_manifest(),
+        None,
+    );
+    let stop_plan = job_run_stop_plan(&job.claim, &job.request).unwrap();
+    let scope = job.request.job_id.to_string();
+    let dispatched = DispatchedJob {
+        claim: &job.claim,
+        request: &job.request,
+        stop_plan: &stop_plan,
+        job_scope: &scope,
+        started: Instant::now(),
+    };
+    let (_cancel, mut cancel) = tokio::sync::watch::channel(false);
+    let (collected, claim_yielded) = beside_other_work(executor.collect_receipted_outputs(
+        &dispatched,
+        &receipt,
+        &job.outputs,
+        &mut cancel,
+    ))
+    .await;
+    assert_eq!(collected.unwrap().total_bytes, bytes);
+    let (_, observation_yielded) =
+        beside_other_work(executor.observe_job_outputs(&job.claim, &job.request, receipt.clone()))
+            .await;
+    assert!(claim_yielded, "the claim held the runtime");
+    assert!(observation_yielded, "the observation held the runtime");
+}
+
+/// The answer of `work`, and whether anything else ran on its thread meanwhile.
+async fn beside_other_work<T>(work: impl Future<Output = T>) -> (T, bool) {
+    let other_work_ran = std::cell::Cell::new(false);
+    let answer = tokio::select! {
+        biased;
+        answer = work => answer,
+        () = async {
+            other_work_ran.set(true);
+            std::future::pending::<()>().await;
+        } => unreachable!("the other work never ends"),
+    };
+    (answer, other_work_ran.get())
+}
+
 /// Exited -> bounded retry -> Delivered: an output root that heals is read
 /// again and its outputs are collected.
 #[tokio::test]
