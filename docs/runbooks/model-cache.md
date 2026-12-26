@@ -192,8 +192,9 @@ Spark's free space falls below the shared low-space line or a waiting load needs
 the space, then the oldest unused keys go first, re-checking free space after
 each removal; a key mounted by a container is not removed. A serving container
 whose process ended stops counting as a mount once the agent has dropped the
-run's lifecycle claim (the Controller can no longer start that run again), so its
-key is unused from then on, not only after the container's own 24-hour grace. A
+run's lifecycle claim, so its key is unused from then on, not only after the
+container's own 24-hour grace. An agent that lost its local state has no claims
+either: a key is then still kept until space is needed. A
 managed swap file that waits for disk (its size plus the 10% low-space line) also
 gets space here: the helper's compile-cache collector removes keys that were
 unused for more than 24 hours, oldest first, until the file fits. The key covers the runtime image,

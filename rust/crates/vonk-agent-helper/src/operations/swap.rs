@@ -93,7 +93,7 @@ fn header_bytes() -> u64 {
 }
 
 /// A swap file never takes the filesystem below the shared low-space line.
-fn space_needed(file_bytes: u64, space: FilesystemSpace) -> u64 {
+pub(super) fn space_needed(file_bytes: u64, space: FilesystemSpace) -> u64 {
     file_bytes.saturating_add(space.total_bytes / 100 * u64::from(STORAGE_POLICY.low_free_percent))
 }
 
@@ -381,17 +381,16 @@ impl<R: CommandRunner> OperationExecutor<R> {
         }
     }
 
-    /// The free space a swap file that waits for disk needs, for the compile
-    /// cache collector; `None` when none waits or its need is unreadable.
-    pub(super) fn swap_file_space_demand(&self, space: FilesystemSpace) -> Option<u64> {
+    /// The size of a swap file that waits for disk, for the compile cache
+    /// collector; `None` when none waits or its size is unreadable.
+    pub(super) fn waiting_swap_file_bytes(&self) -> Option<u64> {
         let root = self.roots.data.store(DIRECTORY);
         let record = read_checkpoint(&root.join(CHECKPOINT_FILE)).ok()??;
         if record.reason != Some(SwapWaitReason::InsufficientDisk) {
             return None;
         }
         let plan = self.plan_swap(&root, &record.desired).ok()?;
-        (plan.usable_bytes > 0 && plan.keep.is_none())
-            .then(|| space_needed(plan.usable_bytes + header_bytes(), space))
+        (plan.usable_bytes > 0 && plan.keep.is_none()).then(|| plan.usable_bytes + header_bytes())
     }
 
     fn activate_swap_file(&self, root: &Path, usable_bytes: u64) -> Result<ActiveSwap, Wait> {

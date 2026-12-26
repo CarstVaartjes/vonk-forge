@@ -303,6 +303,10 @@ impl<R: CommandRunner> OperationExecutor<R> {
                     request.issued_at <= elapsed.as_secs() && elapsed.as_secs() < request.expires_at
                 })
         });
+        // Read once: the pass changes the free space, never the file's size.
+        let waiting_swap_bytes = keep_until_pressure
+            .then(|| self.waiting_swap_file_bytes())
+            .flatten();
         let mut space_warned = false;
         let links = ModelLinks::new(model_store(&self.roots.agent_data));
         for entry in entries {
@@ -355,11 +359,11 @@ impl<R: CommandRunner> OperationExecutor<R> {
             // A waiting swap file is a host setting, not a run: it takes only
             // keys idle past the grace, so a workload that just stopped keeps
             // the cache its next start reuses, also when the swap can never fit.
-            let waiting_swap = keep_until_pressure
-                && age.is_some_and(|age| age >= GRACE)
+            let waiting_swap = age.is_some_and(|age| age >= GRACE)
                 && space.is_some_and(|space| {
-                    self.swap_file_space_demand(space)
-                        .is_some_and(|needed| space.available_bytes < needed)
+                    waiting_swap_bytes.is_some_and(|bytes| {
+                        space.available_bytes < swap::space_needed(bytes, space)
+                    })
                 });
             let pressured = waiting_load || low_space || waiting_swap;
             // A keyed cache follows the model objects it was built from: once
