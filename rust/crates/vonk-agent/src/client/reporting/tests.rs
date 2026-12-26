@@ -464,7 +464,8 @@ async fn an_older_controller_that_refuses_optional_evidence_still_gets_the_core(
 /// not know: it then sees no installed recipe and no running workload.
 #[tokio::test]
 async fn an_older_controller_loses_only_the_evidence_it_refuses() {
-    let refusal = r#"{"detail":"request is invalid","issues":[{"type":"extra_forbidden","loc":["body","network_interfaces"],"msg":"Extra inputs are not permitted"}]}"#;
+    // The body a Controller publishes for an unknown field, null members included.
+    let refusal = r#"{"candidates":null,"context":null,"detail":"request is invalid","issues":[{"loc":["body","network_interfaces"],"msg":"Extra inputs are not permitted","type":"extra_forbidden"}]}"#;
     let (client, server) = two_answers([(422, refusal), (204, "")]).await;
 
     let answer = client
