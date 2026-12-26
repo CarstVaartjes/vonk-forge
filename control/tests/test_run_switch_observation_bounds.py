@@ -13,9 +13,16 @@ from vonk_agent_protocol.agent_words import ProfileChildPhase
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.state_machines import RouteState, RunState
-from vonk_control.jobs.documents import RunSwitchJobPayload
+from vonk_control.agent_operation_facts import START_STALL_WINDOW
+from vonk_control.jobs.documents import (
+    RecipeStartParent,
+    RunSwitchJobPayload,
+    controller_recipe_document,
+)
 from vonk_control.models.execution import RecipeRun, RunNode
+from vonk_control.models.fleet import AgentCertificate
 from vonk_control.models.jobs import Job
+from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
 from vonk_control.reservations.owners import release_dead_owner_reservations
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
 from vonk_control.run_switch_contract.phase_results import RunSwitchFinalVerifyResult
@@ -40,11 +47,66 @@ from vonk_control.stored.rows import read_row_column
 from .non_blocking import assert_ended_without_blocking
 from .recipe_operations_support import NOW
 from .run_switch_operations_support import (
+    _child_operation_id,
     _ObservingLifecycle,
     _parked_start_switch,
     _request,
     _result,
 )
+
+
+def test_a_loading_start_publishes_the_deadline_the_controller_rules_by(tmp_path):
+    """A client that trusts the published deadline gave up on a start that went on."""
+    service, operation, _start_index = _parked_start_switch(tmp_path, healthy=False)
+    sessions = service._sessions
+    accepted = NOW + timedelta(minutes=30)
+    progressed = NOW + timedelta(hours=2)
+    with sessions.begin() as session:
+        start = session.get_one(
+            Job, _child_operation_id(service.get(operation.operation_id))
+        )
+        start.state = "running"
+        parent = read_row_column(start, "payload")
+        assert isinstance(parent, RecipeStartParent)
+        document = controller_recipe_document(
+            parent.model_copy(update={"start_deadline": accepted})
+        )
+        assert isinstance(document, dict)
+        start.payload = {**document}
+        # What the start's dispatch recorded.
+        row = session.get_one(Job, operation.operation_id)
+        row.result = {**(row.result or {}), "start_deadline": accepted.isoformat()}
+        for order in session.scalars(
+            select(AgentOperation).where(AgentOperation.parent_job_id == start.id)
+        ):
+            order.state, order.current_attempt = "running", 1
+            session.add(
+                AgentOperationAttempt(
+                    operation_id=order.id,
+                    attempt=1,
+                    fence=str(uuid.uuid4()),
+                    lease_deadline=progressed + timedelta(seconds=30),
+                    agent_certificate_serial=session.scalar(
+                        select(AgentCertificate.serial).where(
+                            AgentCertificate.node_id == order.node_id
+                        )
+                    ),
+                    state="running",
+                    progress={
+                        "phase": "rank-launch",
+                        "completed_bytes": 0,
+                        "total_bytes_known": False,
+                        "members": [],
+                        "last_progress_at": progressed.isoformat(),
+                    },
+                )
+            )
+    service._clock = lambda: progressed + timedelta(minutes=1)
+
+    service.tick()
+
+    published = service.get(operation.operation_id).progress.start_deadline
+    assert published == progressed + START_STALL_WINDOW
 
 
 def test_expired_observation_preserves_published_route_and_admits_new_operation(
