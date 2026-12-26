@@ -345,6 +345,13 @@ def record_late_result(
                     )
                 if parent.state in job_states.IN_FLIGHT:
                     self._aggregate_parent(session, operation.parent_job_id)
+        if attempt.state == LifecycleState.RUNNING:
+            # Its lease still runs, so this result is early, not superseded: a
+            # 409 would make the agent drop the only copy of its evidence.
+            raise UnknownOutcomeError(
+                "the attempt has not lapsed yet; send this result again",
+                reason=WaitReason.REPORT_UNCERTAIN,
+            )
         if not agent_operation_states.attempt_lapsed(attempt):
             raise StaleAgentRequest(
                 "agent operation attempt is not expired",
