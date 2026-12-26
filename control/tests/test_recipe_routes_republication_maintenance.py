@@ -137,6 +137,10 @@ def test_worker_republishes_automatically_with_fresh_recovered_rank_evidence(
 
     restarted = RecipeOperationWorker(service.sessions, service, clock=clock)
     assert restarted.tick() is True
+    with service.sessions() as session:
+        run = _recipe_run(session, run_id)
+        # Coming back is no fault: the old note would show the run as degraded.
+        assert (run.route_state, run.route_error) == ("pending", None)
     assert restarted.tick() is True
     with service.sessions() as session:
         run = _recipe_run(session, run_id)

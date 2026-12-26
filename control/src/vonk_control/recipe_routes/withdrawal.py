@@ -388,6 +388,7 @@ def _bring_back_held_routes(self: RecipeRouteService, session: Session) -> bool:
                 hold=run.route_hold,
             )
             advance_route(run, RunRouteState.PENDING)
+            run.route_error = None
             run.route_attempts = 0
             schedule_wait(run, self._clock())
             run.updated_at = self._clock()

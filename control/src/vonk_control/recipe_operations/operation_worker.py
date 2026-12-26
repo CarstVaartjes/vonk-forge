@@ -282,10 +282,11 @@ class RecipeOperationWorker:
                 raise
             except Exception as error:  # noqa: BLE001 - failure is scoped to this run
                 # A refusal of this run's own endpoint ends its publication (the
-                # reaper then stops the run); anything else (evidence not there
-                # yet included) is deferred on the one retry clock.  A contended
-                # record waits for this run only: later runs still publish in
-                # this pass.
+                # reaper then stops the run).  Anything else follows the error's
+                # disposition: a wait or an unknown outcome is tried again, any
+                # other refusal or failure fails the route at once and shows the
+                # error.  A contended record waits for this run only: later runs
+                # still publish in this pass.
                 record = (
                     self._end_publication
                     if isinstance(error, RecipeEndpointAuthorityRefused)
