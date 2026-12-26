@@ -39,6 +39,7 @@ from vonk_control.models.fleet import AgentNode
 from vonk_control.models.mapping import ClusterMapping, ClusterMappingNode
 from vonk_control.preparation_contract import RuntimeImageIdentity
 from vonk_control.recipe_operations.execution_contract import (
+    RecipeExecutionContractError,
     installation_matches_runtime_image,
     installation_serves_authorised_ports,
 )
@@ -224,6 +225,25 @@ def _assignment_rows(
     )
 
 
+def _runs_image(
+    installation: RecipeInstallation, wanted: RuntimeImageIdentity | RecipeBuild
+) -> bool:
+    """Whether the installation runs ``wanted``, as far as its plan can be read.
+
+    A stored plan that cannot be read is unknown, not another image: it never
+    replaces the workload it installed.
+    """
+    try:
+        return installation_matches_runtime_image(
+            installation,
+            image_digest=wanted.image_digest,
+            oci_layout_sha256=wanted.oci_layout_sha256,
+            image_bytes=wanted.image_bytes,
+        )
+    except RecipeExecutionContractError:
+        return True
+
+
 def _assignment_state(
     session: Session,
     assignment: FleetProfileAssignment,
@@ -320,15 +340,7 @@ def _assignment_state(
         and {(node.node_id, node.rank, node.role) for node in install_members}
         == {(node.node_id, node.rank, node.role) for node in assignment.nodes}
         and all(rank_installed(node.state) for node in install_members)
-        and (
-            wanted is None
-            or installation_matches_runtime_image(
-                installation,
-                image_digest=wanted.image_digest,
-                oci_layout_sha256=wanted.oci_layout_sha256,
-                image_bytes=wanted.image_bytes,
-            )
-        )
+        and (wanted is None or _runs_image(installation, wanted))
     )
     if not exact_installed:
         state: FleetProfileAssignmentState = (

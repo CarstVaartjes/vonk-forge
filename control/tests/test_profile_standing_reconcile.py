@@ -39,6 +39,7 @@ from vonk_control.models.fleet import (
     FleetProfileSelection,
 )
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.waits.persisted import read_wait
 
 from .lifecycle_simulation.simulation import Simulation
@@ -375,6 +376,67 @@ def test_a_repair_planned_again_while_it_waits_keeps_its_neighbour(
     assert not refusals
     assert _loads(world) == loads + 1  # the waiting load itself, planned again
     assert _running(world) == serving
+
+
+def test_a_waiting_repair_follows_a_new_revision_only_for_the_member_it_repairs(
+    sim: Simulation, monkeypatch
+) -> None:
+    world = sim.world
+    _load(sim, SOLO, SOLO_B)
+    kept, stopped = world.nodes
+    serving = _running(world)
+    profiles = world.controller.profiles
+    admit = profiles._queue_application
+    refusals = [FleetProfileAdmissionBusy("another admission holds the rows")] * 3
+
+    def refused_first(*args: Any, **kwargs: Any) -> object:
+        if refusals:
+            raise refusals.pop()
+        return admit(*args, **kwargs)
+
+    monkeypatch.setattr(profiles, "_queue_application", refused_first)
+    _stop(sim, stopped)
+    _pass_time(sim, _TICK_SECONDS)
+    followed = {recipe: world.publish_successor(recipe) for recipe in (SOLO, SOLO_B)}
+    _pass_time(sim, 90)
+
+    assert not refusals
+    running = _running(world)
+    assert running[kept] == serving[kept]
+    assert running[stopped] != serving[stopped]
+    with world.sessions() as session:
+        repaired = session.get(RecipeRun, running[stopped])
+        assert repaired is not None
+        installed = session.get(RecipeInstallation, repaired.installation_id)
+        assert installed is not None
+        assert installed.recipe_revision_id == followed[SOLO_B]
+
+
+def test_an_unreadable_plan_of_a_running_workload_does_not_refuse_a_load(
+    sim: Simulation,
+) -> None:
+    world = sim.world
+    profile_id, _number = _load(sim, SOLO)
+    serving = _running(world)
+    with write_guard_mode(strict=False), world.sessions.begin() as session:
+        session.execute(
+            update(RecipeInstallation)
+            .values(plan={"schema_version": 1})
+            .execution_options(synchronize_session=False)
+        )
+    first, second = world.nodes
+    wider, _number = world.create_profile(
+        "wider",
+        [world.assignment(SOLO, (first,)), world.assignment(SOLO_B, (second,))],
+    )
+
+    review = world.controller.profiles.preview(profile_id)
+    assert review.allowed
+    assert [reason.severity for reason in review.reasons] == ["warning"]
+    assert sim.settle(_apply(world, wider)) == LifecycleState.SUCCEEDED
+    running = _running(world)
+    assert running[first] == serving[first]
+    assert second in running
 
 
 @pytest.mark.parametrize("accepted", ["another image", "no image"])
