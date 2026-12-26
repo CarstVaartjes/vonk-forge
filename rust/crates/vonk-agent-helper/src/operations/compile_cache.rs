@@ -114,7 +114,10 @@ impl<R: CommandRunner> OperationExecutor<R> {
         // Preserve every engine env/argv value, including empty and multiline
         // values. Per-start platform rendezvous/listen coordinates and job
         // observation deadlines are not compiler inputs; retaining them would
-        // defeat reuse when a dual run gets a fresh rendezvous port.
+        // defeat reuse when a dual run gets a fresh rendezvous port. The model
+        // bytes are: engines keep packs converted from them here, and argv
+        // names only a mount path. The file digests come from the authorized
+        // plan, so a re-digested Model over the same files keeps its cache.
         let env = run.arguments[..run.image_index]
             .windows(2)
             .filter(|pair| pair[0] == "--env")
@@ -131,14 +134,16 @@ impl<R: CommandRunner> OperationExecutor<R> {
             &run.entrypoint,
             env,
             &run.arguments[run.image_index + 1..],
+            &run.model_digests,
         ))
         .map(|bytes| hex_sha256(&bytes))
         .map_err(|_| OperationError::InvalidOperation)
     }
 
-    /// Record the authorized plan's model object digests beside the key. The
-    /// record is the latest launch's, or absent: whenever it cannot be written
-    /// the old one goes, so a key never keeps a stale link.
+    /// Record the authorized plan's model object digests beside the key, so the
+    /// collector can tell when one leaves the store. The key covers the same
+    /// digests, so a record is never another launch's; one that is missing or
+    /// unreadable is written again by the next launch.
     fn record_cache_models(entry: &Path, digests: &BTreeSet<String>) {
         let path = entry.join(MODELS_FILE);
         let result = (|| -> Result<(), OperationError> {
@@ -158,14 +163,6 @@ impl<R: CommandRunner> OperationExecutor<R> {
             Ok(())
         })();
         if let Err(error) = result {
-            match fs::remove_file(&path) {
-                Ok(()) => {}
-                Err(removal) if removal.kind() == std::io::ErrorKind::NotFound => {}
-                Err(removal) => eprintln!(
-                    "vonk-agent-helper: warning: compile cache {} model record unremovable: {removal}",
-                    entry.display()
-                ),
-            }
             eprintln!(
                 "vonk-agent-helper: warning: compile cache {} models not recorded: {error}; the key follows storage pressure only until the next launch records it",
                 entry.display()

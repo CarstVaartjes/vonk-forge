@@ -475,23 +475,38 @@ fn a_key_follows_the_model_objects_it_was_built_from() {
 }
 
 #[test]
-fn a_launch_that_cannot_record_leaves_the_key_pressure_only() {
-    // Catches a stale record from an earlier launch removing a key whose
-    // current models were never linked.
-    let (_root, executor, mut run) = fixture();
+fn a_moved_model_never_gets_the_pack_converted_from_the_old_one() {
+    // Catches a key of image and argv alone: a refresh that moves only the
+    // Model keeps both, and the engine reuses the old weights' pack.
+    let (_root, executor, mut old) = fixture();
     let object = store_object(&executor, 'a');
-    run.model_digests = models(&['a']);
-    let launch = run.arguments.clone();
-    executor.bind_compile_cache(&mut run).unwrap();
-    let key = source(&run).parent().unwrap().to_path_buf();
-    assert!(key.join(MODELS_FILE).exists());
-    run.arguments = launch;
-    run.model_digests = BTreeSet::new();
-    executor.bind_compile_cache(&mut run).unwrap();
-    assert!(!key.join(MODELS_FILE).exists());
+    store_object(&executor, 'b');
+    let launch = old.arguments.clone();
+    old.model_digests = models(&['a']);
+    executor.bind_compile_cache(&mut old).unwrap();
+    let old_data = source(&old);
+    fs::write(old_data.join("pack"), b"converted from a").unwrap();
+
+    let mut moved = old;
+    moved.arguments.clone_from(&launch);
+    moved.model_digests = models(&['b']);
+    executor.bind_compile_cache(&mut moved).unwrap();
+    let moved_data = source(&moved);
+    assert!(!moved_data.join("pack").exists());
+
+    // The same files again reuse their pack.
+    let mut back = moved;
+    back.arguments = launch;
+    back.model_digests = models(&['a']);
+    executor.bind_compile_cache(&mut back).unwrap();
+    assert_eq!(source(&back), old_data);
+    assert!(old_data.join("pack").exists());
+
+    // Each cache still leaves with its own model, not with the latest launch's.
     fs::remove_file(object).unwrap();
     collect(&executor, &HashSet::new());
-    assert!(key.exists());
+    assert!(!old_data.exists());
+    assert!(moved_data.exists());
 }
 
 #[test]
