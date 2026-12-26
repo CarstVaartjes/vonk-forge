@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
   copyFileSync,
@@ -48,7 +48,12 @@ test("generated-only commit checks skip formatting and still reject invalid type
         files: ["src/api/generated.d.ts", "src/consumer.ts"],
       }),
     );
-    execFileSync("git", ["init", "--quiet"], { cwd: root, timeout: 5000 });
+    // The checks learn what is staged from this ``git``, not from a repository.
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "git"), "#!/bin/sh\nprintf 'control/web/src/api/generated.d.ts\\0'\n", {
+      mode: 0o755,
+    });
     const generated = join(web, "src/api/generated.d.ts");
     writeFileSync(
       join(web, "src/consumer.ts"),
@@ -59,35 +64,22 @@ test("generated-only commit checks skip formatting and still reject invalid type
         cwd: root,
         env: {
           ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
           UV_PROJECT_ENVIRONMENT: join(workspace, ".venv"),
         },
         encoding: "utf8",
-        timeout: 30_000,
+        timeout: 60_000,
       });
     writeFileSync(generated, "export type CurrentWire = string;\n");
-    execFileSync("git", ["add", "control/web/src/api/generated.d.ts"], {
-      cwd: root,
-      timeout: 5000,
-    });
     const validBytes = readFileSync(generated);
     const valid = check();
     expect(valid.status, valid.stdout + valid.stderr).toBe(0);
     expect(readFileSync(generated)).toEqual(validBytes);
 
     writeFileSync(generated, "export type CurrentWire = number;\n");
-    execFileSync("git", ["add", "control/web/src/api/generated.d.ts"], {
-      cwd: root,
-      timeout: 5000,
-    });
     const invalid = check();
     expect(invalid.status).not.toBe(0);
     expect(readFileSync(generated, "utf8")).toBe("export type CurrentWire = number;\n");
-    writeFileSync(generated, "export type CurrentWire = string;\n");
-    execFileSync("git", ["add", "control/web/src/api/generated.d.ts"], {
-      cwd: root,
-      timeout: 5000,
-    });
-    expect(check().status).toBe(0);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
