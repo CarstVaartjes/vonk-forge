@@ -142,6 +142,7 @@ PRODUCERS = {
             ".github/actions/free-runner-disk/**",
             ".github/actions/image-security/**",
             ".github/actions/install-cosign/**",
+            ".github/actions/setup-buildx/**",
             ".github/workflows/dev-images.yml",
             "agent_protocol/pyproject.toml",
             "agent_protocol/src/**",
