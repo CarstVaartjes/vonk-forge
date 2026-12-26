@@ -161,7 +161,7 @@ def _persist_run_switch_runtime_image_reference(
                 ),
             )["runtime-image-targets"]
         except AdmissionLockBusy as error:
-            raise _reference_busy("target") from error
+            raise _reference_busy("target", wait_reason(error)) from error
         except DBAPIError as error:
             state = getattr(error.orig, "sqlstate", None) or getattr(
                 error.orig, "pgcode", None

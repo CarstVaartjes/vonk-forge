@@ -19,7 +19,10 @@ from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.evidence import ArtifactLifecycleCode
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
-from vonk_agent_protocol.reason_codes.runtime import RuntimePreflightCode
+from vonk_agent_protocol.reason_codes.runtime import (
+    RuntimeImageCode,
+    RuntimePreflightCode,
+)
 from vonk_agent_protocol.reason_codes.vocabulary import run_switch_code
 from vonk_agent_protocol.state_machines import RouteState, RunState
 from vonk_agent_protocol.wire_model import OperationProgress
@@ -354,8 +357,13 @@ class PhaseDispatchMixin:
                         item_index,
                         reason=code,
                         detail=str(getattr(error, "detail", None) or error),
-                        contended=code == ArtifactLifecycleCode.REFERENCE_BUSY
-                        and error.typed_reason is WaitReason.SCOPE_CHANGED,
+                        # The code decides: a changed owner or a missing
+                        # profile record is SCOPE_CHANGED too, and must end.
+                        contended=code == RuntimeImageCode.PUBLICATION_CONTENDED
+                        or (
+                            code == ArtifactLifecycleCode.REFERENCE_BUSY
+                            and error.typed_reason is WaitReason.SCOPE_CHANGED
+                        ),
                     )
                 fail(
                     f"{type(error).__name__}: {error}",

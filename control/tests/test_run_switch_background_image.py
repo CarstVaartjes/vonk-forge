@@ -16,6 +16,7 @@ import threading
 import uuid
 from collections.abc import Sequence
 from concurrent.futures import wait
+from contextlib import ExitStack, closing
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -30,6 +31,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.evidence import ArtifactLifecycleCode
 from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
+from vonk_agent_protocol.reason_codes.runtime import RuntimeImageCode
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.artifact_jobs.lifecycle import ArtifactReferenceUnsettled
 from vonk_control.distribution_executor.preparation import (
@@ -42,6 +44,7 @@ from vonk_control.inventory.repository import (
 )
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
+from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.run_switch_contract.progress_view import RECOVERY_STALL_WINDOW
 from vonk_control.run_switch_contract.requests import (
@@ -645,47 +648,62 @@ def test_a_long_preparation_after_a_failure_is_not_ended(tmp_path: Path) -> None
     assert _past_image(final)
 
 
-def _assert_a_lost_write_is_published_again(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, engine=None, *, row: bool = True
+def _assert_lost_contention_is_redone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contended: str, engine=None
 ) -> None:
-    """Another writer (of the operation row) wins four times, then no more.
+    """Another owner wins the whole first attempt; a later one publishes.
 
-    PostgreSQL refuses the publication the row the other writer locked; SQLite
-    has no row locks, so the write itself finds a newer version.
+    PostgreSQL refuses a row the other writer locked; SQLite has no row locks,
+    so the write itself finds a newer version.
     """
 
     failed = RuntimeImagePreparationUnknown(RecipeImageCode.PREPARATION_FAILED, "once")
     switch = _background_image_switch(tmp_path, failures=[failed], engine=engine)
+    # One more than an attempt's own tries: the next attempt loses one as well.
     lost = 4
-    lock_phase_owner = publish._lock_phase_owner
-    require_open = publish.require_reference_open
 
-    def refused(*args: Any, **kwargs: Any) -> None:
-        nonlocal lost
-        if lost:
+    def outrun(step: Any, lose: Any) -> Any:
+        def run(*args: Any, **kwargs: Any) -> Any:
+            nonlocal lost
+            if not lost:
+                return step(*args, **kwargs)
             lost -= 1
-            raise ArtifactReferenceUnsettled(
-                ArtifactLifecycleCode.REFERENCE_BUSY, "busy", retryable=True
+            return lose(lambda: step(*args, **kwargs))
+
+        return run
+
+    def lose_operation(step: Any) -> Any:
+        with switch.sessions.begin() as other:
+            row = other.get(Job, switch.operation_id, with_for_update=True)
+            assert row is not None
+            owner = step()
+            row.updated_at = switch.clock.now + timedelta(seconds=lost + 1)
+        return owner
+
+    def lose_spark(step: Any) -> Any:
+        with switch.sessions.begin() as other:
+            other.get(AgentNode, switch.node_id, with_for_update=True)
+            return step()
+
+    def lose_reference(_step: Any) -> Any:
+        raise ArtifactReferenceUnsettled(
+            ArtifactLifecycleCode.REFERENCE_BUSY, "busy", retryable=True
+        )
+
+    expected: str = ArtifactLifecycleCode.REFERENCE_BUSY
+    with closing(switch.worker.composite), ExitStack() as publication:
+        if contended == "publication lock":
+            expected, lost = RuntimeImageCode.PUBLICATION_CONTENDED, 0
+            publication.enter_context(
+                switch.storage.publication_lock(switch.layout_digest)
             )
-        require_open(*args, **kwargs)
-
-    def outrun(session, *args: Any) -> Job | None:
-        nonlocal lost
-        if not lost:
-            return lock_phase_owner(session, *args)
-        lost -= 1
-        with switch.sessions.begin() as tick:
-            current = tick.get(Job, switch.operation_id, with_for_update=True)
-            assert current is not None
-            job = lock_phase_owner(session, *args)
-            current.updated_at = switch.clock.now + timedelta(seconds=lost + 1)
-        return job
-
-    if row:
-        monkeypatch.setattr(publish, "_lock_phase_owner", outrun)
-    else:
-        monkeypatch.setattr(publish, "require_reference_open", refused)
-    try:
+        else:
+            name, lose = {
+                "operation row": ("_lock_phase_owner", lose_operation),
+                "Spark row": ("lock_admission_rows", lose_spark),
+                "reference lock": ("require_reference_open", lose_reference),
+            }[contended]
+            monkeypatch.setattr(publish, name, outrun(getattr(publish, name), lose))
         _drive_until(switch, lambda view: view.result.retry_reason is not None)
         _prepare_for_three_windows(switch)
         (future, _started), *_ = switch.worker.composite._runtime_image_futures.values()
@@ -693,30 +711,32 @@ def _assert_a_lost_write_is_published_again(
         switch.drive()
         held = switch.view()
         assert held.state != LifecycleState.FAILED, held.status_reason
-        assert held.result.retry_reason == ArtifactLifecycleCode.REFERENCE_BUSY
+        assert held.result.retry_reason == expected
         assert held.next_attempt_at is not None
+        publication.close()
         _drive_until(switch, _past_image)
-    finally:
-        switch.worker.composite.close()
     assert lost == 0
     assert _past_image(switch.view()), switch.view().status_reason
 
 
-@pytest.mark.parametrize("row", [True, False], ids=["operation row", "reference lock"])
-def test_a_long_preparation_that_loses_its_write_is_published_again(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, row: bool
+@pytest.mark.parametrize(
+    "contended", ["operation row", "reference lock", "publication lock"]
+)
+def test_a_long_preparation_that_loses_its_publication_is_published_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contended: str
 ) -> None:
     """A conflict is redone; it is not a failure of the preparation."""
 
-    _assert_a_lost_write_is_published_again(tmp_path, monkeypatch, row=row)
+    _assert_lost_contention_is_redone(tmp_path, monkeypatch, contended)
 
 
-def test_a_long_preparation_that_loses_its_write_is_published_again_on_postgres(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, postgres_engine
+@pytest.mark.parametrize("contended", ["operation row", "Spark row"])
+def test_a_long_preparation_refused_a_row_is_published_again_on_postgres(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contended: str, postgres_engine
 ) -> None:
     """The same, with the production database's NOWAIT row locks."""
 
-    _assert_a_lost_write_is_published_again(tmp_path, monkeypatch, postgres_engine)
+    _assert_lost_contention_is_redone(tmp_path, monkeypatch, contended, postgres_engine)
 
 
 def test_an_unexpected_preparation_error_is_a_visible_retry_that_heals(
