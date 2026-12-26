@@ -160,14 +160,16 @@ impl AgentHttpClient {
     }
 }
 
-/// The top-level fields of the request body a validation refusal names.
+/// The top-level fields a validation refusal names: the element after the
+/// part of the request it is in. Only optional evidence the report carries is
+/// left out for it, so a name from another part of the request drops nothing.
 fn refused_body_fields(body: &[u8]) -> Vec<String> {
     use RequestValidationIssueLocItem::String as Name;
     parse_strict::<RequestValidationProblem>(body)
         .map_or_default(|problem| problem.issues)
         .into_iter()
         .filter_map(|issue| match issue.loc.as_slice() {
-            [Name(root), Name(field), ..] if root == "body" => Some(field.clone()),
+            [_, Name(field), ..] => Some(field.clone()),
             _ => None,
         })
         .collect()
