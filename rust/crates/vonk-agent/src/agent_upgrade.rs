@@ -186,7 +186,7 @@ impl AgentUpgradeExecutor<'_> {
     ) -> Result<PathBuf, AgentUpgradeError> {
         ensure_private_directory(self.incoming)?;
         let destination = self.incoming.join(format!("{package_sha256}.deb"));
-        if verified_file(&destination, package_bytes, package_sha256)? {
+        if verified_off_runtime(&destination, package_bytes, package_sha256).await? {
             return Ok(destination);
         }
         // The content digest owns this partial, so cancellation, response loss
@@ -202,13 +202,13 @@ impl AgentUpgradeExecutor<'_> {
             isolate_file(&temporary)?;
         }
         if fs::symlink_metadata(&temporary).is_ok_and(|metadata| metadata.len() == package_bytes)
-            && verified_file(&temporary, package_bytes, package_sha256)?
+            && verified_off_runtime(&temporary, package_bytes, package_sha256).await?
         {
             fs::rename(&temporary, &destination)?;
             File::open(self.incoming)?.sync_all()?;
             return Ok(destination);
         }
-        let mut file = OpenOptions::new()
+        let file = OpenOptions::new()
             .create(true)
             .truncate(false)
             .read(true)
@@ -251,26 +251,11 @@ impl AgentUpgradeExecutor<'_> {
             if response.content_length() != Some(package_bytes - offset) {
                 return Err(AgentUpgradeError::HelperResponseInvalid);
             }
-            let mut digest = Sha256::new();
-            file.seek(SeekFrom::Start(0))?;
-            let mut buffer = [0_u8; 64 * 1024];
-            let mut received = 0_u64;
-            // A local read of the retained prefix always advances; it is
-            // bounded by the bytes remaining, not by time.
-            let mut remaining = offset;
-            while remaining > 0 {
-                let wanted = usize::try_from(remaining)
-                    .unwrap_or(usize::MAX)
-                    .min(buffer.len());
-                let count = file.read(&mut buffer[..wanted])?;
-                if count == 0 {
-                    return Err(std::io::Error::other("partial package unavailable").into());
-                }
-                digest.update(&buffer[..count]);
-                received += count as u64;
-                remaining -= count as u64;
-            }
-            file.seek(SeekFrom::Start(offset))?;
+            let (mut file, mut digest) =
+                tokio::task::spawn_blocking(move || hash_retained(file, offset))
+                    .await
+                    .map_err(std::io::Error::from)??;
+            let mut received = offset;
             while let Some(chunk) = inactivity.bound(response.chunk()).await?? {
                 inactivity.observe_bytes(chunk.len() as u64);
                 progress(chunk.len() as u64);
@@ -321,6 +306,37 @@ fn ensure_private_directory(path: &Path) -> Result<(), AgentUpgradeError> {
         fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
     }
     Ok(())
+}
+
+/// The digest so far of a resumed download, with the file placed at its end.
+fn hash_retained(mut file: File, retained: u64) -> std::io::Result<(File, Sha256)> {
+    let mut digest = Sha256::new();
+    file.seek(SeekFrom::Start(0))?;
+    let mut buffer = [0_u8; 64 * 1024];
+    let mut remaining = retained;
+    while remaining > 0 {
+        let wanted = usize::try_from(remaining)
+            .unwrap_or(usize::MAX)
+            .min(buffer.len());
+        file.read_exact(&mut buffer[..wanted])?;
+        digest.update(&buffer[..wanted]);
+        remaining -= wanted as u64;
+    }
+    Ok((file, digest))
+}
+
+/// [`verified_file`] beside the async runtime: hashing a whole package would
+/// hold up the heartbeats and orders that share the worker thread.
+async fn verified_off_runtime(
+    path: &Path,
+    expected_bytes: u64,
+    expected_digest: &str,
+) -> Result<bool, AgentUpgradeError> {
+    let path = path.to_owned();
+    let digest = expected_digest.to_owned();
+    tokio::task::spawn_blocking(move || verified_file(&path, expected_bytes, &digest))
+        .await
+        .map_err(std::io::Error::from)?
 }
 
 fn verified_file(

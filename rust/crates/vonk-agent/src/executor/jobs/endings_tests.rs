@@ -145,8 +145,8 @@ fn a_receipted_unknown_is_the_shared_vector_on_the_wire() {
     assert_eq!(claim.fence.to_string(), vector["fence"]);
 }
 
-#[test]
-fn a_job_the_host_memory_guard_killed_fails_by_that_cause_not_by_what_it_left() {
+#[tokio::test]
+async fn a_job_the_host_memory_guard_killed_fails_by_that_cause_not_by_what_it_left() {
     // Production (wan-dancer, 2026-10-25): the guard's SIGKILL skipped the
     // job's cleanup and left a scratch directory in its outputs. Wrong
     // implementation: the receipt dropped the helper's exit account, so the
@@ -203,7 +203,7 @@ fn a_job_the_host_memory_guard_killed_fails_by_that_cause_not_by_what_it_left() 
             crate::failure_evidence::FailureCategory::Capacity
         );
     };
-    judged(executor.observe_job_exit(&claim, &request, outcome));
+    judged(executor.observe_job_exit(&claim, &request, outcome).await);
 
     // After a restart only the persisted receipt is left: same judgement.
     let receipt = executor
@@ -211,11 +211,15 @@ fn a_job_the_host_memory_guard_killed_fails_by_that_cause_not_by_what_it_left() 
         .retained_job_completion(&request)
         .unwrap()
         .expect("the exit account was persisted");
-    judged(executor.observe_job_outputs(&claim, &request, receipt));
+    judged(
+        executor
+            .observe_job_outputs(&claim, &request, receipt)
+            .await,
+    );
 }
 
-#[test]
-fn a_job_that_ended_by_its_own_exception_is_still_judged_by_its_outputs() {
+#[tokio::test]
+async fn a_job_that_ended_by_its_own_exception_is_still_judged_by_its_outputs() {
     // Only a kill excuses what a job left: a job that raised and also broke
     // its output contract reports the breach (rule, bound, entries) with its
     // exit cause beside it.
@@ -253,7 +257,7 @@ fn a_job_that_ended_by_its_own_exception_is_still_judged_by_its_outputs() {
         process_logs: None,
     };
     let operation_observation::OperationObservation::Confirmed(result) =
-        executor.observe_job_exit(&claim, &request, outcome)
+        executor.observe_job_exit(&claim, &request, outcome).await
     else {
         panic!("a breach is a confirmed ending");
     };
