@@ -36,11 +36,11 @@ channel and is never a gate.
 Limits: the comparison reads a hand-written subset of JSON Schema: ``$ref``
 to ``#/components/schemas``, ``type``, ``const``, ``enum``, ``properties``,
 ``additionalProperties: false``, ``required``, ``items``, ``anyOf``/``oneOf``,
-``maxLength``/``minLength``, ``maximum``/``minimum``, ``maxItems`` and
-``pattern``. Union alternatives are paired by component name, then by a
+``maxLength``/``minLength``, ``maximum``/``minimum``, ``exclusiveMinimum``,
+``maxItems``/``minItems`` and ``pattern``. Union alternatives are paired by component name, then by a
 ``kind`` constant, then by JSON type. Other keywords (``allOf``,
 ``prefixItems``, ``unevaluatedProperties``, ``patternProperties``, a schema
-for ``additionalProperties``, ``exclusiveMinimum``/``exclusiveMaximum``,
+for ``additionalProperties``, ``exclusiveMaximum``,
 ``format``, ``if``/``then``/``else``) are ignored, so a break expressed only
 through them is not reported, and a pairing by type can name a nearby
 alternative. A clean report is evidence, not proof.
@@ -95,8 +95,10 @@ class OpenApiSchemaNode(_Read):
     max_length: int | None = Field(default=None, alias="maxLength")
     min_length: int | None = Field(default=None, alias="minLength")
     max_items: int | None = Field(default=None, alias="maxItems")
+    min_items: int | None = Field(default=None, alias="minItems")
     maximum: float | None = None
     minimum: float | None = None
+    exclusive_minimum: float | None = Field(default=None, alias="exclusiveMinimum")
     pattern: str | None = None
 
     def values(self) -> list[JsonValue] | None:
@@ -219,8 +221,10 @@ def _fits(prior: OpenApiSchemaNode, value: JsonValue) -> bool:
             return False
         return prior.pattern is None or re.search(prior.pattern, value) is not None
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return (prior.minimum is None or prior.minimum <= value) and (
-            prior.maximum is None or value <= prior.maximum
+        return (
+            (prior.minimum is None or prior.minimum <= value)
+            and (prior.exclusive_minimum is None or prior.exclusive_minimum < value)
+            and (prior.maximum is None or value <= prior.maximum)
         )
     return True
 
@@ -235,7 +239,7 @@ def _wider_bounds(
     )
     lowers = (
         ("minLength", prior.min_length, candidate.min_length),
-        ("minimum", prior.minimum, candidate.minimum),
+        ("minItems", prior.min_items, candidate.min_items),
     )
     for bound, before, after in uppers:
         if before is not None and (after is None or after > before):
@@ -243,6 +247,16 @@ def _wider_bounds(
     for bound, before, after in lowers:
         if before is not None and (after is None or after < before):
             yield f"{where}: {bound} {before} may now be {after}"
+    # Either lower bound may replace the other, as long as nothing new fits.
+    low, above = candidate.minimum, candidate.exclusive_minimum
+    if (before := prior.minimum) is not None and not (
+        (low is not None and low >= before) or (above is not None and above >= before)
+    ):
+        yield f"{where}: minimum {before} may now be {low}"
+    if (before := prior.exclusive_minimum) is not None and not (
+        (low is not None and low > before) or (above is not None and above >= before)
+    ):
+        yield f"{where}: exclusiveMinimum {before} may now be {above}"
     if prior.pattern is not None and candidate.pattern != prior.pattern:
         yield f"{where}: pattern changed"
 

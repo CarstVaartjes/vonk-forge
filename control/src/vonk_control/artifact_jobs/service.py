@@ -99,7 +99,7 @@ from vonk_control.recipe_operations.observation_helpers import run_takes_jobs
 from vonk_control.recipe_operations.start_payloads import (
     RecipeStartPlacement,
     bind_compiled_execution_plan,
-    role_working_disk_bytes,
+    plan_working_disk_bytes,
     start_peer_addresses,
 )
 
@@ -684,6 +684,9 @@ class ArtifactJobService(OutputService):
                 for rank, launch in zip(ranks, launches, strict=True):
                     assert launch is not None
                     node = rank.node
+                    working_disk = plan_working_disk_bytes(
+                        session, node.node_id, recipe.topology, node.role
+                    )
                     invocation = compile_job_invocation(
                         session,
                         revision=revision,
@@ -697,6 +700,7 @@ class ArtifactJobService(OutputService):
                         timeout_seconds=artifact_job.timeout_seconds,
                         memory_floor_bytes=launch.memory_floor_bytes,
                         reserved_memory_bytes=node.reserved_memory_bytes,
+                        working_disk_bytes=working_disk,
                         option_choices=mapping_option_choices(
                             mapping.parameters if mapping is not None else {}
                         ),
@@ -717,7 +721,7 @@ class ArtifactJobService(OutputService):
                                     launch.memory_floor_bytes,
                                     rank.memory_kind,
                                     rank.fabric_address,
-                                    role_working_disk_bytes(recipe.topology, node.role),
+                                    working_disk,
                                 ),
                                 endpoint_address=None,
                                 master_address=master_address,

@@ -1010,6 +1010,15 @@ jobs:
             --candidate control/openapi.json \
             --channel dev --channel stable --gate-channel stable \
             | tee -a "$GITHUB_STEP_SUMMARY"
+      # A stable Controller serves agents of the previous stable release, and
+      # the agent refuses unknown members: no message may carry what the last
+      # stable agent does not read.
+      - name: Compare every agent message with the published stable agent
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv run --project control --frozen python -m tools.agent_compatibility_report \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       - name: vonkctl --json schemas stay compatible with the first parent
         shell: bash
         run: |

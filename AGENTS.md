@@ -380,7 +380,10 @@ compares the Controller's exact `control/openapi.json` with that copy.
 The stable carry proves the N-1 agent. The agent refuses unknown members, so a
 field added to a message the Controller sends it ships in two changes: the
 agent that reads it first, and the Controller that fills it once that agent runs
-on every Spark (on stable, in a later minor than the agent). Still keep one current definition and one
+on every Spark. For the last stable agent the producer asks `agent_reads`
+(`agent_field_versions.py`) and leaves the field out;
+`tools/agent_compatibility_report.py` in `contract-checks` compares every message
+with that agent's schema. Still keep one current definition and one
 current execution path for each document and operation, and remove retired
 parsers, DTOs, tables, endpoints, CLI aliases, fixtures and callers together;
 keep no dual readers/writers or fallback shapes. Active installer, release-publication, catalog, recovery
