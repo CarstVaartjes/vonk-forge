@@ -377,20 +377,20 @@ fn the_inventory_core_keeps_the_capacity_report_and_no_optional_evidence() {
 }
 
 /// Two exchanges on one listener: answer each request with its status and
-/// return the request bodies.
+/// body, and return the request bodies.
 #[expect(
     clippy::string_slice,
     reason = "the index comes from a search or prefix check on this same string, so it sits on a character boundary"
 )]
 async fn two_answers(
-    statuses: [u16; 2],
+    answers: [(u16, &'static str); 2],
 ) -> (AgentHttpClient, tokio::task::JoinHandle<Vec<String>>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind(FIXTURE_BIND).await.unwrap();
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
         let mut bodies = Vec::new();
-        for status in statuses {
+        for (status, body) in answers {
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut request = Vec::new();
             let mut buffer = [0_u8; 8192];
@@ -414,11 +414,6 @@ async fn two_answers(
                     }
                 }
             }
-            let body = if status == 422 {
-                r#"{"detail":"extra field"}"#
-            } else {
-                ""
-            };
             let response = format!(
                 "HTTP/1.1 {status} Test\r\ncontent-type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
@@ -443,7 +438,7 @@ async fn two_answers(
 
 #[tokio::test]
 async fn an_older_controller_that_refuses_optional_evidence_still_gets_the_core() {
-    let (client, server) = two_answers([422, 204]).await;
+    let (client, server) = two_answers([(422, r#"{"detail":"extra field"}"#), (204, "")]).await;
 
     let answer = client
         .report_inventory_request(inventory_with_all_evidence())
@@ -463,6 +458,29 @@ async fn an_older_controller_that_refuses_optional_evidence_still_gets_the_core(
         assert!(!bodies[1].contains(optional), "{optional} in {}", bodies[1]);
     }
     assert!(bodies[1].contains("\"disk_free_bytes\""));
+}
+
+/// Catches a report cut down to its core for one field an older Controller does
+/// not know: it then sees no installed recipe and no running workload.
+#[tokio::test]
+async fn an_older_controller_loses_only_the_evidence_it_refuses() {
+    // The body a Controller publishes for an unknown field, null members included.
+    let refusal = r#"{"candidates":null,"context":null,"detail":"request is invalid","issues":[{"loc":["body","network_interfaces"],"msg":"Extra inputs are not permitted","type":"extra_forbidden"}]}"#;
+    let (client, server) = two_answers([(422, refusal), (204, "")]).await;
+
+    let answer = client
+        .report_inventory_request(inventory_with_all_evidence())
+        .await
+        .unwrap();
+
+    assert_eq!(answer, None);
+    let kept: InventoryRequest = parse_strict(server.await.unwrap()[1].as_bytes()).unwrap();
+    let mut expected = inventory_with_all_evidence();
+    expected.network_interfaces = None;
+    // The route names one of the refused interfaces.
+    expected.nas_route_interface = None;
+    expected.observed_at = kept.observed_at;
+    assert_eq!(kept, expected);
 }
 
 #[test]
