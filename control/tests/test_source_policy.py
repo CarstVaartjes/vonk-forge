@@ -10,6 +10,7 @@ from vonk_control.recipe_builds.common import inspect_package_source_policy
 from vonk_control.source_bundles import generate_source_bundle, parse_source_bundle
 from vonk_control.source_policy import (
     SourcePolicyError,
+    dockerfile_base_images,
     dockerfile_build_inputs,
     enforce_build_source_policy,
     inspect_build_source_policy,
@@ -231,7 +232,8 @@ _HEREDOC_BASE = "FROM ghcr.io/example/vllm@sha256:" + "a" * 64 + "\n"
         'RUN <<"EOF"\nx\nEOF',
         "RUN python3 <<PY\nx\nPY",
         "RUN cat <<EOF > /x\nx\nEOF",
-        "RUN cat<<EOF\nx\nEOF",
+        # Stricter than Podman, which does not look into quotes here.
+        'RUN ["sh", "-c", "grep <<EOF /x"]',
         "COPY <<EOF /x\nx\nEOF",
         "ADD <<EOF /x\nx\nEOF",
     ],
@@ -254,9 +256,8 @@ def test_real_heredocs_are_refused(recipe: dict[str, object], line: str) -> None
         'RUN awk "/<<EOF/" /x',
         "RUN sed -n '/<<-EOF/p' /x",
         "RUN grep -q '<<EOF' /x",
-        'RUN ["sh", "-c", "grep <<EOF /x"]',
-        # Here-strings: BuildKit's heredoc word regex excludes "<", so these are
-        # plain shell redirections, not Dockerfile heredocs.
+        # Podman's heredoc word begins with "<<" and holds no third "<".
+        "RUN cat<<EOF",
         'RUN cat <<<"x"',
         "RUN bash -c 'cat <<<x'",
         "RUN echo $((1<<2))",
@@ -280,7 +281,7 @@ _BASE_IMAGE = "ghcr.io/example/vllm@sha256:" + "a" * 64
     "run",
     [
         'RUN python3 -c "\\\nfrom os import path"',
-        # BuildKit drops comment and empty lines inside a continuation.
+        # Podman drops comment and empty lines inside a continuation.
         'RUN python3 -c "\\\n# a comment\nfrom os import path"',
         'RUN python3 -c "\\\n\n  # a comment \\\nfrom os import path"',
     ],
@@ -294,26 +295,6 @@ def test_a_python_from_line_inside_a_run_is_not_a_base_image(
     assert [
         item["reference"] for item in dockerfile_build_inputs(dockerfile.encode())
     ] == [_BASE_IMAGE]
-
-
-@pytest.mark.parametrize(
-    ("start", "end"),
-    [("<<PY", "PY"), ("<<-'PY'", "\tPY"), ("<<A cat <<PY", "A\nfrom x\nPY")],
-)
-def test_a_heredoc_body_holds_no_instructions(
-    recipe: dict[str, object], start: str, end: str
-) -> None:
-    dockerfile = (
-        f"FROM {_BASE_IMAGE}\nRUN python3 {start}\nfrom os import path\n"
-        f"USER root\n{end}\nUSER 10001:10001\n"
-    )
-
-    report = inspect_build_source_policy(recipe, bundle_for(recipe, dockerfile))
-
-    assert [finding.code for finding in report.findings] == [
-        SourcePolicyCode.HEREDOC_FORBIDDEN
-    ]
-    assert len(dockerfile_build_inputs(dockerfile.encode())) == 1
 
 
 def test_a_comment_cannot_hide_the_rest_of_a_run(recipe: dict[str, object]) -> None:
@@ -338,17 +319,26 @@ def test_a_comment_cannot_hide_the_rest_of_a_run(recipe: dict[str, object]) -> N
         "FROM {base}\n\f# a comment \\\nFROM evil:latest",
         "FROM {base}\nFR\\\nOM evil:latest",
         "# escape=`\nFROM {base}\nRUN true \\\nFROM evil:latest",
+        "FROM {base}\nRUN true <<'#E'\nRUN a \\\n#E\nFROM evil:latest",
+        "FROM {base}\nRUN <<'+E\\'\n+E\\\nFROM evil:latest",
+        "FROM {base}\nRUN true ${X:-<<'E\\'}\nE\\\nFROM evil:latest",
+        "FROM {base}\nRUN true ${X:-}<<'E\\'\nE\\\nFROM evil:latest",
+        "FROM {base}\nRUN true <<\t'E\\'\nE\\\nFROM evil:latest",
+        "FROM {base}\nRUN cat<<E\nFROM evil:latest\nE",
+        "FROM --platform='linux/arm64${X:+ {base} }' evil:latest",
     ],
 )
-def test_no_line_shape_hides_a_base_image(
+def test_no_spelling_hides_a_base_image(
     recipe: dict[str, object], dockerfile: str
 ) -> None:
-    """Podman's parser sees the second ``FROM`` in each of these files."""
-    dockerfile = dockerfile.format(base=_BASE_IMAGE) + "\nUSER 10001:10001\n"
+    """Podman builds on ``evil:latest`` in each of these files."""
+    dockerfile = dockerfile.replace("{base}", _BASE_IMAGE) + "\nUSER 10001:10001\n"
 
     assert not inspect_build_source_policy(
         recipe, bundle_for(recipe, dockerfile)
     ).passed
+    with pytest.raises(ValueError):
+        dockerfile_base_images(dockerfile.encode())
 
 
 def test_build_inputs_name_each_pinned_image_and_platform_once() -> None:

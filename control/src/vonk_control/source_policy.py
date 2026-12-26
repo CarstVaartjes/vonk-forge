@@ -20,8 +20,13 @@ _NON_ROOT_USER = re.compile(r"^[1-9][0-9]*(?::[1-9][0-9]*)?$")
 _COMPOSE_NAMES = frozenset(
     {"compose.yml", "compose.yaml", "docker-compose.yml", "docker-compose.yaml"}
 )
-_HEREDOC_KEYWORDS = frozenset({"RUN", "COPY", "ADD"})
-_HEREDOC_END = re.compile(r"(-?)\s*(['\"]?)([\w\\.-][^\s'\"<>|&;()]*)")
+_HEREDOC_KEYWORDS = frozenset({"RUN", "COPY", "ADD", "ONBUILD"})
+# Podman takes a word that begins with ``<<``, after variables are expanded, for
+# a heredoc and the lines after it for its body; newer versions allow blanks
+# after ``<<``. ``cat<<EOF``, ``1<<2`` and ``<<<`` are none.
+_HEREDOC = re.compile(r"(?:^|[\s}]|\$\{\S*?)\d*<<-?\s*[^<\s]")
+_QUOTING = re.compile(r"['\"\\]")
+_KEYWORD_END = re.compile(r"[\t\v\f\r ]+")
 _CONTINUATION = re.compile(r"\\[ \t]*\Z")
 # The white space that may stand before a comment: Go's ``unicode.IsSpace``.
 # ``str.strip()`` alone also drops the four separators U+001C to U+001F.
@@ -133,10 +138,19 @@ def enforce_build_source_policy(
 
 
 def _from_images(text: str) -> Iterator[tuple[str, str]]:
-    """Every ``FROM`` as (image, platform); the platform defaults to linux/arm64."""
+    """Every ``FROM`` as (image, platform); the platform defaults to linux/arm64.
 
+    Raises ``ValueError`` where the lines or words alone do not tell the images.
+    """
+
+    if _ESCAPE_DIRECTIVE.search(text):
+        raise ValueError("a Dockerfile escape directive is not accepted")
     for _line, keyword, argument in _dockerfile_instructions(text):
+        if keyword in _HEREDOC_KEYWORDS and _HEREDOC.search(argument):
+            raise ValueError("Dockerfile heredocs are not accepted")
         if keyword == "FROM":
+            if _QUOTING.search(argument):
+                raise ValueError("a Dockerfile FROM must not use quotes or backslashes")
             platform = "linux/arm64"
             image = ""
             for token in argument.split():
@@ -215,7 +229,7 @@ def _inspect_dockerfile(
     final_user: tuple[str, int] | None = None
     saw_from = False
     for line_number, upper, argument in _dockerfile_instructions(text):
-        if upper in _HEREDOC_KEYWORDS and any(_heredocs(argument)):
+        if upper in _HEREDOC_KEYWORDS and _HEREDOC.search(argument):
             findings.append(
                 _finding(
                     SourcePolicyCode.HEREDOC_FORBIDDEN,
@@ -240,13 +254,14 @@ def _inspect_dockerfile(
                         "replace the all-zero base-image placeholder with a verified linux/arm64 digest",
                     )
                 )
-            elif base != "scratch" and pinned is None:
+            elif (base != "scratch" and pinned is None) or _QUOTING.search(argument):
                 findings.append(
                     _finding(
                         SourcePolicyCode.BASE_UNPINNED,
                         path,
                         line_number,
-                        "every base image must be pinned by sha256 digest",
+                        "every base image must be pinned by sha256 digest, "
+                        "without quotes or backslashes in the FROM",
                     )
                 )
             if len(tokens) >= 3 and tokens[-2].lower() == "as":
@@ -325,64 +340,14 @@ def _inspect_dockerfile(
     return findings
 
 
-def _heredocs(argument: str) -> Iterator[tuple[str, bool]]:
-    """The end word of each BuildKit heredoc a RUN/COPY/ADD argument starts, and
-    whether tabs before it are stripped (``<<-``).
-
-    BuildKit lexes the line into words and treats a word matching
-    ``^\\d*<<-?[^<]*$`` as a heredoc start, so ``<<<`` here-strings are not
-    heredocs and ``RUN cat <<<"x"`` is accepted.  We scan with quote awareness
-    instead: ``<<`` inside single or double quotes (awk, sed or grep patterns,
-    exec-form JSON strings) is data, and so is ``<<`` inside ``((...))``
-    arithmetic.  Outside quotes, ``<<`` followed by an optional ``-``,
-    optional blanks, an optional quote and a word character is a heredoc,
-    including the no-space form ``cat<<EOF`` that the shell itself would honour.
-    """
-    quote = ""
-    arith = 0
-    i, n = 0, len(argument)
-    while i < n:
-        char = argument[i]
-        if quote:
-            if char == "\\" and quote == '"':
-                i += 2
-                continue
-            if char == quote:
-                quote = ""
-        elif char == "\\":
-            i += 2
-            continue
-        elif char in "'\"":
-            quote = char
-        elif argument.startswith("((", i):
-            arith += 1
-            i += 2
-            continue
-        elif argument.startswith("))", i) and arith:
-            arith -= 1
-            i += 2
-            continue
-        elif char == "<" and not arith and argument.startswith("<<", i):
-            if argument.startswith("<<<", i):
-                i += 3
-                continue
-            if word := _HEREDOC_END.match(argument, i + 2):
-                yield word[3].replace("\\", ""), bool(word[1])
-                i = word.end() + len(word[2])
-            else:
-                i += 2
-            continue
-        i += 1
-
-
 def _dockerfile_instructions(text: str) -> Iterator[tuple[int, str, str]]:
     """Every instruction as (first line, upper-case keyword, joined argument).
 
     The one reader of Dockerfiles. It splits and joins lines exactly as the
     parser of the Spark builder (Podman) does, because a line read differently
     can hide a ``FROM``. Comment and empty lines inside a continuation are
-    dropped, and a heredoc body is data, so a Python ``from x import y`` inside
-    a ``RUN`` is never a ``FROM``.
+    dropped, so a Python ``from x import y`` inside a ``RUN`` is never a
+    ``FROM``. It does not know heredocs; its callers refuse them.
     """
 
     lines = [
@@ -402,32 +367,9 @@ def _dockerfile_instructions(text: str) -> Iterator[tuple[int, str, str]]:
                 continues = _CONTINUATION.search(line) is not None
             if not continues:
                 break
-        words = logical.split(maxsplit=1)
-        if not words:
-            continue
-        keyword = words[0].upper()
-        argument = words[1].rstrip() if len(words) > 1 else ""
-        yield start, keyword, argument
-        if keyword in _HEREDOC_KEYWORDS:
-            index = _heredoc_body_end(lines, index, argument)
-
-
-def _heredoc_body_end(lines: list[str], start: int, argument: str) -> int:
-    """The index after the heredoc bodies ``argument`` opens.
-
-    It is ``start`` when it opens none, or when a body has no end line.
-    """
-
-    at = start
-    for end, strips_tabs in _heredocs(argument):
-        for index in range(at, len(lines)):
-            line = lines[index].rstrip("\r")
-            if (line.lstrip("\t") if strips_tabs else line) == end:
-                at = index + 1
-                break
-        else:
-            return start
-    return at
+        keyword, *rest = _KEYWORD_END.split(logical.strip(_BLANKS), maxsplit=1)
+        if keyword:
+            yield start, keyword.upper(), "".join(rest)
 
 
 def _inspect_copy(
