@@ -76,6 +76,7 @@ from cluster_profiles.generated_control.models.job_detail_response import (
     JobDetailResponse,
 )
 from cluster_profiles.generated_control.models.metric_spec import MetricSpec
+from cluster_profiles.generated_control.observations import OBSERVATION_RESOURCES
 from cluster_profiles.observation_transfer_reader import (
     ObservationTransferInvalid,
     ObservationTransferUnavailable,
@@ -88,9 +89,6 @@ _WARNED: set[str] = set()
 
 #: Compatibility reads one client may make while none has answered.
 _CONTRACT_READS = 3
-
-#: Routes the Controller streams as a framed NDJSON observation, by resource.
-OBSERVATION_RESOURCES = {"/api/fleet": "fleet", "/api/platform": "platform"}
 
 _OBSERVATION_MEDIA_TYPE = "application/x-vonk-observation+ndjson"
 

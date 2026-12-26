@@ -251,7 +251,8 @@ or equality between two manually written fixtures is insufficient.
 
 The server never imports vonkctl. The Controller owns the document bound
 (`vonk_control.control_limits`); `scripts/dev/generate-control-clients` writes
-`generated_control/limits.py` for the CLI beside `media_types.py`. The CLI's
+`generated_control/limits.py` for the CLI beside `media_types.py`, and the
+streamed observation routes in `observations.py`. The CLI's
 copy (`src/cluster_profiles/schemas/control-openapi.json`) and the Python client
 are generated from the admin contract with the closed response sets vonkctl
 only shows opened to any word (in the recipe catalog's documents also the
