@@ -71,6 +71,7 @@ from vonk_control.recipe_operations.runtime_specs import (
     _compiled_arguments,
     split_option_choices,
 )
+from vonk_control.runtime.spec_contract import SpecArgument
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -214,25 +215,57 @@ def build_model_info(
         case DetectionApi():
             return _detection_model_info(block)
         case DecisionApi():
-            return _decision_model_info(block, _context_tokens(recipe, settings))
+            return _decision_model_info(
+                block, _context_tokens(recipe, choices, settings)
+            )
         case RealtimeApi():
-            return _realtime_model_info(block, recipe, settings)
+            return _realtime_model_info(recipe, block, choices, settings)
         case ChatApi():
             return _chat_model_info(recipe, block, choices, settings)
         case _:
             assert_never(block)
 
 
-def _context_tokens(recipe: RecipeDefinition, settings: dict[str, Scalar]) -> int:
-    """The run's context: its ``context_tokens`` value, else the recipe's."""
+def _context_tokens(
+    recipe: RecipeDefinition, choices: dict[str, str], settings: dict[str, Scalar]
+) -> int:
+    """The context the engine was launched with.
+
+    An option choice may give the argument the recipe binds to
+    ``context_tokens`` its own value, larger or smaller; the launched argument is
+    then the window. A recipe that binds no argument has only the setting.
+    """
 
     recipe_settings = recipe.settings
     if not isinstance(
         recipe_settings, RecipeGenerationSettings | RecipeDecisionSettings
     ):
         raise ModelInfoError("the recipe does not serve a generation or decision route")
+    window_arguments = {
+        argument.name
+        for argument in recipe.runtime.arguments
+        if argument.setting == "context_tokens"
+    }
+    launched = [
+        argument.value
+        for argument in _launched_arguments(recipe, choices, settings)
+        if argument.name in window_arguments
+        and isinstance(argument.value, int)
+        and not isinstance(argument.value, bool)
+    ]
+    if launched:
+        return min(launched)
     context = _integer_setting(settings, "context_tokens")
     return recipe_settings.context_tokens.value if context is None else context
+
+
+def _launched_arguments(
+    recipe: RecipeDefinition, choices: dict[str, str], settings: dict[str, Scalar]
+) -> list[SpecArgument]:
+    try:
+        return _compiled_arguments(recipe.with_option_choices(choices), settings)
+    except KeyError as error:
+        raise ModelInfoError("an argument names a setting the recipe lacks") from error
 
 
 def _integer_setting(settings: dict[str, Scalar], name: str) -> int | None:
@@ -279,7 +312,7 @@ def _chat_model_info(
     choices: dict[str, str],
     settings: dict[str, Scalar],
 ) -> LiteLlmModelInfo:
-    context = _context_tokens(recipe, settings)
+    context = _context_tokens(recipe, choices, settings)
     modalities = block.input_modalities
     max_input = _max_input(block, context)
     output = (
@@ -503,11 +536,14 @@ def _detection_model_info(block: DetectionApi) -> LiteLlmModelInfo:
 
 
 def _realtime_model_info(
-    block: RealtimeApi, recipe: RecipeDefinition, settings: dict[str, Scalar]
+    recipe: RecipeDefinition,
+    block: RealtimeApi,
+    choices: dict[str, str],
+    settings: dict[str, Scalar],
 ) -> LiteLlmModelInfo:
     """The realtime WebSocket's facts; its context and sessions are settings."""
 
-    context = _context_tokens(recipe, settings)
+    context = _context_tokens(recipe, choices, settings)
     bound = (
         context
         if isinstance(block.max_context_tokens, ApiTokenSetting)
@@ -573,11 +609,7 @@ def _default_output_tokens(
         return None
     if not isinstance(default, ApiTokenArgument):
         return default.value
-    try:
-        arguments = _compiled_arguments(recipe.with_option_choices(choices), settings)
-    except KeyError as error:
-        raise ModelInfoError("an argument names a setting the recipe lacks") from error
-    for argument in arguments:
+    for argument in _launched_arguments(recipe, choices, settings):
         if argument.name == default.argument:
             if isinstance(argument.value, int) and not isinstance(argument.value, bool):
                 return argument.value

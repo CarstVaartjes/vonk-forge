@@ -24,6 +24,7 @@ from pydantic import ValidationError
 from sqlalchemy import select, update
 from vonk_forge_contracts import read_recipe, read_recipe_api
 from vonk_forge_contracts.api import ApiBlock
+from vonk_forge_contracts.recipe import Scalar
 
 from tests.token_support import TokenCodec
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
@@ -186,6 +187,24 @@ def test_the_default_output_cap_can_name_a_runtime_argument() -> None:
     api["api"]["default_output_tokens"] = {"argument": "max-new-tokens"}
     info = build_model_info(read_recipe(document), read_recipe_api(api), {}, {})
     assert info.vonk_default_output_tokens == 777
+
+
+@pytest.mark.parametrize("window", [512, 4096])
+def test_the_limits_follow_the_window_an_option_choice_launches(window: int) -> None:
+    """The engine serves the choice's own argument, not the recipe's setting."""
+    document = _document("recipe-options.json")
+    images = document["options"][0]["choices"][1]
+    images["args"].append({"name": "max-model-len", "value": window})
+    recipe = read_recipe(document)
+    api = read_recipe_api(_document("recipe-api-options.json"))
+    # A mapping always carries the recipe's own context_tokens beside the choice.
+    settings: dict[str, Scalar] = {"context_tokens": 1024}
+
+    chosen = build_model_info(recipe, api, {"vision": "images"}, settings)
+    default = build_model_info(recipe, api, {}, settings)
+
+    assert (chosen.max_input_tokens, chosen.max_output_tokens) == (window, window)
+    assert (default.max_input_tokens, default.max_output_tokens) == (1024, 1024)
 
 
 def test_the_reasoning_effort_name_is_standard_only_at_top_level() -> None:
