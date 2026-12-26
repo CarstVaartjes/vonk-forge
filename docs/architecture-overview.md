@@ -192,7 +192,8 @@ Compile/JIT bytes are disposable helper-owned execution caches under
 XDG, vLLM, Triton, FlashInfer and Inductor paths without rebuilding recipe images.
 After exact launch authorization, the helper selects backing by runtime image
 manifest digest, observed GPU compute capability and NVIDIA driver version,
-runtime UID/GID, executable, engine environment and argv. Platform rendezvous,
+runtime UID/GID, executable, engine environment, argv and the plan's model file
+digests (content, not the Model's revision or document digest). Platform rendezvous,
 listen coordinates and job deadlines do not fragment compilation identity.
 GPU-free plans bind host CPU architecture without querying NVIDIA. Missing GPU
 host identity or an unusable cache directory produces a journal warning and a
