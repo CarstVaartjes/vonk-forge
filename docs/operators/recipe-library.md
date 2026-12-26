@@ -306,6 +306,10 @@ result against the compiled launch plan's rules, so a recipe the Controller
 would refuse at install fails here. The plan bounds the environment by bytes,
 not by entry count.
 
+A recipe whose model files name only some of its topology roles fails too. Every
+Spark of a run gets, measures and cleans up the whole model, so a file must name
+every role.
+
 ## Validate a checkout locally
 
 From the exact platform task worktree and an owned recipe-library checkout:

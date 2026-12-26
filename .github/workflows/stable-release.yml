@@ -172,8 +172,8 @@ jobs:
           cp "inventory/wheels/$(scripts/release/protocol_wheel.py)" "$RUNNER_TEMP/supply-chain/"
           scripts/release/verify-supply-chain --output-dir "$RUNNER_TEMP/supply-chain" --json
           diff -ru "$RUNNER_TEMP/supply-chain" release-output/supply-chain
-      - name: Require the preinstalled Docker Buildx plugin
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Set up Docker Buildx
+        uses: ./.github/actions/setup-buildx
       - name: Install Skopeo from Ubuntu
         uses: ./.github/actions/apt-install
         with:
@@ -322,8 +322,8 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Require the preinstalled Docker Buildx plugin
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Set up Docker Buildx
+        uses: ./.github/actions/setup-buildx
       - name: Install Skopeo from Ubuntu
         uses: ./.github/actions/apt-install
         with:

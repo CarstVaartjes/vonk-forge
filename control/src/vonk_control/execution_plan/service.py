@@ -46,7 +46,6 @@ from vonk_control.recipe_operations.runtime_specs import (
     resolve_recipe_entities,
     split_option_choices,
 )
-from vonk_control.recipe_operations.start_payloads import role_working_disk_bytes
 from vonk_control.resource_planning.role_memory import (
     LaunchRoleMemory,
     launch_role_memory,
@@ -66,6 +65,7 @@ def compile_job_invocation(
     timeout_seconds: int,
     memory_floor_bytes: int,
     reserved_memory_bytes: int,
+    working_disk_bytes: int | None,
     option_choices: Mapping[str, str] | None = None,
 ) -> WireCompiledExecutionPlan:
     """Compile invocation settings against the installation's exact receipts."""
@@ -167,7 +167,7 @@ def compile_job_invocation(
             **plan.runtime.placement.model_dump(mode="json"),
             "memory_floor_bytes": memory_floor_bytes,
             "reserved_memory_bytes": reserved_memory_bytes,
-            "working_disk_bytes": role_working_disk_bytes(recipe.topology, role.name),
+            "working_disk_bytes": working_disk_bytes,
         }
     )
     return compiled.to_compiled_launch_payload(runtime_spec, placement=placement)

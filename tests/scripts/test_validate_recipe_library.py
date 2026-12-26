@@ -352,3 +352,21 @@ def test_a_launcher_under_another_name_fails_validation_with_the_fix() -> None:
         )
         is None
     )
+
+
+def test_model_files_for_only_some_roles_fail_validation() -> None:
+    """Wrong implementation: a role's own files pass, although every Spark gets
+    the whole model and the other role's files are then removed as unused."""
+
+    def recipe(file_roles: list[str]):
+        document = _recipe({}).model_dump(mode="json")
+        topology = document["topology"]
+        topology["node_count"] = topology["parallelism"]["tensor"] = 2
+        worker = {**topology["roles"][0], "name": "worker", "endpoint_owner": False}
+        topology["roles"].append(worker)
+        topology["start_order"].append("worker")
+        document["models"][0]["files"][0]["roles"] = file_roles
+        return read_recipe(document)
+
+    assert _VALIDATOR._role_files_error(recipe(["worker", "entrypoint"])) is None
+    assert _VALIDATOR._role_files_error(recipe(["entrypoint"])) is not None

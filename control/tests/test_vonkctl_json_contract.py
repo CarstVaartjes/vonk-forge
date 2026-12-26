@@ -453,6 +453,32 @@ def test_incompatible_schema_edits_are_detected() -> None:
     )
 
 
+def test_an_enum_value_that_is_gone_needs_a_new_version() -> None:
+    """Catches a renamed word a client still waits for; order and new words are free."""
+
+    def doc(schema: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "properties": {
+                "state": {"anyOf": [{"$ref": "#/$defs/S"}, {"type": "null"}]}
+            },
+            "$defs": {"S": schema},
+        }
+
+    old = doc({"enum": ["queued", "running"], "type": "string"})
+    for free in (["running", "queued"], ["held", "queued", "running"]):
+        assert incompatibilities(old, doc({"enum": free, "type": "string"})) == []
+    for broken in ({"enum": ["queued", "active"]}, {"const": "queued"}):
+        assert incompatibilities(old, doc({**broken, "type": "string"}))
+    # A one-value enum is written as ``const``.
+    one = doc({"const": "queued", "type": "string"})
+    assert incompatibilities(one, old) == []
+    for broken in ({"enum": ["running", "failed"]}, {"const": "running"}, {}):
+        assert incompatibilities(one, doc({**broken, "type": "string"}))
+    # A property named ``enum`` is not the keyword.
+    named = {"properties": {"enum": {"type": "string"}}}
+    assert incompatibilities(named, named) == []
+
+
 def test_a_ref_to_the_old_definition_plus_optional_fields_keeps_the_version() -> None:
     def doc(target: str, extra: dict[str, Any]) -> dict[str, Any]:
         return {

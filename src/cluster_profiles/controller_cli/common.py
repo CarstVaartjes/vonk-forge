@@ -237,9 +237,9 @@ def _sha256_digest(value: str) -> str:
 
 
 def _activity_limit(value: str) -> int:
-    """Accept the Controller's bounded Activity page size."""
+    """Accept the Controller's bounded Activity and job page size."""
 
-    return _bounded_int(value, label="activity page size", minimum=1, maximum=100)
+    return _bounded_int(value, label="page size", minimum=1, maximum=100)
 
 
 def _activity_state(value: str) -> str:
@@ -256,7 +256,7 @@ def _activity_target(value: str) -> str:
 
 def _activity_cursor(value: str) -> str:
     if not value:
-        raise argparse.ArgumentTypeError("activity cursor must not be empty")
+        raise argparse.ArgumentTypeError("the cursor must not be empty")
     return value
 
 

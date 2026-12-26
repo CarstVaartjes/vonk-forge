@@ -355,7 +355,7 @@ jobs:
       - name: Prepare digest-pinned CI dependency mirrors
         run: scripts/ci/pull-test-images postgres --dockerfile control/Dockerfile --dockerfile deploy/compose/litellm/Dockerfile
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        uses: ./.github/actions/setup-buildx
       - name: Name the dependency layer day
         id: dependency_day
         run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
@@ -1009,6 +1009,15 @@ jobs:
           uv run --project control --frozen python tools/client_compatibility_report.py \
             --candidate control/openapi.json \
             --channel dev --channel stable --gate-channel stable \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      # A stable Controller serves agents of the previous stable release, and
+      # the agent refuses unknown members: no message may carry what the last
+      # stable agent does not read.
+      - name: Compare every agent message with the published stable agent
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv run --project control --frozen python -m tools.agent_compatibility_report \
             | tee -a "$GITHUB_STEP_SUMMARY"
       - name: vonkctl --json schemas stay compatible with the first parent
         shell: bash

@@ -28,6 +28,7 @@ from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.admission_locking import ConstraintReplay
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.bounded_json import require_mapping, require_sequence
+from vonk_control.jobs.documents import RecipeStartParent
 from vonk_control.models.catalog import (
     CatalogDocumentRevision,
 )
@@ -59,6 +60,7 @@ from .recipe_operations_support import (
     start_evidence,
     started_recipe,
 )
+from .runtime_identity_support import set_inventory_identity
 
 
 def test_stop_replay_is_bound_to_selected_run_kind_and_action_digest(
@@ -661,12 +663,16 @@ def test_new_uninstall_intent_replans_after_unissued_old_uninstall(
         )
 
 
-def test_a_start_carries_its_roles_working_disk_and_the_install_plan_stays(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("agent_version", "expected"), [("1.2.2", 3500), ("1.2.1", None), (None, None)]
+)
+def test_a_start_carries_its_roles_working_disk_to_an_agent_that_reads_it(
+    tmp_path: Path, agent_version: str | None, expected: int | None
 ) -> None:
     # Break caught: an installed recipe starts without the disk its engine
     # writes at start, so the agent makes no room for it (ds41f ENOSPC,
-    # 2026-12-15); or the figure enters the install plan and changes its digest.
+    # 2026-12-15); the figure enters the install plan and changes its digest; or
+    # an agent of 1.2.1, which refuses the unknown field, gets a plan with it.
     def declare_working_disk(document: dict[str, object]) -> None:
         topology = require_mapping(document["topology"], "recipe topology")
         roles = require_sequence(topology["roles"], "recipe roles")
@@ -680,6 +686,10 @@ def test_a_start_carries_its_roles_working_disk_and_the_install_plan_stays(
     sessions, service, _queue, mapping_id, build_id, nodes = setup_services(
         tmp_path, recipe_transform=declare_working_disk
     )
+    with sessions.begin() as session:
+        set_inventory_identity(
+            session.get(AgentNode, nodes[0]), semantic_version=agent_version
+        )
     install_plan = service.preview_install(mapping_id, build_id)
     install = service.install(
         install_plan,
@@ -708,7 +718,18 @@ def test_a_start_carries_its_roles_working_disk_and_the_install_plan_stays(
         )
         assert child is not None
         assert installed.runtime.placement.working_disk_bytes is None
-        assert _placement(child.payload)["working_disk_bytes"] == 3500
+        assert _placement(child.payload).get("working_disk_bytes") == expected
+        # Not even a null: the agent refuses the name. The manifest its helper
+        # grant is checked against is the same document.
+        assert ("working_disk_bytes" in _placement(child.payload)) is (
+            expected is not None
+        )
+        parent = _required(session.get(Job, start.id))
+        manifest = RecipeStartParent.model_validate(parent.payload).phases
+        assert manifest is not None
+        assert manifest[0][0].payload == RecipeStartPayload.model_validate(
+            child.payload
+        )
 
 
 def test_start_stop_and_uninstall_preserve_capacity_safely(tmp_path: Path) -> None:

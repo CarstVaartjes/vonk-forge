@@ -167,7 +167,7 @@ jobs:
           password: ${{ github.token }}
       - name: Prepare digest-pinned CI dependency mirrors
         run: scripts/ci/pull-test-images --dockerfile ${{ matrix.file }}
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: ./.github/actions/setup-buildx
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -285,12 +285,12 @@ jobs:
       - uses: ./.github/actions/apt-install
         with:
           packages: skopeo
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      - uses: ./.github/actions/setup-buildx
       - name: Bind both native leaves into the immutable candidate index
         id: build
         shell: bash

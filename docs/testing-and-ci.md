@@ -52,7 +52,7 @@ rootless Podman) ordered after the tests that need a clean host.
 | `repository-guards` | `scripts/test guards`; gates `lane-proof` with `lint`. |
 | `repository-suite`, `control-suite` | The sharded suites (2 and 6 shards). |
 | `web-suite` | Admin web behaviour, the consumer corpus in the browser, Playwright. |
-| `contract-checks` (`Contract checks`) | Supply-chain evidence, the Controller and Spark wire contract (installed protocol wheel on Python 3.12, API response witness, Rust wire peers), the consumer corpus against the native probe (`scripts/test corpus`), and the client compatibility report with the `vonkctl --json` schema comparison. |
+| `contract-checks` (`Contract checks`) | Supply-chain evidence, the Controller and Spark wire contract (installed protocol wheel on Python 3.12, API response witness, Rust wire peers), the consumer corpus against the native probe (`scripts/test corpus`), and the client and agent compatibility reports with the `vonkctl --json` schema comparison. |
 | `rust-integration` (`Rust integration`) | `cargo test --workspace`, the foreign-owned retention proof, the cross-device (EXDEV) link fault, rootless Podman OCI import, aptly compaction, host-helper authority, the systemd exposure record and the hardened build egress. |
 | `python-integration` (`Python integration`) | Corpus acceptance (`scripts/test acceptance`), the installed CLI signed update and bootstrap, the unknown cancellation expiry with its browser consumer, and the real SQL Stop through the installed CLI and recipes cleanup. |
 | `nas-install` | Builds the Controller, worker and LiteLLM images once; the `built_image` checks (`scripts/test images`), the LiteLLM proofs and a clean NAS install, restart and upgrade. When NAS install is selected. |
@@ -60,6 +60,11 @@ rootless Podman) ordered after the tests that need a clean host.
 | `privileged-helper-oci-process` | The signed helper pull and start on ARM64. |
 | `lane-proof` | Candidate acceptance (`release-acceptance.yml`). |
 | `ci-gate` (`CI gate`) | `scripts/ci/verify-ci-gate`, the receipt Release reuses, and on main the run summary. |
+
+The agent compatibility report (`tools/agent_compatibility_report.py`) in `contract-checks`
+compares every `/agent/` response with the wire schema of the published stable release and
+fails for a shape its agent refuses, except a field the Controller withholds from that release
+(`AGENT_FIELD_SINCE`); only an unavailable stable channel does not fail it.
 
 The client compatibility report in `contract-checks` compares this Controller's exact OpenAPI
 (`control/openapi.json`, prepared once with the job's generated contracts) with the

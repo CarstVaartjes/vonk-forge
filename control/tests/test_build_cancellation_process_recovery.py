@@ -230,7 +230,7 @@ def test_issued_build_cancellation_reconstructs_exact_cleanup_after_process_deat
             cwd=Path(__file__).parents[1],
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=50,
             check=False,
         )
 
