@@ -182,15 +182,7 @@ fn without_refused_evidence(
     core: &InventoryRequest,
     refused: &[String],
 ) -> Option<InventoryRequest> {
-    let mut fields = serde_json::to_value(request).ok()?;
-    let core = serde_json::to_value(core).ok()?;
-    let fields = fields.as_object_mut()?;
-    let sent = fields.len();
-    fields.retain(|name, _| core.get(name).is_some() || !refused.contains(name));
-    if fields.len() == sent {
-        return None;
-    }
-    let mut reduced = serde_json::from_value(fields.clone().into()).ok()?;
+    let mut reduced = vonk_agent_protocol::without_named_members(request, core, refused).ok()??;
     clamp_inventory_request(&mut reduced);
     reduced.validate().ok()?;
     Some(reduced)
