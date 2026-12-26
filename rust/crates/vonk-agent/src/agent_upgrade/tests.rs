@@ -120,3 +120,34 @@ fn damaged_retained_package_is_a_miss_and_fresh_verified_content_is_reused() {
         assert_eq!(fs::read(&path).unwrap(), bytes);
     }
 }
+
+#[tokio::test]
+async fn checking_a_retained_package_leaves_the_runtime_free() {
+    // Catches hashing the package on the async worker: nothing else on it, a
+    // heartbeat included, runs until the hash is done.
+    let root = tempfile::tempdir().unwrap();
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let bytes = vec![7_u8; 8 * 1024 * 1024];
+    let digest = hex::encode(Sha256::digest(&bytes));
+    let partial = root.path().join(format!(".{digest}.partial"));
+    fs::write(&partial, &bytes).unwrap();
+    fs::set_permissions(&partial, fs::Permissions::from_mode(0o600)).unwrap();
+    let client = AgentHttpClient::for_http_test("http://127.0.0.1:1/", "spk_test");
+    let upgrades = AgentUpgradeExecutor {
+        client: &client,
+        incoming: root.path(),
+    };
+    let other_work_ran = std::cell::Cell::new(false);
+    let package = tokio::select! {
+        biased;
+        package = upgrades.download("https://127.0.0.1:1/", bytes.len() as u64, &digest, |_| {}) => {
+            package.unwrap()
+        }
+        () = async {
+            other_work_ran.set(true);
+            std::future::pending::<()>().await;
+        } => unreachable!("the other work never ends"),
+    };
+    assert_eq!(fs::read(package).unwrap(), bytes);
+    assert!(other_work_ran.get());
+}
