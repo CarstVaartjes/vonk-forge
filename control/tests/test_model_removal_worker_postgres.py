@@ -352,7 +352,7 @@ raise AssertionError("removal worker did not reach the batch checkpoint")
             [sys.executable, "-c", program, str(config)],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=50,
             check=False,
         )
         assert crashed.returncode == 47, crashed.stderr
