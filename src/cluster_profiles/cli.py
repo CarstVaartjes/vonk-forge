@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, NoReturn, cast, overload
 
 from cluster_profiles.build_identity import current_build
-from cluster_profiles.cli_artifact_jobs.client import _may_have_completed
+from cluster_profiles.cli_artifact_jobs.client import _outcome_unknown
 from cluster_profiles.cli_auth import AuthAction, run_auth
 from cluster_profiles.cli_auth import render as render_auth
 from cluster_profiles.cli_completion import completion_script
@@ -393,7 +393,7 @@ def _control_error(
     if isinstance(submission, Submission):
         acceptance_may_exist = submission.acceptance in {"unknown", "accepted"}
     else:
-        acceptance_may_exist = _may_have_completed(error)
+        acceptance_may_exist = _outcome_unknown(error)
     result = {key: value for key, value in result.items() if value is not None}
     request_key = getattr(args, "request_key", None) if args is not None else None
     profile_load_not_submitted = (

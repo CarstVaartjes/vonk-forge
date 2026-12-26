@@ -1276,8 +1276,8 @@ def test_lost_request_before_concurrent_ending_replays_only_exact_intent(
     if action == "cancel":
         arguments += ["--yes", "--reason", "stop now"]
     assert cli.main(arguments, control_client=client) == 2
-    assert len(posts) == 3
-    assert len(timed_reads) == 3
+    assert len(posts) == 2
+    assert len(timed_reads) == 2
     assert all(item[1] == {"X-Request-ID": key} for item in posts)
     assert all(
         item[0] == ({"reason": "stop now"} if action == "cancel" else None)
@@ -1292,6 +1292,51 @@ def test_lost_request_before_concurrent_ending_replays_only_exact_intent(
         for item in arguments
     ]
     assert cli.main(fresh_arguments, control_client=client) == 0
+
+
+@pytest.mark.parametrize("action", ["submit", "cancel"])
+@pytest.mark.parametrize("status", [400, 404, 409, 422])
+def test_an_intact_refusal_is_sent_once_and_reported(
+    action, status, vonkctl_json
+) -> None:
+    client = ArtifactJobClient()
+    client.job = _job(state="ready")
+    original = client.request
+    sent = []
+
+    def request(method, path, payload=None, **kwargs):
+        sent.append(method)
+        if method == "POST":
+            raise ControlHTTPError(status, "the run has ended")
+        return original(method, path, payload, **kwargs)
+
+    client.request = request
+    extra = ("--yes", "--reason", "stop now") if action == "cancel" else ()
+    exit_code, document = vonkctl_json(
+        "job", action, JOB_ID, *extra, control_client=client
+    )
+    assert exit_code == 2
+    assert sent == ["POST", "GET"]
+    assert document["http_status"] == status
+    assert document["detail"] == "the run has ended"
+
+
+@pytest.mark.parametrize("status", [401, 422])
+def test_a_refusal_stands_when_the_read_after_it_fails(status, vonkctl_json) -> None:
+    client = ArtifactJobClient()
+    sent = []
+
+    def request(method, *_args, **_kwargs):
+        sent.append(method)
+        if method == "POST":
+            raise ControlHTTPError(status, "the request is refused")
+        raise ControlTransportError("the Controller is unreachable")
+
+    client.request = request
+    exit_code, document = vonkctl_json("job", "submit", JOB_ID, control_client=client)
+    assert exit_code == 2
+    assert sent.count("POST") == 1
+    assert document["http_status"] == status
 
 
 @pytest.mark.parametrize("lose_reply", [False, True])
