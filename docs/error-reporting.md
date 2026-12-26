@@ -198,6 +198,10 @@ still fails validation and logs the same code (`agent.evidence_dropped`). Only
 evidence the Controller displays or ignores qualifies; identity, time, fences,
 signed-grant requests and every mandatory field stay strict, and a damaged part
 is removed, never rewritten into a different valid value.
+A Controller older than the agent refuses an inventory field it does not know
+(422). The agent then leaves out only the optional evidence the refusal names
+and sends the rest again; a refusal that names none of it is answered with the
+mandatory core alone.
 `control/tests/test_agent_ingress_fail_open.py` classifies every agent ingress
 body and injects invalid optional fields into each: a new ingress body or a new
 optional field needs a decision there. A NAS route through Tailscale or over

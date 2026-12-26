@@ -88,6 +88,26 @@ pub fn rewrite_named_strings<T: Serialize + DeserializeOwned>(
     document.into_typed()
 }
 
+/// `value` without its top-level members that `names` lists and `core` does not
+/// have, read back through the generated deserializer; `None` when `value` has
+/// none of them.
+pub fn without_named_members<T: Serialize + DeserializeOwned>(
+    value: &T,
+    core: &T,
+    names: &[String],
+) -> Result<Option<T>, serde_json::Error> {
+    let (mut document, core) = (WireDocument::of(value)?, WireDocument::of(core)?);
+    let Some(members) = document.0.as_object_mut() else {
+        return Ok(None);
+    };
+    let sent = members.len();
+    members.retain(|name, _| core.0.get(name).is_some() || !names.contains(name));
+    if members.len() == sent {
+        return Ok(None);
+    }
+    document.into_typed().map(Some)
+}
+
 /// Validate a value constructed in Rust: it reads back through its own
 /// generated deserializer, which applies every contract bound.
 pub fn validate_generated<T: Serialize + DeserializeOwned>(value: &T) -> Result<(), String> {
