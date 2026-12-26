@@ -26,6 +26,7 @@ from cluster_profiles.control_client.errors import (
     ControlMalformedResponse,
     ControlNotFound,
     ControlUnauthorized,
+    LocalInputError,
 )
 from cluster_profiles.controller_cli.common import (
     MAX_PAGE_LIMIT,
@@ -134,7 +135,7 @@ def _fleet_selector(args: argparse.Namespace) -> str:
 
     selector = getattr(args, "selector", None)
     if not isinstance(selector, str):
-        raise TypeError("fleet action requires a Spark selector")
+        raise LocalInputError("fleet action requires a Spark selector")
     return selector
 
 

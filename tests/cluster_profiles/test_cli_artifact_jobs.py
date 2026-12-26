@@ -1869,17 +1869,58 @@ def test_each_local_cause_has_its_own_code_and_exit_status(tmp_path, vonkctl_jso
     invalid_status, invalid = vonkctl_json(
         "job", "cancel", JOB_ID, control_client=client
     )
-    documents = [running, failed, filesystem, invalid]
+
+    def broken(*_args, **_kwargs):
+        raise TypeError("'NoneType' object is not subscriptable")
+
+    client.request = broken
+    internal_status, internal = vonkctl_json(
+        "job", "detail", JOB_ID, control_client=client
+    )
+    documents = [running, failed, filesystem, invalid, internal]
     assert [d["code"] for d in documents] == [
         "job.not_finished",
         "job.ended_without_result",
         "local.io_failed",
         "cli.invalid_input",
+        "cli.internal_error",
     ]
-    assert [running_status, failed_status, filesystem_status, invalid_status] == [2] * 4
+    assert [
+        running_status,
+        failed_status,
+        filesystem_status,
+        invalid_status,
+        internal_status,
+    ] == [2] * 5
+    assert "TypeError" in internal["detail"]
     assert {d["error_type"] for d in documents} == {"local"}
     assert running["recovery_actions"] == [f"vonkctl job detail {JOB_ID} --follow"]
     assert failed["recovery_actions"] == [f"vonkctl job detail {JOB_ID}"]
+
+
+@pytest.mark.parametrize(
+    "binding",
+    [
+        {"create": {}, "input_paths": []},
+        {"create": {"inputs": [{"name": "a.png", "slot": 1}]}, "input_paths": {}},
+        {"create": {"output_limits": {"allowed_media_types": [1]}}, "input_paths": {}},
+    ],
+)
+def test_a_wrong_type_in_the_input_file_is_invalid_input(
+    tmp_path, vonkctl_json, binding
+) -> None:
+    source = tmp_path / "job.json"
+    source.write_text(json.dumps(binding))
+    status, document = vonkctl_json(
+        "job",
+        "create",
+        "--run",
+        RUN_ID,
+        "--file",
+        str(source),
+        control_client=ArtifactJobClient(),
+    )
+    assert (status, document["code"]) == (2, "cli.invalid_input")
 
 
 def test_download_of_a_running_job_says_to_wait(tmp_path, vonkctl_json) -> None:
