@@ -285,12 +285,12 @@ jobs:
       - uses: ./.github/actions/apt-install
         with:
           packages: skopeo
-      - uses: ./.github/actions/setup-buildx
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      - uses: ./.github/actions/setup-buildx
       - name: Bind both native leaves into the immutable candidate index
         id: build
         shell: bash
