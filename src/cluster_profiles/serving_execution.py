@@ -177,8 +177,9 @@ def evaluate_http_response(
         if "endpoint.healthy" not in assertions:
             raise ServingObservationUnknown("health check projection is unavailable")
         status = response.get("status")
-        if isinstance(status, str) and status not in {"ok", "healthy"}:
-            # Some engines answer 200 while they sleep or load.
+        if isinstance(status, str) and status not in {"ok", "healthy", "busy"}:
+            # Some engines answer 200 while they sleep. "busy" is healthy: every
+            # slot of the engine is generating.
             raise ServingExecutionError(
                 f"serving endpoint reports status {status[:64]!r}"
             )

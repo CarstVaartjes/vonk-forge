@@ -160,6 +160,7 @@ def test_http_execution_rejects_oversized_content_length_before_read() -> None:
         ({}, True),
         ({"status": "ok", "model": "m"}, True),
         ({"status": "healthy"}, True),
+        ({"status": "busy", "detail": "every slot generates"}, True),
         ({"object": "list", "data": [{"id": "m"}]}, True),
         ({"status": "sleeping"}, False),
     ],
