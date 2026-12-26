@@ -643,9 +643,14 @@ async fn an_unusable_assignment_manifest_is_refused_on_the_first_answer() {
     let mut breaks_contract = valid.clone();
     breaks_contract.objects.push(valid.objects[0].clone());
     let body = canonical_json(&breaks_contract).unwrap();
-    for (length, body) in [
-        (body.len(), body),
-        (MAX_CLAIM_BODY_BYTES + 1, b"{".to_vec()),
+    for (length, body, cause) in [
+        (body.len(), body, UnusableAnswer::BreaksContract),
+        (1, b"{".to_vec(), UnusableAnswer::Unreadable),
+        (
+            MAX_CLAIM_BODY_BYTES + 1,
+            b"{".to_vec(),
+            UnusableAnswer::OverSizeLimit,
+        ),
     ] {
         let listener = TcpListener::bind(FIXTURE_BIND).unwrap();
         let address = listener.local_addr().unwrap();
@@ -666,6 +671,10 @@ async fn an_unusable_assignment_manifest_is_refused_on_the_first_answer() {
             .unwrap_err();
         server.finish().unwrap();
         assert_eq!(error.disposition(), Disposition::Fail);
+        assert!(
+            matches!(&error, ClientError::Unusable(observed) if *observed == cause),
+            "{cause:?}: {error:?}"
+        );
     }
 }
 

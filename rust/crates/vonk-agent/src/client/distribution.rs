@@ -101,16 +101,16 @@ impl AgentHttpClient {
                 // under the plan's bound, never the small-answer one.
                 let body = bounded_claim_body(response).await.map_err(|error| {
                     if matches!(error, ClientError::Protocol) {
-                        ClientError::Unusable("model file list is over the size limit")
+                        ClientError::Unusable(UnusableAnswer::OverSizeLimit)
                     } else {
                         error
                     }
                 })?;
                 let assignment: DistributionAssignment = parse_strict(&body)
-                    .map_err(|_| ClientError::Unusable("model file list is unreadable"))?;
+                    .map_err(|_| ClientError::Unusable(UnusableAnswer::Unreadable))?;
                 assignment
                     .validate()
-                    .map_err(|_| ClientError::Unusable("model file list breaks its contract"))?;
+                    .map_err(|_| ClientError::Unusable(UnusableAnswer::BreaksContract))?;
                 Ok::<_, ClientError>(assignment)
             })
             .await

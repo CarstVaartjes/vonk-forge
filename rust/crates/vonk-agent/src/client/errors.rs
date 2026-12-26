@@ -3,6 +3,17 @@
 use super::*;
 pub use vonk_agent_protocol::generated::Disposition;
 
+/// Why the model file list the Controller answered cannot be used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum UnusableAnswer {
+    #[error("model file list is over the size limit")]
+    OverSizeLimit,
+    #[error("model file list is unreadable")]
+    Unreadable,
+    #[error("model file list breaks its contract")]
+    BreaksContract,
+}
+
 #[derive(Debug, Error)]
 pub enum ClientError {
     #[error("agent credential could not be read")]
@@ -29,11 +40,11 @@ pub enum ClientError {
     Unsettled(&'static str),
     #[error("controller protocol response is invalid")]
     Protocol,
-    /// A read-only answer that arrived whole and cannot be used, with its
-    /// cause. Nothing changed on this Spark and the same request gets the same
-    /// answer, so it is a definite refusal, never an uncertain effect.
+    /// A read-only answer the agent read as far as it may and cannot use, with
+    /// its cause. Nothing changed on this Spark and the same request gets the
+    /// same answer, so it is a definite refusal, never an uncertain effect.
     #[error("controller answer cannot be used: {0}")]
-    Unusable(&'static str),
+    Unusable(UnusableAnswer),
     // The Controller did not accept this result: the attempt is no longer
     // current, or its outcome was already consumed.  It is deliberately
     // distinct from an accepted result and from a transport failure, because

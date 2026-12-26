@@ -1165,14 +1165,15 @@ fn a_full_disk_during_distribution_is_a_resource_wait_not_a_credential_failure()
 fn an_unusable_answer_ends_an_install_with_its_cause() {
     // Catches an uncertain effect, which the Controller repeats until its
     // deadline, and a failure record that does not say what was wrong.
-    let raw = distribution_failure_result(&ClientError::Unusable("over the size limit"));
+    let cause = crate::client::UnusableAnswer::OverSizeLimit;
+    let raw = distribution_failure_result(&ClientError::Unusable(cause));
     let failure = raw.failure().expect("a failure");
     assert_eq!(
         failure.failure_kind,
         Some(AgentFailureKind::InvalidContract)
     );
     let diagnostic = failure.diagnostic.as_deref().unwrap_or_default();
-    assert!(diagnostic.contains("over the size limit"), "{diagnostic}");
+    assert!(diagnostic.contains(&cause.to_string()), "{diagnostic}");
 }
 
 #[test]
