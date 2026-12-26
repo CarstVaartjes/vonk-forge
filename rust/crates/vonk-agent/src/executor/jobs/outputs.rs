@@ -170,11 +170,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             reobserve::job_deadline(job.started, request) + reobserve::stop_grace(request);
         let mut pause = reobserve::FIRST_PAUSE;
         loop {
-            let (cause, entries) = match collect_job_outputs(
-                Some(root),
-                &request.output_limits,
-                &request.output_mappings,
-            ) {
+            let (cause, entries) = match collect_off_runtime(root, request).await {
                 Ok(manifest) => return Ok(manifest),
                 // The exited job's own outputs break its contract: every later
                 // look sees the same files, so the job ends failed now.
@@ -203,6 +199,25 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             pause = (pause * 2).min(reobserve::MAX_PAUSE);
         }
     }
+}
+
+/// [`collect_job_outputs`] beside the async runtime: hashing the outputs of a
+/// job would hold up the heartbeats and orders that share the worker thread.
+pub(super) async fn collect_off_runtime(
+    root: &Path,
+    request: &vonk_agent_protocol::RecipeJobRunRequest,
+) -> Result<RecipeJobOutputManifest, OutputRefusal> {
+    let root = root.to_owned();
+    let limits = request.output_limits.clone();
+    let mappings = request.output_mappings.clone();
+    tokio::task::spawn_blocking(move || collect_job_outputs(Some(&root), &limits, &mappings))
+        .await
+        .unwrap_or_else(|_| {
+            Err(OutputRefusal::Unreadable {
+                cause: "job output collection was interrupted",
+                entries: Vec::new(),
+            })
+        })
 }
 
 pub(in crate::executor) fn collect_job_outputs(

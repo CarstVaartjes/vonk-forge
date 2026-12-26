@@ -972,7 +972,7 @@ use endings::{bounded_job_result, out_of_range_exit};
 mod outputs;
 #[cfg(test)]
 pub(super) use outputs::*;
-use outputs::{OutputRefusal, collect_job_outputs, process_logs};
+use outputs::{OutputRefusal, collect_off_runtime, process_logs};
 mod reobserve;
 
 #[cfg(test)]
@@ -988,7 +988,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
     /// Reopen measured exit/output custody, never the execution path. Each
     /// probe does one bounded collection; uploads require a fresh delivery-only
     /// order from the Controller, even if the old lease has expired.
-    pub(super) fn observe_job_outputs(
+    pub(super) async fn observe_job_outputs(
         &self,
         claim: &AgentClaim,
         request: &vonk_agent_protocol::RecipeJobRunRequest,
@@ -1008,11 +1008,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             Err(error) => return unknown(FailureStage::OutputStorage, error.to_string(), receipt),
         };
         if receipt.output_manifest.files.is_empty() && request.is_endpoint_owner() {
-            receipt.output_manifest = match collect_job_outputs(
-                Some(&root),
-                &request.output_limits,
-                &request.output_mappings,
-            ) {
+            receipt.output_manifest = match collect_off_runtime(&root, request).await {
                 Ok(manifest) => manifest,
                 Err(OutputRefusal::Breach(breach)) => {
                     return OperationObservation::confirmed(breach.failure(&receipt));
@@ -1043,7 +1039,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
         })
     }
 
-    pub(super) fn observe_job_exit(
+    pub(super) async fn observe_job_exit(
         &self,
         claim: &AgentClaim,
         request: &vonk_agent_protocol::RecipeJobRunRequest,
@@ -1062,7 +1058,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             started: Instant::now(),
         };
         match self.job_exit_receipt(&job, outcome) {
-            Ok(receipt) => self.observe_job_outputs(claim, request, receipt),
+            Ok(receipt) => self.observe_job_outputs(claim, request, receipt).await,
             Err(result) => OperationObservation::confirmed(*result),
         }
     }
