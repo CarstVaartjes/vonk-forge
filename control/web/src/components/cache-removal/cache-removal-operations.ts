@@ -25,9 +25,7 @@ export type CacheRemovalReviewTarget =
     };
 
 export type CacheRemovalReceipt =
-  | ModelCacheOperatorResponse
-  | RecipeOperatorResponse
-  | RecipeRemovalUnavailable;
+  ModelCacheOperatorResponse | RecipeOperatorResponse | RecipeRemovalUnavailable;
 
 export class CacheRemovalOutcomeUnknown extends Error {
   constructor(message: string) {

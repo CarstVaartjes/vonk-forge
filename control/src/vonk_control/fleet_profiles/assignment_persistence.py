@@ -2,30 +2,33 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING
 from typing import cast as _typing_cast
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from vonk_agent_protocol.agent_words import RunSwitchReasonScopeName
 from vonk_control.artifact_jobs.lifecycle import (
     ArtifactIdentity,
     ArtifactLifecycleError,
-    lock_reference_gates,
     require_reference_open,
 )
 from vonk_control.artifact_reference_scan.model_sets import require_model_sets_open
-from vonk_control.catalog.revision_contract import RecipeRevisionProjection
+from vonk_control.catalog.revision_contract import (
+    CatalogRevisionContractError,
+    RecipeRevisionProjection,
+    read_shared_catalog_document,
+)
 from vonk_control.fleet_profile_contract.definitions import FleetProfileAssignmentInput
 from vonk_control.fleet_profile_contract.review import FleetProfilePreview
 from vonk_control.fleet_profiles.contracts import FleetProfileAdmissionEffectBusy
 from vonk_control.fleet_profiles.external_alias import refuse_external_aliases
 from vonk_control.fleet_profiles.projection_support import _effective_option_choices
 from vonk_control.lifecycle.evidence import Residue
-from vonk_control.model_cache.fleet_removal import _model_objects
-from vonk_control.model_cache.persistence import _operation_removal
-from vonk_control.models.cache import ModelCacheOperation
+from vonk_control.models.catalog import CatalogDocumentRevision
 
 if TYPE_CHECKING:
     from vonk_control.fleet_profiles.service import FleetProfileService
@@ -34,13 +37,33 @@ if TYPE_CHECKING:
     )
 
 
+def _unreadable_models(session: Session, contents: Collection[str]) -> list[str]:
+    """Name each model revision a load of these contents cannot read."""
+
+    notes: list[str] = []
+    for revision in session.scalars(
+        select(CatalogDocumentRevision)
+        .where(
+            CatalogDocumentRevision.kind == RunSwitchReasonScopeName.MODEL,
+            CatalogDocumentRevision.content_digest.in_(sorted(contents)),
+        )
+        .order_by(CatalogDocumentRevision.id)
+    ):
+        try:
+            read_shared_catalog_document(revision)
+        except CatalogRevisionContractError:
+            notes.append(
+                f"model {revision.publisher}/{revision.slug}: "
+                f"revision {revision.id} is unreadable"
+            )
+    return notes
+
+
 class FleetProfileService:
     def _validated_assignments(
         self,
         session: Session,
         values: Sequence[FleetProfileAssignmentInput],
-        *,
-        retained_selectors: frozenset[str] = frozenset(),
     ) -> tuple[list[FleetProfileAssignmentInput], list[str]]:
         """Canonical assignments to store, and what saving replaced.
 
@@ -60,7 +83,7 @@ class FleetProfileService:
         self._prefetch_recipe_documents(session, values)
         assignments: list[FleetProfileAssignmentInput] = []
         notes: list[str] = []
-        digests: set[str] = set()
+        models: set[str] = set()
         projections: dict[str, RecipeRevisionProjection] = {}
         for value in values:
             resolved = self._recipe_document(session, value.recipe_selector)
@@ -86,10 +109,7 @@ class FleetProfileService:
                     f"{value.recipe_selector}: revision {revision.id} is unreadable"
                 )
                 continue
-            if value.recipe_selector not in retained_selectors:
-                digests.update(
-                    reference.content_sha256 for reference in definition.models
-                )
+            models.update(model.content_sha256 for model in definition.models)
             # Every option is saved with an explicit value: the operator's
             # choice, or the recipe default where none was made or offered.
             choices, replaced = _effective_option_choices(
@@ -105,40 +125,10 @@ class FleetProfileService:
                 }
             )
             assignments.append(normalized)
-        # Finish catalog/option validation before taking any gates. Each new
-        # immutable object is admitted once, in global order; retained pins do
-        # no reference work. Shared admissions exclude deletion, not readers.
-
-        try:
-            objects: set[str] = set()
-            for digest in sorted(digests):
-                named, _shared, _files = _model_objects(
-                    session, digest, include_shared=False
-                )
-                objects.update(named)
-            identities = tuple(
-                ArtifactIdentity("model-object", digest) for digest in sorted(objects)
-            )
-            gates = lock_reference_gates(
-                session, identities, now=self._clock(), shared=True
-            )
-            fleet_owned: list[ArtifactIdentity] = []
-            for gate in gates:
-                if gate.removal_owner_id is None:
-                    continue
-                owner = session.get(ModelCacheOperation, gate.removal_owner_id)
-                payload = None if owner is None else _operation_removal(owner)
-                if gate.removal_authority_expires_at is not None or (
-                    payload is not None
-                    and not isinstance(payload, Residue)
-                    and payload.fleet is not None
-                ):
-                    fleet_owned.append(
-                        ArtifactIdentity("model-object", gate.artifact_sha256)
-                    )
-            require_reference_open(session, fleet_owned, now=self._clock())
-        except ArtifactLifecycleError as error:
-            raise FleetProfileAdmissionEffectBusy(error.detail) from error
+        # Saving names a model and needs none of its bytes, so neither a removal nor
+        # a damaged model refuses it: a waiting removal sees the profile and ends, a
+        # load prepares what a finished one deleted, and the notes name the damage.
+        notes.extend(_unreadable_models(session, models))
         return assignments, notes
 
     @staticmethod

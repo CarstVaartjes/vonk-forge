@@ -12,7 +12,6 @@ from sqlalchemy import Engine, event, select
 
 from vonk_agent_protocol.gpu_clock import GpuClockRange
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
-from vonk_control.admission_locking import report_admission_locks
 from vonk_control.distribution.assignment_contract import NodeDistributionAssignment
 from vonk_control.distribution.model_cache import ModelCacheObjectSource
 from vonk_control.distribution.service import DistributionService
@@ -30,14 +29,14 @@ from .lifecycle_simulation.reach_world import (
 from .lifecycle_simulation.world import SOLO
 
 
-def test_profile_saves_share_references_with_distribution_and_downloads(
+def test_an_open_profile_save_does_not_hold_up_distribution_or_downloads(
     tmp_path: Path, postgres_engine: Engine
 ) -> None:
-    """Catches whole-profile exclusive gates interrupting concurrent starts.
+    """Catches a profile save that locks what concurrent starts need.
 
-    Pause each real profile save immediately after its first gate acquisition.
-    While the transaction stays open, a new exact distribution grant (the
-    recipe.start manifest producer) and a real model download must finish.
+    Pause each real profile save after its last write, before its commit. While
+    the transaction stays open, a new exact distribution grant (the recipe.start
+    manifest producer) and a real model download must finish.
     """
     world = build_reach_world(tmp_path, postgres_engine)
     engine = world.engine
@@ -48,7 +47,7 @@ def test_profile_saves_share_references_with_distribution_and_downloads(
     def pause_save(_conn, _cursor, statement, _parameters, _context, _many):
         if (
             current_thread().name.startswith("profile-save")
-            and "pg_try_advisory_xact_lock" in statement
+            and statement.startswith("INSERT INTO fleet_profiles")
             and not held.is_set()
         ):
             held.set()
@@ -121,17 +120,11 @@ def test_profile_saves_share_references_with_distribution_and_downloads(
                         == LifecycleState.SUCCEEDED
                     )
                     assert not release.is_set()
-                    with world.sessions() as session:
-                        holders = report_admission_locks(session).held
-                    assert holders
-                    assert all(
-                        holder.holder.startswith("profile-save:") for holder in holders
-                    )
                 finally:
                     release.set()
                     profile = saving.result(timeout=20)
                 # The one normalization path must preserve the clock through
-                # shared gate admission and the real JSON store/load boundary.
+                # the real JSON store/load boundary.
                 with world.sessions() as session:
                     row = session.get(FleetProfile, profile.id)
                     assert row is not None

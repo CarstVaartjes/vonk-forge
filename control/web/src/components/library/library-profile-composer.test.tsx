@@ -59,6 +59,25 @@ test("autosaves a recipe choice using the shared numbered Profile API", async ()
   expect(await screen.findByText("Qwen Code ready is ready")).toBeVisible();
 });
 
+test("shows the warnings a save answers with", async () => {
+  const user = userEvent.setup();
+  const warning = "model vonk-forge/qwen: revision 7 is unreadable";
+  const api = {
+    profiles: vi.fn(async () => ({ profiles: [] })),
+    autosaveProfile: vi.fn(async () => ({ ...saved, warnings: [warning] })),
+  } as unknown as ControlApi;
+  render(
+    <LibraryNodeNamesProvider names={{ [nodeId]: "Spark Alpha" }}>
+      <LibraryProfileComposer api={api} detail={detail} />
+    </LibraryNodeNamesProvider>,
+  );
+
+  await user.click(screen.getByRole("button", { name: "Add to Fleet Profile" }));
+  await user.click(await screen.findByRole("button", { name: "Create Fleet Profile" }));
+
+  expect(await screen.findByText(warning)).toBeVisible();
+});
+
 test("adding a recipe preserves the saved definition of existing assignments", async () => {
   const user = userEvent.setup();
   const definition = {
