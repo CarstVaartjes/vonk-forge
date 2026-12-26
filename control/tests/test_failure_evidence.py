@@ -1271,7 +1271,9 @@ def test_a_failed_parent_job_carries_its_failed_childs_diagnostics(
                 )
             )
     with service.sessions() as session:
-        diagnostics = service._application_child_diagnostics(session, application_id)
+        diagnostics, _others = service._application_child_diagnostics(
+            session, application_id
+        )
     assert diagnostics is not None
     assert diagnostics.stderr.text == "Killed\n"
 
@@ -1384,15 +1386,19 @@ def test_a_failed_run_switch_carries_the_stderr_of_its_phase_childs_spark_work(
     assert "libllama-server-impl.so" in bundle.diagnostics.stderr.text
     assert "agent-observations-unavailable" not in bundle.diagnostics.collector_errors
     with service.sessions() as session:
-        diagnostics = service._application_child_diagnostics(session, application_id)
+        diagnostics, _others = service._application_child_diagnostics(
+            session, application_id
+        )
     assert diagnostics is not None
     assert "libllama-server-impl.so" in diagnostics.stderr.text
 
 
+@pytest.mark.parametrize("peer_state", ["failed", "cancelled"])
 def test_a_run_switch_download_names_the_rank_the_host_killed_not_its_newer_peer(
-    service,
+    service, peer_state: str
 ):
-    """Catches the peer's consequent exit (the newest rank) being the diagnostics."""
+    """Catches the peer's consequent exit (the newest rank) being the diagnostics,
+    and its own last words being dropped."""
 
     job_id = str(uuid4())
     start_job_id = str(uuid4())
@@ -1427,10 +1433,10 @@ def test_a_run_switch_download_names_the_rank_the_host_killed_not_its_newer_peer
                     updated_at=NOW,
                 )
             )
-        for index, (node_id, cause, stderr) in enumerate(
+        for index, (node_id, cause, stderr, state) in enumerate(
             (
-                (NODE_B, "host_memory_exhausted", "killed by the guard"),
-                (NODE_A, "python_exception", "RuntimeError: cancelled"),
+                (NODE_B, "host_memory_exhausted", "killed by the guard", "failed"),
+                (NODE_A, "python_exception", "rendezvous refused", peer_state),
             )
         ):
             operation_id = str(uuid4())
@@ -1445,7 +1451,7 @@ def test_a_run_switch_download_names_the_rank_the_host_killed_not_its_newer_peer
                     payload_digest="b" * 64,
                     payload={},
                     authority_revision=COMMIT,
-                    state="failed",
+                    state=state,
                     status_reason="failed",
                     current_attempt=1,
                     created_at=NOW,
@@ -1461,7 +1467,7 @@ def test_a_run_switch_download_names_the_rank_the_host_killed_not_its_newer_peer
                     fence=str(uuid4()),
                     lease_deadline=NOW,
                     agent_certificate_serial="test-serial",
-                    state="failed",
+                    state=state,
                     progress=None,
                     result={
                         "error_code": "recipe_start_failed",
@@ -1501,8 +1507,12 @@ def test_a_run_switch_download_names_the_rank_the_host_killed_not_its_newer_peer
                 updated_at=NOW,
             )
         )
-    bundle = service.read(application_id, 1)
-    assert bundle.diagnostics.stderr.text == "killed by the guard"
+    for operation_id in (application_id, job_id):
+        bundle = service.read(operation_id, 1)
+        assert bundle.diagnostics.stderr.text == "killed by the guard"
+        assert [
+            (other.node_id, other.stderr.text) for other in bundle.other_sparks
+        ] == [(NODE_A, "rendezvous refused")]
 
 
 def test_oversized_failure_evidence_keeps_the_container_diagnostics():

@@ -158,6 +158,14 @@ class EvidenceContext(EvidenceModel):
 
 
 _MAX_COLLECTOR_ERRORS = 8
+_MAX_OTHER_SPARKS = 32
+
+
+class SparkErrorTail(EvidenceModel):
+    """The last stderr lines another Spark of the same failed work captured."""
+
+    node_id: str = Field(min_length=1, max_length=128)
+    stderr: FailureLogTail
 
 
 class FailureEvidenceBundle(EvidenceModel):
@@ -173,6 +181,11 @@ class FailureEvidenceBundle(EvidenceModel):
     collector_errors: list[str] = Field(max_length=_MAX_COLLECTOR_ERRORS)
     #: What the operation was waiting for when it stopped, when it recorded that.
     blockers: list[OperationBlocker] = Field(default_factory=list, max_length=16)
+    #: ``diagnostics`` come from the Spark that decided the failure; the cause is
+    #: sometimes in the last words of another one.
+    other_sparks: list[SparkErrorTail] = Field(
+        default_factory=list, max_length=_MAX_OTHER_SPARKS
+    )
 
 
 #: The states of an operation (of any kind) whose failure evidence is downloadable:
@@ -367,6 +380,7 @@ class FailedAttempt(BaseModel):
     progress: AttemptPhase | None = None
     result: OperationResultFacts = Field(default_factory=OperationResultFacts)
     blockers: list[OperationBlocker] | None = None
+    other_sparks: list[SparkErrorTail] = Field(default_factory=list)
 
     @field_validator("node_ids", mode="before")
     @classmethod
@@ -510,7 +524,21 @@ def collect_failure(item: FailedAttempt, *, now: datetime) -> FailureEvidenceBun
             )
             for blocker in item.blockers or []
         ],
+        other_sparks=item.other_sparks[:_MAX_OTHER_SPARKS],
     )
+
+
+def _spark_error_tail(
+    facts: OperationResultFacts, node_id: str
+) -> SparkErrorTail | None:
+    """One Spark's sanitized stderr, or ``None`` when it captured none that reads."""
+    if facts.diagnostics is None:
+        return None
+    try:
+        stderr = sanitize_diagnostics(facts.diagnostics).stderr
+    except TypeError, ValueError:
+        return None
+    return SparkErrorTail(node_id=node_id, stderr=stderr) if stderr.text else None
 
 
 def failed_attempt_condition(operation, attempt):
@@ -668,6 +696,7 @@ class FailureEvidenceService:
             ):
                 result = OperationResultFacts.model_validate(job.result)
                 node_ids = list(job.targets)
+                others: list[SparkErrorTail] = []
                 if ended is not None:
                     # Not yet ended itself: its stored words are the siblings'
                     # stop, not why the job failed.
@@ -692,7 +721,7 @@ class FailureEvidenceService:
                         and payload.failure.build_operation_id is not None
                     ):
                         parents.append(payload.failure.build_operation_id)
-                    child, child_node_id = self._child_failure(session, parents)
+                    child, child_node_id, others = self._child_failure(session, parents)
                     if child_node_id is not None:
                         # The Spark that produced the evidence, not the Job's
                         # targets (a preparation targets its recipe revision).
@@ -725,7 +754,9 @@ class FailureEvidenceService:
                     if isinstance(job.result, Mapping)
                     else None
                 )
-                return item.model_copy(update={"blockers": refusal or None})
+                return item.model_copy(
+                    update={"blockers": refusal or None, "other_sparks": others}
+                )
             cache = session.get(ModelCacheOperation, operation_id)
             if (
                 cache is not None
@@ -751,8 +782,11 @@ class FailureEvidenceService:
                     or OperationResultFacts.of(projected.failure)
                     or OperationResultFacts()
                 )
+                others = []
                 if result.diagnostics is None and not result.diagnostics_invalid:
-                    child = self._application_child_diagnostics(session, application.id)
+                    child, others = self._application_child_diagnostics(
+                        session, application.id
+                    )
                     if child is not None:
                         result = result.model_copy(update={"diagnostics": child})
                 return FailedAttempt(
@@ -768,14 +802,16 @@ class FailureEvidenceService:
                     progress=AttemptPhase.model_validate(projected.progress),
                     result=result,
                     blockers=projected.blockers,
+                    other_sparks=others,
                 )
         return None
 
     @staticmethod
     def _child_failure(
         session: Session, job_ids: list[str]
-    ) -> tuple[OperationResultFacts | None, str | None]:
-        """Spark-side facts of the failed child that decided the failure.
+    ) -> tuple[OperationResultFacts | None, str | None, list[SparkErrorTail]]:
+        """Spark-side facts of the failed child that decided the failure, and the
+        last stderr lines of the other Sparks.
 
         A Controller-owned parent fails because a child operation failed on a
         Spark, and that child's receipt holds the container's exit facts and
@@ -816,23 +852,28 @@ class FailureEvidenceService:
                 children.append((OperationResultFacts.model_validate(result), node_id))
         ordered = decisive_first(children, lambda child: child[0].diagnostics)
         if not ordered:
-            return OperationResultFacts.model_validate(None), None
+            return OperationResultFacts.model_validate(None), None, []
         facts, node_id = ordered[0]
+        others = [
+            tail
+            for child in ordered[1:]
+            if (tail := _spark_error_tail(*child)) is not None
+        ]
         diagnostics = facts.diagnostics
         if diagnostics is None:
-            return facts, None
+            return facts, None, others
         try:
             sanitized = sanitize_diagnostics(diagnostics)
         except TypeError, ValueError:
             # A damaged latest receipt is unknown, not a failure of this read.
-            return None, None
-        return facts.model_copy(update={"diagnostics": sanitized}), node_id
+            return None, None, others
+        return facts.model_copy(update={"diagnostics": sanitized}), node_id, others
 
     @classmethod
     def _application_child_diagnostics(
         cls, session: Session, application_id: str
-    ) -> FailureDiagnostics | None:
-        """Diagnostics of the decisive failed rank of the newest failed run-switch child."""
+    ) -> tuple[FailureDiagnostics | None, list[SparkErrorTail]]:
+        """What :meth:`_child_failure` finds below the newest failed run-switch child."""
         job = session.execute(
             select(Job.id, Job.result)
             .join(
@@ -858,7 +899,7 @@ class FailureEvidenceService:
             .limit(1)
         ).first()
         if job is None:
-            return None
+            return None, []
         # The Spark work of a run-switch phase hangs below the phase's own
         # child Job, which the run-switch result names.
         job_id, job_result = job
@@ -866,8 +907,8 @@ class FailureEvidenceService:
         child_job_id = _stored_child(job_result)
         if child_job_id is not None:
             parents.append(child_job_id)
-        facts, _node_id = cls._child_failure(session, parents)
-        return None if facts is None else facts.diagnostics
+        facts, _node_id, others = cls._child_failure(session, parents)
+        return (None if facts is None else facts.diagnostics), others
 
     @staticmethod
     def _item(
