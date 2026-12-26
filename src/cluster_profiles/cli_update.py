@@ -72,6 +72,16 @@ class CliUpdateError(ValueError):
     """The bounded update attempt ended without confirmed installation."""
 
 
+class CliInstallError(CliUpdateError):
+    """uv refused the verified wheel; ``log_excerpt`` is the end of its log."""
+
+    def __init__(self, completed: subprocess.CompletedProcess[str]) -> None:
+        super().__init__(
+            f"uv could not install the verified CLI (exit {completed.returncode})"
+        )
+        self.log_excerpt = "\n".join(completed.stdout.splitlines()[-10:])[-2000:]
+
+
 class CliUpdateIngressError(CliUpdateError):
     """Unverified ingress bytes or denied publication authentication."""
 
@@ -464,6 +474,8 @@ def run_update(
             if completed is not None and completed.returncode == 0:
                 break
             if attempt == 2:
+                if completed is not None:
+                    raise CliInstallError(completed)
                 raise CliUpdateError(
                     "verified CLI installation outcome remained unknown"
                 )

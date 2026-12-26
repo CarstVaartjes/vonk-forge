@@ -45,6 +45,8 @@ class ClientCode(StrEnum):
     LOCAL_IO_FAILED = "local.io_failed"
     #: A command-line value or local input is not valid; nothing was sent.
     INVALID_INPUT = "cli.invalid_input"
+    #: vonkctl itself went wrong; no input can fix it.
+    INTERNAL_ERROR = "cli.internal_error"
     #: The job the command needs a result from has not finished yet.
     JOB_NOT_FINISHED = "job.not_finished"
     #: The job ended without producing result files.

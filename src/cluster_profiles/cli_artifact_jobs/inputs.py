@@ -24,6 +24,7 @@ from cluster_profiles.control_client.errors import (
     ControlMalformedResponse,
     ControlTransportError,
     LocalFilesystemError,
+    LocalInputError,
 )
 from cluster_profiles.generated_control.media_types import canonical_media_types
 from cluster_profiles.generated_control.models.artifact_job_response import (
@@ -53,7 +54,9 @@ def _read_binding(source: str) -> tuple[dict[str, object], dict[str, Path]]:
     if not isinstance(create, dict) or set(create) - _CREATE_FIELDS:
         raise ValueError("artifact input create object has unknown fields")
     if not isinstance(paths_value, dict):
-        raise TypeError("artifact input_paths must map each input name to a local path")
+        raise LocalInputError(
+            "artifact input_paths must map each input name to a local path"
+        )
     inputs = create.get("inputs", [])
     if not isinstance(inputs, list) or len(inputs) > 32:
         raise ValueError(
@@ -70,7 +73,7 @@ def _read_binding(source: str) -> tuple[dict[str, object], dict[str, Path]]:
             raise ValueError("artifact input names must be unique safe file names")
         names.add(name)
         if not isinstance(item.get("slot"), str):
-            raise TypeError("artifact input slot must be a string")
+            raise LocalInputError("artifact input slot must be a string")
     if set(paths_value) != names:
         raise ValueError("input_paths must name every declared input exactly once")
     base = Path.cwd() if source == "-" else Path(source).absolute().parent
@@ -110,7 +113,7 @@ def _prepare_inputs(
     total = 0
     for item in inputs:
         if not isinstance(item, dict):
-            raise TypeError("artifact input declaration is invalid")
+            raise LocalInputError("artifact input declaration is invalid")
         name = cast(str, item["name"])
         if name in reserved_names_value:
             raise ValueError(
@@ -149,7 +152,7 @@ def _canonical_create(
     output_limits = _mapping(body["output_limits"], "artifact output limits")
     media_types = output_limits.get("allowed_media_types")
     if not isinstance(media_types, list):
-        raise TypeError("artifact output limits must list allowed_media_types")
+        raise LocalInputError("artifact output limits must list allowed_media_types")
     output_limits = {
         **output_limits,
         "allowed_media_types": canonical_media_types(cast(list[str], media_types)),
