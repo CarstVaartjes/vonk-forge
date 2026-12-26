@@ -66,7 +66,6 @@ from vonk_control.model_cache.fleet_removal_contract import (
 from vonk_control.model_cache.fleet_removal_contract import FleetRemovalDisposition as D
 from vonk_control.model_cache.fleet_removal_contract import FleetRemovalReason as R
 from vonk_control.model_cache.lineage import (
-    first_requested_sets,
     lineage_contents,
     model_sets,
 )
@@ -120,7 +119,6 @@ def _model_objects(
     digest: str,
     *,
     observation_issues: list[FleetRemovalObservationIssue] | None = None,
-    include_shared: bool = True,
 ) -> tuple[set[str], set[str], frozenset[str] | None]:
     """The model's objects, those among them that a kept set also contains, and
     the files its catalog documents list (``None`` when one cannot be read, so
@@ -132,12 +130,7 @@ def _model_objects(
     """
 
     issues: list[FleetRemovalObservationIssue] = []
-    if include_shared:
-        contents = lineage_contents(session, digest)
-    else:
-        # A profile acquires references only to this exact model. Unrelated
-        # damaged evidence matters to deletion, never to acquiring this pin.
-        contents = frozenset({digest})
+    contents = lineage_contents(session, digest)
     target_objects: set[str] = set()
     documents_readable = True
     for revision, current_head in session.execute(
@@ -160,16 +153,8 @@ def _model_objects(
             continue
         assert isinstance(model, ModelDefinition)
         target_objects.update(file.sha256 for file in model.files)
-    if not include_shared and target_objects:
-        # Acquiring a pin needs only this immutable model's files. A readable
-        # copy proves the same content even when its cache history is damaged.
-        return target_objects, set(), None
     catalog_files = frozenset(target_objects) if documents_readable else None
-    owned = (
-        model_sets(session, contents, files=catalog_files).owned
-        if include_shared
-        else first_requested_sets(session, digest)
-    )
+    owned = model_sets(session, contents, files=catalog_files).owned
     for row in session.scalars(
         select(ModelCacheSet).where(ModelCacheSet.artifact_set_sha256.in_(owned))
     ):
@@ -185,7 +170,7 @@ def _model_objects(
             continue
         target_objects.update(artifact.sha256 for artifact in manifest.artifacts)
     shared: set[str] = set()
-    if include_shared and target_objects:
+    if target_objects:
         shared.update(
             session.scalars(
                 select(ModelCacheSetArtifact.artifact_sha256)
