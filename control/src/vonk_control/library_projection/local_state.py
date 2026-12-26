@@ -392,13 +392,27 @@ def _database_local_state(
             .where(ModelCacheOperation.id.in_(_latest_cache_operations(set_members)))
             .order_by(ModelCacheOperation.created_at, ModelCacheOperation.id)
         ).all()
+        # A build of an earlier source bundle, which a republished package leaves
+        # behind, is not the recipe's build.
         builds = session.execute(
             select(
                 RecipeBuild.recipe_revision_id,
                 RecipeBuild.state,
                 RecipeBuild.oci_layout_sha256,
                 RecipeBuild.image_bytes,
-            ).where(recipe_content_membership(RecipeBuild.recipe_revision_id, digests))
+            )
+            .join(
+                CatalogDocumentRevision,
+                CatalogDocumentRevision.id == RecipeBuild.recipe_revision_id,
+            )
+            .where(
+                recipe_content_membership(RecipeBuild.recipe_revision_id, digests),
+                or_(
+                    CatalogDocumentRevision.source_bundle_sha256.is_(None),
+                    CatalogDocumentRevision.source_bundle_sha256
+                    == RecipeBuild.source_bundle_sha256,
+                ),
+            )
         ).all()
         installations = session.execute(
             select(

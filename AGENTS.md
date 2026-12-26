@@ -609,8 +609,9 @@ execution caches only.
 One durable selected-profile record in PostgreSQL points to the immutable
 accepted application snapshot, which is standing desired state for the whole
 enrolled, non-revoked fleet; the worker reconciles it when enrollment or
-revocation changes membership, without a new operator decision. Never infer the
-selected record from application or audit history. The record moves only on a
+revocation changes membership, without a new operator decision. Such a repair
+replaces only the members that are not served: a served one keeps its recipe
+revision and image. Never infer the selected record from application or audit history. The record moves only on a
 new admission or roster replacement (next generation) or a retry of its own
 receipt lineage; a continuing executor never retries onto it, and a load it
 neither names nor continues ends superseded. Report cleanup only when the
