@@ -10,10 +10,12 @@ from sqlalchemy.orm import sessionmaker
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
+from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
 from vonk_control.model_cache.contract import ModelCacheCounters
 from vonk_control.model_cache.progress import cache_progress, progress_document
 from vonk_control.model_primitives import Base
 from vonk_control.operations.contract import AvailabilityOperationFailure
+from vonk_control.recovery_policy import RECOVERY
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
 
 from .recipe_image_availability_support import (
@@ -30,6 +32,7 @@ from .recipe_image_availability_support import (
 
 _CODE = ModelCacheCode.REDIRECT_FORBIDDEN.value
 _NEW_CODE = ModelCacheCode.SOURCE_GONE.value
+_ENDED = {LifecycleState.FAILED, LifecycleState.CANCELLED}
 
 
 def _rig(tmp_path: Path) -> SimpleNamespace:
@@ -44,21 +47,24 @@ def _rig(tmp_path: Path) -> SimpleNamespace:
     clock = [datetime.now(UTC)]
     now = clock[0]
     model_sha = next(model.model.content_sha256 for model in recipe.models)
-    progress = progress_document(
-        cache_progress(
-            ModelCacheCounters.model_validate(
-                {
-                    "phase": "downloading",
-                    "downloaded_bytes": 0,
-                    "expected_bytes": 100,
-                    "completed_artifacts": 0,
-                    "total_artifacts": 1,
-                }
-            ),
-            previous=None,
-            now=now,
+
+    def progress_at(downloaded: int):
+        return progress_document(
+            cache_progress(
+                ModelCacheCounters.model_validate(
+                    {
+                        "phase": "downloading",
+                        "downloaded_bytes": downloaded,
+                        "expected_bytes": 100,
+                        "completed_artifacts": 0,
+                        "total_artifacts": 1,
+                    }
+                ),
+                previous=None,
+                now=now,
+            )
         )
-    )
+
     failure = {
         "code": _CODE,
         "detail": "redirect to a forbidden host",
@@ -69,26 +75,27 @@ def _rig(tmp_path: Path) -> SimpleNamespace:
     def new_child(number: int, request_key: str) -> SimpleNamespace:
         child = SimpleNamespace(
             blockers=(),
-            id=f"00000000-0000-4000-8000-00000000030{number}",
+            id=f"00000000-0000-4000-8000-{300 + number:012d}",
             request_key=request_key,
             state="running",
             artifact_set_sha256="c" * 64,
             plan_digest="d" * 64,
-            progress=progress,
+            progress=progress_at(0),
             failure=None,
         )
         _persist_fake_model_cache_child(
-            sessions, child=child, model_content_sha256=model_sha, now=now
+            sessions, child=child, model_content_sha256=model_sha, now=clock[0]
         )
         return child
 
-    def fail(child: SimpleNamespace, code: str = _CODE) -> None:
+    def fail(child: SimpleNamespace, code: str = _CODE, *, downloaded: int = 0) -> None:
         child.state = "failed"
+        child.progress = progress_at(downloaded)
         child.failure = AvailabilityOperationFailure.model_validate(
             failure | {"code": code}
         )
         _persist_fake_model_cache_child(
-            sessions, child=child, model_content_sha256=model_sha, now=now
+            sessions, child=child, model_content_sha256=model_sha, now=clock[0]
         )
 
     # The real owner answers a repeated request key with the same child.
@@ -152,7 +159,7 @@ def _rig(tmp_path: Path) -> SimpleNamespace:
         child.state = "succeeded"
         child.failure = None
         _persist_fake_model_cache_child(
-            sessions, child=child, model_content_sha256=model_sha, now=now
+            sessions, child=child, model_content_sha256=model_sha, now=clock[0]
         )
 
     return SimpleNamespace(
@@ -163,8 +170,8 @@ def _rig(tmp_path: Path) -> SimpleNamespace:
         fail=fail,
         succeed=succeed,
         step=step,
-        start=lambda: service.start(
-            "revision-terminal", actor="operator", request_id="q" * 36
+        start=lambda key="q": service.start(
+            "revision-terminal", actor="operator", request_id=key * 36
         ),
         retry=lambda operation_id, key: service.retry(
             operation_id, actor="operator", request_id=key * 36
@@ -258,3 +265,46 @@ def test_operator_retry_parent_still_heals_a_transient_child_failure(
     rig.succeed(rig.newest())
     rig.step(4)
     assert rig.service.get(retry.id).state == LifecycleState.SUCCEEDED
+
+
+def _fail_every_download(rig: SimpleNamespace, operation_id: str, gained: int) -> int:
+    """Fail each child the preparation starts, until it ends; count the children."""
+
+    before, handled = len(rig.children), 0
+    for _ in range(60):
+        rig.step()
+        started = len(rig.children) - before
+        if started > handled:
+            handled = started
+            rig.fail(
+                rig.newest(),
+                ModelCacheCode.SOURCE_UNAVAILABLE.value,
+                downloaded=handled * gained,
+            )
+        if rig.service.get(operation_id).state in _ENDED:
+            break
+    return handled
+
+
+def test_a_download_that_keeps_failing_ends_the_preparation(tmp_path: Path) -> None:
+    rig = _rig(tmp_path)
+    queued = rig.start()
+
+    assert _fail_every_download(rig, queued.id, gained=0) == RECOVERY.max_failures
+
+    ended = rig.service.get(queued.id)
+    assert ended.state in _ENDED
+    assert ended.failure is not None
+    assert ended.failure["code"] == RecipeImageCode.PREPARATION_EXHAUSTED
+    assert ModelCacheCode.SOURCE_UNAVAILABLE.value in ended.failure["detail"]
+    # A new request starts over.
+    again = rig.start("r")
+    assert _fail_every_download(rig, again.id, gained=0) == RECOVERY.max_failures
+
+
+def test_a_download_that_gains_bytes_each_time_is_resumed(tmp_path: Path) -> None:
+    rig = _rig(tmp_path)
+    queued = rig.start()
+
+    assert _fail_every_download(rig, queued.id, gained=1) > 2 * RECOVERY.max_failures
+    assert rig.service.get(queued.id).state not in _ENDED

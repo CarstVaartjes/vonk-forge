@@ -13,6 +13,7 @@ from typing import (
 from sqlalchemy import select
 from sqlalchemy.orm import Session, defer
 
+from vonk_agent_protocol.agent_words import ProfileChildPhase
 from vonk_agent_protocol.lifecycle_vocabulary import RunAdmissionCode
 from vonk_agent_protocol.reason_codes.admission import (
     AdmissionCode,
@@ -41,6 +42,7 @@ from vonk_control.run_switch_contract.evidence import (
     EffectiveParallelism,
     EffectiveSettingsSelection,
     FreshnessEvidence,
+    RunSwitchPhase,
     RunSwitchReason,
     SparkFit,
     StopImpact,
@@ -90,6 +92,11 @@ def _now(clock: Callable[[], datetime]) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
         raise InvalidValue("run/switch clock must be timezone-aware")
     return value.astimezone(UTC)
+
+
+def prepares_runtime_image(phase: RunSwitchPhase) -> bool:
+    """Whether this phase prepares the runtime image, in the background."""
+    return phase.kind == ProfileChildPhase.PREPARE and phase.subphase == "runtime-image"
 
 
 def _aware(value: datetime) -> datetime:

@@ -17,6 +17,7 @@ import uuid
 from collections.abc import Sequence
 from concurrent.futures import wait
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -27,6 +28,7 @@ from sqlalchemy.exc import OperationalError
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.evidence import ArtifactLifecycleCode
+from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.distribution_executor.preparation import (
     CompositeDistributionPhaseExecutor,
@@ -39,6 +41,7 @@ from vonk_control.inventory.repository import (
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.jobs import Job
+from vonk_control.run_switch_contract.progress_view import RECOVERY_STALL_WINDOW
 from vonk_control.run_switch_contract.requests import (
     RunSwitchApplyRequest,
     SparkGroup,
@@ -556,6 +559,71 @@ def test_a_lock_busy_preparation_backs_off_longer_and_completes_by_itself(
         or ArtifactLifecycleCode.REFERENCE_BUSY in text
         for text in shown
     )
+    final = switch.view()
+    assert final.state != LifecycleState.FAILED, final.status_reason
+    assert _past_image(final)
+
+
+def test_a_preparation_that_keeps_failing_ends_after_one_window(
+    tmp_path: Path,
+) -> None:
+    """Neither a resubmission nor a Controller restart renews the window."""
+
+    failing = RuntimeImagePreparationError(
+        ArtifactLifecycleCode.REFERENCE_CHANGED, "same end", retryable=True
+    )
+    switch = _background_image_switch(tmp_path, failures=[failing] * 60)
+    try:
+        _drive_until(switch, lambda view: view.result.retry_reason is not None)
+        failed_at = switch.clock.now
+        for loop in range(60):
+            if switch.view().state == LifecycleState.FAILED:
+                break
+            if loop == 5:
+                switch.restart()
+            switch.clock.now += timedelta(minutes=5)
+            switch.drive()
+    finally:
+        switch.worker.composite.close()
+    final = switch.view()
+    assert final.state == LifecycleState.FAILED, final.status_reason
+    assert final.result.failure_code == RunSwitchCode.DEPENDENCY_WINDOW_EXHAUSTED
+    assert final.result.retryable
+    assert final.result.retry_reason == ArtifactLifecycleCode.REFERENCE_CHANGED
+    spent = switch.clock.now - failed_at
+    assert RECOVERY_STALL_WINDOW - timedelta(minutes=10) <= spent
+    assert spent <= RECOVERY_STALL_WINDOW + timedelta(minutes=10)
+
+
+def test_a_long_preparation_after_a_failure_is_not_ended(tmp_path: Path) -> None:
+    """The window bounds failing again, never an attempt that is still running."""
+
+    switch = _background_image_switch(
+        tmp_path,
+        failures=[
+            RuntimeImagePreparationUnknown(ArtifactLifecycleCode.REFERENCE_BUSY, "busy")
+        ],
+    )
+    composite = switch.worker.composite
+    try:
+        _drive_until(switch, lambda view: view.result.retry_reason is not None)
+        release = threading.Event()
+        prepare = composite._prepare_runtime_image
+
+        def slow(*args: Any, **kwargs: Any) -> Any:
+            assert release.wait(30)
+            return prepare(*args, **kwargs)
+
+        composite._prepare_runtime_image = slow
+        begun = switch.clock.now
+        while switch.clock.now < begun + 3 * RECOVERY_STALL_WINDOW:
+            switch.clock.now += timedelta(minutes=10)
+            switch.worker.service.tick()
+            assert switch.view().state != LifecycleState.FAILED
+        release.set()
+        _drive_until(switch, _past_image)
+    finally:
+        switch.worker.composite.close()
     final = switch.view()
     assert final.state != LifecycleState.FAILED, final.status_reason
     assert _past_image(final)

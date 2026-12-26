@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation
@@ -18,7 +18,7 @@ from vonk_agent_protocol.state_machines import RouteState as RunRouteState
 from vonk_control.gateway.litellm import LiteLlmGeneration, ServedModelInfo
 from vonk_control.gateway.route_runtime import RECIPE_ROUTE_AUTHORITY_ID
 from vonk_control.logging import log_event
-from vonk_control.models.execution import RecipeRun
+from vonk_control.models.execution import RecipeRun, RunNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.routes import RoutePublication, RoutePublicationOwner
 from vonk_control.recipe_operations.execution_contract import RouteWithdrawalFollowUp
@@ -33,12 +33,14 @@ from vonk_control.recipe_routes.shared import (
     RecipeEndpointAuthorityRefused,
     RecipeRankStopped,
     RecipeRouteError,
+    RecipeRouteNotReady,
     RecipeRouteSuperseded,
     _aware,
     _Publication,
     _RecipeCandidate,
     _RecipeWithdrawal,
 )
+from vonk_control.runs.states import ENDED_RUN_STATES
 from vonk_control.waits.persisted import schedule_wait
 
 if TYPE_CHECKING:
@@ -341,6 +343,21 @@ def maintain(self) -> bool:
     if isinstance(step, bool):
         return step
     self._execute(step)
+    with self.sessions() as session:
+        publication = session.get(RoutePublication, RECIPE_ROUTE_AUTHORITY_ID)
+        activated = (
+            publication.activation_marker_digest
+            if publication is not None
+            and publication.state == RoutePublicationState.COMPLETED
+            else None
+        )
+    if activated is not None and (
+        self.served_model_info().unreadable
+        or self._publisher.active_marker_digest() != activated
+    ):
+        # Publishing the same bundle again gives the same result: an effect that
+        # does not read back is repeated with the owner's backoff.
+        raise RecipeRouteNotReady("the published route bundle does not read back")
     return True
 
 
@@ -427,6 +444,12 @@ def _maintenance_step_in_session(
                 RecipeRun.state == RunState.RUNNING,
                 RecipeRun.route_state == RunRouteState.WITHDRAWN,
                 RecipeRun.route_error.startswith(_HEALTH_RECOVERY_ERROR),
+                # Until its ranks run again a publication is refused and its
+                # route withdrawn again: nothing to do for it yet.
+                ~exists().where(
+                    RunNode.run_id == RecipeRun.id,
+                    RunNode.state.in_(ENDED_RUN_STATES),
+                ),
             )
             .order_by(RecipeRun.created_at, RecipeRun.id)
         )
