@@ -352,7 +352,16 @@ impl<R: CommandRunner> OperationExecutor<R> {
                     space.available_bytes
                         < space.total_bytes / 100 * u64::from(STORAGE_POLICY.low_free_percent)
                 });
-            let pressured = waiting_load || low_space;
+            // A waiting swap file is a host setting, not a run: it takes only
+            // keys idle past the grace, so a workload that just stopped keeps
+            // the cache its next start reuses, also when the swap can never fit.
+            let waiting_swap = keep_until_pressure
+                && age.is_some_and(|age| age >= GRACE)
+                && space.is_some_and(|space| {
+                    self.swap_file_space_demand(space)
+                        .is_some_and(|needed| space.available_bytes < needed)
+                });
+            let pressured = waiting_load || low_space || waiting_swap;
             // A keyed cache follows the model objects it was built from: once
             // one has left this Spark's store the cache goes, pressure or not.
             let orphaned = keep_until_pressure

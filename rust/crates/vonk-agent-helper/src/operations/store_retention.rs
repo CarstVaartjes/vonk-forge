@@ -11,14 +11,18 @@ struct Owners {
     installations: HashSet<String>,
     runtimes: HashSet<String>,
     mounts: HashSet<PathBuf>,
+    /// The mounts that pin a compile cache: all but those of an ended serving
+    /// container whose run the agent no longer claims. No launch reuses that
+    /// container, so its cache is as unused as a stopped run's.
+    cache_mounts: HashSet<PathBuf>,
 }
 
-// One record per container: its id and the two canonical identity labels,
-// then one JSON string per mount source (a model with many files has one mount
+// One record per container: its id, its installation, target and run labels
+// and its state, then one JSON string per mount source (a model with many files has one mount
 // each), then the `--` line that ends the record. The id and the end line let
 // one `docker container inspect` answer for many containers and be read as a
 // stream; Docker's unrelated inspection fields need no parallel wire model.
-pub(super) const OWNERS_FORMAT: &str = "{{.Id}}\t{{index .Config.Labels \"ai.vonkforge.installation-id\"}}\t{{index .Config.Labels \"ai.vonkforge.target-id\"}}{{println}}{{range .Mounts}}{{json .Source}}{{println}}{{end}}--{{println}}";
+pub(super) const OWNERS_FORMAT: &str = "{{.Id}}\t{{index .Config.Labels \"ai.vonkforge.installation-id\"}}\t{{index .Config.Labels \"ai.vonkforge.target-id\"}}\t{{index .Config.Labels \"ai.vonkforge.run-id\"}}\t{{.State.Status}}{{println}}{{range .Mounts}}{{json .Source}}{{println}}{{end}}--{{println}}";
 pub(super) const LISTING_STATE_FORMAT: &str = "{{.ID}}\t{{.State}}";
 const OWNER_RECORD_END: &str = "--";
 /// Containers per `docker container inspect`: a pass costs one listing,
@@ -127,7 +131,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
             }
         };
         if let Some(owners) = &owners {
-            self.collect_compile_caches(now, deadline, &owners.mounts);
+            self.collect_compile_caches(now, deadline, &owners.cache_mounts);
         }
         for store @ Store(name, collector, _, root_kind) in STORES {
             if *root_kind != StoreRoot::Helper || Instant::now() >= deadline {
@@ -234,10 +238,13 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 // unproven and are judged below, never assumed to own nothing.
                 eprintln!("vonk-agent-helper: owner inspection ended early: {error}");
             }
-            for (id, installation, runtime, mounts) in records.done {
-                if batch.contains(&id) && proven.insert(id) {
-                    owners.installations.insert(installation);
-                    owners.runtimes.insert(runtime);
+            for (header, mounts) in records.done {
+                if batch.contains(&header.id) && proven.insert(header.id) {
+                    if !(header.ended_serving && self.run_unclaimed(&header.runtime)) {
+                        owners.cache_mounts.extend(mounts.iter().cloned());
+                    }
+                    owners.installations.insert(header.installation);
+                    owners.runtimes.insert(header.runtime);
                     owners.mounts.extend(mounts);
                 }
             }
@@ -501,20 +508,25 @@ struct OwnerRecords {
         clippy::option_option,
         reason = "three states: no header yet, a header that is not ours, and our header"
     )]
-    header: Option<Option<(String, String, String)>>,
+    header: Option<Option<OwnerHeader>>,
     mounts: Vec<PathBuf>,
     valid: bool,
-    done: Vec<(String, String, String, Vec<PathBuf>)>,
+    done: Vec<(OwnerHeader, Vec<PathBuf>)>,
+}
+
+struct OwnerHeader {
+    id: String,
+    installation: String,
+    runtime: String,
+    /// A serving container (target id equal to its run id) whose process ended.
+    ended_serving: bool,
 }
 
 impl OwnerRecords {
     fn line(&mut self, line: &str) {
         if line == OWNER_RECORD_END {
-            if let (Some(Some((id, installation, runtime))), true) =
-                (self.header.take(), self.valid)
-            {
-                self.done
-                    .push((id, installation, runtime, std::mem::take(&mut self.mounts)));
+            if let (Some(Some(header)), true) = (self.header.take(), self.valid) {
+                self.done.push((header, std::mem::take(&mut self.mounts)));
             }
             *self = Self {
                 done: std::mem::take(&mut self.done),
@@ -523,14 +535,19 @@ impl OwnerRecords {
             return;
         }
         if self.header.is_none() {
-            let mut fields = line.split('\t');
-            let header = match (fields.next(), fields.next(), fields.next(), fields.next()) {
-                (Some(id), Some(installation), Some(runtime), None)
+            let fields: Vec<_> = line.split('\t').collect();
+            let header = match fields.as_slice() {
+                [id, installation, runtime, run, state]
                     if lower_hex(id, 64)
                         && valid_artifact_id(installation)
                         && valid_artifact_id(runtime) =>
                 {
-                    Some((id.to_owned(), installation.to_owned(), runtime.to_owned()))
+                    Some(OwnerHeader {
+                        id: (*id).to_owned(),
+                        installation: (*installation).to_owned(),
+                        runtime: (*runtime).to_owned(),
+                        ended_serving: run == runtime && exited_serving::is_ended_state(state),
+                    })
                 }
                 _ => None,
             };
