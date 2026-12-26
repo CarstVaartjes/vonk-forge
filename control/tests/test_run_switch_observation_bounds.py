@@ -73,6 +73,9 @@ def test_a_loading_start_publishes_the_deadline_the_controller_rules_by(tmp_path
         )
         assert isinstance(document, dict)
         start.payload = {**document}
+        # What the start's dispatch recorded.
+        row = session.get_one(Job, operation.operation_id)
+        row.result = {**(row.result or {}), "start_deadline": accepted.isoformat()}
         for order in session.scalars(
             select(AgentOperation).where(AgentOperation.parent_job_id == start.id)
         ):
