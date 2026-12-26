@@ -11,13 +11,18 @@ from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason
 from vonk_agent_protocol.outcome import InvalidRequestError
 from vonk_control.catalog.entities import CatalogEntityService
 from vonk_control.fleet_profile_contract.definitions import FleetProfileInput
+from vonk_control.fleet_profile_contract.review import FleetProfilePreview
+from vonk_control.fleet_profiles import queue_application
 from vonk_control.fleet_profiles.continuing_effects import (
     _adopted_application_scope,
     _application_is_current_selection,
     _superseding_intent,
 )
 from vonk_control.fleet_profiles.contracts import FleetProfileReviewStale
-from vonk_control.fleet_profiles.persistence import _stored_recipe
+from vonk_control.fleet_profiles.persistence import (
+    _persisted_profile_plan,
+    _stored_recipe,
+)
 from vonk_control.fleet_profiles.service import FleetProfileService
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.fleet import (
@@ -38,6 +43,7 @@ from .fleet_profiles_support import (
     _uuid,
 )
 from .runtime_identity_support import PACKAGED_RUNTIME_IDENTITY, inventory_items_fixture
+from .test_profile_claim_restore import _assessment_with_promises
 
 
 def _world():
@@ -414,3 +420,101 @@ def test_a_continuing_executors_refused_replay_ends_superseded_by_its_adopter(
     assert not requested
     with sessions() as session:
         assert session.get_one(FleetProfileSelection, 1).application_id == second.id
+
+
+@pytest.mark.parametrize("taken", [False, True])
+def test_a_recovery_takes_a_spark_that_joined_its_fence_but_not_one_it_lost(
+    taken: bool,
+):
+    """A load continues another load's lane, so it never fenced that Spark. The
+    lane ends and the load recovers by itself, now with that Spark in its fence:
+    the higher ordinal there is no newer request. One on the Spark it did fence is.
+    """
+    sessions, service, _adapter, first, _original, second_profile = _world()
+    with sessions.begin() as session:
+        # The lane's owner numbered its Spark higher than this load will.
+        session.get_one(AgentNode, _node_id(1)).workload_intent_ordinal = 50
+        row = session.get_one(FleetProfileApplication, first.id)
+        row.progress = {**row.progress, "workload_intent_ordinal": 50}
+    assert service.preview(second_profile.id).effects.adopted
+    second = service.apply(second_profile.id, request_key=_uuid(18061), actor="admin")
+    with sessions.begin() as session:
+        for application_id, state in ((first.id, "failed"), (second.id, "backoff")):
+            row = session.get_one(FleetProfileApplication, application_id)
+            row.state = state
+            row.current_operation_id = None
+        if taken:
+            session.get_one(AgentNode, _node_id(2)).workload_intent_ordinal += 1
+    service._assessment_provider = _assessment_with_promises
+
+    recovered = service.retry(
+        second.id,
+        request_key=_uuid(18062),
+        actor="admin",
+        automatic_cache_recovery=True,
+    )
+
+    if taken:
+        assert recovered.id == second.id
+        assert recovered.state == "superseded"
+        return
+    assert recovered.id != second.id, recovered.status_reason
+    assert recovered.state in {"queued", "running"}
+    with sessions() as session:
+        assert {
+            node.workload_intent_ordinal for node in session.scalars(select(AgentNode))
+        } == {recovered.progress.workload_intent_ordinal}
+
+
+def test_a_recovery_remembers_a_spark_that_only_an_earlier_attempt_fenced(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The load fences both Sparks, recovers while one of them keeps its running
+    workload, and recovers again with both. A newer request took that Spark
+    meanwhile: it did not join later, so the load does not take it back.
+    """
+    sessions, service, _adapter, first, _original, second_profile = _world()
+    service._assessment_provider = _assessment_with_promises
+
+    def end(application_id: str, state: str) -> None:
+        with sessions.begin() as session:
+            row = session.get_one(FleetProfileApplication, application_id)
+            row.state = state
+            row.current_operation_id = None
+
+    def recover(application_id: str, key: int):
+        return service.retry(
+            application_id,
+            request_key=_uuid(key),
+            actor="admin",
+            automatic_cache_recovery=True,
+        )
+
+    end(first.id, "failed")
+    load = service.apply(second_profile.id, request_key=_uuid(18071), actor="admin")
+    ordinal = load.progress.workload_intent_ordinal
+    assert ordinal is not None
+    end(load.id, "backoff")
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            queue_application, "_workload_fence_nodes", lambda _plan: {_node_id(2)}
+        )
+        narrower = recover(load.id, 18072)
+    assert narrower.id != load.id, narrower.status_reason
+    assert narrower.progress.workload_intent_ordinal == ordinal
+
+    end(narrower.id, "backoff")
+    with sessions.begin() as session:
+        # A kept workload has no step either.
+        row = session.get_one(FleetProfileApplication, narrower.id)
+        plan = _persisted_profile_plan(row)
+        assert isinstance(plan, FleetProfilePreview)
+        for step in plan.steps:
+            step.node_ids = [_node_id(2)]
+        row.plan = plan.model_dump(mode="json")
+        session.get_one(AgentNode, _node_id(1)).workload_intent_ordinal = ordinal + 1
+    recovered = recover(narrower.id, 18073)
+    assert recovered.id == narrower.id
+    with sessions() as session:
+        node = session.get_one(AgentNode, _node_id(1))
+        assert node.workload_intent_ordinal == ordinal + 1
