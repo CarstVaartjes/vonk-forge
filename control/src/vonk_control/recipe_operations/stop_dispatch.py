@@ -61,7 +61,10 @@ from vonk_control.recipe_operations.errors import (
     _RouteNotWithdrawn,
 )
 from vonk_control.recipe_operations.impact_plans import StopPlan
-from vonk_control.recipe_operations.intent import _shared_workload_intent
+from vonk_control.recipe_operations.intent import (
+    _enrolled_targets,
+    _shared_workload_intent,
+)
 from vonk_control.recipe_operations.interfaces import (
     RecipeOperationView,
     new_recipe_job,
@@ -76,6 +79,7 @@ from vonk_control.recipe_operations.stop_payloads import (
 )
 from vonk_control.recipe_routes.shared import route_publication_transaction
 from vonk_control.runs.admission import RunAdmissionBusy
+from vonk_control.runs.route_transitions import withdraw_route
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import read_stored_model, serialize_json_value
 
@@ -472,10 +476,11 @@ class StopDispatchMixin:
         now: datetime,
         *,
         version_before: int,
+        note: str,
     ) -> RunState:
         """End a run no live work owns: its exact Stop, else lost.
 
-        The Stop is admitted under the intent its Sparks share now (it takes no
+        The Stop is admitted under the intent its enrolled Sparks share now (it takes no
         new intent, so it never cancels newer work); with no shared intent the
         run is ``lost`` and its Sparks' owner finds it. The request key names
         the run's generation and version, so ending it again after an
@@ -486,7 +491,7 @@ class StopDispatchMixin:
         node_ids = tuple(
             session.scalars(select(RunNode.node_id).where(RunNode.run_id == run.id))
         )
-        ordinal = _shared_workload_intent(session, node_ids)
+        ordinal = _shared_workload_intent(session, _enrolled_targets(session, node_ids))
         end_unfinished_run(
             service,
             session,
@@ -501,7 +506,7 @@ class StopDispatchMixin:
                 )
             ),
             ordinal=ordinal,
-            note="owner ended",
+            note=note,
         )
         return RunState(run.state)
 
@@ -628,7 +633,7 @@ class StopDispatchMixin:
         if stop_phases is None:
             stop_phases = (stop_payloads,)
         run.state = RunState.STOPPING
-        run.route_state = RouteState.WITHDRAWN
+        withdraw_route(run)
         run.updated_at = now
         job = service._queue_in_session(
             session,

@@ -284,18 +284,12 @@ class ManagedRecipeCatalogSyncService:
             # No verified generation was replaced. End this attempt with its
             # typed cause and release the active slot; automatic sync or a fresh
             # request can observe again without an operator recovery action.
-            self._fail(
-                run.id,
-                str(getattr(error, "code", CatalogSyncCode.FAILED)),
-                str(getattr(error, "detail", str(error))) or type(error).__name__,
-            )
+            self._fail(run.id, *_reported(error, CatalogSyncCode.FAILED))
             return self.get(run.id)
         except Exception as error:
             # Whatever went wrong, never leave the run "running": it would
             # block every later sync until its lease expired.
-            code = str(getattr(error, "code", CatalogSyncCode.FAILED))
-            detail = str(getattr(error, "detail", str(error))) or type(error).__name__
-            self._fail(run.id, code, detail)
+            self._fail(run.id, *_reported(error, CatalogSyncCode.FAILED))
             raise
         return self.get(run.id)
 
@@ -528,10 +522,7 @@ class ManagedRecipeCatalogSyncService:
         except (RecipeLibraryError, CatalogSyncError, OSError) as error:
             # Reading the library failed before any sync could start; record
             # it so sync-status shows why the catalog is not advancing.
-            self._record_read_failure(
-                str(getattr(error, "code", CatalogSyncCode.FAILED)),
-                str(getattr(error, "detail", str(error))) or type(error).__name__,
-            )
+            self._record_read_failure(*_reported(error, CatalogSyncCode.FAILED))
             raise
         observed = self._observe(snapshot)
         failure = snapshot.read_failure
@@ -763,12 +754,8 @@ class ManagedRecipeCatalogSyncService:
             try:
                 self._catalog.import_catalog_models(actor, [model.published])
             except Exception as error:  # noqa: BLE001 - isolate document failures; cancellation still propagates
-                self._record_problem_values(
-                    result,
-                    uri=None,
-                    code=str(getattr(error, "code", CatalogSyncCode.MODEL_FAILED)),
-                    detail=str(getattr(error, "detail", str(error))),
-                )
+                code, detail = _reported(error, CatalogSyncCode.MODEL_FAILED)
+                self._record_problem_values(result, uri=None, code=code, detail=detail)
             if not self._progress(run_id, result):
                 return None
         local = self._catalog.recipe_catalog_local_revisions(
@@ -860,10 +847,7 @@ class ManagedRecipeCatalogSyncService:
                     self._record_problem(result, item, error.code, error.detail)
                 except Exception as error:  # noqa: BLE001 - isolate untyped fetch failures per recipe
                     self._record_problem(
-                        result,
-                        item,
-                        str(getattr(error, "code", CatalogSyncCode.ITEM_FAILED)),
-                        str(getattr(error, "detail", str(error))),
+                        result, item, *_reported(error, CatalogSyncCode.ITEM_FAILED)
                     )
             if not self._progress(run_id, result):
                 return None
@@ -879,13 +863,14 @@ class ManagedRecipeCatalogSyncService:
             ]
             + [item.display for item in snapshot.items if item.display is not None]
         ):
+            code, detail = _reported(error, CatalogSyncCode.ITEM_FAILED)
             self._record_problem_values(
                 result,
                 uri=recipe_uris.get((display.identity.publisher, display.identity.slug))
                 if isinstance(display, RecipeDisplay)
                 else None,
-                code=str(getattr(error, "code", CatalogSyncCode.ITEM_FAILED)),
-                detail=str(getattr(error, "detail", str(error))),
+                code=code,
+                detail=detail,
             )
         # Newest only: a recipe the published library no longer lists stops
         # being offered.  Installed and running revisions are untouched.  A
@@ -1148,6 +1133,33 @@ def catalog_sync_retry_delay(failures: int, interval_seconds: int) -> int:
     return random.randint(max(1, ceiling // 2), ceiling) if ceiling > 0 else 0
 
 
+def _sqlstate(error: Exception) -> str | None:
+    """The server's own condition; SQLAlchemy's code is a documentation anchor."""
+
+    sqlstate = (
+        getattr(error.orig, "sqlstate", None) if isinstance(error, DBAPIError) else None
+    )
+    if isinstance(sqlstate, str) and re.fullmatch(r"[0-9A-Z]{5}", sqlstate):
+        return sqlstate
+    return None
+
+
+def _reported(error: Exception, default: CatalogSyncCode) -> tuple[str, str]:
+    """The code and detail a sync records for one error.
+
+    A database error is named by its type and SQLSTATE: its message is the SQL
+    with its parameters.
+    """
+
+    name = type(error).__name__
+    if isinstance(error, SQLAlchemyError):
+        sqlstate = _sqlstate(error)
+        detail = name if sqlstate is None else f"{name}: SQLSTATE {sqlstate}"
+    else:
+        detail = str(getattr(error, "detail", None) or error) or name
+    return error_code(error) or default, detail
+
+
 def catalog_sync_failure_reason(error: Exception) -> str:
     """Describe an automatic sync failure for the log: type, code, bounded detail.
 
@@ -1155,15 +1167,10 @@ def catalog_sync_failure_reason(error: Exception) -> str:
     arbitrary exception message, and it is bounded and stripped of control
     characters so an untrusted release cannot shape the log line.
     """
-    code = getattr(error, "code", CatalogSyncCode.FAILED)
+    code = error_code(error) or CatalogSyncCode.FAILED
     detail = getattr(error, "detail", None)
-    status = ""
-    if isinstance(error, DBAPIError):
-        sqlstate = getattr(error.orig, "sqlstate", None)
-        if isinstance(sqlstate, str) and re.fullmatch(r"[0-9A-Z]{5}", sqlstate):
-            # SQLAlchemy's code (e.g. 2j85) is a documentation category, not
-            # the server condition. Never log raw SQL, parameters or messages.
-            status = f"SQLSTATE {sqlstate}; "
+    sqlstate = _sqlstate(error)
+    status = "" if sqlstate is None else f"SQLSTATE {sqlstate}; "
     if isinstance(error, CapabilityUnavailableError):
         reply = error.reply
         detail = f"capability={reply.capability}; retryable={reply.retryable}"

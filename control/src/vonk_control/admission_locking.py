@@ -251,6 +251,7 @@ CONSTRAINTS: Mapping[str, Conflict] = MappingProxyType(
         "recipe_source_bundles_pkey": Conflict.REPLAY,
         "fleet_profiles_name_key": Conflict.REPLAY,
         "uq_catalog_document_identity": Conflict.REPLAY,
+        "cluster_mappings_placement_digest_key": Conflict.REPLAY,
     }
 )
 

@@ -5,31 +5,31 @@ from __future__ import annotations
 import random
 import time
 from collections.abc import Callable, Iterable
+from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation
-from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
+from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.route_activation import SupervisorPhase
 from vonk_agent_protocol.state_machines import RoutePublicationState, RunState
 from vonk_agent_protocol.state_machines import RouteState as RunRouteState
 from vonk_control.gateway.litellm import LiteLlmGeneration, ServedModelInfo
 from vonk_control.gateway.route_runtime import RECIPE_ROUTE_AUTHORITY_ID
+from vonk_control.jobs import states as job_states
 from vonk_control.logging import log_event
 from vonk_control.models.execution import RecipeRun, RunNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.routes import RoutePublication, RoutePublicationOwner
-from vonk_control.recipe_operations.execution_contract import RouteWithdrawalFollowUp
+from vonk_control.recipe_operations.observation_helpers import _run_is_one_shot
 from vonk_control.recipe_routes.shared import (
-    _FOLLOW_UP_REASONS,
-    _HEALTH_RECOVERY_ERROR,
     _LOGGER,
     _WITHDRAWAL_ATTEMPTS,
     _WITHDRAWAL_BACKOFF_SECONDS,
+    HOLD_NOTES,
     STOP_DISPATCH_GRACE,
-    STOP_WITHDRAWAL_PENDING,
     RecipeEndpointAuthorityRefused,
     RecipeRankStopped,
     RecipeRouteError,
@@ -40,7 +40,9 @@ from vonk_control.recipe_routes.shared import (
     _RecipeCandidate,
     _RecipeWithdrawal,
 )
+from vonk_control.runs.route_transitions import advance_route, withdraw_route
 from vonk_control.runs.states import ENDED_RUN_STATES
+from vonk_control.stored.states import RouteHold
 from vonk_control.waits.persisted import schedule_wait
 
 if TYPE_CHECKING:
@@ -51,13 +53,13 @@ def withdraw_run(
     self: RecipeRouteService,
     run_id: str,
     *,
-    pending: RouteWithdrawalFollowUp | None = None,
+    hold: RouteHold = RouteHold.STOP_PENDING,
     before_withdrawal: Callable[[Session], None] | None = None,
 ) -> LiteLlmGeneration | None:
     """Withdraw one run's route; the caller returns once a bundle without it is live."""
 
     return self.withdraw_runs(
-        frozenset({run_id}), pending=pending, before_withdrawal=before_withdrawal
+        frozenset({run_id}), hold=hold, before_withdrawal=before_withdrawal
     )
 
 
@@ -65,7 +67,7 @@ def withdraw_runs(
     self: RecipeRouteService,
     run_ids: Iterable[str],
     *,
-    pending: RouteWithdrawalFollowUp | None = None,
+    hold: RouteHold = RouteHold.STOP_PENDING,
     before_withdrawal: Callable[[Session], None] | None = None,
 ) -> LiteLlmGeneration | None:
     """Withdraw these runs' routes with no transaction held by the caller.
@@ -81,18 +83,15 @@ def withdraw_runs(
     excludes these runs through their durable intent, completed the
     withdrawal for us.
 
-    ``pending`` names the follow-up the caller owes (a Stop dispatch or a
-    recovery). The runs show that reason meanwhile and the caller replaces
-    it when it follows up; if it never does, the Controller resolves it
-    itself (a Stop's withdrawal is restored by the maintenance pass, a
-    recovery's by the rank-health rule).
+    ``hold`` names the follow-up the caller owes (a Stop dispatch or a
+    recovery). A running run keeps it until the caller follows up; if it never
+    does, that hold's rule publishes the route again
+    (:func:`_bring_back_held_routes`).
     """
-    reason = _FOLLOW_UP_REASONS[pending] if pending is not None else None
-
     run_ids = frozenset(run_ids)
     for attempt in range(_WITHDRAWAL_ATTEMPTS - 1):
         try:
-            return self._withdraw_runs_once(run_ids, reason, before_withdrawal)
+            return self._withdraw_runs_once(run_ids, hold, before_withdrawal)
         except RecipeRouteSuperseded:
             # A newer publication replaced this claim. It was claimed after
             # our intent committed, so it excludes these runs too: do not
@@ -101,7 +100,7 @@ def withdraw_runs(
             # while the bundle still lists them.
             if self._withdrawn_after_backoff(run_ids, attempt):
                 return None
-    return self._withdraw_runs_once(run_ids, reason, before_withdrawal)
+    return self._withdraw_runs_once(run_ids, hold, before_withdrawal)
 
 
 def _withdrawn_after_backoff(
@@ -117,29 +116,16 @@ def _withdrawn_after_backoff(
 def _withdraw_runs_once(
     self: RecipeRouteService,
     run_ids: frozenset[str],
-    reason: str | None = None,
+    hold: RouteHold = RouteHold.STOP_PENDING,
     before_withdrawal: Callable[[Session], None] | None = None,
 ) -> LiteLlmGeneration:
     served = self.served_model_info()
 
     def decide(session: Session) -> _Publication:
-
-        def record_reason(session: Session) -> None:
-            for run_id in sorted(run_ids):
-                run = session.get(RecipeRun, run_id)
-                if run is not None:
-                    run.version += 1
-                if run is not None and run.state == RunState.RUNNING and reason:
-                    run.route_error = reason[:512]
-
         withdrawal = self.prepare_withdrawal_in_session(session, run_ids, served)
         if before_withdrawal is not None:
             before_withdrawal(session)
-        return self._withdrawal_publication(
-            session,
-            withdrawal,
-            after=record_reason if reason else None,
-        )
+        return self._withdrawal_publication(session, withdrawal, hold)
 
     publication = self.decide_publication(decide)
     return self._execute(publication)
@@ -197,7 +183,7 @@ def prepare_withdrawal_in_session(
     initial_run_ids: frozenset[str],
     served: ServedModelInfo,
 ) -> _RecipeWithdrawal:
-    excluded = set(initial_run_ids)
+    excluded: dict[str, str | None] = dict.fromkeys(initial_run_ids)
     run_count = session.scalar(select(func.count()).select_from(RecipeRun)) or 0
     candidate: _RecipeCandidate | None = None
     for _attempt in range(run_count + 1):
@@ -219,12 +205,11 @@ def prepare_withdrawal_in_session(
                 )
             ):
                 raise
-            excluded.add(error.run_id)
+            excluded[error.run_id] = str(error)
     assert candidate is not None
     return _RecipeWithdrawal(
         candidate=candidate,
-        excluded=frozenset(excluded),
-        initial=initial_run_ids,
+        excluded=excluded,
     )
 
 
@@ -250,29 +235,19 @@ def _withdrawal_publication(
     self: RecipeRouteService,
     session: Session,
     withdrawal: _RecipeWithdrawal,
-    *,
-    after: Callable[[Session], None] | None = None,
+    hold: RouteHold = RouteHold.HEALTH_RECOVERY,
 ) -> _Publication:
     claim = self._claim_in_session(session, withdrawal.candidate.state.digest)
     # A withdrawal is a safety decision: its intent is durable with the
     # claim, so a newer publication that supersedes this one already
     # excludes these runs and no withdrawal is ever lost.
-    for run_id in sorted(withdrawal.excluded):
+    for run_id, refusal in sorted(withdrawal.excluded.items()):
         run = session.get(RecipeRun, run_id)
         if run is not None:
-            run.version += 1
-        if run is not None:
-            run.route_state = RunRouteState.WITHDRAWN
-            run.updated_at = self._clock()
-    if after is not None:
-        # Applied now so a superseding publication keeps the reason, and
-        # again at completion, which resets the withdrawn runs' fields.
-        after(session)
+            _hold_excluded(self, run, refusal, hold)
 
     def complete(session: Session, generation: LiteLlmGeneration) -> None:
-        self._record_withdrawal_in_session(session, withdrawal, generation)
-        if after is not None:
-            after(session)
+        self._record_withdrawal_in_session(session, withdrawal, generation, hold)
 
     return _Publication(
         claim=claim,
@@ -286,6 +261,7 @@ def _record_withdrawal_in_session(
     session: Session,
     withdrawal: _RecipeWithdrawal,
     generation: LiteLlmGeneration,
+    hold: RouteHold,
 ) -> None:
     candidate = withdrawal.candidate
     self.projection_in_session(
@@ -302,17 +278,15 @@ def _record_withdrawal_in_session(
         if included is not None:
             included.version += 1
         if included is not None:
-            included.route_state = RunRouteState.PUBLISHED
+            advance_route(included, RunRouteState.PUBLISHED)
             included.route_generation = generation.generation
             included.route_digest = generation.route_digest
             included.route_error = None
             included.route_attempts = 0
             schedule_wait(included, None)
             included.updated_at = self._clock()
-    for run_id in sorted(withdrawal.excluded):
+    for run_id, refusal in sorted(withdrawal.excluded.items()):
         run = session.get(RecipeRun, run_id)
-        if run is not None:
-            run.version += 1
         if run is None:
             log_event(
                 _LOGGER,
@@ -322,11 +296,25 @@ def _record_withdrawal_in_session(
                 reason=WaitReason.SCOPE_CHANGED.value,
             )
             continue
-        run.route_state = RunRouteState.WITHDRAWN
+        _hold_excluded(self, run, refusal, hold)
         run.route_generation = generation.generation
         run.route_digest = generation.route_digest
-        run.route_error = None
-        run.updated_at = self._clock()
+
+
+def _hold_excluded(
+    self: RecipeRouteService, run: RecipeRun, refusal: str | None, hold: RouteHold
+) -> None:
+    """Withdraw one run left out of the bundle, with its hold and what to show."""
+
+    if refusal is not None:
+        hold = RouteHold.HEALTH_RECOVERY
+    run.version += 1
+    withdraw_route(run, hold)
+    note = HOLD_NOTES.get(hold) if run.route_hold is not None else None
+    run.route_error = (
+        f"{note}: {refusal}"[:512] if note and refusal is not None else note
+    )
+    run.updated_at = self._clock()
 
 
 def maintain(self) -> bool:
@@ -361,62 +349,84 @@ def maintain(self) -> bool:
     return True
 
 
-def _restore_abandoned_stop_withdrawals(
-    self: RecipeRouteService, session: Session
-) -> bool:
-    """Put back the route of a running run whose Stop never followed.
+def _bring_back_held_routes(self: RecipeRouteService, session: Session) -> bool:
+    """Publish again every withdrawn route of a running run whose hold is over.
 
-    A Stop withdraws the route first and dispatches afterwards. If the
-    request died in between, nothing owns the withdrawal any more: the run
-    still runs, so its route is published again (a pending run is published
-    by the worker) instead of waiting for a client to retry.
+    One rule per ``RouteHold``; ``publication-ended`` belongs to the run reaper
+    and a job run has no route. The worker publishes the pending route with a
+    fresh budget, outside this maintenance transaction.
     """
 
-    now = _aware(self._clock())
-    restored = False
+    worked = False
     for run in session.scalars(
-        select(RecipeRun).where(
+        select(RecipeRun)
+        .where(
             RecipeRun.state == RunState.RUNNING,
             RecipeRun.route_state == RunRouteState.WITHDRAWN,
-            RecipeRun.route_error == STOP_WITHDRAWAL_PENDING,
+            or_(
+                RecipeRun.route_hold.is_(None),
+                RecipeRun.route_hold.in_(
+                    (
+                        RouteHold.STOP_PENDING,
+                        RouteHold.HEALTH_RECOVERY,
+                        RouteHold.OBSERVATION_MISSING,
+                    )
+                ),
+            ),
         )
+        .order_by(RecipeRun.created_at, RecipeRun.id)
     ):
-        accepted_stop = session.scalar(
-            select(Job.id)
-            .where(
-                Job.kind == AgentOperation.RECIPE_STOP,
-                Job.state == LifecycleState.RUNNING.value,
-                Job.owner_id == run.id,
-                Job.payload["service_stop_review"]["stage"]
-                .as_string()
-                .in_(["accepted", "withdrawal-claimed"]),
+        if run.route_hold is None and _run_is_one_shot(session, run):
+            # A Controller without the column withdrew it.
+            withdraw_route(run, RouteHold.JOB_RUN)
+        elif _hold_is_over(session, run, _aware(self._clock())):
+            log_event(
+                _LOGGER,
+                "recipe.route.restored",
+                service="control-routes",
+                run_id=run.id,
+                hold=run.route_hold,
             )
-            .limit(1)
-        )
-        if accepted_stop is not None:
+            advance_route(run, RunRouteState.PENDING)
+            run.route_error = None
+            run.route_attempts = 0
+            schedule_wait(run, self._clock())
+            run.updated_at = self._clock()
+        else:
             continue
-        if _aware(run.updated_at) > now - STOP_DISPATCH_GRACE:
-            continue
-        run.route_state = RunRouteState.PENDING
-        run.route_error = None
-        run.route_attempts = 0
-        schedule_wait(run, None)
-        run.updated_at = now
-        log_event(
-            _LOGGER,
-            "recipe.route.restored",
-            service="control-routes",
-            run_id=run.id,
-            reason="a Stop withdrew the route and was never dispatched",
+        worked = True
+    return worked
+
+
+def _hold_is_over(session: Session, run: RecipeRun, now: datetime) -> bool:
+    """Whether nothing holds this route any more (no hold: the health rule)."""
+
+    if session.scalar(
+        select(Job.id)
+        .where(
+            Job.kind.in_((AgentOperation.RECIPE_START, AgentOperation.RECIPE_STOP)),
+            Job.state.in_(job_states.IN_FLIGHT),
+            Job.owner_id == run.id,
         )
-        restored = True
-    return restored
+        .limit(1)
+    ):
+        return False  # its Stop or its recovery still decides
+    if run.route_hold == RouteHold.STOP_PENDING:
+        return _aware(run.updated_at) <= now - STOP_DISPATCH_GRACE
+    nodes = session.scalars(select(RunNode).where(RunNode.run_id == run.id)).all()
+    if run.route_hold == RouteHold.OBSERVATION_MISSING:
+        return all(
+            node.observed_run_generation == run.run_generation
+            and node.observation_observed_at is not None
+            for node in nodes
+        )
+    return all(node.state not in ENDED_RUN_STATES for node in nodes)
 
 
 def _maintenance_step_in_session(
     self: RecipeRouteService, session: Session, served: ServedModelInfo
 ) -> bool | _Publication:
-    if self._restore_abandoned_stop_withdrawals(session):
+    if self._bring_back_held_routes(session):
         return True
     pending = session.get(RoutePublication, RECIPE_ROUTE_AUTHORITY_ID)
     if (
@@ -437,31 +447,6 @@ def _maintenance_step_in_session(
             .order_by(RecipeRun.created_at, RecipeRun.id)
         )
     )
-    recovering = tuple(
-        session.scalars(
-            select(RecipeRun)
-            .where(
-                RecipeRun.state == RunState.RUNNING,
-                RecipeRun.route_state == RunRouteState.WITHDRAWN,
-                RecipeRun.route_error.startswith(_HEALTH_RECOVERY_ERROR),
-                # Until its ranks run again a publication is refused and its
-                # route withdrawn again: nothing to do for it yet.
-                ~exists().where(
-                    RunNode.run_id == RecipeRun.id,
-                    RunNode.state.in_(ENDED_RUN_STATES),
-                ),
-            )
-            .order_by(RecipeRun.created_at, RecipeRun.id)
-        )
-    )
-    for run in recovering:
-        # Give the request worker a fresh observation budget without holding
-        # this maintenance transaction while publishing or retrying a rank.
-        run.route_state = RunRouteState.PENDING
-        run.route_attempts = 0
-        schedule_wait(run, self._clock())
-    if recovering:
-        return True
     if not published:
         return self._maintain_empty_routes(session, served)
     not_running = frozenset(
@@ -498,8 +483,6 @@ def _maintenance_step_in_session(
             # publication still validates every candidate field.
             self._note_retained(error.run_id, [str(error)])
             raise
-        published_ids = frozenset(run.id for run in published)
-        recovery_error = f"{_HEALTH_RECOVERY_ERROR}: {error}"[:512]
         log_event(
             _LOGGER,
             "recipe.route.withdrawn",
@@ -509,27 +492,9 @@ def _maintenance_step_in_session(
         )
         if session.get(RecipeRun, error.run_id) is None:
             return False
-        withdrawal = self.prepare_withdrawal_in_session(
-            session, frozenset({error.run_id}), served
+        return self._withdrawal_publication(
+            session, self.prepare_withdrawal_in_session(session, frozenset(), served)
         )
-
-        def record_reason(session: Session) -> None:
-            withdrawn = tuple(
-                session.scalars(
-                    select(RecipeRun).where(
-                        RecipeRun.id.in_(published_ids),
-                        RecipeRun.state == RunState.RUNNING,
-                        RecipeRun.route_state == RunRouteState.WITHDRAWN,
-                    )
-                )
-            )
-            for run in withdrawn:
-                # The reason travels with the run so Fleet can show it;
-                # recovery republishes once the ranks are healthy again.
-                run.route_error = recovery_error
-                run.updated_at = self._clock()
-
-        return self._withdrawal_publication(session, withdrawal, after=record_reason)
     owner = session.get(RoutePublicationOwner, 1)
     publication = (
         session.get(RoutePublication, RECIPE_ROUTE_AUTHORITY_ID)

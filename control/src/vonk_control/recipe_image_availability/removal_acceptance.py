@@ -22,6 +22,7 @@ from vonk_control.artifact_jobs.lifecycle import (
     supersede_removal_nowait,
 )
 from vonk_control.cache_removal_review import refusing_removal_blockers
+from vonk_control.failures.classification import error_code
 from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import AvailabilityJobPayload
 from vonk_control.model_cache.errors import ModelCacheConflict
@@ -373,10 +374,10 @@ def observe_recipe_removal(
     except (ArtifactLifecycleError, ModelCacheConflict, DBAPIError) as error:
         return self._record_recipe_removal_failure(
             operation_id,
-            code=getattr(error, "code", RecipeImageCode.REMOVAL_EVIDENCE_UNAVAILABLE),
-            detail=getattr(
-                error, "detail", "recipe removal database observation unavailable"
-            ),
+            code=error_code(error) or RecipeImageCode.REMOVAL_EVIDENCE_UNAVAILABLE,
+            detail="recipe removal database observation unavailable"
+            if isinstance(error, DBAPIError)
+            else error.detail,
             cause=Disposition.OBSERVE,
         )
 

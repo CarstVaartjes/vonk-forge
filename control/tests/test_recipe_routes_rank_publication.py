@@ -629,6 +629,20 @@ def test_initial_observation_waits_while_its_spark_is_away(tmp_path: Path) -> No
         run = _recipe_run(session, run_id)
         assert run.route_state == RouteState.WITHDRAWN
         assert run.state == RunState.RUNNING
+    # The withdrawal stands while a rank stays silent, and ends with the report.
+    service.maintain()
+    with service.sessions.begin() as session:
+        run = _recipe_run(session, run_id)
+        assert run.route_state == RouteState.WITHDRAWN
+        for node in session.query(RunNode).filter_by(run_id=run_id):
+            node.observed_run_generation = run.run_generation
+            node.observation_observed_at = now[0]
+            node.observation_endpoint_ready = True if node.rank == 0 else None
+            node.updated_at = now[0]
+    worker.tick()
+    worker.tick()
+    with service.sessions() as session:
+        assert _recipe_run(session, run_id).route_state == RouteState.PUBLISHED
 
 
 @pytest.mark.parametrize("route_state", [RouteState.PENDING, RouteState.FAILED])

@@ -26,7 +26,6 @@ from vonk_agent_protocol.integer_domains import (
     MAX_DATABASE_INTEGER,
 )
 from vonk_agent_protocol.inventory import MemoryPool
-from vonk_agent_protocol.lifecycle_vocabulary import OperatorActionName
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.content_identity import ImageContent, same_image
 from vonk_control.identifiers import UuidId
@@ -42,11 +41,6 @@ if TYPE_CHECKING:
 DateTimeString = Annotated[
     str,
     Field(json_schema_extra={"format": "date-time"}),
-]
-
-
-type RouteWithdrawalFollowUp = Literal[
-    OperatorActionName.STOP, OperatorActionName.RETRY
 ]
 
 

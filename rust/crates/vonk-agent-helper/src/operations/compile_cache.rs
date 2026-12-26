@@ -296,19 +296,31 @@ impl<R: CommandRunner> OperationExecutor<R> {
             return;
         };
         let mut entries = entries.filter_map(Result::ok).collect::<Vec<_>>();
-        entries.sort_by_key(|entry| entry.metadata().and_then(|m| m.modified()).ok());
         let retention = self.store_retention_request().filter(|request| {
             now.duration_since(SystemTime::UNIX_EPOCH)
                 .is_ok_and(|elapsed| {
                     request.issued_at <= elapsed.as_secs() && elapsed.as_secs() < request.expires_at
                 })
         });
+        let links = ModelLinks::new(model_store(&self.roots.agent_data));
+        let wanted: HashSet<&String> = retention
+            .iter()
+            .flat_map(|request| &request.protected_model_objects)
+            .collect();
+        // Least recently used first. A cache built only from models that accepted
+        // work needs goes after all others: that work may be about to reuse it.
+        // It is never exempt, so the space a load waits for still comes free.
+        entries.sort_by_cached_key(|entry| {
+            let last = links
+                .recorded(&entry.path())
+                .is_some_and(|record| record.sha256.iter().all(|digest| wanted.contains(digest)));
+            (last, entry.metadata().and_then(|m| m.modified()).ok())
+        });
         // Read once: the pass changes the free space, never the file's size.
         let waiting_swap_bytes = keep_until_pressure
             .then(|| self.waiting_swap_file_bytes())
             .flatten();
         let mut space_warned = false;
-        let links = ModelLinks::new(model_store(&self.roots.agent_data));
         for entry in entries {
             if Instant::now() >= deadline {
                 break;
@@ -350,7 +362,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 space.is_some_and(|space| space.available_bytes < request.required_free_bytes)
             });
             // The shared low-space line, as the swap file keeps it: keyed
-            // caches are evicted oldest first, re-checked after every removal.
+            // caches are evicted in the order above, re-checked after each removal.
             let low_space = keep_until_pressure
                 && space.is_some_and(|space| {
                     space.available_bytes
@@ -438,15 +450,32 @@ impl ModelLinks {
         }
     }
 
+    /// The model objects the key was built from, as far as they are known.
+    fn recorded(&self, key: &Path) -> Option<CompileCacheModels> {
+        let bytes = match fs::read(key.join(MODELS_FILE)) {
+            Ok(bytes) => bytes,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
+                return None;
+            }
+            Err(error) => {
+                self.unknown("models.json", &error);
+                return None;
+            }
+        };
+        serde_json::from_slice(&bytes)
+            .inspect_err(|error| self.unknown("models.json", error))
+            .ok()
+    }
+
     /// Whether a model object the key was built from has left the store.
     fn gone(&self, key: &Path) -> bool {
-        let record = match fs::read(key.join(MODELS_FILE)) {
-            Ok(bytes) => match serde_json::from_slice::<CompileCacheModels>(&bytes) {
-                Ok(record) => record,
-                Err(error) => return self.keep("models.json", &error),
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return false,
-            Err(error) => return self.keep("models.json", &error),
+        let Some(record) = self.recorded(key) else {
+            return false;
         };
         let present = self.present.get_or_init(|| {
             match fs::read_dir(&self.store).and_then(|objects| {
@@ -469,11 +498,6 @@ impl ModelLinks {
         present
             .as_ref()
             .is_some_and(|present| record.sha256.iter().any(|digest| !present.contains(digest)))
-    }
-
-    fn keep(&self, what: &str, error: &dyn std::fmt::Display) -> bool {
-        self.unknown(what, error);
-        false
     }
 }
 

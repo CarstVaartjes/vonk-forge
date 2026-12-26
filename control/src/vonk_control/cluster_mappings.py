@@ -18,6 +18,7 @@ from vonk_forge_contracts.recipe import RecipeTopology, Scalar
 
 from vonk_agent_protocol.reason_codes.fleet import ClusterMappingCode
 from vonk_agent_protocol.state_machines import NodeIdentityState
+from vonk_control.admission_locking import ConstraintReplay, admitting
 from vonk_control.inventory.items import runtime_value
 from vonk_control.inventory.repository import newest_snapshot_ids
 from vonk_control.mapping_parameters import MappingParameters
@@ -62,23 +63,19 @@ def validate_mapping_parameters(value: object) -> MappingParameters:
 
 
 def _active_recipe_revision(
-    session: Session,
-    revision_id: str | None,
-    *,
-    for_update: bool = False,
+    session: Session, revision_id: str | None
 ) -> CatalogDocumentRevision | None:
     """Load only the active canonical Recipe revision used by a mapping."""
 
     if not isinstance(revision_id, str) or not revision_id:
         return None
-    statement = select(CatalogDocumentRevision).where(
-        CatalogDocumentRevision.id == revision_id,
-        CatalogDocumentRevision.kind == "recipe",
-        CatalogDocumentRevision.state == CatalogRevisionState.ACTIVE,
+    return session.scalar(
+        select(CatalogDocumentRevision).where(
+            CatalogDocumentRevision.id == revision_id,
+            CatalogDocumentRevision.kind == "recipe",
+            CatalogDocumentRevision.state == CatalogRevisionState.ACTIVE,
+        )
     )
-    if for_update:
-        statement = statement.with_for_update(of=CatalogDocumentRevision)
-    return session.scalar(statement)
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,11 +192,26 @@ class ClusterMappingService:
     def materialize(
         self, plan: ClusterMappingPlan, *, actor: str, now: datetime
     ) -> str:
-        actor = _mapping_actor(actor)
-        with self._sessions.begin() as session:
-            revision = _active_recipe_revision(
-                session, plan.recipe_revision_id, for_update=True
-            )
+        """The stored mapping of one placement; its digest is its only identity.
+
+        Nothing is locked: of two requests that store the same placement at once,
+        the second takes the first one's row.
+        """
+
+        try:
+            return self._materialize(plan, actor=_mapping_actor(actor), now=now)
+        except ConstraintReplay as raced:
+            return raced.replay(lambda: self._stored(plan.placement_digest))
+
+    def _stored(self, placement_digest: str) -> str | None:
+        with self._sessions() as session:
+            return _stored_mapping(session, placement_digest)
+
+    def _materialize(
+        self, plan: ClusterMappingPlan, *, actor: str, now: datetime
+    ) -> str:
+        with admitting(), self._sessions.begin() as session:
+            revision = _active_recipe_revision(session, plan.recipe_revision_id)
             if (
                 revision is None
                 or revision.state != CatalogRevisionState.ACTIVE
@@ -209,9 +221,7 @@ class ClusterMappingService:
                     ClusterMappingCode.STALE_PLAN,
                     "recipe changed after mapping preview",
                 )
-            nodes = _active_nodes(
-                session, tuple(item.node_id for item in plan.nodes), lock=True
-            )
+            nodes = _active_nodes(session, tuple(item.node_id for item in plan.nodes))
             capabilities = _topology_capabilities(session, nodes)
             document = copy.deepcopy(revision.document)
             try:
@@ -235,13 +245,9 @@ class ClusterMappingService:
                 raise ClusterMappingError(
                     ClusterMappingCode.STALE_PLAN, "mapping plan identity is invalid"
                 )
-            existing = session.scalar(
-                select(ClusterMapping).where(
-                    ClusterMapping.placement_digest == plan.placement_digest
-                )
-            )
+            existing = _stored_mapping(session, plan.placement_digest)
             if existing is not None:
-                return existing.id
+                return existing
             endpoint = [item.node_id for item in plan.nodes if item.endpoint_owner]
             if len(endpoint) != 1:
                 raise ClusterMappingError(
@@ -277,18 +283,23 @@ class ClusterMappingService:
             return mapping.id
 
 
-def _active_nodes(
-    session: Session, node_ids: tuple[str, ...], *, lock: bool = False
-) -> tuple[AgentNode, ...]:
+def _stored_mapping(session: Session, placement_digest: str) -> str | None:
+    return session.scalar(
+        select(ClusterMapping.id).where(
+            ClusterMapping.placement_digest == placement_digest
+        )
+    )
+
+
+def _active_nodes(session: Session, node_ids: tuple[str, ...]) -> tuple[AgentNode, ...]:
     if not node_ids or len(node_ids) != len(set(node_ids)):
         raise ClusterMappingError(
             ClusterMappingCode.NODES_INVALID,
             "mapping nodes must be unique and non-empty",
         )
-    statement = select(AgentNode).where(AgentNode.node_id.in_(node_ids))
-    if lock:
-        statement = statement.with_for_update()
-    rows = tuple(session.scalars(statement))
+    rows = tuple(
+        session.scalars(select(AgentNode).where(AgentNode.node_id.in_(node_ids)))
+    )
     if len(rows) != len(node_ids):
         raise ClusterMappingError(
             ClusterMappingCode.NODE_UNKNOWN, "a selected GPU node is unknown"

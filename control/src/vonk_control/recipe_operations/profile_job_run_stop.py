@@ -22,7 +22,7 @@ from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.runs import SupersedeCode
 from vonk_agent_protocol.recipe_jobs import RecipeJobRunRequest
 from vonk_agent_protocol.recipe_operations import RecipeStopPayload
-from vonk_agent_protocol.state_machines import RouteState, RunState
+from vonk_agent_protocol.state_machines import RunState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control import agent_operation_states
 from vonk_control.agent_jobs.retry import superseded_cancellation_deadline
@@ -68,6 +68,7 @@ from vonk_control.recipe_operations.errors import (
 from vonk_control.recipe_operations.progress import _parent_identity
 from vonk_control.recipe_operations.stop_payloads import stop_payload_from_job_run
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
+from vonk_control.runs.route_transitions import withdraw_route
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import read_stored_model
 
@@ -501,7 +502,7 @@ class ProfileJobRunStopMixin:
             (node_id, grouped[node_id][0][0]) for node_id in sorted(grouped)
         )
         run.state = RunState.STOPPING
-        run.route_state = RouteState.WITHDRAWN
+        withdraw_route(run)
         run.route_error = "profile Stop is confirming every exact JobRun runtime"
         run.updated_at = now
         job = service._queue_in_session(

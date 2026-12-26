@@ -24,6 +24,7 @@ from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.reason_codes.vocabulary import run_switch_code
 from vonk_agent_protocol.state_machines import NodeIdentityState
 from vonk_agent_protocol.wire_model import canonical_message
+from vonk_control.agent_operation_facts import job_start_deadline
 from vonk_control.categorized_errors import InvalidValue
 from vonk_control.jobs.documents import RecipeStartParent, RunSwitchJobPayload
 from vonk_control.models.fleet import AgentNode
@@ -187,6 +188,14 @@ def preparing_runtime_image(job: Job, progress: RunSwitchOperationResult) -> boo
 def _start_parent(job: Job | None) -> RecipeStartParent | None:
     payload = read_row_column(job, "payload") if job is not None else None
     return payload if isinstance(payload, RecipeStartParent) else None
+
+
+def _ruling_start_deadline(start: Job | None, now: datetime) -> datetime | None:
+    """When the Controller ends this start: its accepted deadline, as its progress has it."""
+    parent = _start_parent(start)
+    if start is None or parent is None or parent.start_deadline is None:
+        return None
+    return job_start_deadline(start, parent.start_deadline, now)
 
 
 def _required_int(value: object) -> int | None:

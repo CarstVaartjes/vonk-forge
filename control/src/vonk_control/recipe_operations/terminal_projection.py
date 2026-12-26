@@ -62,6 +62,7 @@ from vonk_control.recipe_operations.run_transitions import (
     withdraw_for_cleanup,
 )
 from vonk_control.recipe_operations.start_cleanup import StartCleanup, stage
+from vonk_control.runs.route_transitions import advance_route, withdraw_route
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import serialize_json_value
 from vonk_control.waits.persisted import schedule_wait
@@ -300,7 +301,7 @@ class TerminalProjectionMixin:
                     )
             else:
                 run.state = RunState.RUNNING
-                run.route_state = RouteState.PENDING
+                advance_route(run, RouteState.PENDING)
                 run.route_error = None
             run.updated_at = now
         elif job.kind == WireAgentOperation.RECIPE_STOP.value and deferred_nodes:
@@ -425,7 +426,7 @@ class TerminalProjectionMixin:
                     },
                 )
                 run.state = RunState.STARTING
-                run.route_state = RouteState.WITHDRAWN
+                withdraw_route(run)
                 run.route_error = "distributed recovery restarting"
                 run.updated_at = now
                 cleanup_queued = True
@@ -506,7 +507,7 @@ class TerminalProjectionMixin:
                     if not failed and not partial_scope and parent_damage is None
                     else None
                 )
-                run.route_state = RouteState.WITHDRAWN
+                withdraw_route(run)
                 if parent_damage is not None:
                     run.route_error = parent_damage[:512]
                 elif partial_success:

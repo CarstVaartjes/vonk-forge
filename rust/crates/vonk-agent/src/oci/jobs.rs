@@ -232,22 +232,4 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         }
         Ok(())
     }
-
-    pub fn job_output_state(&self, run_id: &str) -> Result<JobOutputState, OciError> {
-        let outputs = managed_path(self.data_root, crate::stores::RUNS, run_id)?.join("outputs");
-        let metadata = fs::symlink_metadata(&outputs)?;
-        if !metadata.file_type().is_dir() || metadata.file_type().is_symlink() {
-            return Err(OciError::Artifact);
-        }
-        let mut files = BTreeMap::new();
-        let mut total_bytes = 0;
-        visit_files(&outputs, &outputs, &mut files, &mut total_bytes)?;
-        let manifest_sha256 = hex::encode(Sha256::digest(serde_json::to_vec(&files)?));
-        Ok(JobOutputState {
-            output_path: "/outputs",
-            file_count: files.len(),
-            total_bytes,
-            manifest_sha256,
-        })
-    }
 }

@@ -36,7 +36,6 @@ from vonk_control.models.routes import (
 )
 from vonk_control.optimistic import Stale, transition
 from vonk_control.presence import ManagementAddressPolicy
-from vonk_control.recipe_operations.execution_contract import RouteWithdrawalFollowUp
 from vonk_control.recipe_operations.lifecycle_contract import RecipeOperationResult
 from vonk_control.recipe_routes import candidate
 from vonk_control.recipe_routes import withdrawal as withdrawal_steps
@@ -64,7 +63,9 @@ from vonk_control.recipe_routes.shared import (
     route_publication_transaction,
 )
 from vonk_control.recovery_policy import ROUTE_RECOVERY, schedule
+from vonk_control.runs.route_transitions import advance_route
 from vonk_control.stored.documents import RouteClaimMarker
+from vonk_control.stored.states import RouteHold
 from vonk_control.waits.persisted import schedule_wait
 
 
@@ -383,13 +384,23 @@ class RecipeRouteService:
         deadline = self._enforce_recovery_publication_deadline(session, run)
         if isinstance(deadline, RecipeRecoveryDeadlineError):
             raise deadline
-        candidate = self.candidate_in_session(
-            session,
-            include_run_id=run_id,
-            exclude_run_ids=frozenset(),
-            lock=True,
-            served=served,
-        )
+        try:
+            candidate = self.candidate_in_session(
+                session,
+                include_run_id=run_id,
+                exclude_run_ids=frozenset(),
+                lock=True,
+                served=served,
+            )
+        except RecipeRouteError as error:
+            if error.run_id in (None, run_id):
+                raise
+            # Another run's stopped rank or refused Spark is that run's: the
+            # maintenance pass withdraws it, and this publication waits for that.
+            raise RecipeRouteNotReady(
+                f"waits for the withdrawal of run {error.run_id}: {error}",
+                run_id=run_id,
+            ) from error
         if run_id not in candidate.included:
             raise RecipeRouteSuperseded(
                 "recipe run is absent from route candidate", run_id=run_id
@@ -457,7 +468,7 @@ class RecipeRouteService:
                 if publication is not None:
                     publication.state = RoutePublicationState.WITHDRAWAL_PENDING
                 continue
-            included.route_state = RunRouteState.PUBLISHED
+            advance_route(included, RunRouteState.PUBLISHED)
             included.route_generation = generation.generation
             included.route_digest = generation.route_digest
             included.route_error = None
@@ -608,22 +619,22 @@ class RecipeRouteService:
         self,
         run_id: str,
         *,
-        pending: RouteWithdrawalFollowUp | None = None,
+        hold: RouteHold = RouteHold.STOP_PENDING,
         before_withdrawal: Callable[[Session], None] | None = None,
     ) -> LiteLlmGeneration | None:
         return withdrawal_steps.withdraw_run(
-            self, run_id, pending=pending, before_withdrawal=before_withdrawal
+            self, run_id, hold=hold, before_withdrawal=before_withdrawal
         )
 
     def withdraw_runs(
         self,
         run_ids: Iterable[str],
         *,
-        pending: RouteWithdrawalFollowUp | None = None,
+        hold: RouteHold = RouteHold.STOP_PENDING,
         before_withdrawal: Callable[[Session], None] | None = None,
     ) -> LiteLlmGeneration | None:
         return withdrawal_steps.withdraw_runs(
-            self, run_ids, pending=pending, before_withdrawal=before_withdrawal
+            self, run_ids, hold=hold, before_withdrawal=before_withdrawal
         )
 
     def _withdrawn_after_backoff(self, run_ids: frozenset[str], attempt: int) -> bool:
@@ -632,11 +643,11 @@ class RecipeRouteService:
     def _withdraw_runs_once(
         self,
         run_ids: frozenset[str],
-        reason: str | None = None,
+        hold: RouteHold = RouteHold.STOP_PENDING,
         before_withdrawal: Callable[[Session], None] | None = None,
     ) -> LiteLlmGeneration:
         return withdrawal_steps._withdraw_runs_once(
-            self, run_ids, reason, before_withdrawal
+            self, run_ids, hold, before_withdrawal
         )
 
     def served_model_info(self) -> ServedModelInfo:
@@ -667,21 +678,19 @@ class RecipeRouteService:
         self,
         session: Session,
         withdrawal: _RecipeWithdrawal,
-        *,
-        after: Callable[[Session], None] | None = None,
+        hold: RouteHold = RouteHold.HEALTH_RECOVERY,
     ) -> _Publication:
-        return withdrawal_steps._withdrawal_publication(
-            self, session, withdrawal, after=after
-        )
+        return withdrawal_steps._withdrawal_publication(self, session, withdrawal, hold)
 
     def _record_withdrawal_in_session(
         self,
         session: Session,
         withdrawal: _RecipeWithdrawal,
         generation: LiteLlmGeneration,
+        hold: RouteHold,
     ) -> None:
         return withdrawal_steps._record_withdrawal_in_session(
-            self, session, withdrawal, generation
+            self, session, withdrawal, generation, hold
         )
 
     def maintain(self) -> bool:
@@ -758,8 +767,8 @@ class RecipeRouteService:
             owner.reconciliation_deadline_at = None
         return result
 
-    def _restore_abandoned_stop_withdrawals(self, session: Session) -> bool:
-        return withdrawal_steps._restore_abandoned_stop_withdrawals(self, session)
+    def _bring_back_held_routes(self, session: Session) -> bool:
+        return withdrawal_steps._bring_back_held_routes(self, session)
 
     def _maintenance_step_in_session(
         self, session: Session, served: ServedModelInfo

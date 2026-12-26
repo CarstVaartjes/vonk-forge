@@ -104,59 +104,6 @@ impl TreeSize {
     }
 }
 
-pub(super) fn visit_files(
-    root: &Path,
-    directory: &Path,
-    files: &mut BTreeMap<String, String>,
-    total: &mut u64,
-) -> Result<(), OciError> {
-    let mut entries = fs::read_dir(directory)?.collect::<Result<Vec<_>, _>>()?;
-    entries.sort_by_key(fs::DirEntry::file_name);
-    for entry in entries {
-        let metadata = entry.file_type()?;
-        let path = entry.path();
-        if metadata.is_symlink() {
-            return Err(OciError::Artifact);
-        }
-        if metadata.is_dir() {
-            visit_files(root, &path, files, total)?;
-        } else if metadata.is_file() {
-            let relative = path.strip_prefix(root).map_err(|_| OciError::Artifact)?;
-            let name = relative
-                .to_str()
-                .ok_or(OciError::Artifact)?
-                .replace('\\', "/");
-            if name.contains("..") {
-                return Err(OciError::Artifact);
-            }
-            let mut file = File::open(&path)?;
-            let mut hasher = Sha256::new();
-            let mut buffer = [0_u8; 64 * 1024];
-            let expected_bytes = file.metadata()?.len();
-            let mut remaining_bytes = expected_bytes;
-            while remaining_bytes > 0 {
-                let wave_bytes = usize::try_from(remaining_bytes)
-                    .unwrap_or(usize::MAX)
-                    .min(buffer.len());
-                let read = file.read(&mut buffer[..wave_bytes])?;
-                if read == 0 {
-                    return Err(OciError::Artifact);
-                }
-                remaining_bytes -= read as u64;
-                hasher.update(&buffer[..read]);
-                *total = total.checked_add(read as u64).ok_or(OciError::Artifact)?;
-            }
-            if file.metadata()?.len() != expected_bytes {
-                return Err(OciError::Artifact);
-            }
-            files.insert(name, hex::encode(hasher.finalize()));
-        } else {
-            return Err(OciError::Artifact);
-        }
-    }
-    Ok(())
-}
-
 pub(super) fn atomic_write(root: &Path, name: &str, value: &[u8]) -> Result<(), OciError> {
     let temporary = root.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4()));
     let mut file = OpenOptions::new()

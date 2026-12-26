@@ -13,6 +13,10 @@ leaves through one edge.
 - Otherwise, or when that cannot be proven (the jobs were pruned), the exact
   Stop is queued (``RunEndings.end_unfinished_run_in_session``).
 
+A run that still runs but whose publication ended for good (``route_hold``
+``publication-ended``: its Spark is revoked) serves nothing and nobody else
+brings it on, so it gets the same exact Stop, with the refusal as its note.
+
 The move is a compare-and-set on ``RecipeRun.version`` (the mapper's version
 column, inside the optimistic publication transaction): a recovery restart or a
 new Stop bumps it, so the reaper never undoes a run that was just taken over.
@@ -24,25 +28,34 @@ import logging
 from datetime import UTC, datetime
 from typing import Protocol
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
-from vonk_agent_protocol.state_machines import RunState
+from vonk_agent_protocol.state_machines import RouteState, RunState
 from vonk_control.distributed_recovery.common import settle_absent_run_in_session
 from vonk_control.logging import log_event
 from vonk_control.models.execution import IN_FLIGHT_RUN_STATES, RecipeRun, RunNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
 from vonk_control.owner_liveness import OWNER_SETTLE_GRACE, runs_named_by_live_work
+from vonk_control.stored.states import RouteHold
 
 _LOGGER = logging.getLogger(__name__)
 _OWNER_ENDED = "owner-ended"
+#: Leaves room in ``route_error`` for what the ending adds to its note.
+_NOTE_LENGTH = 400
 
 
 class RunEndings(Protocol):
     def end_unfinished_run_in_session(
-        self, session: Session, run: RecipeRun, now: datetime, *, version_before: int
+        self,
+        session: Session,
+        run: RecipeRun,
+        now: datetime,
+        *,
+        version_before: int,
+        note: str,
     ) -> RunState:
         """Queue the run's exact Stop (``stopping``), else end it as ``lost``."""
         ...
@@ -86,13 +99,19 @@ def never_launched(session: Session, run_id: str) -> bool:
 def end_orphaned_runs_in_session(
     session: Session, endings: RunEndings, now: datetime
 ) -> tuple[bool, bool]:
-    """End the in-flight runs no live work names: ``(worked, queued a Stop)``."""
+    """End the unowned runs no live work names: ``(worked, queued a Stop)``."""
 
+    unowned = or_(
+        RecipeRun.state.in_(IN_FLIGHT_RUN_STATES),
+        (RecipeRun.state == RunState.RUNNING)
+        & (RecipeRun.route_state == RouteState.WITHDRAWN)
+        & (RecipeRun.route_hold == RouteHold.PUBLICATION_ENDED),
+    )
     rows = {
         run_id: (version, updated_at)
         for run_id, version, updated_at in session.execute(
             select(RecipeRun.id, RecipeRun.version, RecipeRun.updated_at)
-            .where(RecipeRun.state.in_(IN_FLIGHT_RUN_STATES))
+            .where(unowned)
             .order_by(RecipeRun.created_at, RecipeRun.id)
         )
     }
@@ -102,9 +121,9 @@ def end_orphaned_runs_in_session(
         if run_id in named or _utc(updated_at) + OWNER_SETTLE_GRACE > now:
             continue  # owned, or a reader may still be racing the owner's commit
         run = session.get(RecipeRun, run_id, populate_existing=True)
-        if run is None or run.state not in IN_FLIGHT_RUN_STATES or run.version != seen:
+        if run is None or run.version != seen:
             continue  # taken over since it was read
-        if never_launched(session, run_id):
+        if run.state in IN_FLIGHT_RUN_STATES and never_launched(session, run_id):
             nodes = tuple(
                 session.scalars(
                     select(RunNode)
@@ -116,7 +135,15 @@ def end_orphaned_runs_in_session(
             outcome = RunState.STOPPED
         else:
             outcome = endings.end_unfinished_run_in_session(
-                session, run, now, version_before=seen
+                session,
+                run,
+                now,
+                version_before=seen,
+                note=(
+                    f"route refused: {run.route_error}"[:_NOTE_LENGTH]
+                    if run.state == RunState.RUNNING
+                    else "owner ended"
+                ),
             )
             queued = queued or outcome == RunState.STOPPING
         log_event(

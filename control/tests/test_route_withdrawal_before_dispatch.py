@@ -36,8 +36,8 @@ from vonk_control.recipe_routes.publisher import AtomicRecipeRoutePublisher
 from vonk_control.recipe_routes.service import RecipeRouteService
 from vonk_control.recipe_routes.shared import (
     STOP_DISPATCH_GRACE,
-    STOP_WITHDRAWAL_PENDING,
 )
+from vonk_control.stored.states import RouteHold
 
 from .node_contacts import contact_row
 from .non_blocking import assert_ended_without_blocking
@@ -473,15 +473,15 @@ def test_accepted_stop_continues_without_client_and_never_republishes(
     with sessions() as session:
         stored = _required(session.get(RecipeRun, run.owner_id))
         assert (stored.state, stored.route_state) == ("running", "withdrawn")
-        assert stored.route_error == STOP_WITHDRAWAL_PENDING
+        assert stored.route_hold == RouteHold.STOP_PENDING
 
     # Within the grace period the Controller leaves the Stop its chance.
     routes._clock = lambda: NOW + timedelta(minutes=1)
     routes.maintain()
     with sessions() as session:
         assert (
-            _required(session.get(RecipeRun, run.owner_id)).route_error
-            == STOP_WITHDRAWAL_PENDING
+            _required(session.get(RecipeRun, run.owner_id)).route_hold
+            == RouteHold.STOP_PENDING
         )
 
     later = NOW + STOP_DISPATCH_GRACE + timedelta(minutes=1)

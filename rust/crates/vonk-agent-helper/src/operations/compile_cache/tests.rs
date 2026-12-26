@@ -267,13 +267,12 @@ fn low_space_without_a_waiting_load_evicts_the_oldest_unused_keys_only_until_cle
     assert!(newest.exists());
 }
 
-#[test]
-fn pressure_reclaims_unused_keys_early_but_never_a_mounted_key() {
-    // Catches a collector which ignores the shared low-space policy or lets
-    // pressure override a live container's ownership.
-    let (_root, executor, mut run) = fixture();
-    executor.bind_compile_cache(&mut run).unwrap();
-    let data = source(&run);
+/// The Controller's request as the agent leaves it for the helper.
+fn request_retention(
+    executor: &OperationExecutor<Runner>,
+    required_free_bytes: u64,
+    protected: &[char],
+) {
     let request = vonk_agent_protocol::generated::StoreRetentionRequest {
         issued_at: SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -284,9 +283,9 @@ fn pressure_reclaims_unused_keys_early_but_never_a_mounted_key() {
             .unwrap()
             .as_secs()
             + 300,
-        required_free_bytes: 16 * 1024_u64.pow(4),
+        required_free_bytes,
         remove_model_objects: vec![],
-        protected_model_objects: vec![],
+        protected_model_objects: models(protected).into_iter().collect(),
         protected_image_addresses: vec![],
     };
     fs::write(
@@ -298,6 +297,16 @@ fn pressure_reclaims_unused_keys_early_but_never_a_mounted_key() {
         canonical_json(&request).unwrap(),
     )
     .unwrap();
+}
+
+#[test]
+fn pressure_reclaims_unused_keys_early_but_never_a_mounted_key() {
+    // Catches a collector which ignores the shared low-space policy or lets
+    // pressure override a live container's ownership.
+    let (_root, executor, mut run) = fixture();
+    executor.bind_compile_cache(&mut run).unwrap();
+    let data = source(&run);
+    request_retention(&executor, 16 * 1024_u64.pow(4), &[]);
     let now = SystemTime::now();
     executor.collect_compile_caches(
         now,
@@ -311,6 +320,54 @@ fn pressure_reclaims_unused_keys_early_but_never_a_mounted_key() {
         &HashSet::new(),
     );
     assert!(!data.exists());
+}
+
+#[test]
+fn a_waiting_load_loses_its_own_cache_only_after_the_others() {
+    // Catches a load that converts its weights again while another recipe's
+    // cache would have given the space, and one that waits for ever because
+    // its own cache is exempt.
+    let (_root, executor, mut run) = fixture();
+    let store = executor.roots.data.store(STORE).to_path_buf();
+    let launch = run.arguments.clone();
+    let now = SystemTime::now();
+    // Every load here gets its own key: another driver, the same models or not.
+    let mut key = |driver: u64, built_from: &[char], days: u32| {
+        *executor.runner.host.lock().unwrap() = format!("12.1, 600.{driver}\n");
+        run.arguments.clone_from(&launch);
+        run.model_digests = models(built_from);
+        executor.bind_compile_cache(&mut run).unwrap();
+        let key = source(&run).parent().unwrap().to_path_buf();
+        File::open(&key)
+            .unwrap()
+            .set_modified(now - GRACE * days)
+            .unwrap();
+        key
+    };
+    let own_older = key(1, &['a', 'b'], 9);
+    let other_older = key(2, &['c'], 8);
+    let own_newer = key(3, &['a', 'b'], 7);
+    // It shares a model with the load, but the load cannot reuse it.
+    let other_newer = key(4, &['a', 'c'], 1);
+    request_retention(&executor, 0, &['a', 'b']);
+    *executor.runner.store.lock().unwrap() = Some(store);
+
+    // Four keys: two must go for the low-space line.
+    collect(&executor, &HashSet::new());
+    assert!(!other_older.exists() && !other_newer.exists());
+    assert!(own_older.exists() && own_newer.exists());
+
+    // The other cache is in use, so one of its own has to go: the oldest.
+    let mounted = key(5, &['c'], 9);
+    let mounts = HashSet::from([mounted.join("data")]);
+    collect(&executor, &mounts);
+    assert!(mounted.exists());
+    assert!(!own_older.exists() && own_newer.exists());
+
+    // A demand that nothing else can meet takes the last one too.
+    request_retention(&executor, 16 * 1024_u64.pow(4), &['a', 'b']);
+    collect(&executor, &mounts);
+    assert!(!own_newer.exists());
 }
 
 #[test]

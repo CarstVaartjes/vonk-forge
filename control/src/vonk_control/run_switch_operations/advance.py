@@ -19,7 +19,6 @@ from vonk_agent_protocol.agent_words import (
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_control.admission_locking import admission_attempts
-from vonk_control.agent_operation_facts import job_start_deadline
 from vonk_control.bounded_json import require_integer
 from vonk_control.content_identity import same_image
 from vonk_control.distribution_executor.receipts import _ChildView
@@ -89,9 +88,9 @@ from vonk_control.run_switch_operations.ownership import (
 from vonk_control.run_switch_operations.planning_helpers import (
     _aware,
     _now,
+    _ruling_start_deadline,
     _run_switch_payload,
     _scope_intent_status,
-    _start_parent,
     _stored_job_plan,
 )
 from vonk_control.run_switch_operations.provider import _ADAPTER
@@ -114,17 +113,6 @@ from vonk_control.waits.stall_window import stall_deadline
 
 if TYPE_CHECKING:
     from vonk_control.run_switch_operations.service import RunSwitchOperationService
-
-
-def _ruling_start_deadline(
-    session: Session, start_id: str, now: datetime
-) -> datetime | None:
-    """When the Controller ends this start: its accepted deadline, as its progress has it."""
-    start = session.get(Job, start_id)
-    parent = _start_parent(start)
-    if start is None or parent is None or parent.start_deadline is None:
-        return None
-    return job_start_deadline(start, parent.start_deadline, now)
 
 
 class AdvanceMixin:
@@ -507,7 +495,7 @@ class AdvanceMixin:
                     progress.subphase = persisted_phase.subphase
                     if persisted_phase.kind == "start":
                         progress.start_deadline = (
-                            _ruling_start_deadline(session, child_id, now)
+                            _ruling_start_deadline(session.get(Job, child_id), now)
                             or progress.start_deadline
                         )
                     if progress.cancellation:

@@ -21,6 +21,7 @@ from vonk_control.content_identity import (
     catalog_reference_membership,
     runs_identically,
 )
+from vonk_control.failures.classification import error_code
 from vonk_control.fleet_profile_contract.review import FleetProfilePreview
 from vonk_control.inventory.repository import newest_snapshot_ids
 from vonk_control.machine_states import RUN_LIVE
@@ -483,7 +484,7 @@ def _mtime(path: Path) -> datetime | None:
 
 
 def _code(error: Exception) -> str:
-    return str(getattr(error, "code", type(error).__name__))
+    return error_code(error) or type(error).__name__
 
 
 def _utc(value: datetime) -> datetime:

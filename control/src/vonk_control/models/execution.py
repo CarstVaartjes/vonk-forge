@@ -41,6 +41,7 @@ from vonk_control.model_primitives import (
     _state_in,
 )
 from vonk_control.models.waits import wait_due_column, wait_evidence_column
+from vonk_control.stored.states import RouteHold
 from vonk_control.waits.contract import WaitEvidence
 
 
@@ -216,6 +217,10 @@ class RecipeRun(Base):
             name="ck_recipe_runs_route_state",
         ),
         CheckConstraint(
+            machine_check(RouteHold, "route_hold"),
+            name="ck_recipe_runs_route_hold",
+        ),
+        CheckConstraint(
             "route_generation IS NULL OR route_generation>=1",
             name="ck_recipe_runs_route_generation",
         ),
@@ -269,6 +274,8 @@ class RecipeRun(Base):
         default=RouteState.WITHDRAWN.value,
         server_default=RouteState.WITHDRAWN.value,
     )
+    #: Why a running run's route is withdrawn (``runs/route_transitions.py``).
+    route_hold: Mapped[str | None] = mapped_column(String(24))
     route_generation: Mapped[int | None] = mapped_column(BigInteger)
     route_digest: Mapped[str | None] = mapped_column(String(64))
     route_error: Mapped[str | None] = mapped_column(String(512))

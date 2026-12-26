@@ -25,7 +25,6 @@ from vonk_agent_protocol.recipe_operations import RecipeStartPayload, RecipeStop
 from vonk_agent_protocol.state_machines import (
     InstallationNodeState,
     InstallationState,
-    RouteState,
     RunState,
 )
 from vonk_agent_protocol.wire_model import canonical_message
@@ -73,6 +72,7 @@ from vonk_control.recipe_operations.results import (
     _node_result,
     _unproven_evidence,
 )
+from vonk_control.runs.route_transitions import withdraw_route
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import read_stored_model, serialize_json_value
 
@@ -344,7 +344,7 @@ class ResultConsumptionMixin:
                     node.updated_at = now
                 if run is not None and current_intent:
                     run.state = RunState.LOST
-                    run.route_state = RouteState.WITHDRAWN
+                    withdraw_route(run)
                     run.updated_at = now
             return
         if operation.state in agent_operation_states.LIVE:

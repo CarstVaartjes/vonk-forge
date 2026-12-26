@@ -13,9 +13,8 @@ from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.failure_evidence import FailureDiagnostics
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
-    OperatorActionName,
 )
-from vonk_agent_protocol.state_machines import RouteState, RunState
+from vonk_agent_protocol.state_machines import RunState
 from vonk_control.distributed_recovery.authority import (
     _enqueue_recovery_stop,
     _recovery_authority,
@@ -66,6 +65,8 @@ from vonk_control.recipe_operations.start_payloads import (
     validate_distributed_start_timeout_seconds,
 )
 from vonk_control.recovery_policy import DISTRIBUTED_RECOVERY
+from vonk_control.runs.route_transitions import withdraw_route
+from vonk_control.stored.states import RouteHold
 from vonk_control.waits.persisted import read_wait, schedule_wait
 
 _LOGGER = logging.getLogger(__name__)
@@ -428,7 +429,7 @@ class DistributedRecoveryCoordinator:
                     _settle_unrecoverable(run, run_nodes, str(error), now)
                     worked = True
                     continue
-                run.route_state = RouteState.WITHDRAWN
+                withdraw_route(run)
                 run.route_error = f"distributed recovery queued: {job.id}"
                 _advance_recovery_check(run, Disposition.OBSERVE, now)
                 run.updated_at = now
@@ -487,7 +488,7 @@ class DistributedRecoveryCoordinator:
         pending = self._routes.decide_publication(decide)
         if not pending:
             return False
-        self._routes.withdraw_runs(pending, pending=OperatorActionName.RETRY)
+        self._routes.withdraw_runs(pending, hold=RouteHold.HEALTH_RECOVERY)
         return True
 
     def _settle_unreadable_runs(

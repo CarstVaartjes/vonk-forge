@@ -1,15 +1,12 @@
-"""Old NAS keys remain usable without modifying signing secrets on upgrade."""
+"""The Controller CA loads its signing key without modifying the secret."""
 
-import base64
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from cryptography import x509
-from cryptography.hazmat.primitives import hashes, padding, serialization
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from sqlalchemy.orm import sessionmaker
 
 from vonk_agent_protocol.capability_reply import (
@@ -24,71 +21,15 @@ from vonk_control.capabilities import (
 from vonk_control.capability_contract import CapabilityAvailability
 from vonk_control.pki.local_ca import LocalCertificateAuthority
 
-from .ca_material import NOW, _csr, _der, _write_material
+from .ca_material import NOW, _csr, _write_material
 from .test_local_ca import _binding
 
 
-def _old_installer_key(
-    key: ed25519.Ed25519PrivateKey, *, embedded_public: bytes | None = None
-) -> bytes:
-    """ed25519-dalek's v2 DER encrypted with the old installer's PBES2 params."""
-    public = (
-        key.public_key().public_bytes_raw()
-        if embedded_public is None
-        else embedded_public
-    )
-    plaintext = _der(
-        0x30,
-        _der(0x02, b"\x01")
-        + _der(0x30, _der(0x06, bytes.fromhex("2b6570")))
-        + _der(0x04, _der(0x04, key.private_bytes_raw()))
-        + _der(0x81, b"\x00" + public),
-    )
-    salt, iv = bytes(range(16)), bytes(range(16, 32))
-    wrapping_key = PBKDF2HMAC(
-        algorithm=hashes.SHA256(), length=32, salt=salt, iterations=600_000
-    ).derive(b"test-ca-password")
-    padder = padding.PKCS7(128).padder()
-    padded = padder.update(plaintext) + padder.finalize()
-    encryptor = Cipher(algorithms.AES(wrapping_key), modes.CBC(iv)).encryptor()
-    ciphertext = encryptor.update(padded) + encryptor.finalize()
-    kdf = _der(
-        0x30,
-        _der(0x06, bytes.fromhex("2a864886f70d01050c"))
-        + _der(
-            0x30,
-            _der(0x04, salt)
-            + _der(0x02, bytes.fromhex("0927c0"))
-            + _der(0x02, b"\x20")
-            + _der(
-                0x30, _der(0x06, bytes.fromhex("2a864886f70d0209")) + _der(0x05, b"")
-            ),
-        ),
-    )
-    cipher = _der(
-        0x30, _der(0x06, bytes.fromhex("60864801650304012a")) + _der(0x04, iv)
-    )
-    encrypted = _der(
-        0x30,
-        _der(
-            0x30,
-            _der(0x06, bytes.fromhex("2a864886f70d01050d")) + _der(0x30, kdf + cipher),
-        )
-        + _der(0x04, ciphertext),
-    )
-    encoded = base64.b64encode(encrypted)
-    return (
-        b"-----BEGIN ENCRYPTED PRIVATE KEY-----\n"
-        + b"\n".join(encoded[i : i + 64] for i in range(0, len(encoded), 64))
-        + b"\n-----END ENCRYPTED PRIVATE KEY-----\n"
-    )
-
-
-@pytest.mark.parametrize("encoding", ["canonical", "old", "mismatch", "password"])
+@pytest.mark.parametrize("encoding", ["canonical", "mismatch", "password"])
 def test_key_encoding_signs_or_reports_typed_configuration_failure(
     tmp_path: Path, encoding: str
 ) -> None:
-    """Catches accepting mismatches, decoding v2 in the Controller, or startup failure."""
+    """Catches accepting mismatches, rewriting the secret, or startup failure."""
 
     material = _write_material(tmp_path)
     key = material["intermediate_key"]
@@ -99,9 +40,8 @@ def test_key_encoding_signs_or_reports_typed_configuration_failure(
         serialization.PrivateFormat.PKCS8,
         serialization.BestAvailableEncryption(b"test-ca-password"),
     )
-    pem = _old_installer_key(key) if encoding == "old" else canonical
     key_path, password_path = tmp_path / "intermediate-key", tmp_path / "password"
-    key_path.write_bytes(pem)
+    key_path.write_bytes(canonical)
     password_path.write_bytes(
         b"wrong-password" if encoding == "password" else b"test-ca-password\n"
     )
@@ -115,7 +55,7 @@ def test_key_encoding_signs_or_reports_typed_configuration_failure(
         "provisioner_kid": material["kid"],
     }
     # Real loading/signing; PostgreSQL journal behavior lives in test_local_ca.
-    if encoding in {"old", "password"}:
+    if encoding == "password":
         with pytest.raises(
             CapabilityConfigurationError, match="rerun the NAS installer"
         ):
@@ -134,10 +74,9 @@ def test_key_encoding_signs_or_reports_typed_configuration_failure(
         )
         assert service.status.availability == CapabilityAvailability.UNAVAILABLE
         assert service.status.reason == CapabilityReason.CA_KEY_ENCODING_UNSUPPORTED
-        assert key_path.read_bytes() == pem
-        # Simulate the installer fixing the secret. The normal capability
+        assert key_path.read_bytes() == canonical
+        # Simulate the operator fixing the secret. The normal capability
         # retry must recover without restarting or replacing Controller state.
-        key_path.write_bytes(canonical)
         password_path.write_bytes(b"test-ca-password\n")
         clock += timedelta(seconds=61)
         ca = service.require_service()
@@ -145,7 +84,7 @@ def test_key_encoding_signs_or_reports_typed_configuration_failure(
     elif encoding == "mismatch":
         with pytest.raises(ValueError, match="does not match certificate"):
             LocalCertificateAuthority(**options)
-        assert key_path.read_bytes() == pem
+        assert key_path.read_bytes() == canonical
         return
     else:
         ca = LocalCertificateAuthority(**options)

@@ -25,7 +25,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 )
 from vonk_agent_protocol.recipe_operations import RecipeStartPayload, RecipeStopPayload
 from vonk_agent_protocol.route_activation import ROUTE_EVIDENCE_MAX_AGE_SECONDS
-from vonk_agent_protocol.state_machines import ReservationState, RouteState, RunState
+from vonk_agent_protocol.state_machines import ReservationState, RunState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.agent_jobs.retirement import release_owned_reservations_in_session
 from vonk_control.categorized_errors import UnsettledOutcome
@@ -57,7 +57,6 @@ from vonk_control.operations.blockers import BlockingOperation, make_blocker
 from vonk_control.owner_liveness import run_has_live_operation
 from vonk_control.recipe_operations.execution_contract import (
     RecipeExecutionContractError,
-    RouteWithdrawalFollowUp,
     StoredRunPlan,
     parse_stored_run_plan,
 )
@@ -65,8 +64,9 @@ from vonk_control.recipe_operations.lifecycle_contract import (
     RecipeOperationCancellationResult,
 )
 from vonk_control.recovery_policy import DISTRIBUTED_RECOVERY, schedule
+from vonk_control.runs.route_transitions import withdraw_route
 from vonk_control.stored.rows import read_row_column
-from vonk_control.stored.states import CatalogRevisionState
+from vonk_control.stored.states import CatalogRevisionState, RouteHold
 from vonk_control.waits.persisted import read_wait, schedule_wait, write_wait
 
 """Durable controller coordination for distributed recipe recovery."""
@@ -176,7 +176,7 @@ class _RecoveryRoutes(Protocol):
         self,
         run_ids: Iterable[str],
         *,
-        pending: RouteWithdrawalFollowUp | None = None,
+        hold: RouteHold = RouteHold.STOP_PENDING,
     ) -> LiteLlmGeneration | None: ...
 
     def served_model_info(self) -> ServedModelInfo: ...
@@ -485,7 +485,7 @@ def _settle_unrecoverable(
     """
 
     run.state = ended_run_state(run, run_nodes, now)
-    run.route_state = RouteState.WITHDRAWN
+    withdraw_route(run)
     run.route_error = reason[:512]
     schedule_wait(run, None)
     run.updated_at = now
@@ -571,7 +571,7 @@ def settle_absent_run_in_session(
         node.state = RunState.STOPPED
         node.updated_at = now
     run.state = RunState.STOPPED
-    run.route_state = RouteState.WITHDRAWN
+    withdraw_route(run)
     run.route_error = None
     schedule_wait(run, None)
     run.stopped_at = now
