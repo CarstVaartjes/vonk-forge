@@ -31,7 +31,6 @@ from vonk_control.admission_locking import (
     busy_detail,
     patient_admission,
 )
-from vonk_control.agent_operation_facts import job_start_deadline
 from vonk_control.bounded_json import require_integer
 from vonk_control.content_identity import same_image
 from vonk_control.failures.classification import (
@@ -96,6 +95,7 @@ from vonk_control.run_switch_operations.ownership import (
 from vonk_control.run_switch_operations.planning_helpers import (
     _aware,
     _refused_retries,
+    _ruling_start_deadline,
     _start_parent,
     _stored_job_plan,
     prepares_runtime_image,
@@ -545,16 +545,7 @@ class PhaseDispatchMixin:
                             .order_by(Job.created_at.desc())
                             .limit(1)
                         )
-                        issued_parent = _start_parent(issued)
-                        issued_deadline = (
-                            job_start_deadline(
-                                issued, issued_parent.start_deadline, now
-                            )
-                            if issued is not None
-                            and issued_parent is not None
-                            and issued_parent.start_deadline is not None
-                            else None
-                        )
+                        issued_deadline = _ruling_start_deadline(issued, now)
                         if issued_deadline is not None:
                             anchored = _aware(issued_deadline)
                             if start_deadline is None or anchored > start_deadline:

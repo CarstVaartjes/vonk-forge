@@ -10,9 +10,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from psycopg.errors import InFailedSqlTransaction
 from sqlalchemy import create_engine, select, update
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, InternalError
 from sqlalchemy.orm import Session, sessionmaker
 from vonk_forge_contracts import (
     RecipeDefinition,
@@ -26,6 +27,7 @@ import vonk_control.catalog.sync as catalog_sync_module
 from tests.recipe_library_source import recipe_library_root
 from tests.signed_recipe_release import SignedRecipeRelease, signed_recipe_releases
 from tests.token_support import TokenCodec
+from vonk_agent_protocol.reason_codes.catalog import CatalogSyncCode
 from vonk_control.catalog.api import ManagedCatalogSyncResponse, _managed_sync
 from vonk_control.catalog.queries import active_head_revision
 from vonk_control.catalog.revision_contract import (
@@ -1037,6 +1039,31 @@ def test_sync_marks_reader_failure_failed_and_releases_active_slot(
     )
     assert fresh.id != latest.id
     assert fresh.completed_at is not None
+
+
+def test_a_database_error_is_recorded_by_its_server_condition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sessions, service, reader, _item = _fixture(tmp_path)
+
+    def refused(actor, documents):
+        original = InFailedSqlTransaction("private driver detail")
+        raise InternalError("private SQL", {"parameter": "secret"}, original)
+
+    monkeypatch.setattr(service, "import_catalog_models", refused)
+    view = _sync(sessions, service, reader).sync(
+        ManagedCatalogSyncRequest(
+            request_key=str(uuid.uuid4()),
+            trigger=CatalogSyncTrigger.MANUAL,
+            actor="test",
+        )
+    )
+
+    problem = next(item for item in view.problems if item.recipe_uri is None)
+    assert problem.code == CatalogSyncCode.MODEL_FAILED
+    assert str(InFailedSqlTransaction.sqlstate) in problem.detail
+    assert "private" not in problem.detail
+    assert "secret" not in problem.detail
 
 
 @pytest.mark.parametrize(
