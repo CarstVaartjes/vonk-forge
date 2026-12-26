@@ -36,6 +36,11 @@ from .catalog_dry_run import (
 )
 from .recipe_library_source import recipe_library_root
 
+# Each xdist worker imports the whole library in ``dry_run``, inside one test's
+# time limit; the import grows with the library and can exceed the 120 s hang
+# guard on a slow runner.
+pytestmark = pytest.mark.timeout(300)
+
 ROOT = recipe_library_root()
 INDEX = catalog_index(ROOT)
 RECIPES = indexed_recipes(INDEX)
