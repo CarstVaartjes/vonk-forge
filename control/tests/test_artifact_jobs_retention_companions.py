@@ -53,6 +53,7 @@ from vonk_control.models.execution import (
     ArtifactJobFile,
     RecipeRun,
 )
+from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
 from vonk_control.recipe_operations.execution_contract import parse_stored_run_plan
@@ -67,7 +68,7 @@ from .artifact_jobs_support import (
     submitted_artifact_job,
 )
 from .recipe_operations_support import NOW, installed_recipe, setup_services
-from .runtime_identity_support import claim_agent
+from .runtime_identity_support import claim_agent, set_inventory_identity
 
 
 def test_terminal_job_retention_removes_only_unreferenced_cas_bytes(tmp_path) -> None:
@@ -649,6 +650,12 @@ def test_a_job_on_a_two_node_run_is_one_host_network_order_per_rank(tmp_path) ->
         run = session.get(RecipeRun, run_id)
         assert run is not None
         planned = parse_stored_run_plan(run.plan).nodes
+        # One Spark is still on the agent that refuses a plan with a working disk.
+        for node_id, version in zip(nodes, ("1.2.2", "1.2.1"), strict=True):
+            set_inventory_identity(
+                session.get(AgentNode, node_id), semantic_version=version
+            )
+        session.commit()
     assert [node.endpoint_owner for node in planned].count(True) == 1
     assert {node.node_id for node in planned if node.rendezvous_port} == {
         node.node_id for node in planned
@@ -666,6 +673,10 @@ def test_a_job_on_a_two_node_run_is_one_host_network_order_per_rank(tmp_path) ->
             for order in orders
         ]
     placements = [plan.runtime.placement for plan in plans]
+    assert {
+        order.node_id: plan.runtime.placement.working_disk_bytes is not None
+        for order, plan in zip(orders, plans, strict=True)
+    } == {nodes[0]: True, nodes[1]: False}
     assert {plan.security.network_mode for plan in plans} == {"host"}
     assert sorted(item.rank for item in placements) == [0, 1]
     # Only the rendezvous owner's fabric address is the master's.

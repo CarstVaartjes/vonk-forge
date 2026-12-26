@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 from collections.abc import Mapping
 from importlib.resources import files
 from typing import Any, cast
@@ -67,6 +68,35 @@ def test_fleet_progress_never_reports_another_job(follow: bool) -> None:
     assert status == 0
     assert payload == repaired
     assert [call[1] for call in client.calls] == [path] * (3 if follow else 2)
+
+
+def test_fleet_progress_reads_and_follows_the_requested_page() -> None:
+    job = "33333333-3333-4333-8333-333333333333"
+    path = f"/api/jobs/{job}"
+    running, done = ({"id": job, "state": state} for state in ("running", "succeeded"))
+    client = FakeClient({("GET", path): [running, done]})
+    page = ("--limit", "50", "--operation-cursor", "op", "--target-cursor", "node")
+    follow = ("--follow", "--interval-seconds", "0.01")
+
+    assert run(("fleet", "progress", job, *page, *follow, "--json"), client)[0] == 0
+
+    query = {"limit": 50, "operation_cursor": "op", "target_cursor": "node"}
+    assert [call[3] for call in client.calls] == [query, query]
+
+
+def test_fleet_progress_reconnects_to_the_page_it_was_reading() -> None:
+    job = "33333333-3333-4333-8333-333333333333"
+    client = FakeClient({("GET", f"/api/jobs/{job}"): {"id": job, "state": "running"}})
+    page = ("--limit", "50", "--operation-cursor=-op")
+    follow = ("--follow", "--interval-seconds", "0.01", "--timeout-seconds", "0.05")
+
+    _status, payload = run(("fleet", "progress", job, *page, *follow, "--json"), client)
+
+    observation = cast(dict[str, str], payload["observation"])
+    reconnect = shlex.split(observation["reconnect_command"])
+    client.calls.clear()
+    run((*reconnect[1:], *follow[1:], "--json"), client)
+    assert client.calls[0][3] == {"limit": 50, "operation_cursor": "-op"}
 
 
 @pytest.mark.parametrize(

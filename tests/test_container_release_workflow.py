@@ -373,7 +373,7 @@ def test_development_images_enable_arm64_emulation_before_building() -> None:
     first_build = publisher.index("docker/build-push-action@")
 
     assert setup in publisher
-    assert publisher.index(setup) < publisher.index("docker/setup-buildx-action@")
+    assert publisher.index(setup) < publisher.index("./.github/actions/setup-buildx")
     assert publisher.index(setup) < first_build
     qemu = publisher[publisher.index(setup) : first_build]
     assert (
@@ -1124,7 +1124,6 @@ def test_publisher_uses_pinned_docker_actions_and_exact_artifacts() -> None:
     text = workflow() + CI_WORKFLOW.read_text()
     publisher = job("publish-images")
     for action in (
-        "docker/setup-buildx-action",
         "docker/login-action",
         "docker/build-push-action",
     ):

@@ -609,17 +609,12 @@ fn run_pty_apply_process(root: &Path, executable: &Path) {
 
 #[test]
 fn real_system_runner_clears_environment_and_forwards_stdin() {
-    let temporary = tempdir().unwrap();
-    let script = temporary.path().join("capture");
-    fs::write(
-        &script,
-        "#!/bin/sh\nset -eu\npayload=$(cat)\nprintf '%s|%s|%s' \"$payload\" \"${VONK_ALLOWED:-}\" \"${HOME-unset}\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    // No script file: a fork of a parallel test can hold a new file open for
+    // writing, and its exec then fails with "text file busy".
+    let script = r#"printf '%s|%s|%s' "$(cat)" "${VONK_ALLOWED:-}" "${HOME-unset}""#;
     let command = Command {
-        program: script,
-        args: Vec::new(),
+        program: "/bin/sh".into(),
+        args: vec!["-c".into(), script.into()],
         env: BTreeMap::from([("VONK_ALLOWED".to_owned(), "yes".to_owned())]),
         stdin: b"stdin-secret\n".to_vec(),
         stderr: CommandStderr::Inherit,

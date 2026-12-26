@@ -317,9 +317,11 @@ impl Host {
                             let container = &containers[index];
                             writeln!(
                                 records,
-                                "{}\t{INSTALLATION}\t{}",
+                                "{}\t{INSTALLATION}\t{}\t{}\t{}",
                                 container.id(),
-                                container.target
+                                container.target,
+                                container.run,
+                                container.state
                             )
                             .unwrap();
                             for file in 0..self.mounts_per_container {

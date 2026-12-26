@@ -371,8 +371,19 @@ unknown members (`deny_unknown_fields`), so a field added to a message the
 Controller sends it is a break for an older agent even when optional: it ships
 in two changes, consumer first. The first adds the optional field (`None` is
 unknown, left out of every dump) and the agent that reads it; the second makes
-the Controller fill it, and lands only once that agent runs on every Spark (on
-stable, in a later minor than the agent, so the N-1 agent reads it too). An
+the Controller fill it, and lands only once that agent runs on every Spark. On
+stable the previous release's agent still runs then, so the producer asks
+`agent_reads` (`control/src/vonk_control/agent_field_versions.py`) while it
+builds the document: a Spark whose agent reports a release before the field's
+entry in `AGENT_FIELD_SINCE` gets the document without it. Decide it there and
+never on a built order, whose manifest, grant and recovery bind its digest. The
+entry names the workspace version, which must already be later than the last
+stable release: a development agent reports its release without the build suffix,
+so the entry cannot tell two development builds of one version apart (the two
+changes do).
+The `contract-checks` step `tools/agent_compatibility_report.py` compares every
+message with the published stable agent's schema and fails for a field, word or
+wider bound that agent refuses. An
 added optional response field is not a break: vonkctl's shipped OpenAPI copy
 drops `additionalProperties: false` on every response object, including
 one a request also carries (`open_shown_words`, run by `scripts/dev/generate-control-clients`), so the gate

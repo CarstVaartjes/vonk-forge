@@ -33,6 +33,26 @@ def test_every_external_action_is_pinned_by_commit_sha() -> None:
     assert {path: refs for path, refs in unpinned.items() if refs} == {}
 
 
+def test_every_buildx_job_starts_the_pinned_buildkit_image() -> None:
+    """Without an image, the action pulls a floating BuildKit tag from Docker Hub."""
+
+    owner = ROOT / ".github/actions/setup-buildx"
+    direct = [
+        path
+        for path in _workflow_files()
+        if any(
+            reference.startswith("docker/setup-buildx-action@")
+            for reference in _USES.findall(path.read_text())
+        )
+    ]
+    assert direct == [owner / "action.yml"]
+    assert re.search(
+        r"^FROM \S+@sha256:[0-9a-f]{64}$",
+        (owner / "Dockerfile").read_text(),
+        re.MULTILINE,
+    )
+
+
 def test_every_action_is_pinned_at_one_sha() -> None:
     pins: dict[str, set[str]] = {}
     for path in _workflow_files():

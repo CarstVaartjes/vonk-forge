@@ -22,7 +22,6 @@ import pytest
 
 from cluster_profiles import cli
 from cluster_profiles.cli_states_generated import RUNNING, SUCCEEDED
-from cluster_profiles.control_client import client as client_module
 from cluster_profiles.control_client import common, transfers
 from cluster_profiles.control_client.errors import (
     ControlClientError,
@@ -55,7 +54,6 @@ from cluster_profiles.generated_control.models.fleet_snapshot import FleetSnapsh
 from cluster_profiles.generated_control.models.job_detail_response import (
     JobDetailResponse,
 )
-from control.tests.control_schema_oracle import control_openapi
 from control.tests.observation_transfer_peer import ObservationHTTPPeer
 from vonk_agent_protocol.agent_words import AgentClientDecision
 from vonk_agent_protocol.error_response import (
@@ -1365,13 +1363,3 @@ def test_typed_internal_error_is_not_retried(tmp_path, generated):
     assert caught.value.context is not None
     assert caught.value.context.request_id == request_id
     assert caught.value.context.decision == AgentClientDecision.EXIT
-
-
-def test_streamed_observation_routes_are_the_ones_the_controller_streams() -> None:
-    paths = cast(dict[str, dict[str, object]], control_openapi()["paths"])
-    streamed = {
-        path
-        for path, item in paths.items()
-        if "x-vonk-observation-payload" in cast(dict[str, object], item.get("get", {}))
-    }
-    assert streamed == set(client_module.OBSERVATION_RESOURCES)

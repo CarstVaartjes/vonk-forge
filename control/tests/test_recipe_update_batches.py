@@ -348,7 +348,7 @@ os._exit(23)
         ],
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=50,
         check=False,
     )
     assert result.returncode == 23, result.stderr

@@ -39,6 +39,7 @@ from vonk_control.run_switch_operations.planning_helpers import (
     _aware,
     _now,
     _start_parent,
+    preparing_runtime_image,
 )
 from vonk_control.run_switch_operations.provider import _ADAPTER
 from vonk_control.run_switch_operations.result_helpers import _read_progress
@@ -189,6 +190,7 @@ class RetryHoldsMixin:
         reason: str,
         detail: str | None = None,
         awaited: RunSwitchAwaitedInventory | None = None,
+        contended: bool = False,
     ) -> bool:
         """An unchanged capacity handoff uses bounded exponential backoff.
 
@@ -200,6 +202,10 @@ class RetryHoldsMixin:
         made due when the Spark reports newer inventory
         (``evidence_waits.wake_evidence_waits``), and otherwise once the
         inventory it judged is too old to admit anything.
+
+        A row another writer held or changed (``contended``) says nothing about
+        the image preparation that lost to it, so it neither starts nor spends
+        the window that bounds the preparation's failures.
         """
         service = typing_cast("RunSwitchOperationService", self)
         now = _now(service._clock)
@@ -220,6 +226,32 @@ class RetryHoldsMixin:
                     else 1
                 )
                 progress.awaited_inventory = awaited
+
+                def describe(due: datetime) -> str:
+                    waiting = (
+                        detail
+                        or "Admission is waiting for the Controller capacity writer"
+                    )
+                    if awaited is not None:
+                        return (
+                            f"{waiting}; checked again when Spark {awaited.node_id} "
+                            "reports newer inventory, at the latest at "
+                            f"{due.isoformat()}."
+                        )
+                    seconds = max(int((due - now).total_seconds()), 1)
+                    return (
+                        f"{waiting}; admission retry {attempt} in {seconds}s "
+                        f"at {due.isoformat()}."
+                    )
+
+                preparing = preparing_runtime_image(job, progress)
+                if preparing and not contended:
+                    # Each attempt restarts the preparation, so what it waits
+                    # for is bounded like its failures.
+                    service._schedule_checkpoint_retry(
+                        job, progress, reason, now, describe=describe
+                    )
+                    return True
                 _ADAPTER.retry(
                     job,
                     progress,
@@ -231,23 +263,10 @@ class RetryHoldsMixin:
                         if awaited is None
                         else now + timedelta(seconds=service._inventory_max_age)
                     ),
-                    describe=lambda due: (
-                        (
-                            detail
-                            or "Admission is waiting for the Controller capacity writer"
-                        )
-                        + (
-                            f"; admission retry {attempt} in "
-                            f"{max(int((due - now).total_seconds()), 1)}s "
-                            f"at {due.isoformat()}."
-                            if awaited is None
-                            else f"; checked again when Spark {awaited.node_id} "
-                            f"reports newer inventory, at the latest at "
-                            f"{due.isoformat()}."
-                        )
-                    ),
+                    describe=describe,
                 )
-                progress.observation_deadline_at = job.next_action_at
+                if not preparing:
+                    progress.observation_deadline_at = job.next_action_at
                 job.result = _persisted_result(progress)
                 job.updated_at = now
         return True

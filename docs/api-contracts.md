@@ -251,7 +251,8 @@ or equality between two manually written fixtures is insufficient.
 
 The server never imports vonkctl. The Controller owns the document bound
 (`vonk_control.control_limits`); `scripts/dev/generate-control-clients` writes
-`generated_control/limits.py` for the CLI beside `media_types.py`. The CLI's
+`generated_control/limits.py` for the CLI beside `media_types.py`, and the
+streamed observation routes in `observations.py`. The CLI's
 copy (`src/cluster_profiles/schemas/control-openapi.json`) and the Python client
 are generated from the admin contract with the closed response sets vonkctl
 only shows opened to any word (in the recipe catalog's documents also the
@@ -310,6 +311,12 @@ certificate directly; there is no pending-approval response or polling fallback.
 Bootstrap also has one response: the helper authority key is required, and the
 address and hostname list are explicit even when they are `null` and `[]`.
 There is no setup-schema selector or older bootstrap variant.
+
+`/agent/result` answers 409 only for a result that can never be recorded: the
+agent then drops it. A result whose attempt still holds its lease but can no
+longer be settled by it (for example, the agent's certificate was replaced while
+the order ran) is a wait (503 with `Retry-After`). The agent keeps it and sends
+it again, and once the lease has lapsed it is recorded as late evidence (202).
 
 Host runtime grants and agent upgrade grants (`/agent/host-runtime/grant`,
 the agent upgrade and package activation grants) answer three ways. A wrong

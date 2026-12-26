@@ -6,6 +6,8 @@ import uuid
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from sqlalchemy import select
+
 from vonk_agent_protocol.agent_words import ProgressPhase
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
@@ -19,6 +21,8 @@ from vonk_control.admission_locking import ConstraintDefect
 from vonk_control.jobs.documents import AvailabilityModelChild
 from vonk_control.model_cache.contract import CacheManifest, ModelCacheOperationProgress
 from vonk_control.model_cache.progress import project_cache_progress
+from vonk_control.models.cache import ModelCacheOperation
+from vonk_control.models.jobs import Job
 from vonk_control.operations.blockers import OperationBlocker
 from vonk_control.operations.contract import (
     AvailabilityOperationFailure,
@@ -40,6 +44,7 @@ from vonk_control.recipe_image_availability.contracts import (
 from vonk_control.recipe_image_availability.reader_contract import (
     AvailabilityDownloadPreview,
 )
+from vonk_control.recovery_policy import RECOVERY
 
 if TYPE_CHECKING:
     from vonk_control.recipe_image_availability.service import (
@@ -267,6 +272,42 @@ def _start_model_repair(
     )
 
 
+def _resumes_exhausted(
+    self: RecipeImageAvailabilityService,
+    artifact_set_sha256: str | None,
+    parent_request_key: str,
+) -> bool:
+    """Whether the last model downloads of this preparation gained nothing.
+
+    Each automatic resume is a new operation with its own attempts, so the bound
+    is read from the ended ones (an access recheck cancels the operation it
+    replaces): those that hold no fewer bytes than the newest ended without
+    progress between them. Received bytes, or a new request (a new parent), start
+    over.
+    """
+    with self._sessions() as session:
+        ended = session.scalars(
+            select(ModelCacheOperation.progress)
+            .join(Job, Job.request_id == parent_request_key)
+            .where(
+                ModelCacheOperation.artifact_set_sha256 == artifact_set_sha256,
+                ModelCacheOperation.kind.in_(("download", "repair")),
+                ModelCacheOperation.state.in_(
+                    (LifecycleState.FAILED, LifecycleState.CANCELLED)
+                ),
+                ModelCacheOperation.created_at >= Job.created_at,
+            )
+            .order_by(ModelCacheOperation.created_at.desc())
+        ).all()
+        received = [
+            progress.downloaded_bytes if progress is not None else 0
+            for progress in (
+                _read(ModelCacheOperationProgress, value) for value in ended
+            )
+        ]
+    return RECOVERY.exhausted(sum(held >= received[0] for held in received))
+
+
 def _resume_model_child(
     self: RecipeImageAvailabilityService,
     child: AvailabilityModelChild | None,
@@ -290,7 +331,9 @@ def _resume_model_child(
                 )
             if reused is not None:
                 operation = reused
-            else:
+            elif not _resumes_exhausted(
+                self, operation.artifact_set_sha256, parent_request_key
+            ):
                 retry_key = str(
                     uuid.uuid5(
                         uuid.NAMESPACE_URL,

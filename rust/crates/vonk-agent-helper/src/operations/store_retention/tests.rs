@@ -10,12 +10,17 @@ const RUNTIME: &str = "5f0c1e2d-3b4a-4c5d-8e6f-7a8b9c0d1e2f";
 struct Runner {
     inspection: Arc<Mutex<Option<serde_json::Value>>>,
     unavailable: Arc<Mutex<bool>>,
+    low_space: Arc<Mutex<bool>>,
 }
 impl CommandRunner for Runner {
     fn filesystem_space(&self, _: &Path) -> std::io::Result<FilesystemSpace> {
-        // Ample space: the host's own free space must not decide these tests.
+        // Ample space unless a test says so: the host's own must not decide.
         Ok(FilesystemSpace {
-            available_bytes: 1 << 40,
+            available_bytes: if *self.low_space.lock().unwrap() {
+                1
+            } else {
+                1 << 40
+            },
             total_bytes: 1 << 40,
         })
     }
@@ -34,10 +39,12 @@ impl CommandRunner for Runner {
             let container = inspection.as_ref().unwrap();
             let labels = &container["Config"]["Labels"];
             let mut text = format!(
-                "{}\t{}\t{}\n",
+                "{}\t{}\t{}\t{}\t{}\n",
                 "a".repeat(64),
                 labels["ai.vonkforge.installation-id"].as_str().unwrap(),
-                labels["ai.vonkforge.target-id"].as_str().unwrap()
+                labels["ai.vonkforge.target-id"].as_str().unwrap(),
+                labels["ai.vonkforge.run-id"].as_str().unwrap_or_default(),
+                container["State"]["Status"].as_str().unwrap_or("running")
             );
             for mount in container["Mounts"].as_array().unwrap() {
                 text.push_str(&serde_json::to_string(&mount["Source"]).unwrap());
@@ -398,6 +405,48 @@ fn interrupted_store_collection_does_not_poison_future_retention() {
     );
     executor.remove_agent_store(&request).unwrap();
     assert!(!scope.exists());
+}
+
+#[test]
+fn an_ended_run_gives_up_its_compile_cache_under_pressure_only_once_unclaimed() {
+    // Catches an exited container pinning hundreds of gigabytes for its whole
+    // 24 h grace while a start fails on a full disk, and a cache taken from a
+    // workload that still runs or that the Controller may start again.
+    let (_root, executor) = executor();
+    let store = executor.roots.data.root_itself().join("compile-cache");
+    let kernel = file(&store, "key/data/kernel");
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+    let claim = file(
+        &executor.roots.agent_data.root_itself().join("run-metadata"),
+        &format!("{RUNTIME}/lifecycle.json"),
+    );
+    let container = |state: &str| {
+        *executor.runner.inspection.lock().unwrap() = Some(serde_json::json!({
+            "Config": {"Labels": {
+                "ai.vonkforge.installation-id": INSTALLATION,
+                "ai.vonkforge.target-id": RUNTIME,
+                "ai.vonkforge.run-id": RUNTIME,
+            }},
+            "State": {"Status": state},
+            "Mounts": [{"Source": store.join("key/data").to_str().unwrap()}]
+        }));
+    };
+    let collect = || executor.collect_helper_stores(SystemTime::now());
+    *executor.runner.low_space.lock().unwrap() = true;
+    container("exited");
+    collect();
+    assert!(kernel.exists(), "the run may still start again");
+    fs::remove_file(claim).unwrap();
+    container("running");
+    collect();
+    assert!(kernel.exists(), "a live process uses it");
+    container("exited");
+    *executor.runner.low_space.lock().unwrap() = false;
+    collect();
+    assert!(kernel.exists(), "nothing needs the space");
+    *executor.runner.low_space.lock().unwrap() = true;
+    collect();
+    assert!(!kernel.exists());
 }
 
 fn managed_containers(count: usize) -> Vec<test_support::Container> {

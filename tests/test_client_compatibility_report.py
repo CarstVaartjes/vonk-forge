@@ -259,3 +259,26 @@ def test_a_new_recipe_word_reads_when_the_prior_ships_the_catalog_open() -> None
         "GET /api/recipe/library 200.effort.kind: may now be ['detection']",
         "GET /api/recipe/library 200.state: may now be ['stale']",
     ]
+
+
+@pytest.mark.parametrize(
+    ("before", "same", "relaxed"),
+    [
+        (
+            {"type": "array", "minItems": 1},
+            {"type": "array", "minItems": 2},
+            [{"type": "array"}, {"type": "array", "minItems": 0}],
+        ),
+        (
+            {"type": "integer", "exclusiveMinimum": 0},
+            {"type": "integer", "minimum": 1},
+            [{"type": "integer"}, {"type": "integer", "minimum": 0}],
+        ),
+    ],
+)
+def test_a_relaxed_lower_bound_is_reported(
+    before: dict[str, object], same: dict[str, object], relaxed: list[dict[str, object]]
+) -> None:
+    assert breaks(_contract(before), _contract(same)) == []
+    for wider in relaxed:
+        assert len(breaks(_contract(before), _contract(wider))) == 1

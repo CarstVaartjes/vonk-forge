@@ -508,6 +508,28 @@ def _validate_recipe_runtime(recipe: Any, path: Path, platform_root: Path) -> No
         check(worst)
 
 
+def _role_files_error(recipe: Any) -> str | None:
+    """The platform delivers, measures and cleans up a model as one set per Spark.
+
+    Files for only some roles would still be copied to every Spark, and those a
+    role does not mount would count as unused there.
+    """
+
+    roles = {role.name for role in recipe.topology.roles}
+    partial = [
+        selector.id
+        for selection in recipe.models
+        for selector in selection.files
+        if set(selector.roles) != roles
+    ]
+    if not partial:
+        return None
+    return (
+        f"model files {', '.join(partial)} name only some topology roles; every "
+        "Spark gets the whole model, so give each file every role"
+    )
+
+
 def _launcher_error(entrypoint: str, wrapper: str, engine: str) -> str | None:
     """Why a recipe's launcher would fail the platform's runtime adapter.
 
@@ -722,6 +744,9 @@ def _validate_v2(library_root: Path, platform_root: Path) -> dict[str, Any]:
         )
         if launcher is not None:
             raise LibraryValidationError(f"{path}: {launcher}")
+        role_files = _role_files_error(recipe)
+        if role_files is not None:
+            raise LibraryValidationError(f"{path}: {role_files}")
         _validate_recipe_runtime(recipe, path, platform_root)
         digest = document_sha256(recipe_document)
         if row.get("content_sha256") != digest:
