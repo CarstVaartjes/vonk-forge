@@ -399,6 +399,9 @@ pub(super) fn controller_denial_diagnostic(error: &ClientError) -> String {
     if let ClientError::Unsettled(cause) = error {
         parts.push(format!("unsettled={cause}"));
     }
+    if let ClientError::Unusable(cause) = error {
+        parts.push(format!("unusable={cause}"));
+    }
     parts.push(format!("disposition={}", error.disposition().as_str()));
     // Leave headroom below the 512-character wire field for redaction.
     parts.join(" ").chars().take(400).collect()
