@@ -93,6 +93,7 @@ def _invoke(
     *,
     memory_floor_bytes=None,
     reserved_memory_bytes=None,
+    working_disk_bytes=None,
 ):
     with sessions() as session:
         return compile_job_invocation(
@@ -112,6 +113,7 @@ def _invoke(
                 if reserved_memory_bytes is None
                 else reserved_memory_bytes
             ),
+            working_disk_bytes=working_disk_bytes,
         )
 
 
@@ -123,21 +125,14 @@ def test_job_apply_compiles_against_the_installed_build(installation):
         revision,
         installed,
         _build(installed, plan.runtime_image.image_digest),
+        working_disk_bytes=3500,
     )
     assert compiled.identity.recipe_revision_sha256 == (
         plan.identity.recipe_revision_sha256
     )
     # The job carries its role's working disk; the installed plan never does.
-    role = next(
-        item
-        for item in revision.document["topology"]["roles"]
-        if item["name"] == installed.runtime.placement.role
-    )
-    disk = role["resources"]["disk"]
     assert installed.runtime.placement.working_disk_bytes is None
-    assert compiled.runtime.placement.working_disk_bytes == (
-        disk["working_bytes"] + disk["safety_margin_bytes"]
-    )
+    assert compiled.runtime.placement.working_disk_bytes == 3500
 
 
 def test_job_apply_rejects_a_build_that_drifted_from_the_installed_plan(installation):

@@ -6,15 +6,17 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from sqlalchemy.orm import Session
 from vonk_forge_contracts.recipe import RecipeTopology
 
 from vonk_agent_protocol.compiled_execution_plan import (
     CompiledExecutionPlan as WireCompiledExecutionPlan,
 )
-from vonk_agent_protocol.compiled_execution_plan import MemoryKind
+from vonk_agent_protocol.compiled_execution_plan import CompiledPlacement, MemoryKind
 from vonk_agent_protocol.outcome import InvalidRequestError
 from vonk_agent_protocol.recipe_operations import RecipeStartPayload
 from vonk_agent_protocol.wire_model import canonical_message
+from vonk_control.agent_field_versions import agent_reads
 from vonk_control.failures.classification import error_detail
 
 
@@ -58,6 +60,17 @@ def role_working_disk_bytes(topology: RecipeTopology, role: str) -> int:
     raise RecipeStartPayloadError(f"role {role!r} is absent from the recipe topology")
 
 
+def plan_working_disk_bytes(
+    session: Session, node_id: str, topology: RecipeTopology, role: str
+) -> int | None:
+    """The working disk one Spark's start or job plan carries: none for an agent
+    that refuses a plan with it."""
+
+    if not agent_reads(session, node_id, CompiledPlacement, "working_disk_bytes"):
+        return None
+    return role_working_disk_bytes(topology, role)
+
+
 @dataclass(frozen=True, slots=True)
 class RecipeStartPlacement:
     node_id: str
@@ -68,7 +81,7 @@ class RecipeStartPlacement:
     memory_floor_bytes: int
     memory_kind: MemoryKind
     fabric_address: str | None
-    working_disk_bytes: int
+    working_disk_bytes: int | None
 
 
 def build_recipe_start_payload(

@@ -227,7 +227,10 @@ and ETA are the Controller's figures there too.
 Friendly Spark names and exact stable selectors are accepted. Mutations are
 single-step Controller operations. Asynchronous Model/Recipe mutations and
 Profile loads follow to a terminal response by default. Use `fleet progress`
-to inspect or follow the operation identity returned by a fleet upgrade.
+to inspect or follow the operation identity returned by a fleet upgrade. It
+shows 20 operations and targets; `--limit` (at most 100) shows more at once, and
+`--operation-cursor` or `--target-cursor` with the printed next cursor shows the
+next page.
 Use `--detach` on an asynchronous Model or Recipe
 mutation to return the accepted operation immediately. `--yes` is required for
 Model and Recipe cache removals. `fleet remove` resolves and displays the

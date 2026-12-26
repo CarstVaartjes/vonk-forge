@@ -158,6 +158,12 @@ def _reconnect_command(args: argparse.Namespace, path: str) -> str:
             urllib.parse.unquote(parts[-1]),
             "--follow",
         ]
+        if getattr(args, "fleet_action", None) == "progress":
+            for name in ("limit", "operation_cursor", "target_cursor"):
+                value = getattr(args, name, None)
+                if value is not None:
+                    # Joined, so a cursor that starts with a dash stays a value.
+                    command.append(f"--{name.replace('_', '-')}={value}")
     else:
         command = ["vonkctl", *getattr(args, "invocation", ())]
     return shlex.join(command)

@@ -635,6 +635,49 @@ async fn the_largest_valid_assignment_manifest_is_read() {
     server.finish().unwrap();
 }
 
+/// Catches an unusable file list read as an uncertain effect: one install was
+/// then repeated 69 times on the same bytes before it ended.
+#[tokio::test]
+async fn an_unusable_assignment_manifest_is_refused_on_the_first_answer() {
+    let valid = distribution_assignment_fixture(b"model");
+    let mut breaks_contract = valid.clone();
+    breaks_contract.objects.push(valid.objects[0].clone());
+    let body = canonical_json(&breaks_contract).unwrap();
+    for (length, body, cause) in [
+        (body.len(), body, UnusableAnswer::BreaksContract),
+        (1, b"{".to_vec(), UnusableAnswer::Unreadable),
+        (
+            MAX_CLAIM_BODY_BYTES + 1,
+            b"{".to_vec(),
+            UnusableAnswer::OverSizeLimit,
+        ),
+    ] {
+        let listener = TcpListener::bind(FIXTURE_BIND).unwrap();
+        let address = listener.local_addr().unwrap();
+        let client = authenticated_test_client(&format!("http://{address}/"), TEST_NODE_ID);
+        let server = spawn_peer(move || {
+            let mut stream = accept_peer(&listener, std::time::Instant::now() + PEER_BUDGET);
+            assert!(stream.read(&mut [0_u8; 4096]).unwrap() > 0);
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n"
+            )
+            .unwrap();
+            stream.write_all(&body).unwrap();
+        });
+        let error = client
+            .distribution_manifest(TEST_PLAN_DIGEST)
+            .await
+            .unwrap_err();
+        server.finish().unwrap();
+        assert_eq!(error.disposition(), Disposition::Fail);
+        assert!(
+            matches!(&error, ClientError::Unusable(observed) if *observed == cause),
+            "{cause:?}: {error:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_finished_object_installations_link_to_is_still_a_trusted_final_object() {
     use std::os::unix::fs::PermissionsExt;

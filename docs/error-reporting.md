@@ -179,6 +179,14 @@ binding.
 These are terminal launch rejections, not permission to select another network
 interface. Kernel observation I/O failures retain the helper I/O classification.
 
+## A Controller answer the agent cannot use
+
+A model file list that cannot be used (over its size limit,
+unreadable, against its contract) changed nothing on the Spark, and the same
+request gets the same answer. The agent ends that work on the first answer as a
+definite failure, and its diagnostic names the cause (`unusable=...`). Any other
+answer it cannot use stays an uncertain effect and is observed again.
+
 ## Optional agent evidence never fails a mandatory report
 
 An agent report is a mandatory core (identity, lease, capacity, the outcome of
@@ -190,6 +198,10 @@ still fails validation and logs the same code (`agent.evidence_dropped`). Only
 evidence the Controller displays or ignores qualifies; identity, time, fences,
 signed-grant requests and every mandatory field stay strict, and a damaged part
 is removed, never rewritten into a different valid value.
+A Controller older than the agent refuses an inventory field it does not know
+(422). The agent then leaves out only the optional evidence the refusal names
+and sends the rest again; a refusal that names none of it is answered with the
+mandatory core alone.
 `control/tests/test_agent_ingress_fail_open.py` classifies every agent ingress
 body and injects invalid optional fields into each: a new ingress body or a new
 optional field needs a decision there. A NAS route through Tailscale or over

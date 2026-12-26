@@ -204,7 +204,11 @@ class FakeClient:
             elif operation_path is not None:
                 assert query is None
             elif path.startswith("/api/jobs/"):
-                assert query is None or set(query) <= {"limit"}
+                assert set(query or ()) <= {
+                    "limit",
+                    "operation_cursor",
+                    "target_cursor",
+                }
             elif path.endswith("/endpoints"):
                 assert query is None or set(query) <= {"alias"}
             elif path == "/api/operations":

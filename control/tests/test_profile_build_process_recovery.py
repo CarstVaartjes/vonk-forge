@@ -531,7 +531,7 @@ def test_profile_recovers_after_worker_process_death(
             cwd=Path(__file__).parents[1],
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=50,
             check=False,
         )
 

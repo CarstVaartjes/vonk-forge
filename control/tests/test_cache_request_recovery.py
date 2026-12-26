@@ -37,6 +37,7 @@ from vonk_control.models.jobs import Job
 from vonk_control.recipe_image_availability.api import install_recipe_operator_routes
 from vonk_control.recipe_image_availability.contracts import (
     RecipeImageAvailabilityError,
+    RecipeImageAvailabilityUnknown,
 )
 from vonk_control.recipe_image_availability.view_contract import (
     RecipeImageAvailabilityView,
@@ -239,14 +240,10 @@ def test_recipe_duplicate_insert_adopts_only_identical_original_intent(
         results = list(pool.map(outcome, (0, 1)))
 
     # A contending submission may exhaust its bounded observation before the
-    # winner commits. Its terminal unknown view accepted no effects; reconnect
-    # after contention clears to check the original request's exact intent.
+    # winner commits. An unknown outcome accepted no effects; reconnect after
+    # contention clears to check the original request's exact intent.
     for index, result in enumerate(results):
-        if (
-            isinstance(result, RecipeImageAvailabilityView)
-            and result.residue is not None
-        ):
-            assert result.state == LifecycleState.FAILED
+        if isinstance(result, RecipeImageAvailabilityUnknown):
             results[index] = outcome(index)
 
     conflicts = [

@@ -8,7 +8,7 @@ cd "$root"
 
 usage() {
     cat <<'USAGE'
-Usage: scripts/test SUITE [--markers EXPR] [--shard I/N] [--durations FILE] [-- PYTEST_ARGS...]
+Usage: scripts/test SUITE [--markers EXPR] [--shard I/N] [--durations FILE] [PATH...] [-- PYTEST_ARGS...]
 
 SUITE is one of:
   changed     the guards plus only the tests your diff touches (scripts/dev/test-changed)
@@ -32,6 +32,8 @@ SUITE is one of:
                   when given (unmeasured files get the measured average)
 --durations FILE  schema-1 per-file durations (scripts/ci/pytest-durations collect)
 
+PATH (a test file, directory or node ID, before --) runs instead of the whole
+suite, in this suite's environment and with its markers.
 Arguments after -- go to pytest unchanged (for example -x or --junitxml=...).
 USAGE
 }
@@ -46,6 +48,7 @@ files_from=
 shard=
 durations=
 markers=
+named=()
 while (($#)); do
     case "$1" in
         --markers) markers=${2:?--markers needs an expression}; shift 2 ;;
@@ -54,9 +57,14 @@ while (($#)); do
         --durations) durations=${2:?--durations needs a file}; shift 2 ;;
         --) shift; break ;;
         -h|--help) usage; exit 0 ;;
-        *) usage >&2; exit 2 ;;
+        -*) usage >&2; exit 2 ;;
+        *) named+=("$1"); shift ;;
     esac
 done
+if ((${#named[@]})) && [[ -n "$files_from$shard" ]]; then
+    echo "a PATH cannot be combined with --files-from or --shard" >&2
+    exit 2
+fi
 
 case "$suite" in
     # selection: which tests; parallel: how they run. prefix: pytest reports
@@ -112,7 +120,9 @@ if [[ "$suite" == repository || "$suite" == control || "$suite" == corpus ]]; th
     scripts/dev/sync-cli-dependencies
 fi
 
-if [[ -n "$files_from" ]]; then
+if ((${#named[@]})); then
+    paths=("${named[@]}")
+elif [[ -n "$files_from" ]]; then
     mapfile -t paths < "$files_from"
     ((${#paths[@]})) || { echo "--files-from named no files" >&2; exit 1; }
 elif [[ -n "$shard" ]]; then

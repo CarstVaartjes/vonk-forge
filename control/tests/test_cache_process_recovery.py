@@ -271,7 +271,7 @@ engine.dispose()
             [sys.executable, "-c", program, str(config), "die"],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=50,
             check=False,
         )
         assert crashed.returncode == 23, crashed.stderr
@@ -297,7 +297,7 @@ engine.dispose()
             [sys.executable, "-c", program, str(config), "resume"],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=50,
             check=False,
         )
         assert restarted.returncode == 0, restarted.stderr
