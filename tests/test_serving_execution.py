@@ -154,28 +154,27 @@ def test_http_execution_rejects_oversized_content_length_before_read() -> None:
         )
 
 
-@pytest.mark.parametrize(
-    ("body", "healthy"),
-    [
-        ({}, True),
-        ({"status": "ok", "model": "m"}, True),
-        ({"status": "healthy"}, True),
-        ({"status": "busy", "detail": "every slot generates"}, True),
-        ({"object": "list", "data": [{"id": "m"}]}, True),
-        ({"status": "sleeping"}, False),
-    ],
-)
-def test_health_check_reads_the_status_the_engine_names(
-    body: dict[str, object], healthy: bool
-) -> None:
-    check = {"kind": "openai.health", "assertions": ["endpoint.healthy"]}
-    observation = HttpObservation(200, {}, json.dumps(body).encode())
+_HEALTH_CHECK = {"kind": "openai.health", "assertions": ["endpoint.healthy"]}
 
-    if healthy:
-        assert evaluate_http_response(observation, check)["status"] == 200
-    else:
-        with pytest.raises(ServingExecutionError):
-            evaluate_http_response(observation, check)
+
+@pytest.mark.parametrize(
+    "body",
+    [b"", b"{}", b'{"status": "ok"}', b'{"status": "a word we do not know"}'],
+)
+def test_a_health_answer_that_names_no_not_ready_status_is_healthy(
+    body: bytes,
+) -> None:
+    observed = evaluate_http_response(HttpObservation(200, {}, body), _HEALTH_CHECK)
+
+    assert observed["status"] == 200
+
+
+@pytest.mark.parametrize("word", ["loading", "sleeping"])
+def test_an_engine_that_is_not_ready_yet_is_observed_again(word: str) -> None:
+    body = json.dumps({"status": word}).encode()
+
+    with pytest.raises(ServingObservationUnknown):
+        evaluate_http_response(HttpObservation(200, {}, body), _HEALTH_CHECK)
 
 
 def test_job_evaluator_requires_declared_output_slot() -> None:

@@ -67,6 +67,8 @@ HTTP_KINDS = CHAT_KINDS | {
 }
 
 
+# What an engine may name in a 200 health answer while it cannot serve yet.
+_NOT_READY_STATUS = frozenset({"loading", "sleeping"})
 MAX_HTTP_RESPONSE_BYTES = 16 * 1024 * 1024
 
 
@@ -172,18 +174,15 @@ def evaluate_http_response(
             "audio_seconds": round(audio.seconds, 3),
             "sample_rate": audio.sample_rate,
         }
-    response = _json_body(observation)
     if kind == "openai.health":
         if "endpoint.healthy" not in assertions:
             raise ServingObservationUnknown("health check projection is unavailable")
-        status = response.get("status")
-        if isinstance(status, str) and status not in {"ok", "healthy", "busy"}:
-            # Some engines answer 200 while they sleep. "busy" is healthy: every
-            # slot of the engine is generating.
-            raise ServingExecutionError(
-                f"serving endpoint reports status {status[:64]!r}"
-            )
+        # vLLM and SGLang answer 200 with an empty body.
+        status = _json_body(observation).get("status") if observation.body else None
+        if isinstance(status, str) and status in _NOT_READY_STATUS:
+            raise ServingObservationUnknown(f"serving endpoint is still {status}")
         return {"response_shape": "health", "status": observation.status}
+    response = _json_body(observation)
     if kind == "openai.systemone":
         if "decision.probabilities" not in assertions:
             raise ServingObservationUnknown("decision assertion is unavailable")
