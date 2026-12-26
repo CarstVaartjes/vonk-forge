@@ -13,6 +13,7 @@ from vonk_agent_protocol.agent_words import ProfileChildJobKind, ProfileChildPha
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, ResourceBlockerCode
 from vonk_agent_protocol.reason_codes.evidence import ArtifactLifecycleCode
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
+from vonk_agent_protocol.reason_codes.runtime import RuntimeImageCode
 from vonk_control.jobs import states as job_states
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.run_switch_contract.vocabulary import (
@@ -131,9 +132,14 @@ _INSTALL_PREFLIGHT_REFRESH_REASON = (
 
 _RUNTIME_IMAGE_OWNER_CHANGED = RunSwitchCode.RUNTIME_IMAGE_OWNER_CHANGED
 
-#: Every artifact lifecycle code: an image preparation that reports one waits
-#: and is observed again.
-_ARTIFACT_WAIT_CODES = frozenset(code.value for code in ArtifactLifecycleCode)
+#: Every artifact lifecycle code, and an image another worker is publishing: an
+#: image preparation that reports one waits and is observed again.
+_ARTIFACT_WAIT_CODES = frozenset(
+    {
+        *(code.value for code in ArtifactLifecycleCode),
+        RuntimeImageCode.PUBLICATION_CONTENDED.value,
+    }
+)
 
 
 _RUNTIME_IMAGE_IDENTITY_MISMATCH = (

@@ -41,6 +41,7 @@ from vonk_control.run_switch_contract.progress_view import (
 from vonk_control.run_switch_operations.awaited_children import start_request_key
 from vonk_control.run_switch_operations.errors import RunSwitchOperationConflict
 from vonk_control.run_switch_operations.observation_window import (
+    TARGET_WAITS,
     checkpoint_deadline,
     checkpoint_verdict,
 )
@@ -52,6 +53,7 @@ from vonk_control.run_switch_operations.planning_helpers import (
     _aware,
     _now,
     _stored_job_plan,
+    preparing_runtime_image,
 )
 from vonk_control.run_switch_operations.provider import _ADAPTER
 from vonk_control.run_switch_operations.result_helpers import _read_progress
@@ -407,7 +409,12 @@ class EndingsMixin:
 
     @staticmethod
     def _schedule_checkpoint_retry(
-        job: Job, progress: RunSwitchOperationResult, reason: str, now: datetime
+        job: Job,
+        progress: RunSwitchOperationResult,
+        reason: str,
+        now: datetime,
+        *,
+        describe: Callable[[datetime], str] | None = None,
     ) -> None:
         """Wait at the exact checkpoint without replacing accepted intent."""
         plan = _stored_job_plan(job)
@@ -423,8 +430,22 @@ class EndingsMixin:
             job.updated_at = now
             return
         deadline = checkpoint_deadline(job, progress, now)
+        verdict = checkpoint_verdict(job, progress, now)
+        held = progress.observation_deadline_at
+        if (
+            held is not None
+            and progress.retry_attempt
+            and verdict is not Verdict.WAITING
+            and reason not in TARGET_WAITS
+            and preparing_runtime_image(job, progress)
+        ):
+            # A running image preparation restarts the recovery window, so its
+            # first failure sets the end of its retries; only success clears it.
+            deadline = min(deadline, _aware(held))
+            if now >= deadline:
+                verdict = Verdict.STALLED
         progress.observation_deadline_at = deadline
-        if checkpoint_verdict(job, progress, now) is Verdict.STALLED:
+        if verdict is Verdict.STALLED:
             verification = (
                 plan is None
                 or plan.action not in {"run", "switch"}
@@ -443,7 +464,7 @@ class EndingsMixin:
                 progress=progress,
             )
             return
-        _ADAPTER.retry(job, progress, reason, now)
+        _ADAPTER.retry(job, progress, reason, now, describe=describe)
         if job.next_action_at is not None:
             schedule_wait(job, min(job.next_action_at, deadline))
         job.result = _persisted_result(progress)
