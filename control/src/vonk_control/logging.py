@@ -22,8 +22,14 @@ _SENSITIVE_KEY = re.compile(
 )
 _AUTHORIZATION = re.compile(r"(?i)authorization\s*:\s*(?:bearer|basic)\s+[^\s,;]+")
 _BEARER = re.compile(r"(?i)\b(?:bearer|basic)\s+[^\s,;]+")
+# A name counts with any prefix (``hf_token``), but not inside a longer word
+# (``max_tokens``). A quoted name, as in a dict or JSON dump, carries a value only
+# when that is quoted too. The shared vector ``opaque-value-redaction-v1.json``
+# holds this, the evidence sanitizers and vonkctl to the same names.
 _ASSIGNMENT = re.compile(
-    r"(?i)\b(password|secret|token|api[_-]?key)\s*[:=]\s*(?:'(?:[^'\\]|\\.)*'|\"[^\"]*\"|[^\s,;]+)"
+    r"(?i)(?<![a-z0-9])((?:password|secret|token|api[_-]?key)"
+    r"(?:\s*[:=]\s*|\\?['\"]\s*:\s*(?=\\?['\"][^'\"\\])))"
+    r"(?:\\\".*?\\\"|\\'.*?\\'|'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|[^\s,;]+)"
 )
 _PRIVATE_BLOCK = re.compile(
     r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----", re.DOTALL
@@ -97,7 +103,7 @@ def redact_text(value: object) -> str:
     text = _HTTP_URL.sub(_redact_url, text)
     text = _AUTHORIZATION.sub("Authorization: <redacted>", text)
     text = _BEARER.sub("<redacted>", text)
-    text = _ASSIGNMENT.sub(lambda match: f"{match.group(1)}=<redacted>", text)
+    text = _ASSIGNMENT.sub(lambda match: f"{match.group(1)}<redacted>", text)
     if len(text) > _MAX_FIELD:
         text = text[: _MAX_FIELD - len("<truncated>")] + "<truncated>"
     return text

@@ -169,10 +169,17 @@ fn a_typed_field_survives_the_opaque_value_rule() {
     // Wrong implementation: keeping any short value behind a name leaked
     // `key=hf_...`, `sessionid=<hex>` and `PGPASSWORD=...` from workload
     // tails. Only a contract code survives, never a UUID.
-    for case in vector["must_not_contain"].as_array().unwrap() {
+    for case in ["must_not_contain", "named_secrets"]
+        .iter()
+        .flat_map(|name| vector[name].as_array().unwrap())
+    {
         let text = case["text"].as_str().unwrap();
         let secret = case["secret"].as_str().unwrap();
         assert!(!sanitize_text(text).contains(secret), "{text}");
+    }
+    for text in vector["named_configuration"].as_array().unwrap() {
+        let text = text.as_str().unwrap();
+        assert_eq!(sanitize_text(text), text);
     }
 }
 

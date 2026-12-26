@@ -69,14 +69,10 @@ from cluster_profiles.controller_cli.common import ControllerClient, NoLoadedPro
 from cluster_profiles.controller_cli.confirmation import ActionDeclined
 from cluster_profiles.controller_cli.dispatch import run_controller
 from cluster_profiles.controller_cli.parser import add_controller_commands
-from cluster_profiles.error_reporting import ClientCode
+from cluster_profiles.error_reporting import NAMED_SECRET, ClientCode
 from cluster_profiles.runtime_identity import packaged_runtime_identity
 
 _MAX_TEXT_CHARS = 1_024
-_SENSITIVE_ASSIGNMENT = re.compile(
-    r"(?i)\b(authorization|api[_-]?key|password|secret|token)\b"
-    r"(\s*[:=]\s*)(?:bearer\s+)?[^\s,;]+"
-)
 _BEARER = re.compile(r"(?i)\bbearer\s+[^\s,;]+")
 _SENSITIVE_OPTION = re.compile(
     r"(?i)^--(?:[a-z0-9]+-)*(?:authorization|api-key|password|secret|token|private-key)(?:=|$)"
@@ -252,9 +248,7 @@ def _sanitize_text(
     value: object, *, limit: int | None = _MAX_TEXT_CHARS, terminal: bool = True
 ) -> str:
     text = str(value)
-    text = _SENSITIVE_ASSIGNMENT.sub(
-        lambda match: f"{match.group(1)}: <redacted>", text
-    )
+    text = NAMED_SECRET.sub(r"\1<redacted>", text)
     text = _BEARER.sub("Bearer <redacted>", text)
     if "-----BEGIN " in text:
         text = text.split("-----BEGIN ", 1)[0] + "<redacted private key>"
@@ -295,7 +289,7 @@ def _connected_origin() -> str | None:
 def _arguments_may_contain_secrets(argv: Sequence[str]) -> bool:
     return any(
         _SENSITIVE_OPTION.match(argument.replace("_", "-"))
-        or _SENSITIVE_ASSIGNMENT.search(argument)
+        or NAMED_SECRET.search(argument)
         or _BEARER.search(argument)
         or "-----BEGIN " in argument
         for argument in argv

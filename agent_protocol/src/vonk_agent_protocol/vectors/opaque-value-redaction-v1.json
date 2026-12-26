@@ -160,5 +160,43 @@
    "secret": "hunter2"
   }
  ],
- "note": "cases bind both sides to the exact output; must_not_contain binds both sides to redacting the secret where the line rules differ (Python blanks a PGPASSWORD= line, the agent redacts its value). The opaque rule covers 40+ character runs that touch no '.': a value ending a sentence ('saw key=<uuid>.') is out of its scope on both sides, as on main."
+ "named_secrets": [
+  {
+   "text": "{'token': 'hunter2'}",
+   "secret": "hunter2"
+  },
+  {
+   "text": "hf_token=hunter2",
+   "secret": "hunter2"
+  },
+  {
+   "text": "HF_TOKEN: hunter2",
+   "secret": "hunter2"
+  },
+  {
+   "text": "args: {'model': 'm', 'hf_token': 'hunter2'}",
+   "secret": "hunter2"
+  },
+  {
+   "text": "{\"password\": \"hunter2\"}",
+   "secret": "hunter2"
+  },
+  {
+   "text": "{'client_secret' : 'hunter2'}",
+   "secret": "hunter2"
+  },
+  {
+   "text": "env \"{\\\"HF_TOKEN\\\": \\\"hunter2\\\"}\"",
+   "secret": "hunter2"
+  },
+  {
+   "text": "{'api_key': 'a b hunter2'}",
+   "secret": "hunter2"
+  }
+ ],
+ "named_configuration": [
+  "max_tokens=4096, num_speculative_tokens: 7",
+  "{'hf_token': None, 'num_speculative_tokens': 7}"
+ ],
+ "note": "cases bind both sides to the exact output; must_not_contain binds both sides to redacting the secret where the line rules differ (Python blanks a PGPASSWORD= line, the agent redacts its value). The opaque rule covers 40+ character runs that touch no '.': a value ending a sentence ('saw key=<uuid>.') is out of its scope on both sides, as on main. named_secrets and named_configuration hold every redactor of a named secret, also the Controller's logs and vonkctl, which leave opaque values alone."
 }

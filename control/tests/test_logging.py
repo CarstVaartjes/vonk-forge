@@ -1,4 +1,6 @@
+import json
 import logging
+from pathlib import Path
 
 import pytest
 
@@ -29,6 +31,20 @@ def test_structured_logger_redacts_secrets(caplog) -> None:
     assert "abc123" not in caplog.text
     assert "hunter2" not in caplog.text
     assert "<redacted>" in caplog.text
+
+
+def test_redacts_a_named_secret_as_the_shared_vector_says() -> None:
+    vector = json.loads(
+        (
+            Path(__file__).parents[2]
+            / "agent_protocol/src/vonk_agent_protocol/vectors"
+            / "opaque-value-redaction-v1.json"
+        ).read_text()
+    )
+    for case in vector["named_secrets"]:
+        assert case["secret"] not in redact_text(case["text"]), case["text"]
+    for text in vector["named_configuration"]:
+        assert redact_text(text) == text
 
 
 def test_controller_api_and_worker_info_events_are_emitted_at_runtime_config(

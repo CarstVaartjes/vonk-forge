@@ -57,6 +57,26 @@ _CODE = re.compile(CODE_PATTERN)
 _REQUEST_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 
 
+def named_value(names: str) -> re.Pattern[str]:
+    """An assignment to one of ``names``: the name with its separator, then the value.
+
+    A name counts with any prefix (``hf_token``), but not inside a longer word
+    (``max_tokens``). A quoted name, as in a dict or JSON dump, carries a value only
+    when that is quoted too. The Controller's logs follow the same rule; the shared
+    vector ``opaque-value-redaction-v1.json`` holds both to it.
+    """
+    return re.compile(
+        rf"(?i)(?<![a-z0-9])((?:{names})"
+        r"(?:\s*[:=]\s*|\\?['\"]\s*:\s*(?=\\?['\"][^'\"\\])))(?:bearer\s+)?"
+        r"(?:\\\".*?\\\"|\\'.*?\\'|'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|[^\s,;]+)"
+    )
+
+
+NAMED_SECRET = named_value(
+    r"authorization|api[_-]?key|credential|password|private[_-]?key|secret|token"
+)
+
+
 def safe_endpoint(value: object) -> str | None:
     """Return only a URL path, dropping credentials and query components."""
 
