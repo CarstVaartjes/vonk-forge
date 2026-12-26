@@ -16,6 +16,7 @@ from cluster_profiles.error_reporting import (
     safe_code,
     safe_endpoint,
     safe_request_id,
+    scheme_value,
 )
 from cluster_profiles.generated_control.models.bounded_error_response import (
     BoundedErrorResponse,
@@ -43,10 +44,7 @@ _PEM_BLOCK = re.compile(
 )
 
 
-_AUTHORIZATION = re.compile(r"(?i)(authorization\s*:\s*)(?:bearer|basic)\s+[^\s,;]+")
-
-
-_BEARER = re.compile(r"(?i)\b(?:bearer|basic)\s+[^\s,;]+")
+_BEARER = scheme_value("bearer|basic")
 
 
 _CERTIFICATE = named_value(
@@ -436,7 +434,6 @@ def _sanitize_remote_text(
     text = _PEM_BLOCK.sub("<redacted pem>", text)
     if "-----BEGIN " in text:
         text = text.split("-----BEGIN ", 1)[0] + "<redacted pem>"
-    text = _AUTHORIZATION.sub(r"\1<redacted>", text)
     text = _BEARER.sub("<redacted>", text)
     text = NAMED_SECRET.sub(r"\1<redacted>", text)
     text = _CERTIFICATE.sub(r"\1<redacted>", text)

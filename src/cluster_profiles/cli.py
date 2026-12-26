@@ -69,11 +69,11 @@ from cluster_profiles.controller_cli.common import ControllerClient, NoLoadedPro
 from cluster_profiles.controller_cli.confirmation import ActionDeclined
 from cluster_profiles.controller_cli.dispatch import run_controller
 from cluster_profiles.controller_cli.parser import add_controller_commands
-from cluster_profiles.error_reporting import NAMED_SECRET, ClientCode
+from cluster_profiles.error_reporting import NAMED_SECRET, ClientCode, scheme_value
 from cluster_profiles.runtime_identity import packaged_runtime_identity
 
 _MAX_TEXT_CHARS = 1_024
-_BEARER = re.compile(r"(?i)\bbearer\s+[^\s,;]+")
+_BEARER = scheme_value("bearer")
 _SENSITIVE_OPTION = re.compile(
     r"(?i)^--(?:[a-z0-9]+-)*(?:authorization|api-key|password|secret|token|private-key)(?:=|$)"
 )

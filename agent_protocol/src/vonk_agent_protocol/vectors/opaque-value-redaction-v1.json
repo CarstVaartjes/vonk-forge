@@ -208,6 +208,14 @@
   {
    "text": "secret=\"a hunter2\\\"",
    "secret": "hunter2"
+  },
+  {
+   "text": "invalid bearer token: hunter2",
+   "secret": "hunter2"
+  },
+  {
+   "text": "Authorization: Bearer hf_token: hunter2",
+   "secret": "hunter2"
   }
  ],
  "named_configuration": [
