@@ -485,10 +485,8 @@ def test_installed_remove_and_pin_save_ignore_unrelated_cache_evidence(
 
 
 @pytest.mark.usefixtures("damaged_json_rows")
-def test_profile_save_reports_exact_model_damage_and_recovers(
-    postgres_engine, tmp_path
-):
-    """Catches an untyped reference-scan exception escaping the save boundary."""
+def test_profile_save_is_kept_and_reports_exact_model_damage(postgres_engine, tmp_path):
+    """A damaged model does not refuse the save; the answer names its revision."""
 
     sessions, lifecycle, _, _, _, nodes = setup_services(
         tmp_path, engine=postgres_engine, nodes=2, mapping_node_count=1
@@ -543,16 +541,14 @@ def test_profile_save_reports_exact_model_damage_and_recovers(
             )
         ],
     )
-    refused = api.put(
+    damaged = api.put(
         "/api/profile/13", headers=headers, json=request.model_dump(mode="json")
     )
 
-    assert refused.status_code == 503, refused.text
-    assert (
-        refused.headers["x-vonk-error-code"] == ProfileReasonCode.ADMISSION_EFFECT_BUSY
-    )
-    assert model_id in refused.text
-    assert profiles.definition_number(13).revision == 0
+    assert damaged.status_code == 200, damaged.text
+    saved = FleetProfileView.model_validate_json(damaged.content)
+    assert saved.revision == 1
+    assert any(model_id in warning for warning in saved.warnings)
     with sessions.begin() as session:
         session.execute(
             update(Base.metadata.tables[CatalogDocumentRevision.__tablename__])
@@ -563,7 +559,13 @@ def test_profile_save_reports_exact_model_damage_and_recovers(
             .values(document=original)
         )
     healed = api.put(
-        "/api/profile/13", headers=headers, json=request.model_dump(mode="json")
+        "/api/profile/13",
+        headers=headers,
+        json=request.model_copy(
+            update={"expected_revision": 1, "favorite": True}
+        ).model_dump(mode="json"),
     )
     assert healed.status_code == 200, healed.text
-    assert FleetProfileView.model_validate_json(healed.content).revision == 1
+    edited = FleetProfileView.model_validate_json(healed.content)
+    assert edited.revision == 2
+    assert not edited.warnings
