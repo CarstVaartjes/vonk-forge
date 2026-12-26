@@ -469,6 +469,11 @@ def test_an_enum_value_that_is_gone_needs_a_new_version() -> None:
         assert incompatibilities(old, doc({"enum": free, "type": "string"})) == []
     for broken in ({"enum": ["queued", "active"]}, {"const": "queued"}):
         assert incompatibilities(old, doc({**broken, "type": "string"}))
+    # A one-value enum is written as ``const``.
+    one = doc({"const": "queued", "type": "string"})
+    assert incompatibilities(one, old) == []
+    for broken in ({"enum": ["running", "failed"]}, {"const": "running"}, {}):
+        assert incompatibilities(one, doc({**broken, "type": "string"}))
     # A property named ``enum`` is not the keyword.
     named = {"properties": {"enum": {"type": "string"}}}
     assert incompatibilities(named, named) == []

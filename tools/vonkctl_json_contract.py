@@ -521,11 +521,14 @@ def incompatibilities(
     if isinstance(old, dict) and isinstance(new, dict):
         for key, value in old.items():
             where = f"{path}/{key}"
-            if key == "enum" and not path.endswith("/properties"):
-                # A set, not a list: order means nothing. One value left is a
+            if not path.endswith("/properties") and (
+                key == "enum" or (key == "const" and "enum" in new)
+            ):
+                # A set, not a list: order means nothing. One value is written as
                 # ``const``; neither keyword means every value is allowed.
-                left = new.get("enum", [new["const"]] if "const" in new else value)
-                gone = [word for word in value if word not in left]
+                words = value if key == "enum" else [value]
+                left = new.get("enum", [new["const"]] if "const" in new else words)
+                gone = [word for word in words if word not in left]
                 if gone:
                     problems.append(f"{where}: values removed {gone}")
                 continue
