@@ -363,6 +363,10 @@ class AttemptPhase(BaseModel):
         return {"phase": phase if isinstance(phase, str) else None}
 
 
+#: One Spark's reported facts and its id.
+ReportedSpark = tuple[OperationResultFacts, str]
+
+
 class FailedAttempt(BaseModel):
     """One failed attempt of any family: what the evidence bundle is built from."""
 
@@ -380,7 +384,8 @@ class FailedAttempt(BaseModel):
     progress: AttemptPhase | None = None
     result: OperationResultFacts = Field(default_factory=OperationResultFacts)
     blockers: list[OperationBlocker] | None = None
-    other_sparks: list[SparkErrorTail] = Field(default_factory=list)
+    #: What the other Sparks of the failed work reported, not sanitized yet.
+    other_sparks: list[ReportedSpark] = Field(default_factory=list)
 
     @field_validator("node_ids", mode="before")
     @classmethod
@@ -524,7 +529,11 @@ def collect_failure(item: FailedAttempt, *, now: datetime) -> FailureEvidenceBun
             )
             for blocker in item.blockers or []
         ],
-        other_sparks=item.other_sparks[:_MAX_OTHER_SPARKS],
+        other_sparks=[
+            tail
+            for spark in item.other_sparks
+            if (tail := _spark_error_tail(*spark)) is not None
+        ][:_MAX_OTHER_SPARKS],
     )
 
 
@@ -696,7 +705,7 @@ class FailureEvidenceService:
             ):
                 result = OperationResultFacts.model_validate(job.result)
                 node_ids = list(job.targets)
-                others: list[SparkErrorTail] = []
+                others: list[ReportedSpark] = []
                 if ended is not None:
                     # Not yet ended itself: its stored words are the siblings'
                     # stop, not why the job failed.
@@ -809,9 +818,9 @@ class FailureEvidenceService:
     @staticmethod
     def _child_failure(
         session: Session, job_ids: list[str]
-    ) -> tuple[OperationResultFacts | None, str | None, list[SparkErrorTail]]:
+    ) -> tuple[OperationResultFacts | None, str | None, list[ReportedSpark]]:
         """Spark-side facts of the failed child that decided the failure, and the
-        last stderr lines of the other Sparks.
+        facts of the other Sparks, not sanitized: only a download reads them.
 
         A Controller-owned parent fails because a child operation failed on a
         Spark, and that child's receipt holds the container's exit facts and
@@ -854,11 +863,7 @@ class FailureEvidenceService:
         if not ordered:
             return OperationResultFacts.model_validate(None), None, []
         facts, node_id = ordered[0]
-        others = [
-            tail
-            for child in ordered[1:]
-            if (tail := _spark_error_tail(*child)) is not None
-        ]
+        others = ordered[1:]
         diagnostics = facts.diagnostics
         if diagnostics is None:
             return facts, None, others
@@ -872,7 +877,7 @@ class FailureEvidenceService:
     @classmethod
     def _application_child_diagnostics(
         cls, session: Session, application_id: str
-    ) -> tuple[FailureDiagnostics | None, list[SparkErrorTail]]:
+    ) -> tuple[FailureDiagnostics | None, list[ReportedSpark]]:
         """What :meth:`_child_failure` finds below the newest failed run-switch child."""
         job = session.execute(
             select(Job.id, Job.result)
