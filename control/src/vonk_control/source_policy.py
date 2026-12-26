@@ -140,14 +140,14 @@ def enforce_build_source_policy(
 def _from_images(text: str) -> Iterator[tuple[str, str]]:
     """Every ``FROM`` as (image, platform); the platform defaults to linux/arm64.
 
-    Raises ``ValueError`` where the lines or words alone do not tell the images.
+    Raises ``ValueError`` where the image cannot be read; no published recipe has
+    such a file. A heredoc does not raise: only the policy at admission refuses
+    it, and a source accepted before keeps building.
     """
 
     if _ESCAPE_DIRECTIVE.search(text):
         raise ValueError("a Dockerfile escape directive is not accepted")
     for _line, keyword, argument in _dockerfile_instructions(text):
-        if keyword in _HEREDOC_KEYWORDS and _HEREDOC.search(argument):
-            raise ValueError("Dockerfile heredocs are not accepted")
         if keyword == "FROM":
             if _QUOTING.search(argument):
                 raise ValueError("a Dockerfile FROM must not use quotes or backslashes")
@@ -347,7 +347,7 @@ def _dockerfile_instructions(text: str) -> Iterator[tuple[int, str, str]]:
     parser of the Spark builder (Podman) does, because a line read differently
     can hide a ``FROM``. Comment and empty lines inside a continuation are
     dropped, so a Python ``from x import y`` inside a ``RUN`` is never a
-    ``FROM``. It does not know heredocs; its callers refuse them.
+    ``FROM``. It does not know heredocs; the policy refuses them.
     """
 
     lines = [

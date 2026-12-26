@@ -310,34 +310,40 @@ def test_a_comment_cannot_hide_the_rest_of_a_run(recipe: dict[str, object]) -> N
     ]
 
 
-@pytest.mark.parametrize(
-    "dockerfile",
-    [
-        "FROM {base}\nRUN true \\\f\nFROM evil:latest",
-        "FROM {base}\nRUN true \\\r\r\nFROM evil:latest",
-        "FROM {base}\nRUN true \\\n\x1c# not a comment\nFROM evil:latest",
-        "FROM {base}\n\f# a comment \\\nFROM evil:latest",
-        "FROM {base}\nFR\\\nOM evil:latest",
-        "# escape=`\nFROM {base}\nRUN true \\\nFROM evil:latest",
-        "FROM {base}\nRUN true <<'#E'\nRUN a \\\n#E\nFROM evil:latest",
-        "FROM {base}\nRUN <<'+E\\'\n+E\\\nFROM evil:latest",
-        "FROM {base}\nRUN true ${X:-a \\<<'#E'}\nRUN a \\\n#E}\nFROM evil:latest",
-        "FROM {base}\nRUN true <<\t'E\\'\nE\\\nFROM evil:latest",
-        "FROM {base}\nRUN cat<<E\nFROM evil:latest\nE",
-        "FROM --platform='linux/arm64${X:+ {base} }' evil:latest",
-    ],
-)
-def test_no_spelling_hides_a_base_image(
+# Podman builds on ``evil:latest`` in each of these files.
+_HIDDEN_BASES = [
+    "FROM {base}\nRUN true \\\f\nFROM evil:latest",
+    "FROM {base}\nRUN true \\\r\r\nFROM evil:latest",
+    "FROM {base}\nRUN true \\\n\x1c# not a comment\nFROM evil:latest",
+    "FROM {base}\n\f# a comment \\\nFROM evil:latest",
+    "FROM {base}\nFR\\\nOM evil:latest",
+    "# escape=`\nFROM {base}\nRUN true \\\nFROM evil:latest",
+    "FROM {base}\nRUN cat<<E\nFROM evil:latest\nE",
+    "FROM --platform='linux/arm64${X:+ {base} }' evil:latest",
+]
+_HIDDEN_BEHIND_HEREDOC = [
+    "FROM {base}\nRUN true <<'#E'\nRUN a \\\n#E\nFROM evil:latest",
+    "FROM {base}\nRUN <<'+E\\'\n+E\\\nFROM evil:latest",
+    "FROM {base}\nRUN true ${X:-a \\<<'#E'}\nRUN a \\\n#E}\nFROM evil:latest",
+    "FROM {base}\nRUN true <<\t'E\\'\nE\\\nFROM evil:latest",
+]
+
+
+@pytest.mark.parametrize("dockerfile", [*_HIDDEN_BASES, *_HIDDEN_BEHIND_HEREDOC])
+def test_no_spelling_hides_a_base_image_from_the_policy(
     recipe: dict[str, object], dockerfile: str
 ) -> None:
-    """Podman builds on ``evil:latest`` in each of these files."""
     dockerfile = dockerfile.replace("{base}", _BASE_IMAGE) + "\nUSER 10001:10001\n"
 
     assert not inspect_build_source_policy(
         recipe, bundle_for(recipe, dockerfile)
     ).passed
+
+
+@pytest.mark.parametrize("dockerfile", _HIDDEN_BASES)
+def test_the_base_images_of_an_unreadable_file_are_not_guessed(dockerfile: str) -> None:
     with pytest.raises(ValueError):
-        dockerfile_base_images(dockerfile.encode())
+        dockerfile_base_images(dockerfile.replace("{base}", _BASE_IMAGE).encode())
 
 
 def test_build_inputs_name_each_pinned_image_and_platform_once() -> None:
