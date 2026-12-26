@@ -323,6 +323,7 @@ def test_a_refusal_that_names_the_api_key_flag_is_kept() -> None:
         "error: refusing to bind 0.0.0.0 without --api-key",
         "an API key is required to listen on a non-loopback address",
         "ValueError: set api_key or the ENGINE_API_KEY variable",
+        "error: --api-key is required when --host is not loopback",
     ):
         assert safe_text(refusal) == refusal
 
@@ -334,8 +335,15 @@ def test_a_refusal_that_names_the_api_key_flag_is_kept() -> None:
         "ENGINE_API_KEY: hunter",
         "args: {'model': 'm', 'api_key': 'hunter'}",
         '{"api-key": "hunter"}',
-        "serve --api-key hunter2",
-        "Incorrect API key provided: sk-hunterhunter",
+        "args: ['serve', '--api-key', 'hunter2abc']",
+        r"env {\"api_key\": \"hunter2abc\"}",
+        "OPENAI_API_KEY_1=hunter2",
+        "serve --api-key hunter",
+        "serve --api-key or-hunter",
+        "Incorrect API key provided: hunter2",
+        "API key is required, got hunter2",
+        "error: invalid value 'hunter2' for '--api-key'",
+        "hunter2 is not a valid API key",
     ],
 )
 def test_a_line_that_carries_an_api_key_is_redacted(line: str) -> None:

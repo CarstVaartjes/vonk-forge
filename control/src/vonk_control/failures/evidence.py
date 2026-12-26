@@ -75,16 +75,23 @@ _SENSITIVE = re.compile(
 # ``token`` alternative redacted any line that mentioned
 # ``num_speculative_tokens`` -- both are exactly the configuration and history a
 # failed workload is diagnosed from.  Assignment and authentication shapes still
-# match, and ``redact_text`` removes the credential inside them.  An API key is
-# also a flag an engine names when it refuses to start, so only a value beside
-# it matches: assigned (also in a quoted mapping), or the next word when that has
-# a digit.  ``sk-`` is a key wherever it stands.
+# match, and ``redact_text`` removes the credential inside them.
 _SECRET_LINE = re.compile(
     r"(?:password|passwd|secret|token|authorization|cookie|credential)\s*[:=]"
-    r"|private[ _-]?key"
-    r"|api[ _-]?key(?:['\"]?\s*[:=]\s*\S|\s+\S*\d)|\bsk-[\w-]{8}"
+    r"|private[ _-]?key|api[ _-]?key"
     r"|(?:bearer|basic)\s+\S"
     r"|-----BEGIN|-----END",
+    re.IGNORECASE,
+)
+# An API key is also a flag an engine names when it refuses to start.  Only these
+# phrases, which say that a key is absent, are kept; any other line with the name
+# is dropped, since a value can stand on either side of it.
+_ABSENT_KEY = re.compile(
+    r"\b(?:without|missing|requires?|pass|set)\s+(?:an?\s+|the\s+)?"
+    r"['\"`]?[\w-]{0,32}api[ _-]?key['\"`]?[.)]*\s*$"
+    r"|api[ _-]?key['\"`]?\s+(?:or the \w{1,32}api_key variable|(?:variable )?"
+    r"(?:is required|is missing|is not set|must be (?:set|configured)))\b"
+    r"(?=[^,:;='\"`]*$)",
     re.IGNORECASE,
 )
 # An opaque value is a whole token.  Matching a run inside a longer word cut the
@@ -215,7 +222,7 @@ def safe_text(value: str) -> str:
     # PEM blocks and encoded values without trying to understand credentials.
     lines = []
     for line in value.splitlines():
-        if _SECRET_LINE.search(line):
+        if _SECRET_LINE.search(_ABSENT_KEY.sub("", line)):
             lines.append("[redacted diagnostic line]")
         else:
             lines.append(_OPAQUE_SECRET.sub(_redact_opaque, redact_text(line)))
