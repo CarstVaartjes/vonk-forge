@@ -153,7 +153,8 @@ Classify a rule by what it protects, not by the word "budget":
 - Bound attempts and retry rates. Persist deadlines across restart, expose the
   next check, and reconcile at expiry. An exhausted attempt does not permanently
   ban a fresh authorized request; resetting its deadline indefinitely is not
-  recovery.
+  recovery. Measured progress, success or a new request renews a bound; the
+  retry itself never does.
 
 Count each physical resource once. Keep observations, reservations, future
 promises, and estimates distinct; inherited parent/child claims must not compete

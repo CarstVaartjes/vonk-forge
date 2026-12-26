@@ -39,6 +39,7 @@ from vonk_control.run_switch_operations.planning_helpers import (
     _aware,
     _now,
     _start_parent,
+    preparing_runtime_image,
 )
 from vonk_control.run_switch_operations.provider import _ADAPTER
 from vonk_control.run_switch_operations.result_helpers import _read_progress
@@ -220,6 +221,31 @@ class RetryHoldsMixin:
                     else 1
                 )
                 progress.awaited_inventory = awaited
+
+                def describe(due: datetime) -> str:
+                    waiting = (
+                        detail
+                        or "Admission is waiting for the Controller capacity writer"
+                    )
+                    if awaited is not None:
+                        return (
+                            f"{waiting}; checked again when Spark {awaited.node_id} "
+                            "reports newer inventory, at the latest at "
+                            f"{due.isoformat()}."
+                        )
+                    seconds = max(int((due - now).total_seconds()), 1)
+                    return (
+                        f"{waiting}; admission retry {attempt} in {seconds}s "
+                        f"at {due.isoformat()}."
+                    )
+
+                if preparing_runtime_image(job, progress):
+                    # Each attempt restarts the preparation, so what it waits
+                    # for is bounded like its failures.
+                    service._schedule_checkpoint_retry(
+                        job, progress, reason, now, describe=describe
+                    )
+                    return True
                 _ADAPTER.retry(
                     job,
                     progress,
@@ -231,21 +257,7 @@ class RetryHoldsMixin:
                         if awaited is None
                         else now + timedelta(seconds=service._inventory_max_age)
                     ),
-                    describe=lambda due: (
-                        (
-                            detail
-                            or "Admission is waiting for the Controller capacity writer"
-                        )
-                        + (
-                            f"; admission retry {attempt} in "
-                            f"{max(int((due - now).total_seconds()), 1)}s "
-                            f"at {due.isoformat()}."
-                            if awaited is None
-                            else f"; checked again when Spark {awaited.node_id} "
-                            f"reports newer inventory, at the latest at "
-                            f"{due.isoformat()}."
-                        )
-                    ),
+                    describe=describe,
                 )
                 progress.observation_deadline_at = job.next_action_at
                 job.result = _persisted_result(progress)

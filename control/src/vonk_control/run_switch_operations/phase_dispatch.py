@@ -11,6 +11,7 @@ from typing import cast as typing_cast
 
 import httpx2
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import ProfileChildPhase, ProfileReportedPhase
@@ -93,6 +94,7 @@ from vonk_control.run_switch_operations.planning_helpers import (
     _refused_retries,
     _start_parent,
     _stored_job_plan,
+    prepares_runtime_image,
 )
 from vonk_control.run_switch_operations.provider import _ADAPTER
 from vonk_control.run_switch_operations.result_helpers import (
@@ -404,11 +406,23 @@ class PhaseDispatchMixin:
                     cause=error,
                 )
                 return True
+            except SQLAlchemyError as error:
+                if not prepares_runtime_image(phase):
+                    raise
+                # This phase only collects its background attempt here, so the
+                # error is that attempt's: a failure like any other of it.
+                fail(
+                    error_detail(error),
+                    failure_code=_failure_code_of(error),
+                    definite=is_definite(error),
+                    cause=error,
+                )
+                return True
         if (
             execution.waiting
             and execution.operation_id is None
             and phase.kind != "final_verify"
-            and not (phase.kind == "prepare" and phase.subphase == "runtime-image")
+            and not prepares_runtime_image(phase)
         ):
             fail(
                 run_switch_code(f"{phase.kind}-waiting-without-child"),
@@ -418,10 +432,7 @@ class PhaseDispatchMixin:
         if (
             execution.operation_id is None
             and execution.result is not None
-            and (
-                _is_artifact_phase(phase.kind)
-                or (phase.kind == "prepare" and phase.subphase == "runtime-image")
-            )
+            and (_is_artifact_phase(phase.kind) or prepares_runtime_image(phase))
         ):
             try:
                 _validate_artifact_execution(
@@ -447,19 +458,18 @@ class PhaseDispatchMixin:
             progress = _read_progress(read_row_column(job, "result"))
             if not _checkpoint_matches(job, progress, phase_index, item_index, None):
                 return False
+            image_wait = execution.waiting and prepares_runtime_image(phase)
             if job.next_action_at is not None:
                 schedule_wait(job, None)
-                progress.observation_deadline_at = None
+                if not image_wait:
+                    # A resubmitted image preparation has not succeeded yet: the
+                    # end its first failure set stays, however long it runs.
+                    progress.observation_deadline_at = None
                 job.status_reason = None
             retry_reason = progress.retry_reason
             progress.awaited_inventory = None
-            image_wait = (
-                execution.waiting
-                and phase.kind == ProfileChildPhase.PREPARE
-                and phase.subphase == "runtime-image"
-            )
-            # A resubmitted image preparation has not succeeded yet: its retry
-            # count must keep growing so the backoff grows, not restart at one.
+            # For the same reason its retry count keeps growing, so the backoff
+            # grows instead of restarting at one.
             if not image_wait and (
                 retry_reason
                 in (
@@ -632,7 +642,7 @@ class PhaseDispatchMixin:
                     results = list(progress.phase_results)
                     results.append(_phase_result(execution.result, phase=phase))
                     progress.phase_results = results
-                elif phase.kind == "prepare" and phase.subphase == "runtime-image":
+                elif prepares_runtime_image(phase):
                     due = now + timedelta(seconds=5)
                     schedule_wait(job, due)
                     # The image preparation (or its slot queue) is the live
