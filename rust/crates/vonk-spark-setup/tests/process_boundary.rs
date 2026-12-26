@@ -6,6 +6,8 @@
     reason = "test crate: a failed unwrap is the test failure"
 )]
 mod common;
+#[path = "support/executable.rs"]
+mod executable;
 
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -16,6 +18,7 @@ use std::{
     process::{Command as ProcessCommand, Stdio},
 };
 
+use executable::write_executable;
 use sha2::{Digest, Sha256};
 use tempfile::tempdir;
 use vonk_spark_setup::{
@@ -388,7 +391,7 @@ fn run_headless_upgrade_process(root: &Path) {
     configured_upgrade(&paths);
     let (request, authority) = signed_request(root);
     let receipt = root.join("sudo-receipt");
-    fs::write(
+    write_executable(
         &paths.sudo,
         format!(
             "#!/bin/sh\nset -eu\nprintf '%s\\0' \"$@\" > '{}.argv'\nenv -0 > '{}.env'\ncat > '{}.stdin'\n",
@@ -396,9 +399,7 @@ fn run_headless_upgrade_process(root: &Path) {
             receipt.display(),
             receipt.display(),
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&paths.sudo, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     let mut prompt = TtyPrompt::new();
     let mut no_commands = NoCommands;
     let prepared = prepare_setup_with_authority(
@@ -447,7 +448,7 @@ fn run_fresh_handoff_process(root: &Path) {
     }))
     .unwrap();
     let receipt = root.join("sudo-receipt");
-    fs::write(
+    write_executable(
         &paths.sudo,
         format!(
             "#!/bin/sh\nset -eu\nprintf '%s\\0' \"$@\" > '{}.argv'\nenv -0 > '{}.env'\ncat > '{}.stdin'\n",
@@ -455,9 +456,7 @@ fn run_fresh_handoff_process(root: &Path) {
             receipt.display(),
             receipt.display(),
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&paths.sudo, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     let prepared = prepare_setup_with_authority(
         &request,
         &paths,
@@ -653,12 +652,10 @@ fn canonical_release_anchor_has_the_audited_identity() {
 
 fn install_executing_sudo(paths: &InstallPaths) {
     fs::create_dir_all(&paths.staging_root).unwrap();
-    fs::write(
+    write_executable(
         &paths.sudo,
         "#!/bin/sh\nset -eu\n[ \"$1\" = -n ]\nshift\nexec \"$@\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&paths.sudo, fs::Permissions::from_mode(0o700)).unwrap();
+    );
 }
 
 #[test]
@@ -843,8 +840,10 @@ fn headless_upgrade_reaches_the_real_stdin_only_sudo_boundary() {
     fs::create_dir_all(&session).unwrap();
     fs::set_permissions(&session, fs::Permissions::from_mode(0o700)).unwrap();
     let executable = session.join("vonk-spark-setup");
-    fs::copy(temporary.path().join("vonk-spark-setup"), &executable).unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+    write_executable(
+        &executable,
+        fs::read(temporary.path().join("vonk-spark-setup")).unwrap(),
+    );
     let package = session.join("vonk-forge-agent.deb");
     fs::copy(temporary.path().join(package_filename()), &package).unwrap();
     fs::set_permissions(&package, fs::Permissions::from_mode(0o600)).unwrap();
