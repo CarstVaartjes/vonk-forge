@@ -78,16 +78,18 @@ the page is the last.
 
 ## Compatibility rules
 
-- Adding a field, or a value to an open string, keeps the version. Clients
-  must ignore fields they do not know; the published schemas allow them. A
+- Adding a field, or a value to a string (open, or an `enum`), keeps the
+  version. Clients must ignore fields they do not know (the published schemas
+  allow them) and treat an `enum` value they do not know as unknown, never as a
+  broken document. A
   capability is such an open string (`CapabilityName`, a string of 1 to 64 characters): a
   capability a newer recipe contract adds never changes these schemas, and a
   client shows a name it does not know as the name.
 - A `$ref` that names another definition keeps the version when that
   definition is the old one plus compatible additions (the same check, applied
   to both definitions): a type may become a subtype with optional fields.
-- Removing or renaming a field, changing its type, or making an optional field
-  required bumps the version. The new schema file replaces the old one and the
+- Removing or renaming a field or an `enum` value, changing a field's type, or
+  making an optional field required bumps the version. The new schema file replaces the old one and the
   change lands in the same PR as every consumer in this repository.
 - A client reads `schema_version` first. A version it does not know is unknown
   data: it degrades the feature that needs that document with a typed reason
@@ -104,8 +106,8 @@ the page is the last.
   and regenerate. A kind is compared
   while its file name (its version) is unchanged, with the shared definitions it
   reaches inlined, so a change to a definition only another kind uses keeps this
-  kind's version (a removed property, a `required` list that grew or shrank, a
-  changed type). A test fails when a committed kind file is not exactly the
+  kind's version (a removed property or `enum` value, a `required` list that grew
+  or shrank, a changed type). A test fails when a committed kind file is not exactly the
   model's current export, so a stale or hand-edited file is caught. The version
   bump is a review decision.
 

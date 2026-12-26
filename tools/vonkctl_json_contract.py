@@ -508,9 +508,10 @@ def incompatibilities(
 ) -> list[str]:
     """What a client of ``old`` can no longer rely on in ``new``.
 
-    A removed property, a ``required`` list that grew or shrank or a changed ``type`` needs
-    a new ``schema_version``; added properties and added or removed
-    alternatives do not. A ``$ref`` that now names another definition is
+    A removed property, a ``required`` list that grew or shrank, a changed ``type`` or
+    an ``enum`` value that is gone needs a new ``schema_version``; added properties,
+    added ``enum`` values and added or removed alternatives do not.
+    A ``$ref`` that now names another definition is
     compatible when that definition is the old one plus compatible additions
     (it passes the same check), so a type may gain optional fields as a subtype.
     """
@@ -520,6 +521,17 @@ def incompatibilities(
     if isinstance(old, dict) and isinstance(new, dict):
         for key, value in old.items():
             where = f"{path}/{key}"
+            if not path.endswith("/properties") and (
+                key == "enum" or (key == "const" and "enum" in new)
+            ):
+                # A set, not a list: order means nothing. One value is written as
+                # ``const``; neither keyword means every value is allowed.
+                words = value if key == "enum" else [value]
+                left = new.get("enum", [new["const"]] if "const" in new else words)
+                gone = [word for word in words if word not in left]
+                if gone:
+                    problems.append(f"{where}: values removed {gone}")
+                continue
             if key not in new:
                 if path.endswith("/properties"):
                     problems.append(f"{where}: property removed")
