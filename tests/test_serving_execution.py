@@ -154,6 +154,29 @@ def test_http_execution_rejects_oversized_content_length_before_read() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("body", "healthy"),
+    [
+        ({}, True),
+        ({"status": "ok", "model": "m"}, True),
+        ({"status": "healthy"}, True),
+        ({"object": "list", "data": [{"id": "m"}]}, True),
+        ({"status": "sleeping"}, False),
+    ],
+)
+def test_health_check_reads_the_status_the_engine_names(
+    body: dict[str, object], healthy: bool
+) -> None:
+    check = {"kind": "openai.health", "assertions": ["endpoint.healthy"]}
+    observation = HttpObservation(200, {}, json.dumps(body).encode())
+
+    if healthy:
+        assert evaluate_http_response(observation, check)["status"] == 200
+    else:
+        with pytest.raises(ServingExecutionError):
+            evaluate_http_response(observation, check)
+
+
 def test_job_evaluator_requires_declared_output_slot() -> None:
     check = {
         "kind": "artifact-job.output",

@@ -176,6 +176,12 @@ def evaluate_http_response(
     if kind == "openai.health":
         if "endpoint.healthy" not in assertions:
             raise ServingObservationUnknown("health check projection is unavailable")
+        status = response.get("status")
+        if isinstance(status, str) and status not in {"ok", "healthy"}:
+            # Some engines answer 200 while they sleep or load.
+            raise ServingExecutionError(
+                f"serving endpoint reports status {status[:64]!r}"
+            )
         return {"response_shape": "health", "status": observation.status}
     if kind == "openai.systemone":
         if "decision.probabilities" not in assertions:
