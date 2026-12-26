@@ -546,7 +546,9 @@ the remaining reachable ranks, withdraw that model's route, report the missing
 member, and continue unrelated assignments. Do not claim the removed,
 unreachable Spark stopped or count its historical run as live capacity. If the
 same Spark rejoins, reconcile its actual state against the accepted snapshot
-before scheduling work there.
+before scheduling work there. Such a repair replaces only the members that are
+not served: a served one keeps its recipe revision and image, also when the
+repair waits and is planned again.
 
 This continuing policy is separate from review and load: a review binds current
 membership and effects, and any membership change before acceptance requires a
