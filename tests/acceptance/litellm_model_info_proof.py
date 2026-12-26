@@ -7,7 +7,8 @@ image loads that file, and the proof asserts what a client sees and what the
 gateway does:
 
 * ``/v1/model/info`` returns every vector's model_info verbatim, the ``vonk_``
-  keys included, and nothing for the route without facts;
+  keys included; the route without facts shows no ``vonk_`` key and the context
+  limit LiteLLM reads from its upstream's model card;
 * a CLIENT key created as the Controller creates them (its own models and
   ``allowed_routes``) reads ``/v1/model/info`` and sees only its own models,
   while key, user and ``/v2`` information stay refused;
@@ -141,6 +142,8 @@ REALTIME_BUSY = "realtime-busy"
 # The realtime upstream name whose stub answers one session.update with
 # session.updated: the route that shows what a session update becomes upstream.
 REALTIME_UPDATE = "realtime-update"
+# The context length the stub's model card gives the route without facts.
+DISCOVERED_LIMIT = 12345
 
 
 def wav_bytes(seconds: float = 0.1, rate: int = 16000) -> bytes:
@@ -176,6 +179,15 @@ class Upstream(BaseHTTPRequestHandler):
     embeddings: ClassVar[list[tuple[str, dict[str, object]]]] = []
     # What the detection route sent: (path, JSON body).
     detections: ClassVar[list[tuple[str, dict[str, object]]]] = []
+
+    def do_GET(self) -> None:
+        # LiteLLM's model-info discovery reads the engine's model list.
+        if self.path != "/v1/models":
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        cards = [{"id": "plain", "object": "model", "max_model_len": DISCOVERED_LIMIT}]
+        answer = json.dumps({"object": "list", "data": cards}).encode()
+        self.reply(200, "application/json", answer)
 
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
@@ -240,8 +252,8 @@ class RealtimeUpstream:
     Every handshake is recorded (path and headers). A plain HTTP request (no
     ``Upgrade``) is answered 404, as tessera's HTTP side answers a path it does
     not serve: LiteLLM's upstream model-info discovery sends one
-    ``GET <api_base>/v1/models`` per entry at startup and every 300 s
-    (``llms/openai_like/model_info.py``). The busy upstream name is refused with HTTP 503
+    ``GET <api_base>/v1/models`` per distinct ``api_base`` and key at startup and
+    every 300 s (``llms/openai_like/model_info.py``). The busy upstream name is refused with HTTP 503
     before the upgrade; the update upstream name records one client event and
     answers ``session.updated``; any other session gets the server events in
     order, each client event recorded as it arrives.
@@ -1057,6 +1069,11 @@ def prove(work: Path, database: str) -> None:
     check(
         not any(key.startswith("vonk_") for key in plain["model_info"]),
         "a route without facts shows custom keys",
+    )
+    check(
+        plain["model_info"].get("max_input_tokens") == DISCOVERED_LIMIT,
+        "a route without facts does not show its engine's context limit: "
+        f"{plain['model_info'].get('max_input_tokens')!r}",
     )
     decision = entries[alias_of("decision")]["model_info"]
     check(
