@@ -74,8 +74,14 @@ image preparation from application by overriding pulls for this invocation.
 Required images must already be prepared; the host's local guide
 owns its exact project name and paths. Do not guess these values or apply the
 command to another project. Never use `down -v` or renew volumes for an ordinary
-upgrade. A timeout requires inspecting actual state before deciding to retry;
-it does not prove the deployment stopped or rolled back.
+upgrade.
+
+The helper's wait can end before a normal start does: Docker allows
+`control-worker` its healthcheck `start_period` plus the retries
+(`deploy/compose/compose.yaml`), which is longer than 180 seconds. A timeout does
+not prove that the deployment failed, stopped or rolled back. Run
+`vonk-nas-compose status`; while a container is still `starting`, check again
+instead of retrying or rolling back.
 
 After application, verify container health, Controller version/readiness and
 fleet state.
