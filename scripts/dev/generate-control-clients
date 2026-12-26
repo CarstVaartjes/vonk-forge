@@ -325,6 +325,16 @@ def _use_httpx2(path: Path) -> None:
         )
 
 
+def _observation_resources(schema: ExternalSchemaDocument) -> dict[str, str]:
+    """Every streamed route; its last path segment names the resource."""
+
+    return {
+        path: path.rsplit("/", 1)[-1]
+        for path, item in schema["paths"].items()
+        if "x-vonk-observation-payload" in item.get("get", {})
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -407,6 +417,12 @@ def main() -> None:
         (python_output / "limits.py").write_text(
             '"""Generated from vonk_control.control_limits. Do not edit."""\n\n'
             f"MAX_CONTROL_DOCUMENT_BYTES = {control_limits.MAX_CONTROL_DOCUMENT_BYTES}\n",
+            encoding="utf-8",
+        )
+        (python_output / "observations.py").write_text(
+            '"""Generated from the control OpenAPI document. Do not edit."""\n\n'
+            "#: Routes the Controller streams as a framed observation, by resource.\n"
+            f"OBSERVATION_RESOURCES = {_observation_resources(admin_schema)!r}\n",
             encoding="utf-8",
         )
         _use_httpx2(python_output)
