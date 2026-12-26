@@ -88,7 +88,7 @@ def _old_installer_key(
 def test_key_encoding_signs_or_reports_typed_configuration_failure(
     tmp_path: Path, encoding: str
 ) -> None:
-    """Catches accepting mismatches, decoding v2 in the Controller, or startup failure."""
+    """Catches accepting mismatches, refusing a v2 key, or startup failure."""
 
     material = _write_material(tmp_path)
     key = material["intermediate_key"]
@@ -115,7 +115,7 @@ def test_key_encoding_signs_or_reports_typed_configuration_failure(
         "provisioner_kid": material["kid"],
     }
     # Real loading/signing; PostgreSQL journal behavior lives in test_local_ca.
-    if encoding in {"old", "password"}:
+    if encoding == "password":
         with pytest.raises(
             CapabilityConfigurationError, match="rerun the NAS installer"
         ):
@@ -155,4 +155,4 @@ def test_key_encoding_signs_or_reports_typed_configuration_failure(
     leaf.verify_directly_issued_by(material["intermediate"])
     assert str(leaf.serial_number) == request.serial
     assert leaf.not_valid_before_utc == NOW
-    assert key_path.read_bytes() == canonical
+    assert key_path.read_bytes() == (pem if encoding == "old" else canonical)
