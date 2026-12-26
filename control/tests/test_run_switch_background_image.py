@@ -31,6 +31,7 @@ from vonk_agent_protocol.reason_codes.evidence import ArtifactLifecycleCode
 from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.wire_model import canonical_message
+from vonk_control.artifact_jobs.lifecycle import ArtifactReferenceUnsettled
 from vonk_control.distribution_executor.preparation import (
     CompositeDistributionPhaseExecutor,
 )
@@ -645,9 +646,9 @@ def test_a_long_preparation_after_a_failure_is_not_ended(tmp_path: Path) -> None
 
 
 def _assert_a_lost_write_is_published_again(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, engine=None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, engine=None, *, row: bool = True
 ) -> None:
-    """Another writer of the operation row wins four times, then no more.
+    """Another writer (of the operation row) wins four times, then no more.
 
     PostgreSQL refuses the publication the row the other writer locked; SQLite
     has no row locks, so the write itself finds a newer version.
@@ -657,6 +658,16 @@ def _assert_a_lost_write_is_published_again(
     switch = _background_image_switch(tmp_path, failures=[failed], engine=engine)
     lost = 4
     lock_phase_owner = publish._lock_phase_owner
+    require_open = publish.require_reference_open
+
+    def refused(*args: Any, **kwargs: Any) -> None:
+        nonlocal lost
+        if lost:
+            lost -= 1
+            raise ArtifactReferenceUnsettled(
+                ArtifactLifecycleCode.REFERENCE_BUSY, "busy", retryable=True
+            )
+        require_open(*args, **kwargs)
 
     def outrun(session, *args: Any) -> Job | None:
         nonlocal lost
@@ -664,13 +675,16 @@ def _assert_a_lost_write_is_published_again(
             return lock_phase_owner(session, *args)
         lost -= 1
         with switch.sessions.begin() as tick:
-            row = tick.get(Job, switch.operation_id, with_for_update=True)
-            assert row is not None
+            current = tick.get(Job, switch.operation_id, with_for_update=True)
+            assert current is not None
             job = lock_phase_owner(session, *args)
-            row.updated_at = switch.clock.now + timedelta(seconds=lost + 1)
+            current.updated_at = switch.clock.now + timedelta(seconds=lost + 1)
         return job
 
-    monkeypatch.setattr(publish, "_lock_phase_owner", outrun)
+    if row:
+        monkeypatch.setattr(publish, "_lock_phase_owner", outrun)
+    else:
+        monkeypatch.setattr(publish, "require_reference_open", refused)
     try:
         _drive_until(switch, lambda view: view.result.retry_reason is not None)
         _prepare_for_three_windows(switch)
@@ -688,12 +702,13 @@ def _assert_a_lost_write_is_published_again(
     assert _past_image(switch.view()), switch.view().status_reason
 
 
+@pytest.mark.parametrize("row", [True, False], ids=["operation row", "reference lock"])
 def test_a_long_preparation_that_loses_its_write_is_published_again(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, row: bool
 ) -> None:
     """A conflict is redone; it is not a failure of the preparation."""
 
-    _assert_a_lost_write_is_published_again(tmp_path, monkeypatch)
+    _assert_a_lost_write_is_published_again(tmp_path, monkeypatch, row=row)
 
 
 def test_a_long_preparation_that_loses_its_write_is_published_again_on_postgres(
