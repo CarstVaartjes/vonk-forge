@@ -329,6 +329,28 @@ def test_a_comment_cannot_hide_the_rest_of_a_run(recipe: dict[str, object]) -> N
     ]
 
 
+@pytest.mark.parametrize(
+    "dockerfile",
+    [
+        "FROM {base}\nRUN true \\\f\nFROM evil:latest",
+        "FROM {base}\nRUN true \\\r\r\nFROM evil:latest",
+        "FROM {base}\nRUN true \\\n\x1c# not a comment\nFROM evil:latest",
+        "FROM {base}\n\f# a comment \\\nFROM evil:latest",
+        "FROM {base}\nFR\\\nOM evil:latest",
+        "# escape=`\nFROM {base}\nRUN true \\\nFROM evil:latest",
+    ],
+)
+def test_no_line_shape_hides_a_base_image(
+    recipe: dict[str, object], dockerfile: str
+) -> None:
+    """Podman's parser sees the second ``FROM`` in each of these files."""
+    dockerfile = dockerfile.format(base=_BASE_IMAGE) + "\nUSER 10001:10001\n"
+
+    assert not inspect_build_source_policy(
+        recipe, bundle_for(recipe, dockerfile)
+    ).passed
+
+
 def test_build_inputs_name_each_pinned_image_and_platform_once() -> None:
     dockerfile = (
         f"FROM --platform=linux/amd64 {_BASE_IMAGE} AS tools\n"

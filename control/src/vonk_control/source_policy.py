@@ -22,6 +22,17 @@ _COMPOSE_NAMES = frozenset(
 )
 _HEREDOC_KEYWORDS = frozenset({"RUN", "COPY", "ADD"})
 _HEREDOC_END = re.compile(r"(-?)\s*(['\"]?)([\w\\.-][^\s'\"<>|&;()]*)")
+_CONTINUATION = re.compile(r"\\[ \t]*\Z")
+# The white space that may stand before a comment: Go's ``unicode.IsSpace``.
+# ``str.strip()`` alone also drops the four separators U+001C to U+001F.
+_BLANKS = "".join(
+    character
+    for character in map(chr, range(0x3001))
+    if character.isspace() and not "\x1c" <= character <= "\x1f"
+)
+_ESCAPE_DIRECTIVE = re.compile(
+    r"^\ufeff?\s*#\s*escape\s*=", re.IGNORECASE | re.MULTILINE
+)
 _HTTPS_URL = re.compile(r"https://[^\s\"'<>]+")
 
 
@@ -187,6 +198,16 @@ def _inspect_dockerfile(
         return [
             _finding(
                 SourcePolicyCode.INVALID_UTF8, path, None, "Dockerfile must be UTF-8"
+            )
+        ]
+    if _ESCAPE_DIRECTIVE.search(text):
+        return [
+            _finding(
+                SourcePolicyCode.FROM_MISSING,
+                path,
+                None,
+                "an escape directive changes where instructions end, so the base "
+                "images cannot be reviewed; remove it",
             )
         ]
     findings: list[SourcePolicyFinding] = []
@@ -357,34 +378,35 @@ def _heredocs(argument: str) -> Iterator[tuple[str, bool]]:
 def _dockerfile_instructions(text: str) -> Iterator[tuple[int, str, str]]:
     """Every instruction as (first line, upper-case keyword, joined argument).
 
-    The one reader of Dockerfiles, following BuildKit: a line that ends in a
-    backslash continues, comment and empty lines inside a continuation are
-    dropped, and a heredoc body is data. A Python ``from x import y`` inside a
-    ``RUN`` is therefore never a ``FROM``.
+    The one reader of Dockerfiles. It splits and joins lines exactly as the
+    parser of the Spark builder (Podman) does, because a line read differently
+    can hide a ``FROM``. Comment and empty lines inside a continuation are
+    dropped, and a heredoc body is data, so a Python ``from x import y`` inside
+    a ``RUN`` is never a ``FROM``.
     """
 
-    lines = text.splitlines()
-    parts: list[str] = []
-    start = index = 0
+    lines = [
+        line.removesuffix("\r") for line in text.removeprefix("\ufeff").split("\n")
+    ]
+    index = 0
     while index < len(lines):
-        line = lines[index].strip()
-        index += 1
-        if not line or line.startswith("#"):
-            if index < len(lines) or not parts:
-                continue
-            line = ""  # the file ends inside a continuation
-        if not parts:
-            start = index
-        continues = line.endswith("\\")
-        parts.append(line[:-1].rstrip() if continues else line)
-        if continues and index < len(lines):
-            continue
-        words = " ".join(filter(None, parts)).split(maxsplit=1)
-        parts = []
+        start = index + 1
+        logical = ""
+        continues = False
+        while index < len(lines):
+            line = lines[index]
+            index += 1
+            content = line.lstrip(_BLANKS)
+            if content and not content.startswith("#"):
+                logical += _CONTINUATION.sub("", line)
+                continues = _CONTINUATION.search(line) is not None
+            if not continues:
+                break
+        words = logical.split(maxsplit=1)
         if not words:
             continue
         keyword = words[0].upper()
-        argument = words[1] if len(words) > 1 else ""
+        argument = words[1].rstrip() if len(words) > 1 else ""
         yield start, keyword, argument
         if keyword in _HEREDOC_KEYWORDS:
             index = _heredoc_body_end(lines, index, argument)
@@ -399,8 +421,8 @@ def _heredoc_body_end(lines: list[str], start: int, argument: str) -> int:
     at = start
     for end, strips_tabs in _heredocs(argument):
         for index in range(at, len(lines)):
-            line = lines[index].lstrip("\t") if strips_tabs else lines[index]
-            if line == end:
+            line = lines[index].rstrip("\r")
+            if (line.lstrip("\t") if strips_tabs else line) == end:
                 at = index + 1
                 break
         else:
