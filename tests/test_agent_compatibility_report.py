@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import copy
+import urllib.error
 from typing import Any
 
-from tools.agent_compatibility_report import agent_breaks
+import pytest
+
+from cluster_profiles import cli_update
+from tools import agent_compatibility_report
+from tools.agent_compatibility_report import agent_breaks, main
 
 _PATHS = {
     "/agent/claim": {
@@ -65,3 +70,28 @@ def test_any_other_new_field_or_word_a_controller_sends_is_a_break() -> None:
     word, field = agent_breaks(_PATHS, _STABLE, current, (1, 2, 1))
     assert "'new'" in word
     assert "'zone'" in field
+
+
+def test_a_moved_schema_fails_and_an_outage_only_warns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    status = 404
+
+    def answer(request: Any, *, timeout: float) -> object:
+        raise urllib.error.HTTPError(request.full_url, status, "", {}, None)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(
+        agent_compatibility_report,
+        "_signed_release",
+        lambda **_: ({"version": "1.2.1", "source_sha": "a" * 40}, ""),
+    )
+    monkeypatch.setattr(cli_update, "open_https", answer)
+    monkeypatch.setattr(agent_compatibility_report, "open_https", answer)
+    monkeypatch.setattr(cli_update.time, "sleep", lambda _: None)
+
+    with pytest.raises(SystemExit) as ended:
+        main()
+    assert ended.value.code
+
+    status = 503
+    assert main() == 0

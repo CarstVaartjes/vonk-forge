@@ -11,14 +11,17 @@ left out first: the Controller never sends it to that agent.
     python tools/agent_compatibility_report.py
 
 The stable schema is read at the commit the signed release names. As in
-``client_compatibility_report``, whose comparison and limits this shares, only a
-signature that does not verify fails closed; an outage is a ``::warning::``.
+``client_compatibility_report``, whose comparison and limits this shares, a
+signature that does not verify fails closed and an outage is a ``::warning::``.
+A release commit without the schema at this path fails: the file moved.
 """
 
 from __future__ import annotations
 
 import json
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +32,7 @@ from cluster_profiles.cli_update import (
     CliUpdateIngressError,
     _download,
     _signed_release,
+    open_https,
 )
 from tools.client_compatibility_report import breaks
 from vonk_control.agent_field_versions import AGENT_FIELD_SINCE, Version, parse_version
@@ -68,6 +72,31 @@ def agent_breaks(
     return breaks(prior, candidate)
 
 
+def _stable_schema(source_sha: object) -> dict[str, Any]:
+    """The wire schema at the release commit; an absent file ends the run."""
+    url = f"{_SOURCE}/{source_sha}/{_WIRE_SCHEMA}"
+    try:
+        return json.loads(_download(url, _MAX_SCHEMA_BYTES))
+    except CliUpdateIngressError:
+        raise
+    except CliUpdateError:
+        # The download reads a 404 as "not published yet", but a commit's files
+        # are fixed: ask once more what the answer is.
+        try:
+            with open_https(urllib.request.Request(url), timeout=20):
+                pass
+        except urllib.error.HTTPError as answer:
+            answer.close()
+            if answer.code == 404:
+                raise SystemExit(
+                    f"stable release commit {source_sha} has no {_WIRE_SCHEMA}: "
+                    "read its schema at the path it had there"
+                ) from None
+        except OSError:
+            pass
+        raise
+
+
 def main() -> int:
     try:
         release, _base = _signed_release(
@@ -77,11 +106,7 @@ def main() -> int:
             download=_download,
         )
         version = str(release["version"])
-        stable = json.loads(
-            _download(
-                f"{_SOURCE}/{release['source_sha']}/{_WIRE_SCHEMA}", _MAX_SCHEMA_BYTES
-            )
-        )
+        stable = _stable_schema(release["source_sha"])
     except CliUpdateIngressError:
         raise
     except CliUpdateError as error:

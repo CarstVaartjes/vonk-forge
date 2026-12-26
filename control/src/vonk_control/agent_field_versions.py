@@ -32,8 +32,8 @@ AGENT_FIELD_SINCE: Final[Mapping[tuple[type[BaseModel], str], Version]] = {
 
 
 def parse_version(value: str) -> Version:
-    """The release of ``1.2.2`` or of a development build ``1.2.2~dev.N``."""
-    major, minor, patch = value.split("~", 1)[0].split(".")
+    """An agent's or a stable release's ``X.Y.Z``."""
+    major, minor, patch = value.split(".")
     return int(major), int(minor), int(patch)
 
 
