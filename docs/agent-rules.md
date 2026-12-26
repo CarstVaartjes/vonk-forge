@@ -368,14 +368,19 @@ minor or major bump (`scripts/dev/check-agent-protocol-bump` in CI). The stable
 carry proves that an N-1 agent keeps serving across the Controller redeploy,
 not sustained N-1 operation or the relay upgrade from N-1. The agent refuses
 unknown members (`deny_unknown_fields`), so a field added to a message the
-Controller sends it is a break for an older agent even when optional. The field
-is optional (`None` is unknown, left out of every dump), and the producer asks
+Controller sends it is a break for an older agent even when optional: it ships
+in two changes, consumer first. The first adds the optional field (`None` is
+unknown, left out of every dump) and the agent that reads it; the second makes
+the Controller fill it, and lands only once that agent runs on every Spark. On
+stable the previous release's agent still runs then, so the producer asks
 `agent_reads` (`control/src/vonk_control/agent_field_versions.py`) while it
 builds the document: a Spark whose agent reports a release before the field's
 entry in `AGENT_FIELD_SINCE` gets the document without it. Decide it there and
 never on a built order, whose manifest, grant and recovery bind its digest. The
 entry names the workspace version, which must already be later than the last
-stable release: a development agent reports its release without the build suffix.
+stable release: a development agent reports its release without the build suffix,
+so the entry cannot tell two development builds of one version apart (the two
+changes do).
 The `contract-checks` step `tools/agent_compatibility_report.py` compares every
 message with the published stable agent's schema and fails for a field, word or
 wider bound that agent refuses. An

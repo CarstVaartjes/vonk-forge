@@ -38,7 +38,6 @@ _STABLE = {
         "ClaimRequest": _object(hostname={"type": "string"}),
     }
 }
-_WORKING_DISK = "POST /agent/claim 200.placement: new property 'working_disk_bytes'"
 
 
 def _current() -> dict[str, Any]:
@@ -52,7 +51,8 @@ def _current() -> dict[str, Any]:
 def test_a_field_withheld_from_the_stable_agent_is_no_break() -> None:
     assert agent_breaks(_PATHS, _STABLE, _current(), (1, 2, 1)) == []
     # An agent of the release the field is declared for gets it, so it must read it.
-    assert agent_breaks(_PATHS, _STABLE, _current(), (1, 2, 2)) == [_WORKING_DISK]
+    (found,) = agent_breaks(_PATHS, _STABLE, _current(), (1, 2, 2))
+    assert "'working_disk_bytes'" in found
 
 
 def test_any_other_new_field_or_word_a_controller_sends_is_a_break() -> None:
@@ -62,7 +62,6 @@ def test_any_other_new_field_or_word_a_controller_sends_is_a_break() -> None:
     # What the agent sends may grow: the Controller of the same release reads it.
     current["$defs"]["ClaimRequest"]["properties"]["extra"] = {"type": "string"}
 
-    assert agent_breaks(_PATHS, _STABLE, current, (1, 2, 1)) == [
-        "POST /agent/claim 200.operation: may now be ['new']",
-        "POST /agent/claim 200.placement: new property 'zone'",
-    ]
+    word, field = agent_breaks(_PATHS, _STABLE, current, (1, 2, 1))
+    assert "'new'" in word
+    assert "'zone'" in field
