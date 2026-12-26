@@ -346,6 +346,7 @@ _PLACED_BY_ENVIRONMENT = frozenset(
         "janght-cuda",
         "kimi-fast",
         "qwengb10",
+        "rexl3",
         "spark-engine",
         "tessera",
         "vllm-omni",
