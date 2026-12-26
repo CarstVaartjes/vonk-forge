@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from vonk_agent_protocol.inventory import InventoryRequest
 from vonk_agent_protocol.reason_codes.evidence import AgentEvidenceCode
@@ -17,6 +17,7 @@ from vonk_control.cache_removal_review import CacheRemovalReview
 from vonk_control.inventory.repository import InventoryRepository
 from vonk_control.model_cache.service import ModelCacheService
 from vonk_control.models.fleet import AgentCertificate
+from vonk_control.models.telemetry import NodeInventorySnapshot
 from vonk_control.runs.admission import RunAdmissionService, require_admissible
 
 from .agent_api_support import NODE_A, Jobs, agent_headers, make_agent_system
@@ -88,6 +89,15 @@ def test_rust_inventory_json_crosses_controller_route_and_admission(
     assert stored.memory_pool == request.memory_pool
     assert not stored.stale
     assert stored.model_objects == request.model_objects
+    with services.sessions() as session:
+        caches = session.scalar(
+            select(NodeInventorySnapshot.compile_caches)
+            .where(NodeInventorySnapshot.node_id == node)
+            .order_by(NodeInventorySnapshot.observed_at.desc())
+            .limit(1)
+        )
+    assert request.compile_caches
+    assert caches == request.compile_caches
     require_admissible(admission.plan_run(installation, alias="qwen", now=clock.now))
 
     malformed = request.model_dump(mode="json")

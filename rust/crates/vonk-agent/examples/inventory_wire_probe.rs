@@ -1,6 +1,7 @@
 use chrono::DateTime;
 use vonk_agent_protocol::{
-    InventoryRequest, MemoryPool, canonical_generated_json, generated::ModelStoreObject,
+    InventoryRequest, MemoryPool, canonical_generated_json,
+    generated::{CompileCacheBytes, ModelStoreObject},
 };
 
 #[tokio::main]
@@ -46,7 +47,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ),
         runs: None,
         installation_bytes: None,
-        compile_caches: None,
+        compile_caches: Some(vec![CompileCacheBytes {
+            installation_id: uuid::Uuid::from_u128(7),
+            bytes: 215_000_000_000,
+        }]),
         nvidia_driver_version: "550.1".to_owned(),
         container_runtime_version: "5.0".to_owned(),
     };
