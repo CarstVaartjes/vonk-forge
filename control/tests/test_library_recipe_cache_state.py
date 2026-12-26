@@ -325,6 +325,37 @@ def test_a_recipe_prepares_while_its_set_downloads_then_is_cached(
     assert resolution.blockers == []
 
 
+def test_a_republished_package_shows_its_own_build(cache):
+    service, sessions = cache
+    world = _World(sessions, count=1)
+    _put_image(service, True)
+    earlier = world.build()
+    projection = _projection(sessions, archive=service._runtime_archive_available)
+
+    def shown_with_bundle(bundle: str) -> str:
+        with sessions.begin() as session:
+            session.execute(
+                update(CatalogDocumentRevision)
+                .where(CatalogDocumentRevision.id == world.recipe_revision_id)
+                .values(source_bundle_sha256=bundle)
+            )
+        return _recipe(projection).local.controller
+
+    with sessions.begin() as session:
+        session.add_all([world.recipe_set(service, "cached"), earlier])
+        bundle = earlier.source_bundle_sha256
+    assert shown_with_bundle(bundle) == "cached"
+    republished = "5" * 64
+    assert shown_with_bundle(republished) != "cached"
+
+    current = world.build("building")
+    current.source_bundle_sha256 = republished
+    current.build_input_sha256 = "4" * 64
+    with sessions.begin() as session:
+        session.add(current)
+    assert shown_with_bundle(republished) == "preparing"
+
+
 def test_a_first_model_set_alone_does_not_make_a_two_model_recipe_cached(
     cache,
 ):
