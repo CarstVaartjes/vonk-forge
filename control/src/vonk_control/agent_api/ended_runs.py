@@ -9,13 +9,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.recipe_observations import RecipeRunObservationWire
-from vonk_agent_protocol.state_machines import RouteState, RunState
+from vonk_agent_protocol.state_machines import RunState
 from vonk_control.agent_api.common import _LOGGER
 from vonk_control.enrollment.responses import _now
 from vonk_control.logging import log_event
 from vonk_control.models.execution import RecipeRun, RunNode
 from vonk_control.owner_liveness import run_has_live_operation
 from vonk_control.recipe_operations.stop_payloads import durable_run_stop_payloads
+from vonk_control.runs.route_transitions import withdraw_route
 from vonk_control.runs.states import ENDED_RUN_STATES
 from vonk_control.waits.persisted import schedule_wait
 
@@ -76,7 +77,7 @@ def reopen_ended_runs_still_running(
             continue
         ended = RunState(run.state)
         run.state = RunState.LOST
-        run.route_state = RouteState.WITHDRAWN
+        withdraw_route(run)
         run.route_error = (
             f"Spark {node_id} reports the process still running after the run "
             f"was {ended.value}; exact Stop pending"

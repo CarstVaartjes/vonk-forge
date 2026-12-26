@@ -8,10 +8,12 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tests.token_support import TokenCodec
@@ -24,6 +26,8 @@ from vonk_agent_protocol.state_machines import (
     RouteState,
     RunState,
 )
+from vonk_control.db import node_facts
+from vonk_control.db.startup import initialize_database
 from vonk_control.fleet_profile_contract.endpoints import (
     FleetProfileEndpointAssignmentIntent,
     FleetProfileEndpointIntent,
@@ -54,6 +58,7 @@ from vonk_control.recipe_routes.shared import (
     RecipeRouteSuperseded,
     _RecipeRunContended,
 )
+from vonk_control.stored.states import RouteHold
 
 from .recipe_routes_support import (
     GATEWAY,
@@ -119,9 +124,10 @@ def test_worker_republishes_automatically_with_fresh_recovered_rank_evidence(
     with service.sessions() as session:
         run = _recipe_run(session, run_id)
         assert run.route_state == "withdrawn"
-        assert run.route_error is not None
-        assert run.route_error.startswith("recipe rank health requires recovery: ")
-        assert "stopped or failed workload" in run.route_error
+        assert run.route_hold == RouteHold.HEALTH_RECOVERY
+    with service.sessions.begin() as session:
+        # What the run shows is rewritten while it recovers; no rule reads it.
+        _recipe_run(session, run_id).route_error = "recovery is degraded"
 
     clock.now += timedelta(seconds=1)
     with service.sessions.begin() as session:
@@ -530,6 +536,7 @@ def test_last_route_withdrawn_outside_publication_empties_litellm(
         run = _recipe_run(session, run_id)
         run.state = run_state
         run.route_state = "withdrawn"
+        run.route_hold = RouteHold.PUBLICATION_ENDED
 
     clock.now += timedelta(seconds=1)
     assert RecipeOperationWorker(service.sessions, service, clock=clock).tick() is True
@@ -773,7 +780,19 @@ def test_stopped_rank_is_not_hidden_by_a_corrupt_serving_plan(
             agent = session.get(AgentNode, node.node_id)
             assert agent is not None
             agent.revoked_at = NOW
-    assert service.maintain() is True
+    if fault == "revoked":
+        # The refusal is the first run's: another run's publication waits for
+        # its withdrawal and is never ended with it.
+        waiting = add_running_run(
+            base, second, alias="waiting", route_state="pending", identity=5
+        )
+        RecipeOperationWorker(service.sessions, service, clock=clock).tick()
+        with service.sessions() as session:
+            assert _recipe_run(session, waiting).route_state == "pending"
+        service.publish_run(waiting)
+        service.withdraw_run(waiting)
+    else:
+        assert service.maintain() is True
     assert _live_models(root) == ["second"]
     with service.sessions() as session:
         assert _recipe_run(session, first).route_state == "withdrawn"
@@ -808,6 +827,48 @@ def test_unverified_active_bundle_cannot_supply_a_fallback_endpoint(
         assert _recipe_run(session, first).plan == {"unreadable": True}
     service.withdraw_run(first)
     assert _live_models(root) == ["second"]
+
+
+@pytest.mark.postgres
+def test_an_upgraded_database_moves_on_every_route_withdrawn_before_the_upgrade(
+    tmp_path: Path, postgres_engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run withdrawn by a Controller without ``route_hold`` (an upgrade, a
+    rollback, an old worker beside a new API) keeps no route forever."""
+
+    clock = MutableClock(NOW)
+    base, _publisher, _applied, serving = setup(
+        tmp_path / "database", clock=clock, engine=postgres_engine
+    )
+    job_run = add_running_run(
+        base, serving, alias="job", route_state="withdrawn", identity=3
+    )
+    with base.sessions.begin() as session:
+        ended = _recipe_run(session, serving)
+        ended.route_state, ended.route_error = "withdrawn", "recovery is degraded"
+        job = _recipe_run(session, job_run)
+        job.plan = {**job.plan, "execution_mode": "one-shot-jobs"}
+        session.execute(text("ALTER TABLE recipe_runs DROP COLUMN route_hold"))
+    url = postgres_engine.url.render_as_string(hide_password=False)
+    with monkeypatch.context() as interruption:
+        interruption.setattr(
+            node_facts, "move_resource_facts", Mock(side_effect=InterruptedError)
+        )
+        with pytest.raises(InterruptedError):
+            initialize_database(url)
+    initialize_database(url)
+    initialize_database(url)
+
+    service = atomic_service(base, tmp_path / "live", clock)
+    worker = RecipeOperationWorker(service.sessions, service, clock=clock)
+    for _ in range(3):
+        worker.tick()
+    with service.sessions() as session:
+        run, job = _recipe_run(session, serving), _recipe_run(session, job_run)
+        assert (run.route_state, run.route_hold) == ("published", None)
+        assert (job.route_state, job.route_hold) == ("withdrawn", RouteHold.JOB_RUN)
+    with pytest.raises(IntegrityError), service.sessions.begin() as session:
+        _recipe_run(session, job_run).route_hold = "unknown"
 
 
 @pytest.mark.parametrize("explicit_null", [False, True])

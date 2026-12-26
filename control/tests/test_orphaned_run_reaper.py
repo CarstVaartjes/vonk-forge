@@ -29,9 +29,11 @@ from vonk_control.models.execution import (
     RecipeRun,
     ResourceReservation,
 )
+from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
 from vonk_control.owner_liveness import OWNER_SETTLE_GRACE, runs_named_by_live_work
+from vonk_control.recipe_operations.operation_worker import RecipeOperationWorker
 
 from .recipe_operations_support import (
     NOW,
@@ -58,7 +60,12 @@ def world(request, tmp_path) -> _World:
 class _World:
     def __init__(self, tmp_path, engine=None, *, nodes: int = 1) -> None:
         self.sessions, service, self.queue, self.mapping, self.build, self.nodes = (
-            setup_services(tmp_path, nodes=nodes, engine=engine)
+            setup_services(
+                tmp_path,
+                nodes=nodes,
+                engine=engine,
+                distributed_lifecycle=nodes > 1,
+            )
         )
         self.service, self.routes = bind_route_publications(
             self.sessions, service, ConcurrentPublisher()
@@ -408,3 +415,63 @@ def test_naming_a_run_reads_live_work_only_whatever_history_there_is(
     assert len(statements) <= 2
     assert len(jobs) == 1
     assert "NOT IN" not in jobs[0]
+
+
+@pytest.mark.parametrize("revoked_rank", [0, 1])
+@pytest.mark.parametrize(
+    "database", ["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)]
+)
+def test_a_run_refused_its_route_for_good_is_stopped_and_frees_its_sparks(
+    request, tmp_path, database, revoked_rank
+) -> None:
+    """A revoked Spark ends the run's publication, so the run serves nothing: its
+    enrolled Spark is stopped and gets its memory and ports back, whichever rank
+    the Stop would have reached first."""
+
+    engine = (
+        request.getfixturevalue("postgres_engine") if database != "sqlite" else None
+    )
+    world = _World(tmp_path, engine, nodes=2)
+    revoked, enrolled = world.nodes[revoked_rank], world.nodes[1 - revoked_rank]
+    run_id = started_recipe(
+        world.sessions,
+        world.service,
+        world.installation.owner_id,
+        world.nodes,
+        request_id="s" * 36,
+    ).owner_id
+    with world.sessions.begin() as session:
+        node = session.get(AgentNode, revoked)
+        assert node is not None
+        node.state, node.revoked_at = "retired", NOW
+    RecipeOperationWorker(world.sessions, world.routes, clock=lambda: NOW).tick()
+    assert (world.run(run_id).state, world.run(run_id).route_hold) == (
+        "running",
+        "publication-ended",
+    )
+
+    assert not world.tick(NOW + timedelta(minutes=1))  # inside the settle grace
+    assert world.tick()
+    assert world.tick() is False  # its Stop owns it now
+    (stop,) = world.stops(run_id)
+    assert stop.targets == [enrolled]
+    world.orders.reconcile_orders()  # ends what a revoked Spark can never do
+    world.service.record_node_result(stop.id, enrolled, succeeded=True, evidence={})
+
+    ended = world.run(run_id)
+    assert (ended.state, ended.route_state, ended.route_hold) == (
+        "lost",  # the revoked Spark can prove nothing
+        "withdrawn",
+        None,
+    )
+    with world.sessions() as session:
+        assert set(
+            session.scalars(
+                select(ResourceReservation.node_id).where(
+                    ResourceReservation.owner_id == run_id,
+                    ResourceReservation.state == "active",
+                )
+            )
+        ) == {revoked}
+    assert not world.tick(AFTER_GRACE + OWNER_SETTLE_GRACE * 2)
+    assert len(world.stops(run_id)) == 1

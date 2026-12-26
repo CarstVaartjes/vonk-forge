@@ -4,7 +4,7 @@ A run whose Start ended unfinished holds claims and may hold launched effects.
 The edge first withdraws the route and records the run as ``stopping``
 (``withdraw_for_cleanup``, also written alone by a result transaction that
 leaves the Stop to be queued after its commit). It then queues the exact
-relational Stop under the given workload intent; with no exact Stop authority
+relational Stop of the enrolled Sparks under the given workload intent; with no exact Stop authority
 nothing is invented and the run is ended as ``lost`` (or ``failed`` once its Sparks are
 proven to have it gone), claims held until their next report settles it.
 """
@@ -21,18 +21,22 @@ from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.recipe_operations import RecipeStopPayload
-from vonk_agent_protocol.state_machines import RouteState, RunState
+from vonk_agent_protocol.state_machines import RunState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.distributed_recovery.common import ended_run_state
+from vonk_control.jobs.documents import ProfilePartialStop
 from vonk_control.lifecycle.evidence import BookkeepingReason, retire_as_unknown
 from vonk_control.models.execution import RecipeInstallation, RecipeRun, RunNode
 from vonk_control.models.jobs import Job
+from vonk_control.recipe_operations.contracts import RecipeOperationContext
+from vonk_control.recipe_operations.intent import _enrolled_targets
 from vonk_control.recipe_operations.observation_helpers import _active_recipe_revision
 from vonk_control.recipe_operations.progress import _role_phases, _topology_order
 from vonk_control.recipe_operations.stop_payloads import (
     RecipeStopAuthorityError,
     durable_run_stop_payloads,
 )
+from vonk_control.runs.route_transitions import withdraw_route
 from vonk_control.stored.rows import read_row_column
 
 if TYPE_CHECKING:
@@ -47,8 +51,8 @@ def withdraw_for_cleanup(run: RecipeRun, now: datetime, *, note: str) -> None:
     which only ``end_unfinished_run`` does once it finds or queues one.
     """
 
-    run.route_state = RouteState.WITHDRAWN
     run.state = RunState.STOPPING
+    withdraw_route(run)
     run.route_error = note
     run.updated_at = now
 
@@ -129,12 +133,19 @@ def end_unfinished_run(
             "claims held until its Sparks report it gone"
         )
         return False
+    enrolled = _enrolled_targets(session, tuple(exact_stop_payloads))
+    missing = sorted(set(exact_stop_payloads).difference(enrolled))
+    if not enrolled:
+        run.state = ended_run_state(run, stop_nodes, now)
+        run.route_error = f"{note}; no Spark of the run is enrolled"
+        return False
     stop_node_payloads = tuple(
         (
             run_node.node_id,
             json.loads(canonical_message(exact_stop_payloads[run_node.node_id])),
         )
         for run_node in stop_nodes
+        if run_node.node_id in enrolled
     )
     service._queue_in_session(
         session,
@@ -156,6 +167,15 @@ def end_unfinished_run(
         authority_digest=run.plan_digest.removeprefix("sha256:"),
         now=now,
         workload_intent_ordinal=ordinal,
+        # An order for a revoked Spark ends at once and would end the whole Stop
+        # with it: the others are stopped, and the run is ``lost`` without it.
+        job_context=RecipeOperationContext(
+            profile_partial_stop=ProfilePartialStop(
+                target_node_ids=list(enrolled), missing_node_ids=missing
+            )
+        )
+        if missing
+        else None,
     )
     run.route_error = f"{note}; cleanup queued"
     return True
