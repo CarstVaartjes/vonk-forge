@@ -154,6 +154,29 @@ def test_http_execution_rejects_oversized_content_length_before_read() -> None:
         )
 
 
+_HEALTH_CHECK = {"kind": "openai.health", "assertions": ["endpoint.healthy"]}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"", b"{}", b'{"status": "ok"}', b'{"status": "a word we do not know"}'],
+)
+def test_a_health_answer_that_names_no_not_ready_status_is_healthy(
+    body: bytes,
+) -> None:
+    observed = evaluate_http_response(HttpObservation(200, {}, body), _HEALTH_CHECK)
+
+    assert observed["status"] == 200
+
+
+@pytest.mark.parametrize("word", ["loading", "sleeping"])
+def test_an_engine_that_is_not_ready_yet_is_observed_again(word: str) -> None:
+    body = json.dumps({"status": word}).encode()
+
+    with pytest.raises(ServingObservationUnknown):
+        evaluate_http_response(HttpObservation(200, {}, body), _HEALTH_CHECK)
+
+
 def test_job_evaluator_requires_declared_output_slot() -> None:
     check = {
         "kind": "artifact-job.output",
