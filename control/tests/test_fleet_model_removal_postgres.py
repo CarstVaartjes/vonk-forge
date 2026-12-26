@@ -36,7 +36,6 @@ from vonk_control.fleet_profile_contract.definitions import (
     FleetProfileAssignmentInput,
     FleetProfileInput,
 )
-from vonk_control.fleet_profiles.contracts import FleetProfileAdmissionEffectBusy
 from vonk_control.fleet_profiles.service import FleetProfileService
 from vonk_control.inventory.repository import (
     InventoryRepository,
@@ -71,7 +70,7 @@ from .lifecycle_simulation.reach_world import (
     WEIGHTS,
     build_reach_world,
 )
-from .lifecycle_simulation.world import SOLO
+from .lifecycle_simulation.world import PAIR
 from .model_cache_support import _artifact, _download
 from .recipe_operations_support import (
     NOW,
@@ -1078,12 +1077,11 @@ def test_changed_persisted_scope_never_authorizes_remote_eviction(
 
 
 @pytest.mark.parametrize("spark_copy", [False, True])
-def test_profile_draft_cannot_cross_accepted_fleet_object_fence(
+def test_a_profile_saved_during_a_pending_fleet_removal_keeps_the_model(
     postgres_engine, tmp_path: Path, spark_copy: bool
 ) -> None:
-    """Catches narrowing the draft guard to remote objects only: a fleet
-    removal also owns NAS bytes before a Spark has copied them.
-    """
+    """The profile is the newer request: the save is accepted at once, the
+    removal ends without deleting the model, and its loads are admitted again."""
 
     world = build_reach_world(tmp_path, postgres_engine)
     cache = world.reach.cache
@@ -1093,39 +1091,50 @@ def test_profile_draft_cannot_cross_accepted_fleet_object_fence(
         )
         cache.run_pending()
         assert cache.get_operation(downloaded.id).state == LifecycleState.SUCCEEDED
-        now = cache._clock() + timedelta(seconds=1)
+        weights = hashlib.sha256(WEIGHTS).hexdigest()
         for node in world.nodes:
             inventory(
                 world.sessions,
                 node,
-                now,
-                [
-                    ModelStoreObject(
-                        sha256=hashlib.sha256(WEIGHTS).hexdigest(), bytes=len(WEIGHTS)
-                    )
-                ]
+                cache._clock() + timedelta(seconds=1),
+                [ModelStoreObject(sha256=weights, bytes=len(WEIGHTS))]
                 if spark_copy
                 else [],
             )
         review = cache.review_fleet_model_removal(MODEL_SELECTOR)
-        cache.remove_fleet_model_selector(
+        removal = cache.remove_fleet_model_selector(
             MODEL_SELECTOR,
             actor="admin",
             request_key=str(uuid4()),
             review_digest=review.review_digest,
         )
-        with pytest.raises(FleetProfileAdmissionEffectBusy):
-            world.controller.profiles.create(
-                FleetProfileInput(
-                    name="New owner profile",
-                    assignments=[
-                        FleetProfileAssignmentInput.model_validate(
-                            world.assignment(SOLO, world.nodes[:1])
-                        )
-                    ],
-                ),
-                actor="admin",
+
+        world.controller.profiles.create(
+            FleetProfileInput(
+                name="New owner profile",
+                assignments=[
+                    FleetProfileAssignmentInput.model_validate(
+                        world.assignment(PAIR, world.nodes)
+                    )
+                ],
+            ),
+            actor="admin",
+        )
+
+        world.advance(60)
+        cache.advance_removals()
+        assert cache.get_operation(removal.id).state == LifecycleState.FAILED
+        # A Spark may still act on the last retention request it was sent.
+        world.advance(STORE_RETENTION_MAX_AGE.total_seconds())
+        for _ in range(3):  # the pass pages through the gates
+            cache.reconcile_removal_gates()
+        with world.sessions() as session:
+            require_reference_open(
+                session,
+                [ArtifactIdentity("model-object", weights)],
+                now=cache._clock(),
             )
+            assert session.scalar(select(ModelCacheSet)) is not None
     finally:
         world.close()
 

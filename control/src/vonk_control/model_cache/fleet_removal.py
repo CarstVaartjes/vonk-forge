@@ -74,6 +74,7 @@ from vonk_control.model_cache.persistence import (
     _operation_removal,
     _store_operation_payload,
 )
+from vonk_control.model_cache.removal_execution import _untouched
 from vonk_control.model_cache.source_helpers import _model_selector, _request_key
 from vonk_control.model_cache.views import CacheOperationView, ModelCacheRemovalScope
 from vonk_control.models.cache import (
@@ -798,7 +799,9 @@ class FleetRemovalMixin:
                 cause=Disposition.FAIL,
             )
             return False
-        if checkpoint.effects.nas_remove:
+        # A removal that already deletes NAS bytes finishes: a load that names the
+        # model by then downloads it again.
+        if checkpoint.effects.nas_remove and _untouched(payload):
             with cache._session() as session:
                 current_effects = cache._fleet_effects(
                     session, payload.model_content_sha256 or ""
