@@ -165,6 +165,13 @@ export function LibraryProfileComposer({
             {detail.recipe.title} is saved on profile {saved.number} across{" "}
             {group?.nodes.length ?? 0} Sparks.
           </p>
+          {(saved.warnings ?? []).length > 0 && (
+            <ul>
+              {(saved.warnings ?? []).map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          )}
         </div>
         <a className="button" href={`/library/profiles?profile=${saved.number}`}>
           Review and load profile {saved.number}

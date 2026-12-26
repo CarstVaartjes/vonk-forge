@@ -561,9 +561,11 @@ def test_profile_save_is_kept_and_reports_exact_model_damage(postgres_engine, tm
     healed = api.put(
         "/api/profile/13",
         headers=headers,
-        json=request.model_copy(update={"expected_revision": 1}).model_dump(
-            mode="json"
-        ),
+        json=request.model_copy(
+            update={"expected_revision": 1, "favorite": True}
+        ).model_dump(mode="json"),
     )
     assert healed.status_code == 200, healed.text
-    assert not FleetProfileView.model_validate_json(healed.content).warnings
+    edited = FleetProfileView.model_validate_json(healed.content)
+    assert edited.revision == 2
+    assert not edited.warnings
