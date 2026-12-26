@@ -248,8 +248,8 @@ def _sanitize_text(
     value: object, *, limit: int | None = _MAX_TEXT_CHARS, terminal: bool = True
 ) -> str:
     text = str(value)
-    text = NAMED_SECRET.sub(r"\1<redacted>", text)
     text = _BEARER.sub("Bearer <redacted>", text)
+    text = NAMED_SECRET.sub(r"\1<redacted>", text)
     if "-----BEGIN " in text:
         text = text.split("-----BEGIN ", 1)[0] + "<redacted private key>"
     if limit is not None and len(text) > limit:

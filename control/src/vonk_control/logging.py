@@ -25,11 +25,12 @@ _BEARER = re.compile(r"(?i)\b(?:bearer|basic)\s+[^\s,;]+")
 # A name counts with any prefix (``hf_token``), but not inside a longer word
 # (``max_tokens``). A quoted name, as in a dict or JSON dump, carries a value only
 # when that is quoted too. The shared vector ``opaque-value-redaction-v1.json``
-# holds this, the evidence sanitizers and vonkctl to the same names.
+# holds this, the evidence sanitizers, vonkctl and the web UI to the same names.
 _ASSIGNMENT = re.compile(
     r"(?i)(?<![a-z0-9])((?:password|secret|token|api[_-]?key)"
     r"(?:\s*[:=]\s*|\\?['\"]\s*:\s*(?=\\?['\"][^'\"\\])))"
-    r"(?:\\\".*?\\\"|\\'.*?\\'|'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|[^\s,;]+)"
+    r"(?:(?:\\\".*?\\\"|\\'.*?\\'|'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\""
+    r"|'[^']*'|\"[^\"]*\")[^\s,;]*|[^\s,;]+)"
 )
 _PRIVATE_BLOCK = re.compile(
     r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----", re.DOTALL

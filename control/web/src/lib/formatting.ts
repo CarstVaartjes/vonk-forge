@@ -59,12 +59,20 @@ export function waitWords(code: string, phase?: string): string {
   return WAIT_WORDS[code] ?? code;
 }
 
+/**
+ * A named secret: the name with its separator, then the value. A quoted name, as in
+ * a JSON dump, counts when its value is quoted too. The shared vector
+ * `opaque-value-redaction-v1.json` holds every redactor to this rule.
+ */
+const NAMED_SECRET =
+  /((?:token|api[_-]?key|secret|password)(?:\s*[:=]\s*|\\?["']\s*:\s*(?=\\?["'][^"'\\])))(?:(?:\\".*?\\"|\\'.*?\\'|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|'[^']*'|"[^"]*")[^\s,;]*|[^\s,;]+)/gi;
+
 /** Bound untrusted error text and remove credentials before rendering it. */
 export function safeErrorText(value: string, maximum = 512): string {
   const text = value
     .replaceAll("\u0000", "")
     .replace(/(authorization\s*:\s*(?:bearer|basic)\s+)[^\s,;]+/gim, "$1<redacted>")
-    .replace(/(token|api[_-]?key|secret|password)\s*[:=]\s*[^\s,;]+/gim, "$1=<redacted>")
+    .replace(NAMED_SECRET, "$1<redacted>")
     .replace(/https?:\/\/[^\s?]+\?[^\s]+/g, "<signed-url-redacted>")
     .trim();
   return text.length > maximum ? `${text.slice(0, maximum - 15)}…<truncated>` : text;
