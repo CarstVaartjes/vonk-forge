@@ -6,7 +6,7 @@ import json
 import re
 import shlex
 import urllib.parse
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
@@ -20,6 +20,8 @@ _NON_ROOT_USER = re.compile(r"^[1-9][0-9]*(?::[1-9][0-9]*)?$")
 _COMPOSE_NAMES = frozenset(
     {"compose.yml", "compose.yaml", "docker-compose.yml", "docker-compose.yaml"}
 )
+_HEREDOC_KEYWORDS = frozenset({"RUN", "COPY", "ADD"})
+_HEREDOC_END = re.compile(r"(-?)\s*(['\"]?)([\w\\.-][^\s'\"<>|&;()]*)")
 _HTTPS_URL = re.compile(r"https://[^\s\"'<>]+")
 
 
@@ -119,19 +121,45 @@ def enforce_build_source_policy(
     return report
 
 
+def _from_images(text: str) -> Iterator[tuple[str, str]]:
+    """Every ``FROM`` as (image, platform); the platform defaults to linux/arm64."""
+
+    for _line, keyword, argument in _dockerfile_instructions(text):
+        if keyword == "FROM":
+            platform = "linux/arm64"
+            image = ""
+            for token in argument.split():
+                if not token.startswith("--platform="):
+                    image = token
+                    break
+                platform = token.removeprefix("--platform=")
+            yield image, platform
+
+
+def dockerfile_build_inputs(payload: bytes) -> list[dict[str, str]]:
+    """The unique pinned images a Dockerfile builds on, as a package names them."""
+
+    inputs: list[dict[str, str]] = []
+    for reference, platform in _from_images(payload.decode("utf-8")):
+        if reference == "scratch":
+            continue
+        if "@sha256:" not in reference:
+            raise ValueError("every Dockerfile FROM must pin a digest")
+        item = {"kind": "oci-image", "reference": reference, "platform": platform}
+        if item not in inputs:
+            inputs.append(item)
+    if not inputs:
+        raise ValueError("Dockerfile has no FROM image")
+    return inputs
+
+
 def dockerfile_base_images(payload: bytes) -> tuple[dict[str, str], ...]:
     """Return the ordered, unique immutable FROM authorities in a checked file."""
 
     text = payload.decode("utf-8")
     images: list[dict[str, str]] = []
     seen: set[str] = set()
-    for _line, instruction, argument in _dockerfile_instructions(text):
-        if instruction.upper() != "FROM":
-            continue
-        tokens = [
-            token for token in argument.split() if not token.startswith("--platform=")
-        ]
-        reference = tokens[0] if tokens else ""
+    for reference, _platform in _from_images(text):
         if reference == "scratch" or reference in seen:
             continue
         matched = _PINNED_IMAGE.fullmatch(reference)
@@ -165,9 +193,8 @@ def _inspect_dockerfile(
     aliases: set[str] = set()
     final_user: tuple[str, int] | None = None
     saw_from = False
-    for line_number, instruction, argument in _dockerfile_instructions(text):
-        upper = instruction.upper()
-        if upper in {"RUN", "COPY", "ADD"} and _has_heredoc(argument):
+    for line_number, upper, argument in _dockerfile_instructions(text):
+        if upper in _HEREDOC_KEYWORDS and any(_heredocs(argument)):
             findings.append(
                 _finding(
                     SourcePolicyCode.HEREDOC_FORBIDDEN,
@@ -277,8 +304,9 @@ def _inspect_dockerfile(
     return findings
 
 
-def _has_heredoc(argument: str) -> bool:
-    """Return True when a RUN/COPY/ADD argument starts a BuildKit heredoc.
+def _heredocs(argument: str) -> Iterator[tuple[str, bool]]:
+    """The end word of each BuildKit heredoc a RUN/COPY/ADD argument starts, and
+    whether tabs before it are stripped (``<<-``).
 
     BuildKit lexes the line into words and treats a word matching
     ``^\\d*<<-?[^<]*$`` as a heredoc start, so ``<<<`` here-strings are not
@@ -317,36 +345,67 @@ def _has_heredoc(argument: str) -> bool:
             if argument.startswith("<<<", i):
                 i += 3
                 continue
-            rest = argument[i + 2 :].removeprefix("-").lstrip()
-            if rest[:1] in {"'", '"'}:
-                rest = rest[1:]
-            if rest[:1].isalnum() or rest[:1] in {"_", "\\", "-", "."}:
-                return True
-            i += 2
+            if word := _HEREDOC_END.match(argument, i + 2):
+                yield word[3].replace("\\", ""), bool(word[1])
+                i = word.end() + len(word[2])
+            else:
+                i += 2
             continue
         i += 1
-    return False
 
 
-def _dockerfile_instructions(text: str):
-    logical = ""
-    start = 0
-    for number, raw in enumerate(text.splitlines(), 1):
-        stripped = raw.strip()
-        if not logical and (not stripped or stripped.startswith("#")):
+def _dockerfile_instructions(text: str) -> Iterator[tuple[int, str, str]]:
+    """Every instruction as (first line, upper-case keyword, joined argument).
+
+    The one reader of Dockerfiles, following BuildKit: a line that ends in a
+    backslash continues, comment and empty lines inside a continuation are
+    dropped, and a heredoc body is data. A Python ``from x import y`` inside a
+    ``RUN`` is therefore never a ``FROM``.
+    """
+
+    lines = text.splitlines()
+    parts: list[str] = []
+    start = index = 0
+    while index < len(lines):
+        line = lines[index].strip()
+        index += 1
+        if not line or line.startswith("#"):
+            if index < len(lines) or not parts:
+                continue
+            line = ""  # the file ends inside a continuation
+        if not parts:
+            start = index
+        continues = line.endswith("\\")
+        parts.append(line[:-1].rstrip() if continues else line)
+        if continues and index < len(lines):
             continue
-        if not logical:
-            start = number
-        logical += stripped[:-1].rstrip() + " " if stripped.endswith("\\") else stripped
-        if stripped.endswith("\\"):
+        words = " ".join(filter(None, parts)).split(maxsplit=1)
+        parts = []
+        if not words:
             continue
-        instruction, separator, argument = logical.partition(" ")
-        if instruction:
-            yield start, instruction, argument.strip() if separator else ""
-        logical = ""
-    if logical:
-        instruction, _, argument = logical.partition(" ")
-        yield start, instruction, argument.strip()
+        keyword = words[0].upper()
+        argument = words[1] if len(words) > 1 else ""
+        yield start, keyword, argument
+        if keyword in _HEREDOC_KEYWORDS:
+            index = _heredoc_body_end(lines, index, argument)
+
+
+def _heredoc_body_end(lines: list[str], start: int, argument: str) -> int:
+    """The index after the heredoc bodies ``argument`` opens.
+
+    It is ``start`` when it opens none, or when a body has no end line.
+    """
+
+    at = start
+    for end, strips_tabs in _heredocs(argument):
+        for index in range(at, len(lines)):
+            line = lines[index].lstrip("\t") if strips_tabs else lines[index]
+            if line == end:
+                at = index + 1
+                break
+        else:
+            return start
+    return at
 
 
 def _inspect_copy(
