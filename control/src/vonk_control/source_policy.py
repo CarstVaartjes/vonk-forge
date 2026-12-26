@@ -6,7 +6,7 @@ import json
 import re
 import shlex
 import urllib.parse
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
@@ -19,6 +19,24 @@ _PINNED_IMAGE = re.compile(r"^[^\s$]+@sha256:([0-9a-f]{64})$")
 _NON_ROOT_USER = re.compile(r"^[1-9][0-9]*(?::[1-9][0-9]*)?$")
 _COMPOSE_NAMES = frozenset(
     {"compose.yml", "compose.yaml", "docker-compose.yml", "docker-compose.yaml"}
+)
+_HEREDOC_KEYWORDS = frozenset({"RUN", "COPY", "ADD", "ONBUILD"})
+# Podman takes a word that begins with ``<<`` for a heredoc and the lines after
+# it for its body; newer versions allow blanks after ``<<`` and drop a backslash
+# before it. ``cat<<EOF``, ``1<<2`` and ``<<<`` are none.
+_HEREDOC = re.compile(r"(?:^|\s)[\d\\]*<\\*<-?\s*[^<\s]")
+_QUOTING = re.compile(r"['\"\\]")
+_KEYWORD_END = re.compile(r"[\t\v\f\r ]+")
+_CONTINUATION = re.compile(r"\\[ \t]*\Z")
+# The white space that may stand before a comment: Go's ``unicode.IsSpace``.
+# ``str.strip()`` alone also drops the four separators U+001C to U+001F.
+_BLANKS = "".join(
+    character
+    for character in map(chr, range(0x3001))
+    if character.isspace() and not "\x1c" <= character <= "\x1f"
+)
+_ESCAPE_DIRECTIVE = re.compile(
+    r"^\ufeff?[^\S\n]*#[^\S\n]*escape[^\S\n]*=", re.IGNORECASE | re.MULTILINE
 )
 _HTTPS_URL = re.compile(r"https://[^\s\"'<>]+")
 
@@ -119,19 +137,54 @@ def enforce_build_source_policy(
     return report
 
 
+def _from_images(text: str) -> Iterator[tuple[str, str]]:
+    """Every ``FROM`` as (image, platform); the platform defaults to linux/arm64.
+
+    Raises ``ValueError`` where the lines or words alone do not tell the images.
+    """
+
+    if _ESCAPE_DIRECTIVE.search(text):
+        raise ValueError("a Dockerfile escape directive is not accepted")
+    for _line, keyword, argument in _dockerfile_instructions(text):
+        if keyword in _HEREDOC_KEYWORDS and _HEREDOC.search(argument):
+            raise ValueError("Dockerfile heredocs are not accepted")
+        if keyword == "FROM":
+            if _QUOTING.search(argument):
+                raise ValueError("a Dockerfile FROM must not use quotes or backslashes")
+            platform = "linux/arm64"
+            image = ""
+            for token in argument.split():
+                if not token.startswith("--platform="):
+                    image = token
+                    break
+                platform = token.removeprefix("--platform=")
+            yield image, platform
+
+
+def dockerfile_build_inputs(payload: bytes) -> list[dict[str, str]]:
+    """The unique pinned images a Dockerfile builds on, as a package names them."""
+
+    inputs: list[dict[str, str]] = []
+    for reference, platform in _from_images(payload.decode("utf-8")):
+        if reference == "scratch":
+            continue
+        if "@sha256:" not in reference:
+            raise ValueError("every Dockerfile FROM must pin a digest")
+        item = {"kind": "oci-image", "reference": reference, "platform": platform}
+        if item not in inputs:
+            inputs.append(item)
+    if not inputs:
+        raise ValueError("Dockerfile has no FROM image")
+    return inputs
+
+
 def dockerfile_base_images(payload: bytes) -> tuple[dict[str, str], ...]:
     """Return the ordered, unique immutable FROM authorities in a checked file."""
 
     text = payload.decode("utf-8")
     images: list[dict[str, str]] = []
     seen: set[str] = set()
-    for _line, instruction, argument in _dockerfile_instructions(text):
-        if instruction.upper() != "FROM":
-            continue
-        tokens = [
-            token for token in argument.split() if not token.startswith("--platform=")
-        ]
-        reference = tokens[0] if tokens else ""
+    for reference, _platform in _from_images(text):
         if reference == "scratch" or reference in seen:
             continue
         matched = _PINNED_IMAGE.fullmatch(reference)
@@ -161,13 +214,22 @@ def _inspect_dockerfile(
                 SourcePolicyCode.INVALID_UTF8, path, None, "Dockerfile must be UTF-8"
             )
         ]
+    if _ESCAPE_DIRECTIVE.search(text):
+        return [
+            _finding(
+                SourcePolicyCode.FROM_MISSING,
+                path,
+                None,
+                "an escape directive changes where instructions end, so the base "
+                "images cannot be reviewed; remove it",
+            )
+        ]
     findings: list[SourcePolicyFinding] = []
     aliases: set[str] = set()
     final_user: tuple[str, int] | None = None
     saw_from = False
-    for line_number, instruction, argument in _dockerfile_instructions(text):
-        upper = instruction.upper()
-        if upper in {"RUN", "COPY", "ADD"} and _has_heredoc(argument):
+    for line_number, upper, argument in _dockerfile_instructions(text):
+        if upper in _HEREDOC_KEYWORDS and _HEREDOC.search(argument):
             findings.append(
                 _finding(
                     SourcePolicyCode.HEREDOC_FORBIDDEN,
@@ -192,13 +254,14 @@ def _inspect_dockerfile(
                         "replace the all-zero base-image placeholder with a verified linux/arm64 digest",
                     )
                 )
-            elif base != "scratch" and pinned is None:
+            elif (base != "scratch" and pinned is None) or _QUOTING.search(argument):
                 findings.append(
                     _finding(
                         SourcePolicyCode.BASE_UNPINNED,
                         path,
                         line_number,
-                        "every base image must be pinned by sha256 digest",
+                        "every base image must be pinned by sha256 digest, "
+                        "without quotes or backslashes in the FROM",
                     )
                 )
             if len(tokens) >= 3 and tokens[-2].lower() == "as":
@@ -277,76 +340,36 @@ def _inspect_dockerfile(
     return findings
 
 
-def _has_heredoc(argument: str) -> bool:
-    """Return True when a RUN/COPY/ADD argument starts a BuildKit heredoc.
+def _dockerfile_instructions(text: str) -> Iterator[tuple[int, str, str]]:
+    """Every instruction as (first line, upper-case keyword, joined argument).
 
-    BuildKit lexes the line into words and treats a word matching
-    ``^\\d*<<-?[^<]*$`` as a heredoc start, so ``<<<`` here-strings are not
-    heredocs and ``RUN cat <<<"x"`` is accepted.  We scan with quote awareness
-    instead: ``<<`` inside single or double quotes (awk, sed or grep patterns,
-    exec-form JSON strings) is data, and so is ``<<`` inside ``((...))``
-    arithmetic.  Outside quotes, ``<<`` followed by an optional ``-``,
-    optional blanks, an optional quote and a word character is a heredoc,
-    including the no-space form ``cat<<EOF`` that the shell itself would honour.
+    The one reader of Dockerfiles. It splits and joins lines exactly as the
+    parser of the Spark builder (Podman) does, because a line read differently
+    can hide a ``FROM``. Comment and empty lines inside a continuation are
+    dropped, so a Python ``from x import y`` inside a ``RUN`` is never a
+    ``FROM``. It does not know heredocs; its callers refuse them.
     """
-    quote = ""
-    arith = 0
-    i, n = 0, len(argument)
-    while i < n:
-        char = argument[i]
-        if quote:
-            if char == "\\" and quote == '"':
-                i += 2
-                continue
-            if char == quote:
-                quote = ""
-        elif char == "\\":
-            i += 2
-            continue
-        elif char in "'\"":
-            quote = char
-        elif argument.startswith("((", i):
-            arith += 1
-            i += 2
-            continue
-        elif argument.startswith("))", i) and arith:
-            arith -= 1
-            i += 2
-            continue
-        elif char == "<" and not arith and argument.startswith("<<", i):
-            if argument.startswith("<<<", i):
-                i += 3
-                continue
-            rest = argument[i + 2 :].removeprefix("-").lstrip()
-            if rest[:1] in {"'", '"'}:
-                rest = rest[1:]
-            if rest[:1].isalnum() or rest[:1] in {"_", "\\", "-", "."}:
-                return True
-            i += 2
-            continue
-        i += 1
-    return False
 
-
-def _dockerfile_instructions(text: str):
-    logical = ""
-    start = 0
-    for number, raw in enumerate(text.splitlines(), 1):
-        stripped = raw.strip()
-        if not logical and (not stripped or stripped.startswith("#")):
-            continue
-        if not logical:
-            start = number
-        logical += stripped[:-1].rstrip() + " " if stripped.endswith("\\") else stripped
-        if stripped.endswith("\\"):
-            continue
-        instruction, separator, argument = logical.partition(" ")
-        if instruction:
-            yield start, instruction, argument.strip() if separator else ""
+    lines = [
+        line.removesuffix("\r") for line in text.removeprefix("\ufeff").split("\n")
+    ]
+    index = 0
+    while index < len(lines):
+        start = index + 1
         logical = ""
-    if logical:
-        instruction, _, argument = logical.partition(" ")
-        yield start, instruction, argument.strip()
+        continues = False
+        while index < len(lines):
+            line = lines[index]
+            index += 1
+            content = line.lstrip(_BLANKS)
+            if content and not content.startswith("#"):
+                logical += _CONTINUATION.sub("", line)
+                continues = _CONTINUATION.search(line) is not None
+            if not continues:
+                break
+        keyword, *rest = _KEYWORD_END.split(logical.strip(_BLANKS), maxsplit=1)
+        if keyword:
+            yield start, keyword.upper(), "".join(rest)
 
 
 def _inspect_copy(
