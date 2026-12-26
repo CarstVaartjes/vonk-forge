@@ -52,7 +52,7 @@ from vonk_control.recipe_operations.start_payloads import (
     RecipeStartPayloadError,
     RecipeStartPlacement,
     build_recipe_start_payload,
-    role_working_disk_bytes,
+    plan_working_disk_bytes,
     start_peer_addresses,
     validate_distributed_start_timeout_seconds,
 )
@@ -309,7 +309,7 @@ def _recovery_authority(
                     memory_floor,
                     memory_kind,
                     local_address,
-                    role_working_disk_bytes(topology, node.role),
+                    plan_working_disk_bytes(session, node.node_id, topology, node.role),
                 ),
                 compiled_endpoint_address=(
                     presences[node.node_id] if endpoint_owner else None

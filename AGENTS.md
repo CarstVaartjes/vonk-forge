@@ -378,9 +378,10 @@ shipped OpenAPI copy opens response objects and drops response `maxItems`
 (`open_shown_words`, run by `scripts/dev/generate-control-clients`); the report
 compares the Controller's exact `control/openapi.json` with that copy.
 The stable carry proves the N-1 agent. The agent refuses unknown members, so a
-field added to a message the Controller sends it ships in two changes: the
-agent that reads it first, and the Controller that fills it once that agent runs
-on every Spark (on stable, in a later minor than the agent). Still keep one current definition and one
+field added to a message the Controller sends it goes only to an agent that
+reads it: its producer asks `agent_reads` (`agent_field_versions.py`), and
+`tools/agent_compatibility_report.py` in `contract-checks` compares every message
+with the last stable agent. Still keep one current definition and one
 current execution path for each document and operation, and remove retired
 parsers, DTOs, tables, endpoints, CLI aliases, fixtures and callers together;
 keep no dual readers/writers or fallback shapes. Active installer, release-publication, catalog, recovery
