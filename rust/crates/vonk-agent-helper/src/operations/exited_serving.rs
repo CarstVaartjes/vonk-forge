@@ -223,6 +223,14 @@ impl<R: CommandRunner> OperationExecutor<R> {
         )
     }
 
+    /// Whether the agent provably holds no claim on this run: it retired the
+    /// run, or it lost its local state. In that second case the Controller may
+    /// still start the run again, and its cache is then only kept until space
+    /// is needed. An unreadable claim is not absence.
+    pub(super) fn run_unclaimed(&self, run: &str) -> bool {
+        uuid::Uuid::parse_str(run).is_ok_and(|run| self.run_claim(run) == Claim::Absent)
+    }
+
     /// The agent's lifecycle claim on `run`. Nothing is followed.
     fn run_claim(&self, run: uuid::Uuid) -> Claim {
         let metadata = match self.run_claims().and_then(|claims| {

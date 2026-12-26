@@ -206,7 +206,9 @@ keys' last-use time. An unused key is not removed by age (a derived cache can
 take hours to rebuild, such as Flare's compiled export): it stays until the
 Spark's free space falls below the shared low-space line or a waiting load needs
 the space, then the oldest unused keys go first, re-checking free space after
-each; a mounted key is never removed. A key follows its models: it records the
+each; a key a container mounts is never removed, except that an ended serving
+container whose run the agent no longer claims pins nothing. A swap file waiting
+for disk also takes keys unused for more than 24 hours. A key follows its models: it records the
 file digests of the model objects in the launch's authorized plan (never re-hashed;
 newest launch replaces it, and a launch that cannot record removes it), and an unmounted key is removed on the next pass once
 any of them has left the Spark's model store. No record, or an unreadable record or
