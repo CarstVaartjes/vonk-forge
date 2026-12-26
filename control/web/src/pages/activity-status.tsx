@@ -10,12 +10,7 @@ export function isOperatorWait(state: string | undefined): boolean {
   return state === LifecycleState.NEEDS_OPERATOR;
 }
 export type ActivityStatus =
-  | "recorded"
-  | "in_progress"
-  | "attention"
-  | "unsuccessful"
-  | "called_off"
-  | "unknown";
+  "recorded" | "in_progress" | "attention" | "unsuccessful" | "called_off" | "unknown";
 export type ActivitySummary = {
   request_id: string;
   actor: string;
