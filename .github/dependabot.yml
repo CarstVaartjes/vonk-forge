@@ -3,6 +3,7 @@ updates:
   - package-ecosystem: "docker"
     directories:
       - "/control"
+      - "/.github/actions/setup-buildx"
     schedule:
       interval: "weekly"
       day: "monday"

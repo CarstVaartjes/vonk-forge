@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Emit the mirror matrix from the reviewed image lock, never from registry discovery."""
+"""Emit the mirror matrix from the reviewed image pins, never from registry discovery."""
 
 from __future__ import annotations
 
@@ -11,12 +11,14 @@ from pathlib import Path
 
 def mirror_inputs(root: Path) -> list[str]:
     lock = json.loads((root / "deploy/compose/images.lock.json").read_text())
+    buildkit = (root / ".github/actions/setup-buildx/Dockerfile").read_text()
     images = sorted(
         {
             reference
             for section in ("images", "build_bases", "ci_tools")
             for reference in lock[section].values()
         }
+        | set(re.findall(r"^FROM (.+)$", buildkit, re.MULTILINE))
     )
     for image in images:
         if re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", image) is None:
