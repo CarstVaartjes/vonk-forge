@@ -75,10 +75,14 @@ _SENSITIVE = re.compile(
 # ``token`` alternative redacted any line that mentioned
 # ``num_speculative_tokens`` -- both are exactly the configuration and history a
 # failed workload is diagnosed from.  Assignment and authentication shapes still
-# match, and ``redact_text`` removes the credential inside them.
+# match, and ``redact_text`` removes the credential inside them.  An API key is
+# also a flag an engine names when it refuses to start, so only a value beside
+# it matches: assigned (also in a quoted mapping), or the next word when that has
+# a digit.  ``sk-`` is a key wherever it stands.
 _SECRET_LINE = re.compile(
     r"(?:password|passwd|secret|token|authorization|cookie|credential)\s*[:=]"
-    r"|private[ _-]?key|api[ _-]?key"
+    r"|private[ _-]?key"
+    r"|api[ _-]?key(?:['\"]?\s*[:=]\s*\S|\s+\S*\d)|\bsk-[\w-]{8}"
     r"|(?:bearer|basic)\s+\S"
     r"|-----BEGIN|-----END",
     re.IGNORECASE,

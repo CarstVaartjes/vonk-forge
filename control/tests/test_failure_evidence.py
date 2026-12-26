@@ -316,6 +316,32 @@ def test_a_configuration_line_that_names_tokens_is_not_redacted() -> None:
     assert safe_text("token: hunter2") == "[redacted diagnostic line]"
 
 
+def test_a_refusal_that_names_the_api_key_flag_is_kept() -> None:
+    """An engine that refuses to start without a key says so in one line."""
+
+    for refusal in (
+        "error: refusing to bind 0.0.0.0 without --api-key",
+        "an API key is required to listen on a non-loopback address",
+        "ValueError: set api_key or the ENGINE_API_KEY variable",
+    ):
+        assert safe_text(refusal) == refusal
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "api_key=hunter",
+        "ENGINE_API_KEY: hunter",
+        "args: {'model': 'm', 'api_key': 'hunter'}",
+        '{"api-key": "hunter"}',
+        "serve --api-key hunter2",
+        "Incorrect API key provided: sk-hunterhunter",
+    ],
+)
+def test_a_line_that_carries_an_api_key_is_redacted(line: str) -> None:
+    assert "hunter" not in safe_text(line)
+
+
 @pytest.mark.parametrize("prior_count", [0, None, 2**64 - 1])
 def test_sanitize_diagnostics_keeps_the_end_when_redaction_expands_a_tail(
     prior_count: int | None,
