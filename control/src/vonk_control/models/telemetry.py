@@ -29,6 +29,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from vonk_agent_protocol.gpu_clock import GpuClockObservation
 from vonk_agent_protocol.inventory import (
+    CompileCacheBytes,
     GpuHealth,
     HostSettings,
     InstallationBytes,
@@ -172,6 +173,13 @@ class NodeInventorySnapshot(NodeSnapshot):
             ),
             nullable=True,
         )
+    )
+    # NULL: the agent did not report its compile caches (unknown).
+    compile_caches: Mapped[list[CompileCacheBytes] | Residue | None] = mapped_column(
+        ContractJSON[list[CompileCacheBytes]](
+            "node_inventory_snapshots", "compile_caches", none_as_null=True
+        ),
+        nullable=True,
     )
 
     nvidia_driver_version: Mapped[str] = mapped_column(

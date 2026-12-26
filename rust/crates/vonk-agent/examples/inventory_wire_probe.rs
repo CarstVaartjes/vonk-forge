@@ -46,6 +46,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ),
         runs: None,
         installation_bytes: None,
+        compile_caches: None,
         nvidia_driver_version: "550.1".to_owned(),
         container_runtime_version: "5.0".to_owned(),
     };

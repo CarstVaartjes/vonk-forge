@@ -230,6 +230,7 @@ pub(super) fn inventory_core(request: &InventoryRequest) -> InventoryRequest {
         model_objects: _,
         runs: _,
         installation_bytes: _,
+        compile_caches: _,
     } = request.clone();
     InventoryRequest {
         schema_version,
@@ -257,6 +258,7 @@ pub(super) fn inventory_core(request: &InventoryRequest) -> InventoryRequest {
         model_objects: None,
         runs: None,
         installation_bytes: None,
+        compile_caches: None,
     }
 }
 

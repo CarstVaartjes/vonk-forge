@@ -34,6 +34,7 @@ from vonk_control.models.cache import (
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.recipe_operations.start_payloads import role_working_disk_bytes
+from vonk_control.spark_disk import cached_working_bytes
 from vonk_control.strict_json import read_stored_model
 from vonk_control.unused_storage_collection.evidence import _Evidence
 from vonk_control.unused_storage_collection.protected_objects import (
@@ -77,8 +78,11 @@ def _pending_run_working_demand(
         if revision is None:
             continue
         recipe = read_shared_recipe(revision)
+        # The helper frees this demand from unmounted caches, oldest first:
+        # without what this load reuses it would remove that load's own cache.
+        cached = cached_working_bytes(session, node_id, revision.id)
         demand += sum(
-            role_working_disk_bytes(recipe.topology, role.name)
+            role_working_disk_bytes(recipe.topology, role.name, cached_bytes=cached)
             for role in recipe.topology.roles
             if role.name in roles
         )

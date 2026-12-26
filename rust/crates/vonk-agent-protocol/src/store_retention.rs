@@ -306,6 +306,8 @@ pub const STORES: &[Store] = &[
     Store(".gpu-clock-*.tmp", Ended, "an interrupted GPU clock observation publication", Helper),
     Store("swap/", Bookkeeping, "the active managed swap file, its checkpoint and lock; inactive files are removed each pass", Helper),
     Store("swap-observation.json", Bookkeeping, "the helper's latest swap receipt", Helper),
+    Store("compile-cache-observation.json", Bookkeeping, "the size of each installation's compile cache, written by each collection pass", Helper),
+    Store(".compile-cache-*.tmp", Ended, "an interrupted compile cache observation publication", Helper),
     Store(".swap-observation-*.tmp", Ended, "an interrupted swap receipt publication", Helper),
     Store("runtime-identities/", Ended, "UID/GID identity files while mounted by a container", Helper),
     Store("installation-intent-fences/", Reconciliation, "the installation's current nonce and ordinal", Helper),

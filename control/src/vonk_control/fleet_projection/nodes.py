@@ -478,6 +478,7 @@ def _inventory(
                 "installations",
                 "runs",
                 "installation_bytes",
+                "compile_caches",
             },
         ),
         observed_at=observed,

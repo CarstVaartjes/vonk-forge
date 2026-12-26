@@ -131,6 +131,7 @@ pub struct Inventory {
     /// Each installation directory's size now; `None` when they could not be
     /// listed.
     pub installation_bytes: Option<Vec<vonk_agent_protocol::generated::InstallationBytes>>,
+    pub compile_caches: Option<Vec<vonk_agent_protocol::generated::CompileCacheBytes>>,
 }
 
 impl Inventory {
@@ -167,6 +168,7 @@ impl Inventory {
             model_objects: self.model_objects.clone(),
             runs: self.runs.clone(),
             installation_bytes: self.installation_bytes.clone(),
+            compile_caches: self.compile_caches.clone(),
         };
         // Optional model evidence must fit alongside the other observations,
         // never prevent the mandatory capacity report crossing the process/HTTP
@@ -544,7 +546,36 @@ impl<R: ProcessRunner> InventoryCollector<'_, R> {
             model_objects: crate::store_retention::model_objects(self.store_path, unused.as_ref()),
             runs: crate::store_retention::run_scope_names(self.store_path),
             installation_bytes,
+            compile_caches: compile_caches(&DataRoot::new(
+                vonk_agent_protocol::store_retention::StoreRoot::Helper,
+                vonk_agent_protocol::store_retention::HELPER_DATA_ROOT,
+            )),
         })
+    }
+}
+
+/// The compile cache sizes the helper's last collection pass left; `None` when
+/// it left none (an older helper, a failed pass) or they cannot be read.
+fn compile_caches(
+    helper_root: &DataRoot,
+) -> Option<Vec<vonk_agent_protocol::generated::CompileCacheBytes>> {
+    let path = helper_root.store(crate::stores::HELPER_COMPILE_CACHE_OBSERVATION);
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => {
+            eprintln!("vonk-agent: compile cache sizes unreadable: {error}");
+            return None;
+        }
+    };
+    match vonk_agent_protocol::parse_strict::<vonk_agent_protocol::generated::CompileCacheObservation>(
+        &bytes,
+    ) {
+        Ok(observation) => Some(observation.caches),
+        Err(error) => {
+            eprintln!("vonk-agent: compile cache sizes unreadable: {error}");
+            None
+        }
     }
 }
 

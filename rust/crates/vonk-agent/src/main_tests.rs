@@ -434,6 +434,7 @@ fn test_inventory() -> Inventory {
         model_objects: None,
         runs: None,
         installation_bytes: None,
+        compile_caches: None,
     }
 }
 

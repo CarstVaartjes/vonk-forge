@@ -378,6 +378,8 @@ pub enum AgentEvidenceCode {
     AgentEvidenceInventoryRunsDropped,
     #[serde(rename = "agent_evidence.inventory_installation_bytes_dropped")]
     AgentEvidenceInventoryInstallationBytesDropped,
+    #[serde(rename = "agent_evidence.inventory_compile_caches_dropped")]
+    AgentEvidenceInventoryCompileCachesDropped,
     #[serde(rename = "agent_evidence.inventory_unused_model_bytes_dropped")]
     AgentEvidenceInventoryUnusedModelBytesDropped,
     #[serde(rename = "agent_evidence.inventory_model_objects_dropped")]
@@ -431,6 +433,9 @@ impl ::std::fmt::Display for AgentEvidenceCode {
             }
             Self::AgentEvidenceInventoryInstallationBytesDropped => {
                 f.write_str("agent_evidence.inventory_installation_bytes_dropped")
+            }
+            Self::AgentEvidenceInventoryCompileCachesDropped => {
+                f.write_str("agent_evidence.inventory_compile_caches_dropped")
             }
             Self::AgentEvidenceInventoryUnusedModelBytesDropped => {
                 f.write_str("agent_evidence.inventory_unused_model_bytes_dropped")
@@ -490,6 +495,9 @@ impl ::std::str::FromStr for AgentEvidenceCode {
             "agent_evidence.inventory_runs_dropped" => Ok(Self::AgentEvidenceInventoryRunsDropped),
             "agent_evidence.inventory_installation_bytes_dropped" => {
                 Ok(Self::AgentEvidenceInventoryInstallationBytesDropped)
+            }
+            "agent_evidence.inventory_compile_caches_dropped" => {
+                Ok(Self::AgentEvidenceInventoryCompileCachesDropped)
             }
             "agent_evidence.inventory_unused_model_bytes_dropped" => {
                 Ok(Self::AgentEvidenceInventoryUnusedModelBytesDropped)
@@ -2571,11 +2579,29 @@ impl ::std::convert::TryFrom<::std::string::String> for ClusterMappingCode {
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
+pub struct CompileCacheBytes {
+    #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
+    pub bytes: u64,
+    #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
+    pub installation_id: ::uuid::Uuid,
+}
+#[derive(::serde::Serialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+#[derive(Eq)]
 pub struct CompileCacheModels {
     #[serde(
         deserialize_with = "wire::decode::<_, wire::Items<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>, 1, 4096>>"
     )]
     pub sha256: ::std::vec::Vec<::std::string::String>,
+}
+#[derive(::serde::Serialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+#[derive(Eq)]
+pub struct CompileCacheObservation {
+    #[serde(
+        deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<CompileCacheBytes>, 0, 4096>>"
+    )]
+    pub caches: ::std::vec::Vec<CompileCacheBytes>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -7706,6 +7732,12 @@ pub struct InventoryRequest {
         deserialize_with = "wire::decode::<_, wire::Items<wire::Text<InventoryRequestCapabilitiesRule, 0, {usize::MAX}>, 0, 64>>"
     )]
     pub capabilities: ::std::vec::Vec<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<CompileCacheBytes>, 0, 4096>>>"
+    )]
+    #[serde(default)]
+    pub compile_caches: ::std::option::Option<::std::vec::Vec<CompileCacheBytes>>,
     #[serde(
         deserialize_with = "wire::decode::<_, wire::Text<InventoryRequestContainerRuntimeVersionRule, 1, 256>>"
     )]
@@ -20480,6 +20512,9 @@ impl AgentEvidenceCode {
             Self::AgentEvidenceInventoryInstallationBytesDropped => {
                 "agent_evidence.inventory_installation_bytes_dropped"
             }
+            Self::AgentEvidenceInventoryCompileCachesDropped => {
+                "agent_evidence.inventory_compile_caches_dropped"
+            }
             Self::AgentEvidenceInventoryUnusedModelBytesDropped => {
                 "agent_evidence.inventory_unused_model_bytes_dropped"
             }
@@ -20547,6 +20582,8 @@ impl<'de> ::serde::Deserialize<'de> for AgentEvidenceCode {
             AgentEvidenceInventoryRunsDropped,
             #[serde(rename = "agent_evidence.inventory_installation_bytes_dropped")]
             AgentEvidenceInventoryInstallationBytesDropped,
+            #[serde(rename = "agent_evidence.inventory_compile_caches_dropped")]
+            AgentEvidenceInventoryCompileCachesDropped,
             #[serde(rename = "agent_evidence.inventory_unused_model_bytes_dropped")]
             AgentEvidenceInventoryUnusedModelBytesDropped,
             #[serde(rename = "agent_evidence.inventory_model_objects_dropped")]
@@ -20591,6 +20628,9 @@ impl<'de> ::serde::Deserialize<'de> for AgentEvidenceCode {
             Raw::AgentEvidenceInventoryRunsDropped => Self::AgentEvidenceInventoryRunsDropped,
             Raw::AgentEvidenceInventoryInstallationBytesDropped => {
                 Self::AgentEvidenceInventoryInstallationBytesDropped
+            }
+            Raw::AgentEvidenceInventoryCompileCachesDropped => {
+                Self::AgentEvidenceInventoryCompileCachesDropped
             }
             Raw::AgentEvidenceInventoryUnusedModelBytesDropped => {
                 Self::AgentEvidenceInventoryUnusedModelBytesDropped
@@ -22899,6 +22939,23 @@ impl<'de> ::serde::Deserialize<'de> for ClusterMappingCode {
         })
     }
 }
+impl<'de> ::serde::Deserialize<'de> for CompileCacheBytes {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Raw {
+            #[serde(deserialize_with = "wire::decode::<_, wire::Int<u64, 0, 17592186044416>>")]
+            pub bytes: u64,
+            #[serde(deserialize_with = "wire::decode::<_, wire::WireUuid<true, false>>")]
+            pub installation_id: ::uuid::Uuid,
+        }
+        let raw: Raw = crate::wire_check::object(deserializer)?;
+        Ok(Self {
+            bytes: raw.bytes,
+            installation_id: raw.installation_id,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for CompileCacheModels {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(::serde::Deserialize)]
@@ -22911,6 +22968,20 @@ impl<'de> ::serde::Deserialize<'de> for CompileCacheModels {
         }
         let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self { sha256: raw.sha256 })
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for CompileCacheObservation {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Raw {
+            #[serde(
+                deserialize_with = "wire::decode::<_, wire::Items<wire::Plain<CompileCacheBytes>, 0, 4096>>"
+            )]
+            pub caches: ::std::vec::Vec<CompileCacheBytes>,
+        }
+        let raw: Raw = crate::wire_check::object(deserializer)?;
+        Ok(Self { caches: raw.caches })
     }
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledArtifact {
@@ -29044,6 +29115,12 @@ impl<'de> ::serde::Deserialize<'de> for InventoryRequest {
                 deserialize_with = "wire::decode::<_, wire::Items<wire::Text<InventoryRequestCapabilitiesRule, 0, {usize::MAX}>, 0, 64>>"
             )]
             pub capabilities: ::std::vec::Vec<::std::string::String>,
+            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Items<wire::Plain<CompileCacheBytes>, 0, 4096>>>"
+            )]
+            #[serde(default)]
+            pub compile_caches: ::std::option::Option<::std::vec::Vec<CompileCacheBytes>>,
             #[serde(
                 deserialize_with = "wire::decode::<_, wire::Text<InventoryRequestContainerRuntimeVersionRule, 1, 256>>"
             )]
@@ -29136,6 +29213,7 @@ impl<'de> ::serde::Deserialize<'de> for InventoryRequest {
         Ok(Self {
             artifact_store_read_only: raw.artifact_store_read_only,
             capabilities: raw.capabilities,
+            compile_caches: raw.compile_caches,
             container_runtime_version: raw.container_runtime_version,
             disk_free_bytes: raw.disk_free_bytes,
             disk_total_bytes: raw.disk_total_bytes,

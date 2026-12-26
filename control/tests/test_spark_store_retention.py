@@ -13,7 +13,7 @@ from vonk_forge_contracts.model import ModelReference
 
 from vonk_agent_protocol.agent_operations import AgentOperation
 from vonk_agent_protocol.agent_words import ProfileDocumentState
-from vonk_agent_protocol.inventory import InventoryVerdict
+from vonk_agent_protocol.inventory import CompileCacheBytes, InventoryVerdict
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.resources import StorageDemandCode
 from vonk_control.catalog.revision_contract import read_shared_recipe
@@ -29,6 +29,7 @@ from vonk_control.model_primitives import Base
 from vonk_control.models.cache import ModelCacheOperation, ModelCacheSet, RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.fleet import FleetProfileApplication
+from vonk_control.models.telemetry import NodeInventorySnapshot
 from vonk_control.operations.blockers import OperationBlocker, StorageReliefEvidence
 from vonk_control.spark_store_retention import store_retention_request
 
@@ -250,6 +251,7 @@ def test_missing_model_dependency_defers_collection_instead_of_authorizing_parti
 
 # The fixture recipe's first role: working_bytes + safety_margin_bytes.
 FIXTURE_WORKING_AND_MARGIN = 4096
+FIXTURE_MARGIN = 1024
 
 
 def _pending_run(world: Catalog, *, state: str) -> tuple[str, str]:
@@ -297,6 +299,44 @@ def _pending_run(world: Catalog, *, state: str) -> tuple[str, str]:
         assert application is not None
         application.updated_at = world.now
     return application_id, assignment_id
+
+
+@pytest.mark.parametrize(
+    ("caches", "demanded"),
+    [
+        (None, FIXTURE_WORKING_AND_MARGIN),
+        ([], FIXTURE_WORKING_AND_MARGIN),
+        ([1000], FIXTURE_WORKING_AND_MARGIN - 1000),
+        # The margin stays, and two installations of the recipe (other options)
+        # promise only what either one would find.
+        ([1 << 40], FIXTURE_MARGIN),
+        ([1 << 40, 1000], FIXTURE_WORKING_AND_MARGIN - 1000),
+    ],
+)
+def test_a_load_asks_no_space_for_what_its_own_cache_holds(
+    world, caches, demanded
+) -> None:
+    _pending_run(world, state=LifecycleState.RUNNING)
+    with world.sessions() as session:
+        revision_id = session.scalars(select(CatalogDocumentRevision.id)).one()
+    installations = [
+        world.workload(revision_id, run="stopped")[0] for _ in caches or ()
+    ]
+    _report_disk(world.sessions, 90 * GIB, at=NOW)
+    with world.sessions.begin() as session:
+        snapshot = session.scalars(select(NodeInventorySnapshot)).one()
+        snapshot.compile_caches = (
+            None
+            if caches is None
+            else [
+                CompileCacheBytes(installation_id=installation, bytes=size)
+                for installation, size in zip(installations, caches, strict=True)
+            ]
+        )
+    with world.sessions() as session:
+        request = store_retention_request(session, NODE, NOW)
+    assert request is not None
+    assert request.required_free_bytes == demanded
 
 
 def test_pending_run_demands_its_working_space_on_its_spark_only(world) -> None:

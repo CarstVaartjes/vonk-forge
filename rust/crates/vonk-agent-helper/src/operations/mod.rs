@@ -1,6 +1,6 @@
 //! Operations operation boundaries and shared context.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use std::ffi::{CStr, CString};
 

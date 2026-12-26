@@ -51,17 +51,20 @@ def installation_disk_requirement(
     *,
     required_download_bytes: int,
     minimum_floor_bytes: int,
+    cached_working_bytes: int = 0,
 ) -> InstallationDiskRequirement:
     """One disk envelope for operator review and installation admission.
 
     The caller supplies exact missing payload bytes, or a full allocation when
     it cannot yet promise reuse. The reserve remains separate from consumed
     bytes so installation does not mistake headroom for downloaded data.
+    ``cached_working_bytes`` of the working space already lie in a compile
+    cache this load reuses.
     """
     if required_download_bytes < 0 or minimum_floor_bytes < 0:
         raise ValueError("installation disk envelope contains negative bytes")
     return InstallationDiskRequirement(
-        required_download_bytes + disk.working_bytes,
+        required_download_bytes + max(0, disk.working_bytes - cached_working_bytes),
         max(minimum_floor_bytes, disk.safety_margin_bytes),
     )
 

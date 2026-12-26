@@ -55,6 +55,7 @@ async fn blocked_os_collector_is_killed_reaped_and_a_fresh_wire_observation_succ
         model_objects: None,
         runs: None,
         installation_bytes: None,
+        compile_caches: None,
         nvidia_driver_version: "590".into(),
         container_runtime_version: "29".into(),
     };
@@ -87,4 +88,28 @@ async fn blocked_os_collector_is_killed_reaped_and_a_fresh_wire_observation_succ
     assert!(
         rustix::process::test_kill_process(rustix::process::Pid::from_raw(pid).unwrap()).is_err()
     );
+}
+
+#[test]
+fn the_helper_compile_cache_sizes_are_reported_or_unknown() {
+    let root = tempfile::tempdir().unwrap();
+    let helper = DataRoot::new(
+        vonk_agent_protocol::store_retention::StoreRoot::Helper,
+        root.path(),
+    );
+    let observation = helper.store(crate::stores::HELPER_COMPILE_CACHE_OBSERVATION);
+    assert!(compile_caches(&helper).is_none());
+
+    let cache = vonk_agent_protocol::generated::CompileCacheBytes {
+        installation_id: uuid::Uuid::new_v4(),
+        bytes: 1 << 30,
+    };
+    let document = vonk_agent_protocol::generated::CompileCacheObservation {
+        caches: vec![cache.clone()],
+    };
+    fs::write(&observation, serde_json::to_vec(&document).unwrap()).unwrap();
+    assert_eq!(compile_caches(&helper), Some(vec![cache]));
+
+    fs::write(&observation, b"{").unwrap();
+    assert!(compile_caches(&helper).is_none());
 }

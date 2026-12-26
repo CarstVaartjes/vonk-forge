@@ -31,6 +31,7 @@ from vonk_agent_protocol.failure_evidence import FailureDiagnostics
 from vonk_agent_protocol.gpu_clock import GpuClockObservation
 from vonk_agent_protocol.inventory import (
     Capability,
+    CompileCacheBytes,
     HostSettings,
     InstallationBytes,
     InstallationId,
@@ -415,6 +416,12 @@ bind(
     "node_inventory_snapshots",
     "installation_bytes",
     list[InstallationBytes],
+    nullable=True,
+)
+bind(
+    "node_inventory_snapshots",
+    "compile_caches",
+    list[CompileCacheBytes],
     nullable=True,
 )
 

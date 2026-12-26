@@ -302,6 +302,7 @@
         "agent_evidence.inventory_installations_dropped",
         "agent_evidence.inventory_runs_dropped",
         "agent_evidence.inventory_installation_bytes_dropped",
+        "agent_evidence.inventory_compile_caches_dropped",
         "agent_evidence.inventory_unused_model_bytes_dropped",
         "agent_evidence.inventory_model_objects_dropped",
         "agent_evidence.inventory_nas_route_dropped",
@@ -1748,6 +1749,29 @@
       "title": "ClusterMappingCode",
       "type": "string"
     },
+    "CompileCacheBytes": {
+      "additionalProperties": false,
+      "description": "The compile cache an installation last started with, and the disk it\nholds now: engines keep their converted weights in it and reuse them.",
+      "properties": {
+        "bytes": {
+          "maximum": 17592186044416,
+          "minimum": 0,
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "installation_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Installation Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "installation_id",
+        "bytes"
+      ],
+      "title": "CompileCacheBytes",
+      "type": "object"
+    },
     "CompileCacheModels": {
       "additionalProperties": false,
       "description": "The model objects a helper compile-cache key was built from.\n\nDisposable: the helper writes it beside the key's bytes at each launch and\nremoves the key once any listed model file digest has left the Spark's\nmodel store. An unreadable record means keep.",
@@ -1767,6 +1791,25 @@
         "sha256"
       ],
       "title": "CompileCacheModels",
+      "type": "object"
+    },
+    "CompileCacheObservation": {
+      "additionalProperties": false,
+      "description": "The file in which the helper, the only reader of the cache store, leaves\nthe sizes for the agent's inventory.",
+      "properties": {
+        "caches": {
+          "items": {
+            "$ref": "#/$defs/CompileCacheBytes"
+          },
+          "maxItems": 4096,
+          "title": "Caches",
+          "type": "array"
+        }
+      },
+      "required": [
+        "caches"
+      ],
+      "title": "CompileCacheObservation",
       "type": "object"
     },
     "CompiledArtifact": {
@@ -6742,6 +6785,22 @@
           "maxItems": 64,
           "title": "Capabilities",
           "type": "array"
+        },
+        "compile_caches": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/CompileCacheBytes"
+              },
+              "maxItems": 4096,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Compile Caches"
         },
         "container_runtime_version": {
           "maxLength": 256,
@@ -15577,7 +15636,9 @@
     "CliReleaseArtifacts": "vonk_agent_protocol.installer_release.CliReleaseArtifacts",
     "CliReleaseProjection": "vonk_agent_protocol.installer_release.CliReleaseProjection",
     "CliWheelProjection": "vonk_agent_protocol.installer_release.CliWheelProjection",
+    "CompileCacheBytes": "vonk_agent_protocol.inventory.CompileCacheBytes",
     "CompileCacheModels": "vonk_agent_protocol.store_cleanup.CompileCacheModels",
+    "CompileCacheObservation": "vonk_agent_protocol.inventory.CompileCacheObservation",
     "CompiledArtifact": "vonk_agent_protocol.compiled_execution_plan.CompiledArtifact",
     "CompiledArtifactMount": "vonk_agent_protocol.compiled_execution_plan.CompiledArtifactMount",
     "CompiledEndpoint": "vonk_agent_protocol.compiled_execution_plan.CompiledEndpoint",
@@ -15818,7 +15879,9 @@
     "CliReleaseArtifacts": "#/$defs/CliReleaseArtifacts",
     "CliReleaseProjection": "#/$defs/CliReleaseProjection",
     "CliWheelProjection": "#/$defs/CliWheelProjection",
+    "CompileCacheBytes": "#/$defs/CompileCacheBytes",
     "CompileCacheModels": "#/$defs/CompileCacheModels",
+    "CompileCacheObservation": "#/$defs/CompileCacheObservation",
     "CompiledArtifact": "#/$defs/CompiledArtifact",
     "CompiledArtifactMount": "#/$defs/CompiledArtifactMount",
     "CompiledEndpoint": "#/$defs/CompiledEndpoint",

@@ -49,14 +49,17 @@ def start_peer_addresses(
     return tuple(address for address in addresses if address is not None)
 
 
-def role_working_disk_bytes(topology: RecipeTopology, role: str) -> int:
+def role_working_disk_bytes(
+    topology: RecipeTopology, role: str, *, cached_bytes: int = 0
+) -> int:
     """The disk one role writes while it starts and runs, beyond its install:
-    its declared working bytes plus safety margin."""
+    its declared working bytes, less ``cached_bytes`` its compile cache already
+    holds, plus safety margin."""
 
     for item in topology.roles:
         if item.name == role:
             disk = item.resources.disk
-            return disk.working_bytes + disk.safety_margin_bytes
+            return max(0, disk.working_bytes - cached_bytes) + disk.safety_margin_bytes
     raise RecipeStartPayloadError(f"role {role!r} is absent from the recipe topology")
 
 

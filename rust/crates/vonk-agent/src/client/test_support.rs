@@ -76,6 +76,7 @@ pub(crate) fn valid_inventory() -> InventoryRequest {
         model_objects: None,
         runs: None,
         installation_bytes: None,
+        compile_caches: None,
         nvidia_driver_version: "580.1".to_owned(),
         container_runtime_version: "podman 5".to_owned(),
     }

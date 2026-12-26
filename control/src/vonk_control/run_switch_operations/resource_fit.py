@@ -80,7 +80,7 @@ from vonk_control.runs.admission import (
     run_port_demand,
 )
 from vonk_control.runs.observed_memory import observed_role_peaks
-from vonk_control.spark_disk import spark_free_bytes
+from vonk_control.spark_disk import cached_working_bytes, spark_free_bytes
 from vonk_control.unused_storage_collection.protected_objects import (
     protected_model_objects,
 )
@@ -552,6 +552,11 @@ class ResourceFitMixin:
                         minimum_floor_bytes=(
                             service._lifecycle._install_admission._disk_floor
                             if service._lifecycle is not None
+                            else 0
+                        ),
+                        cached_working_bytes=(
+                            cached_working_bytes(session, item.node_id, revision.id)
+                            if revision is not None
                             else 0
                         ),
                     )

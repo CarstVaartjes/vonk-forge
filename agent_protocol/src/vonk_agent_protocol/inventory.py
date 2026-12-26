@@ -92,6 +92,25 @@ class InstallationBytes(WireModel):
     bytes: int = Field(ge=0, le=16 * 1024**4)
 
 
+class CompileCacheBytes(WireModel):
+    """The compile cache an installation last started with, and the disk it
+    holds now: engines keep their converted weights in it and reuse them."""
+
+    model_config = ConfigDict(
+        extra="forbid", strict=True, frozen=True, allow_inf_nan=False
+    )
+
+    installation_id: InstallationId
+    bytes: int = Field(ge=0, le=16 * 1024**4)
+
+
+class CompileCacheObservation(WireModel):
+    """The file in which the helper, the only reader of the cache store, leaves
+    the sizes for the agent's inventory."""
+
+    caches: list[CompileCacheBytes] = Field(max_length=MAX_REPORTED_INSTALLATIONS)
+
+
 class NetworkInterface(WireModel):
     """One NIC from sysfs, with best-effort nl80211 NAS-route link evidence."""
 
@@ -240,6 +259,10 @@ class InventoryRequest(OptionalEvidenceModel, WireModel):
             (("installation_bytes",),),
         ),
         EvidenceGroup(
+            AgentEvidenceCode.INVENTORY_COMPILE_CACHES_DROPPED,
+            (("compile_caches",),),
+        ),
+        EvidenceGroup(
             AgentEvidenceCode.INVENTORY_UNUSED_MODEL_BYTES_DROPPED,
             (("unused_model_bytes",),),
         ),
@@ -294,6 +317,12 @@ class InventoryRequest(OptionalEvidenceModel, WireModel):
     # (runtime caches). None: the agent predates this evidence or could not
     # measure them; the recorded sizes stay as they are.
     installation_bytes: list[InstallationBytes] | None = Field(
+        default=None, max_length=MAX_REPORTED_INSTALLATIONS
+    )
+    # What each installation's compile cache holds. A load of that installation
+    # writes that much less. None: the agent predates this evidence or could not
+    # read it; a load then needs its whole working space.
+    compile_caches: list[CompileCacheBytes] | None = Field(
         default=None, max_length=MAX_REPORTED_INSTALLATIONS
     )
     # Bytes of the model objects no installation links or names: space the

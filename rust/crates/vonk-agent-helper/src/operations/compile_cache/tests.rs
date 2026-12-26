@@ -419,12 +419,11 @@ fn peer_population_during_acl_setup_reuses_the_winner_without_replacing_bytes() 
     });
     assert_eq!(source(&first), expected);
     assert_eq!(fs::read(expected.join("compiled")).unwrap(), b"winner");
-    assert_eq!(
+    assert!(
         fs::read_dir(expected.parent().unwrap())
             .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .collect::<Vec<_>>(),
-        vec![expected.clone()],
+            .map(|entry| entry.unwrap().file_name())
+            .all(|name| name == "data" || name == INSTALLATION_FILE),
         "losing population left staging behind"
     );
     assert!(exact_runtime_acl(&expected, first.uid));
@@ -454,6 +453,47 @@ fn store_object(executor: &OperationExecutor<Runner>, digest: char) -> PathBuf {
 
 fn models(digests: &[char]) -> BTreeSet<String> {
     digests.iter().map(|d| d.to_string().repeat(64)).collect()
+}
+
+#[test]
+fn an_installation_reports_the_cache_it_last_started_with() {
+    let (_root, executor, mut run) = fixture();
+    let observation = executor
+        .roots
+        .data
+        .store(crate::stores::COMPILE_CACHE_OBSERVATION);
+    let published = || {
+        executor.publish_compile_cache_sizes(Instant::now() + Duration::from_secs(10));
+        parse_strict::<CompileCacheObservation>(&fs::read(&observation).unwrap())
+            .unwrap()
+            .caches
+    };
+    assert_eq!(published(), []);
+
+    run.installation_id = uuid::Uuid::new_v4().to_string();
+    executor.bind_compile_cache(&mut run).unwrap();
+    let home = source(&run).join("home");
+    fs::write(home.join("pack"), vec![1; 1 << 20]).unwrap();
+    // A file that is only sized holds nothing yet.
+    File::create(home.join("sized"))
+        .unwrap()
+        .set_len(1 << 40)
+        .unwrap();
+    let [cache] = published().try_into().unwrap();
+    assert_eq!(cache.installation_id.to_string(), run.installation_id);
+    assert!((1 << 20..1 << 30).contains(&cache.bytes));
+
+    // A new driver gives the installation another, empty cache.
+    *executor.runner.host.lock().unwrap() = "12.1, 591.1\n".into();
+    let (_next_root, _, mut next) = fixture();
+    next.installation_id.clone_from(&run.installation_id);
+    executor.bind_compile_cache(&mut next).unwrap();
+    let [cache] = published().try_into().unwrap();
+    assert!(cache.bytes < 1 << 20);
+
+    // Sizes nobody could measure are unknown, never the last ones.
+    executor.publish_compile_cache_sizes(Instant::now());
+    assert!(!observation.exists());
 }
 
 #[test]

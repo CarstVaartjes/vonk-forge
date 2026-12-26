@@ -29,6 +29,7 @@ class AgentEvidenceCode(WireEnum):
     INVENTORY_INSTALLATION_BYTES_DROPPED = (
         "agent_evidence.inventory_installation_bytes_dropped"
     )
+    INVENTORY_COMPILE_CACHES_DROPPED = "agent_evidence.inventory_compile_caches_dropped"
     INVENTORY_UNUSED_MODEL_BYTES_DROPPED = (
         "agent_evidence.inventory_unused_model_bytes_dropped"
     )

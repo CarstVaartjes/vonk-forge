@@ -5,9 +5,11 @@ use std::{
     os::unix::fs::DirBuilderExt,
     time::SystemTime,
 };
-use vonk_agent_protocol::generated::CompileCacheModels;
+use vonk_agent_protocol::generated::{
+    CompileCacheBytes, CompileCacheModels, CompileCacheObservation,
+};
 use vonk_agent_protocol::store_retention::{
-    GRACE, STORAGE_POLICY, StoreName, StoreRoot::Helper, model_store,
+    GRACE, STORAGE_POLICY, StoreName, StorePattern, StoreRoot::Helper, model_store,
 };
 
 pub(super) const GPU_QUERY: &str = "--query-gpu=compute_cap,driver_version";
@@ -15,6 +17,9 @@ const STORE: StoreName = StoreName::declared(Helper, "compile-cache");
 const FALLBACK_STORE: StoreName = StoreName::declared(Helper, "compile-cache-fallback");
 /// Beside a key's `data`, out of the container's reach.
 const MODELS_FILE: &str = "models.json";
+/// Beside `data`: the installation that last started with this key.
+const INSTALLATION_FILE: &str = "installation";
+const OBSERVATION_SCRATCH: StorePattern = StorePattern::declared(Helper, ".compile-cache-*.tmp");
 
 impl<R: CommandRunner> OperationExecutor<R> {
     /// Called only after exact-plan validation and proven container absence,
@@ -31,6 +36,12 @@ impl<R: CommandRunner> OperationExecutor<R> {
             let cache_data = self.prepare_compile_cache_data(&entry, run.uid)?;
             File::open(&entry)?.set_modified(SystemTime::now())?;
             Self::record_cache_models(&entry, &run.model_digests);
+            if let Err(error) = fs::write(entry.join(INSTALLATION_FILE), &run.installation_id) {
+                eprintln!(
+                    "vonk-agent-helper: warning: compile cache {} installation not recorded: {error}; its size stays unreported until the next launch records it",
+                    entry.display()
+                );
+            }
             Ok(cache_data)
         });
         let source = match persistent {
@@ -280,6 +291,83 @@ impl<R: CommandRunner> OperationExecutor<R> {
         );
     }
 
+    /// Leave the size of every installation's cache for the agent's inventory:
+    /// only the helper can read this store. Sizes nobody could measure are
+    /// unknown, so a failed pass removes the last observation.
+    pub(super) fn publish_compile_cache_sizes(&self, deadline: Instant) {
+        let observation = self
+            .roots
+            .data
+            .store(crate::stores::COMPILE_CACHE_OBSERVATION);
+        let result = self.compile_cache_sizes(deadline).and_then(|caches| {
+            let bytes = canonical_json(&CompileCacheObservation { caches })
+                .map_err(|_| OperationError::InvalidOperation)?;
+            let temporary = self
+                .roots
+                .data
+                .scratch(OBSERVATION_SCRATCH, &uuid::Uuid::new_v4().to_string());
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o644)
+                .open(&temporary)?;
+            file.write_all(&bytes)?;
+            // The helper's unit has UMask=0077; the agent reads this file.
+            file.set_permissions(fs::Permissions::from_mode(0o644))?;
+            fs::rename(&temporary, &observation)?;
+            Ok(())
+        });
+        if let Err(error) = result {
+            eprintln!(
+                "vonk-agent-helper: warning: compile cache sizes unknown: {error}; loads ask for their whole working space until the next pass measures them"
+            );
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "best-effort filesystem step: a failure leaves state the next pass reconciles"
+            )]
+            let _ = fs::remove_file(&observation);
+        }
+    }
+
+    fn compile_cache_sizes(
+        &self,
+        deadline: Instant,
+    ) -> Result<Vec<CompileCacheBytes>, OperationError> {
+        let entries = match fs::read_dir(self.roots.data.store(STORE)) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error.into()),
+        };
+        // An installation that moved to another key (a new driver) reuses only
+        // the one it last started with.
+        let mut last_used = BTreeMap::<uuid::Uuid, (SystemTime, PathBuf)>::new();
+        for entry in entries {
+            let path = entry?.path();
+            let Some(installation) = fs::read_to_string(path.join(INSTALLATION_FILE))
+                .ok()
+                .and_then(|id| id.parse().ok())
+            else {
+                continue;
+            };
+            let used = fs::metadata(&path)?.modified()?;
+            if last_used
+                .get(&installation)
+                .is_none_or(|(last, _)| *last < used)
+            {
+                last_used.insert(installation, (used, path));
+            }
+        }
+        last_used
+            .into_iter()
+            .map(|(installation_id, (_, path))| {
+                Ok(CompileCacheBytes {
+                    installation_id,
+                    bytes: allocated_bytes(&path.join("data"), deadline)?,
+                })
+            })
+            .collect()
+    }
+
     fn collect_compile_cache_store(
         &self,
         root: &Path,
@@ -475,6 +563,35 @@ impl ModelLinks {
         self.unknown(what, error);
         false
     }
+}
+
+/// The disk a tree holds: allocated blocks, so a file an engine only sized for
+/// a conversion does not count as converted. A running engine replaces files
+/// while they are counted.
+fn allocated_bytes(root: &Path, deadline: Instant) -> std::io::Result<u64> {
+    let gone = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
+    let mut total = 0_u64;
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        if Instant::now() >= deadline {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        let entries = match fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(error) if gone(&error) => continue,
+            Err(error) => return Err(error),
+        };
+        for entry in entries {
+            let path = entry?.path();
+            match fs::symlink_metadata(&path) {
+                Ok(metadata) if metadata.is_dir() => pending.push(path),
+                Ok(metadata) => total = total.saturating_add(metadata.blocks() * 512),
+                Err(error) if gone(&error) => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+    Ok(total)
 }
 
 fn compilation_environment(value: &str) -> bool {

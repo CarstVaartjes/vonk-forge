@@ -74,6 +74,7 @@ fn signed_signal_fractional_rates_and_extended_rate_survive_agent_output() {
         model_objects: None,
         runs: None,
         installation_bytes: None,
+        compile_caches: None,
     };
     let request = inventory.to_request("2026-10-18T12:00:00Z".parse().unwrap());
     request.validate().unwrap();

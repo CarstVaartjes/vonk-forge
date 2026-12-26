@@ -317,6 +317,14 @@ would not be enough. The agent checks unused model objects and images against
 the demand while the load waits for fresh inventory. It resumes by
 itself on its next retry once the Spark reports enough free space.
 
+A load reuses what its own compile cache holds, so that is not asked for again.
+Each collection pass of the helper leaves the size of the cache every
+installation last started with, and the agent's inventory carries it
+(`compile_caches`). The review and the demand take it off the recipe's
+`working_bytes`, never off its `safety_margin_bytes`; without it the demand would
+remove the very pack the load is about to reuse. An agent that reports none, and
+a recipe with no installation on the Spark, count the whole working space.
+
 Before an install, start or job claim writes anything, the agent itself removes
 unused model objects, least recently used first and never one the claim's plan
 uses, until the claim's remaining model writes, its runtime image, the working
