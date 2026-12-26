@@ -407,6 +407,8 @@ or sweep-state changes are involved.
 
 A profile save takes no object reference gates: it names a model and needs none
 of its bytes. A removal that already deletes NAS bytes finishes, and a load of
-the profile then downloads the model again. The nullable model-object inventory column
+the profile then downloads the model again. A model whose catalog revision is
+unreadable does not refuse the save either; the answer names that revision under
+`warnings`. The nullable model-object inventory column
 and the nullable remote-authority deadline on object gates are reconciled by
 Controller startup; missing observations remain unknown.
