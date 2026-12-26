@@ -70,7 +70,7 @@ unpublished.
 One cause, one code. A failure the CLI concludes itself carries `error_type`
 `local` and never `control.api_error`: `local.io_failed` (a local file or
 directory cannot be read or written), `cli.invalid_input` (a value or local
-input is not valid), `job.not_finished` (the job has no result yet; the
+input is not valid), `cli.internal_error` (vonkctl itself went wrong), `job.not_finished` (the job has no result yet; the
 follow command is in `recovery_actions`) and `job.ended_without_result`.
 
 A list that has more pages carries a non-null `next_cursor`; a null one means

@@ -46,6 +46,7 @@ from cluster_profiles.cli_render.common import terminal_text
 from cluster_profiles.cli_render.dispatch import render_payload
 from cluster_profiles.cli_render.follow import FollowFeed
 from cluster_profiles.cli_update import (
+    CliInstallError,
     CliUpdateError,
     begin_interactive_update_check,
     cache_update_notice,
@@ -55,6 +56,7 @@ from cluster_profiles.cli_update import (
 )
 from cluster_profiles.control_client.connection import resolve_credential
 from cluster_profiles.control_client.errors import (
+    _URL_CREDENTIALS,
     CommandInterrupted,
     ControlClientError,
     ControlNotConfigured,
@@ -256,6 +258,7 @@ def _sanitize_text(
         lambda match: f"{match.group(1)}: <redacted>", text
     )
     text = _BEARER.sub("Bearer <redacted>", text)
+    text = _URL_CREDENTIALS.sub(r"\1<redacted>@", text)
     if "-----BEGIN " in text:
         text = text.split("-----BEGIN ", 1)[0] + "<redacted private key>"
     if limit is not None and len(text) > limit:
@@ -327,11 +330,15 @@ def _control_error(
     code = getattr(error, "code", None) or (
         ClientCode.LOCAL_IO_FAILED.value
         if unreadable
+        else ClientCode.INTERNAL_ERROR.value
+        if isinstance(error, TypeError)
         else ClientCode.INVALID_INPUT.value
         if local
         else ClientCode.CONTROL_API_ERROR.value
     )
     detail = getattr(error, "detail", str(error))
+    if code == ClientCode.INTERNAL_ERROR:
+        detail = f"internal vonkctl error: {type(error).__name__}: {error}"
     message = _plain_language_error(detail)
     message = (
         "control API unavailable"
@@ -824,6 +831,11 @@ def _main(
             status = 0
         except (CliUpdateError, ControlClientError, OSError) as error:
             result = dict(failure_document(_sanitize_text(error), CliErrorType.UPDATE))
+            if isinstance(error, CliInstallError):
+                # Redact first: a cut line may lose the word that marks a secret.
+                result["log_excerpt"] = _sanitize_text(
+                    error.log_tail, limit=None, terminal=False
+                )[-2000:]
             status = 2
         if args.global_json or getattr(args, "json", False):
             print(_json_text(stamp_document(args, result, error=status != 0)))

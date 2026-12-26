@@ -1749,6 +1749,43 @@ def test_an_install_that_keeps_logging_outlives_its_quiet_window(tmp_path, monke
     assert "resolving 6" in completed.stdout
 
 
+def test_a_refused_install_reports_the_end_of_uvs_log(tmp_path, monkeypatch, capsys):
+    uv = _script(
+        tmp_path,
+        "for i in $(seq 1 300); do echo DEBUG line $i; done\n"
+        # The size limit cuts inside this value, after the word that marks it.
+        "echo token=invented-wxyz\n"
+        "printf '%01906d\\n' 0\n"
+        "echo 'index https://me:hunter2@pypi.example/simple token=abc123'\n"
+        "echo 'error: no matching wheel'\nexit 2\n",
+    )
+    key, objects = _signed_publication(tmp_path, source_sha="b" * 40)
+    monkeypatch.setattr(cli_update.shutil, "which", lambda _: uv)
+    monkeypatch.setattr(cli_update.time, "sleep", lambda _: None)
+    run_update = cli_update.run_update
+    monkeypatch.setattr(
+        cli,
+        "run_update",
+        lambda **kwargs: run_update(
+            **kwargs,
+            public_key=key,
+            download=lambda url, _: objects[url],
+            compatibility_observation=dict,
+        ),
+    )
+    assert cli.main(["--json", "update", "--apply"]) == 2
+    document = json.loads(capsys.readouterr().out)
+    assert document["error_type"] == "update"
+    excerpt = document["log_excerpt"]
+    assert excerpt.endswith("error: no matching wheel")
+    assert len(excerpt) <= 2000
+    assert "@pypi.example/simple token" in excerpt
+    assert "line 1\n" not in excerpt
+    assert "hunter2" not in excerpt
+    assert "abc123" not in excerpt
+    assert "wxyz" not in excerpt
+
+
 def test_an_install_that_goes_silent_ends_as_unknown(tmp_path, monkeypatch):
     """A silent install is a stall: it is ended and reported as unknown."""
     monkeypatch.setattr(cli_update, "_INSTALL_QUIET_SECONDS", 1.0)
