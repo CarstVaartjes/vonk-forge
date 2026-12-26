@@ -24,6 +24,7 @@ from vonk_control.artifact_jobs.lifecycle import (
     ArtifactIdentity,
     require_reference_open,
 )
+from vonk_control.artifact_reference_scan.model_sets import require_model_sets_open
 from vonk_control.cache_removal_review import CacheAssetDisposition
 from vonk_control.capabilities import CapabilityRegistry
 from vonk_control.catalog.entities import CatalogEntityService
@@ -1076,12 +1077,15 @@ def test_changed_persisted_scope_never_authorizes_remote_eviction(
         cache.close()
 
 
-@pytest.mark.parametrize("spark_copy", [False, True])
-def test_a_profile_saved_during_a_pending_fleet_removal_keeps_the_model(
-    postgres_engine, tmp_path: Path, spark_copy: bool
+@pytest.mark.parametrize(
+    ("spark_copy", "begun"), [(False, False), (True, False), (False, True)]
+)
+def test_a_profile_saved_during_a_fleet_removal_is_accepted_and_can_load(
+    postgres_engine, tmp_path: Path, spark_copy: bool, begun: bool
 ) -> None:
-    """The profile is the newer request: the save is accepted at once, the
-    removal ends without deleting the model, and its loads are admitted again."""
+    """The profile is the newer request: the save is accepted at once. A waiting
+    removal ends and keeps the model; one that already deletes finishes. Either
+    way the gates a load needs open again."""
 
     world = build_reach_world(tmp_path, postgres_engine)
     cache = world.reach.cache
@@ -1108,6 +1112,11 @@ def test_a_profile_saved_during_a_pending_fleet_removal_keeps_the_model(
             request_key=str(uuid4()),
             review_digest=review.review_digest,
         )
+        with world.sessions() as session:
+            model_set = session.scalars(select(ModelCacheSet.artifact_set_sha256)).one()
+        if begun:
+            assert cache.advance_removals() == 1
+            assert not cache._model_object_size(weights)
 
         world.controller.profiles.create(
             FleetProfileInput(
@@ -1121,20 +1130,18 @@ def test_a_profile_saved_during_a_pending_fleet_removal_keeps_the_model(
             actor="admin",
         )
 
-        world.advance(60)
-        cache.advance_removals()
-        assert cache.get_operation(removal.id).state == LifecycleState.FAILED
+        for _ in range(3):
+            world.advance(60)
+            cache.advance_removals()
+        ended = LifecycleState.SUCCEEDED if begun else LifecycleState.FAILED
+        assert cache.get_operation(removal.id).state == ended
+        assert bool(cache._model_object_size(weights)) is not begun
         # A Spark may still act on the last retention request it was sent.
         world.advance(STORE_RETENTION_MAX_AGE.total_seconds())
         for _ in range(3):  # the pass pages through the gates
             cache.reconcile_removal_gates()
         with world.sessions() as session:
-            require_reference_open(
-                session,
-                [ArtifactIdentity("model-object", weights)],
-                now=cache._clock(),
-            )
-            assert session.scalar(select(ModelCacheSet)) is not None
+            require_model_sets_open(session, [model_set], now=cache._clock())
     finally:
         world.close()
 
