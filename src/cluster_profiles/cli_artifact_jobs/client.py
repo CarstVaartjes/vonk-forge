@@ -88,8 +88,9 @@ def _recover[T](
 ) -> T:
     """Reconcile an unknown effect, then replay only identical authorized intent.
 
-    A refused send is never repeated once an observation shows no effect: an
-    earlier send, or a refusal this client could not read, may have had one.
+    A refused send is never repeated. It is observed first, because an earlier
+    send whose reply was lost may have had its effect; without an observed
+    effect, also when the read fails, the refusal is the answer.
     There is one total deadline and at most three sends and six observations.
     Unknown reads never become state-based admission decisions.
     """
@@ -129,8 +130,6 @@ def _recover[T](
                         raise
                     break
                 last = error
-        else:
-            refusal = None  # nothing observed: the same request may go again
         if refusal is not None:
             raise refusal
         delay = min(0.1 * 2**attempt, max(0.0, deadline - time.monotonic()))

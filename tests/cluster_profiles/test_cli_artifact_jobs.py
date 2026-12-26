@@ -1321,6 +1321,24 @@ def test_an_intact_refusal_is_sent_once_and_reported(
     assert document["detail"] == "the run has ended"
 
 
+@pytest.mark.parametrize("status", [401, 422])
+def test_a_refusal_stands_when_the_read_after_it_fails(status, vonkctl_json) -> None:
+    client = ArtifactJobClient()
+    sent = []
+
+    def request(method, *_args, **_kwargs):
+        sent.append(method)
+        if method == "POST":
+            raise ControlHTTPError(status, "the request is refused")
+        raise ControlTransportError("the Controller is unreachable")
+
+    client.request = request
+    exit_code, document = vonkctl_json("job", "submit", JOB_ID, control_client=client)
+    assert exit_code == 2
+    assert sent.count("POST") == 1
+    assert document["http_status"] == status
+
+
 @pytest.mark.parametrize("lose_reply", [False, True])
 def test_accepted_cancel_survives_concurrent_failure_without_local_state_gate(
     capsys, monkeypatch, lose_reply
