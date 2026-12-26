@@ -456,6 +456,48 @@ def test_expired_exact_result_is_retained_as_diagnostic_without_completing_job(
         assert session.get(Job, job.id).state != "succeeded"
 
 
+def test_a_result_that_arrives_before_its_attempt_lapses_is_kept_until_it_can_be_recorded(
+    agent_system,
+) -> None:
+    # Catches a 409 for an attempt whose lease still runs: the agent reads it as
+    # superseded and drops the only copy of the result.
+    client, services, _, clock = agent_system
+    job = parent(services.sessions, clock)
+    services.operations.enqueue(job.id, NODE_A, "recipe.stop", "a" * 64, STOP_PAYLOAD)
+    claim = client.post(
+        "/agent/claim", headers=agent_headers(NODE_A, "serial-a")
+    ).json()
+    # The agent's certificate is replaced while the order runs.
+    with services.sessions.begin() as session:
+        old = session.get(AgentCertificate, "serial-a")
+        old.state = "revoked"
+        old.revoked_at = clock.now
+        session.flush()
+        session.add(
+            AgentCertificate(
+                serial="serial-new",
+                node_id=NODE_A,
+                fingerprint="fingerprint-serial-new",
+                generation=old.generation + 1,
+                not_before=old.not_before,
+                not_after=old.not_after,
+            )
+        )
+
+    def deliver():
+        return client.post(
+            "/agent/result",
+            headers=agent_headers(NODE_A, "serial-new"),
+            json={"fence": claim["fence"], "state": "succeeded", "result": {}},
+        )
+
+    early = deliver()
+    assert early.status_code == 503
+    assert int(early.headers["retry-after"]) > 0
+    clock.now += timedelta(seconds=61)
+    assert deliver().status_code == 202
+
+
 def test_public_enrollment_bootstrap_is_canonical_bounded_and_contains_only_public_trust(
     agent_system,
 ) -> None:
