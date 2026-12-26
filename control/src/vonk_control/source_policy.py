@@ -21,10 +21,10 @@ _COMPOSE_NAMES = frozenset(
     {"compose.yml", "compose.yaml", "docker-compose.yml", "docker-compose.yaml"}
 )
 _HEREDOC_KEYWORDS = frozenset({"RUN", "COPY", "ADD", "ONBUILD"})
-# Podman takes a word that begins with ``<<``, after variables are expanded, for
-# a heredoc and the lines after it for its body; newer versions allow blanks
-# after ``<<``. ``cat<<EOF``, ``1<<2`` and ``<<<`` are none.
-_HEREDOC = re.compile(r"(?:^|[\s}]|\$\{\S*?)\d*<<-?\s*[^<\s]")
+# Podman takes a word that begins with ``<<`` for a heredoc and the lines after
+# it for its body; newer versions allow blanks after ``<<`` and drop a backslash
+# before it. ``cat<<EOF``, ``1<<2`` and ``<<<`` are none.
+_HEREDOC = re.compile(r"(?:^|\s)[\d\\]*<\\*<-?\s*[^<\s]")
 _QUOTING = re.compile(r"['\"\\]")
 _KEYWORD_END = re.compile(r"[\t\v\f\r ]+")
 _CONTINUATION = re.compile(r"\\[ \t]*\Z")
@@ -36,7 +36,7 @@ _BLANKS = "".join(
     if character.isspace() and not "\x1c" <= character <= "\x1f"
 )
 _ESCAPE_DIRECTIVE = re.compile(
-    r"^\ufeff?\s*#\s*escape\s*=", re.IGNORECASE | re.MULTILINE
+    r"^\ufeff?[^\S\n]*#[^\S\n]*escape[^\S\n]*=", re.IGNORECASE | re.MULTILINE
 )
 _HTTPS_URL = re.compile(r"https://[^\s\"'<>]+")
 
