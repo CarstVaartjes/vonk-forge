@@ -508,7 +508,7 @@ impl AgentHttpClient {
                 // A present substituted digest is an ingress identity failure.
                 // Missing/unreadable framing is only an unusable observation.
                 if etag.is_some_and(|value| value != expected_etag) {
-                    return Err(ClientError::Unusable("answer carries another file"));
+                    return Err(ClientError::Protocol);
                 }
                 if response.status() != StatusCode::PARTIAL_CONTENT
                     || response.content_length() != Some(end - offset + 1)
