@@ -280,6 +280,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 tail(logs.as_deref().map(|logs| logs.stderr.text.as_str())),
             );
         }
+        self.record_cache_outcome(&container.id);
         let removed = self.run_docker_with_timeout(
             &[
                 "rm".to_owned(),

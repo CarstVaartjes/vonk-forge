@@ -201,7 +201,9 @@ unused for more than 24 hours, oldest first, until the file fits. The key covers
 the launch arguments and environment, the GPU and driver, and the file digests
 of the model objects in the launch's authorized plan, so a pack converted from
 one Model's weights is never served with another's, and a Model re-digested over
-the same files keeps its cache. A key also leaves with its models: it records
+the same files keeps its cache. When two starts in a row fail with the same exit code,
+the next one gets a fresh cache for its key, once (`compile cache ... renewed` in
+the helper's journal), so a damaged pack never needs a person. A key also leaves with its models: it records
 those digests (`models.json` beside `data`), and an unmounted key goes on the
 next pass once any of them has left the Spark's model store, whatever the free
 space. A key without that record, or

@@ -12,6 +12,14 @@ struct Runner {
     pause: Option<Arc<PopulationPause>>,
     // A fake filesystem whose free space is a function of the keys left in this store.
     store: Arc<Mutex<Option<PathBuf>>>,
+    container: Arc<Mutex<Ended>>,
+}
+/// The one serving container Docker knows, and who else mounts its cache.
+#[derive(Clone, Default)]
+struct Ended {
+    data: PathBuf,
+    exit: String,
+    other_mount: String,
 }
 struct PopulationPause {
     started: AtomicBool,
@@ -62,7 +70,33 @@ impl CommandRunner for Runner {
             }
             return ProcessCommandRunner.run(executable, args);
         }
-        Err("unexpected command".into())
+        let container = self.container.lock().unwrap().clone();
+        let identity = serving();
+        match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+            ["container", "ls", "--quiet", ..] => {
+                Ok(docker_output(true, &container.other_mount, 0))
+            }
+            ["container", "inspect", _, format, _] if format.contains("ExitCode") => {
+                let line = format!("id\t{}\t{}\n", container.data.display(), container.exit);
+                Ok(docker_output(true, &line, 0))
+            }
+            ["container", "inspect", ..] => {
+                let line = format!(
+                    "true\t{0}\t{0}\t{1}\t1\tdigest\n",
+                    identity.runtime_id, identity.installation_id
+                );
+                Ok(docker_output(true, &line, 0))
+            }
+            ["stop" | "rm", ..] => Ok(docker_output(true, "", 0)),
+            _ => Err("unexpected command".into()),
+        }
+    }
+}
+fn serving() -> RuntimeEffectIdentity {
+    RuntimeEffectIdentity {
+        runtime_id: uuid::Uuid::from_u128(1),
+        installation_id: uuid::Uuid::from_u128(2),
+        run_generation: 1,
     }
 }
 fn fixture() -> (TempDir, OperationExecutor<Runner>, ValidatedDockerRun) {
@@ -87,6 +121,7 @@ fn fixture_for_gpu(gpu: bool) -> (TempDir, OperationExecutor<Runner>, ValidatedD
             host: Arc::new(Mutex::new("12.1, 590.48\n".into())),
             pause: None,
             store: Arc::default(),
+            container: Arc::default(),
         },
         None,
     )
@@ -204,6 +239,77 @@ fn corrupted_unwritable_or_unknown_cache_falls_back_without_poisoning_next_start
         run.cache_root = fallback;
         executor.bind_compile_cache(&mut run).unwrap();
         assert_eq!(source(&run), entry.join("data"));
+    }
+}
+
+/// One start of the key and the exact Stop of how it ended; whether the start
+/// found the pack of an earlier one.
+fn start_and_stop(executor: &OperationExecutor<Runner>, exit: &str) -> bool {
+    let (_other, _, mut run) = fixture();
+    executor.bind_compile_cache(&mut run).unwrap();
+    let data = source(&run);
+    let kept = data.join("pack").exists();
+    fs::write(data.join("pack"), b"converted").unwrap();
+    {
+        let mut container = executor.runner.container.lock().unwrap();
+        container.data = data;
+        exit.clone_into(&mut container.exit);
+    }
+    executor
+        .runtime_stop_once(serving(), serving().runtime_id, 1)
+        .unwrap();
+    kept
+}
+const STARTED: &str = "false\t2026-10-01T00:00:00Z\t";
+fn failed(code: i32) -> String {
+    format!("{code}\t{STARTED}2026-10-01T00:05:00Z\t")
+}
+
+#[test]
+fn starts_that_keep_failing_alike_get_one_fresh_cache() {
+    // Catches a damaged pack that fails every later start of its recipe, and
+    // renewing again and again for a failure the cache does not cause.
+    let (_root, executor, _run) = fixture();
+    let found = [1, 1, 1, 1, 1, 1].map(|code| start_and_stop(&executor, &failed(code)));
+    assert_eq!(found, [false, true, false, true, true, true]);
+    // The old bytes leave with the next pass, not after the scratch grace.
+    let aside = executor.roots.data.store(FALLBACK_STORE);
+    assert_eq!(fs::read_dir(&aside).unwrap().count(), 1);
+    executor.collect_compile_caches(
+        SystemTime::now(),
+        Instant::now() + Duration::from_secs(10),
+        &HashSet::new(),
+    );
+    assert_eq!(fs::read_dir(&aside).unwrap().count(), 0);
+}
+
+#[test]
+fn only_identical_failed_starts_in_a_row_cost_a_pack() {
+    // Catches a valid pack (hours of conversion) discarded by a normal stop, an
+    // end from outside, a run that served, a differing failure or a peer's pack.
+    let running = format!("0\t{STARTED}0001-01-01T00:00:00Z\t");
+    let served = format!("1\t{STARTED}2026-10-01T09:00:00Z\t");
+    let oom = failed(1).replace("false", "true");
+    let never_started = "127\tfalse\t0001-01-01T00:00:00Z\t0001-01-01T00:00:00Z\t";
+    for between in [&running, &served, &failed(2)] {
+        let (_root, executor, _run) = fixture();
+        for exit in [&failed(1), between, &failed(1), between, &failed(1)] {
+            start_and_stop(&executor, exit);
+        }
+        assert!(start_and_stop(&executor, &running), "{between}");
+    }
+    for exit in [&failed(137), &failed(143), &failed(0), &oom, never_started] {
+        let (_root, executor, _run) = fixture();
+        start_and_stop(&executor, &running);
+        for _ in 0..4 {
+            assert!(start_and_stop(&executor, exit), "{exit}");
+        }
+    }
+    let (_root, executor, _run) = fixture();
+    executor.runner.container.lock().unwrap().other_mount = "peer\n".to_owned();
+    start_and_stop(&executor, &running);
+    for _ in 0..4 {
+        assert!(start_and_stop(&executor, &failed(1)), "mounted by a peer");
     }
 }
 

@@ -201,7 +201,13 @@ fresh per-run cache in helper-owned `compile-cache-fallback/`. Both stores share
 one collector, so private fallback trees never depend on unprivileged run cleanup.
 No unknown-host key is shared. Engine caches
 own their content keys and concurrent population; the helper never clears bytes
-beneath an active mount. The existing periodic store pass refreshes mounted
+beneath an active mount. A damaged pack heals here, for every engine: when two
+serving containers of a key in a row ended by themselves with the same exit code,
+within an hour of their start, the next start gets one fresh `data` and the old
+bytes go with the next store pass. The count is a record beside `data`
+(`failures.json`); a container that was still running when it was stopped, or that
+served for longer, removes it. An end from outside (`SIGTERM`, `SIGKILL`, out of
+memory, the host memory guard) and a one-shot job count nothing. The existing periodic store pass refreshes mounted
 keys' last-use time. An unused key is not removed by age (a derived cache can
 take hours to rebuild, such as Flare's compiled export): it stays until the
 Spark's free space falls below the shared low-space line or a waiting load needs

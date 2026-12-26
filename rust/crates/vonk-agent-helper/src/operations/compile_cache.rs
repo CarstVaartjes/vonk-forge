@@ -15,6 +15,24 @@ const STORE: StoreName = StoreName::declared(Helper, "compile-cache");
 const FALLBACK_STORE: StoreName = StoreName::declared(Helper, "compile-cache-fallback");
 /// Beside a key's `data`, out of the container's reach.
 const MODELS_FILE: &str = "models.json";
+/// Beside a key's `data`: the serving starts in a row that ended the same way.
+const FAILURES_FILE: &str = "failures.json";
+/// Identical failures in a row after which a start gets a fresh cache.
+const FAILURES_BEFORE_RENEWAL: u8 = 2;
+/// A container that ran this long read its cache well: its end is no start failure.
+const SERVED: chrono::TimeDelta = chrono::TimeDelta::hours(1);
+/// Docker's exit codes of a process ended from outside (`SIGKILL`, `SIGTERM`).
+const ENDED_FROM_OUTSIDE: [i32; 2] = [137, 143];
+
+/// A damaged pack in the cache fails every start of its key alike. Any other
+/// outcome removes the record.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CacheFailures {
+    exit_code: i32,
+    failures: u8,
+    /// The cache was renewed for these failures: it is not their cause.
+    renewed: bool,
+}
 
 impl<R: CommandRunner> OperationExecutor<R> {
     /// Called only after exact-plan validation and proven container absence,
@@ -28,6 +46,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
             cache_directory(&root)?;
             let entry = root.join(key);
             cache_directory(&entry)?;
+            self.renew_failing_cache(&entry)?;
             let cache_data = self.prepare_compile_cache_data(&entry, run.uid)?;
             File::open(&entry)?.set_modified(SystemTime::now())?;
             Self::record_cache_models(&entry, &run.model_digests);
@@ -168,6 +187,125 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 entry.display()
             );
         }
+    }
+
+    /// Record how the serving container `target` ended, before it is removed.
+    /// Best effort: an unreadable end counts nothing.
+    pub(super) fn record_cache_outcome(&self, target: &str) {
+        let format = format!(
+            "{{{{.Id}}}}\t{{{{range .Mounts}}}}{{{{if eq .Destination \"{}\"}}}}{{{{.Source}}}}{{{{end}}}}{{{{end}}}}\t{}",
+            vonk_agent_protocol::compiled_oci::RUNTIME_CACHE_TARGET,
+            crate::runtime_logs::EXIT_FORMAT
+        );
+        let Some(output) = self
+            .container_fields(target, &format)
+            .ok()
+            .filter(|output| output.success)
+        else {
+            return;
+        };
+        let fields = String::from_utf8_lossy(&output.stdout);
+        let mut fields = fields.splitn(3, '\t');
+        let (Some(id), Some(data), Some(exit)) = (fields.next(), fields.next(), fields.next())
+        else {
+            return;
+        };
+        let store = self.roots.data.store(STORE);
+        let Some(entry) = Path::new(data)
+            .parent()
+            .filter(|entry| entry.parent() == Some(store.as_path()))
+        else {
+            return; // per-run fallback scratch, or no cache
+        };
+        let Some(exit) = crate::runtime_logs::parse_exit(exit.as_bytes()) else {
+            return;
+        };
+        let served = match (exit.started_at, exit.finished_at) {
+            (Some(started), Some(finished)) => finished - started >= SERVED,
+            (Some(_), None) => true, // still running: this stop ends it
+            (None, _) => return,     // never started: it read no cache
+        };
+        let result = if served {
+            match fs::remove_file(entry.join(FAILURES_FILE)) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+                _ => Ok(()),
+            }
+        } else {
+            let Some(exit_code) = exit.exit_code.filter(|code| {
+                *code != 0
+                    && !ENDED_FROM_OUTSIDE.contains(code)
+                    && exit.oom_killed != Some(true)
+                    && crate::host_memory_guard::load_evidence(&self.roots.data, id).is_none()
+            }) else {
+                return;
+            };
+            let before = read_failures(entry).filter(|before| before.exit_code == exit_code);
+            write_failures(
+                entry,
+                &CacheFailures {
+                    exit_code,
+                    failures: before
+                        .as_ref()
+                        .map_or(1, |before| before.failures.saturating_add(1)),
+                    renewed: before.is_some_and(|before| before.renewed),
+                },
+            )
+        };
+        if let Err(error) = result {
+            eprintln!(
+                "vonk-agent-helper: warning: compile cache {} outcome not recorded: {error}",
+                entry.display()
+            );
+        }
+    }
+
+    /// Give a key whose starts keep failing alike one fresh cache: a damaged
+    /// pack cannot heal itself. The old bytes move to the fallback store, whose
+    /// next pass removes them. Bytes that a running container mounts stay.
+    fn renew_failing_cache(&self, entry: &Path) -> Result<(), OperationError> {
+        let Some(failures) = read_failures(entry)
+            .filter(|failures| failures.failures >= FAILURES_BEFORE_RENEWAL && !failures.renewed)
+        else {
+            return Ok(());
+        };
+        let data = entry.join("data");
+        let mounted = self.run_docker_with_timeout(
+            &[
+                "container".to_owned(),
+                "ls".to_owned(),
+                "--quiet".to_owned(),
+                "--filter".to_owned(),
+                format!("volume={}", data.display()),
+            ],
+            Duration::from_secs(15),
+        )?;
+        if !mounted.success || !mounted.stdout.iter().all(u8::is_ascii_whitespace) {
+            return Ok(());
+        }
+        // Recorded first: a renewal that is cut short is never repeated.
+        write_failures(
+            entry,
+            &CacheFailures {
+                renewed: true,
+                ..failures
+            },
+        )?;
+        let root = self.roots.data.store(FALLBACK_STORE);
+        cache_directory(&root)?;
+        let aside = root.join(format!("damaged-{}", uuid::Uuid::new_v4()));
+        cache_directory(&aside)?;
+        match fs::rename(&data, aside.join("data")) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+        // Past the grace at once: nothing will ever use these bytes again.
+        File::open(&aside)?.set_modified(SystemTime::UNIX_EPOCH)?;
+        eprintln!(
+            "vonk-agent-helper: compile cache {} renewed: its last {FAILURES_BEFORE_RENEWAL} starts or more ended with exit code {}",
+            entry.display(),
+            failures.exit_code
+        );
+        Ok(())
     }
 
     fn prepare_compile_cache_data(
@@ -475,6 +613,20 @@ impl ModelLinks {
         self.unknown(what, error);
         false
     }
+}
+
+/// The key's failures in a row; a missing or unreadable record is none.
+fn read_failures(entry: &Path) -> Option<CacheFailures> {
+    serde_json::from_slice(&fs::read(entry.join(FAILURES_FILE)).ok()?).ok()
+}
+
+fn write_failures(entry: &Path, failures: &CacheFailures) -> Result<(), OperationError> {
+    let mut staged = tempfile::NamedTempFile::new_in(entry)?;
+    staged.write_all(&canonical_json(failures).map_err(|_| OperationError::InvalidOperation)?)?;
+    staged
+        .persist(entry.join(FAILURES_FILE))
+        .map_err(|error| error.error)?;
+    Ok(())
 }
 
 fn compilation_environment(value: &str) -> bool {

@@ -72,6 +72,10 @@ impl<R: CommandRunner> OperationExecutor<R> {
         if !may_stop(labels, identity, logical_run_id) {
             return Err(OperationError::InvalidArtifact);
         }
+        if identity.runtime_id == logical_run_id {
+            // A job's exit is its request's: only a serving container is counted.
+            self.record_cache_outcome(&name);
+        }
         let stopped = self.run_docker_with_timeout(
             &[
                 "stop".to_owned(),
