@@ -77,7 +77,7 @@ export function safeErrorText(value: string, maximum = 512): string {
     .replaceAll("\u0000", "")
     .replace(AUTHORIZATION, "$1<redacted>")
     .replace(NAMED_SECRET, "$1<redacted>")
-    .replace(/https?:\/\/[^\s?]+\?[^\s]+/g, "<signed-url-redacted>")
+    .replace(/https?:\/\/\S+/g, (url) => (/\?./.test(url) ? "<signed-url-redacted>" : url))
     .trim();
   return text.length > maximum ? `${text.slice(0, maximum - 15)}…<truncated>` : text;
 }

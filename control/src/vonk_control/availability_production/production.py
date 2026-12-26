@@ -41,6 +41,7 @@ from vonk_control.availability_production.scheduler import (
 from vonk_control.bounded_json import require_mapping
 from vonk_control.catalog.revision_contract import read_catalog_document
 from vonk_control.categorized_errors import InvalidValue
+from vonk_control.failures.classification import error_code
 from vonk_control.inventory.items import runtime_value
 from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import AvailabilityJobPayload, AvailabilityRuntime
@@ -191,7 +192,7 @@ class _ImageAvailabilitySteps:
                     ) from error
                 except Exception as error:
                     raise AvailabilityUnsettled(
-                        str(getattr(error, "code", RecipeImageCode.BUILD_UNAVAILABLE)),
+                        error_code(error) or RecipeImageCode.BUILD_UNAVAILABLE,
                         str(error)[:512],
                         retryable=True,
                         recovery_actions=("retry",),
