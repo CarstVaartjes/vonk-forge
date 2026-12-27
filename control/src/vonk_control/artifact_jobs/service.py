@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.compiled_execution_plan import (
@@ -15,6 +15,7 @@ from vonk_agent_protocol.compiled_execution_plan import (
 )
 from vonk_agent_protocol.job_inputs import RecipeJobInputManifest, RecipeJobInputRequest
 from vonk_agent_protocol.job_limits import (
+    MAX_APP_JOBS_PER_KEY,
     MAX_INPUT_FILE_BYTES,
     MAX_INPUT_FILES,
     MAX_INPUT_TOTAL_BYTES,
@@ -37,6 +38,7 @@ from vonk_control.artifact_jobs.contracts import (
     ArtifactJobCapabilitiesResponse,
     ArtifactJobError,
     ArtifactJobInvalid,
+    ArtifactJobQueueFullError,
     ArtifactJobStorageCapabilities,
     ArtifactJobTransportCapabilities,
     ArtifactJobUnavailableError,
@@ -485,12 +487,21 @@ class ArtifactJobService(OutputService):
             ),
         )
 
-    def submit(self, job_id: str, *, actor: str, request_id: str) -> ArtifactJobView:
+    def submit(
+        self,
+        job_id: str,
+        *,
+        actor: str,
+        request_id: str,
+        app_job: bool = False,
+    ) -> ArtifactJobView:
         # Each pass releases its transaction before the shared bounded backoff.
         unavailable: UnknownOutcomeError | None = None
         for _attempt in bounded_attempts():
             try:
-                return self._submit_once(job_id, actor=actor, request_id=request_id)
+                return self._submit_once(
+                    job_id, actor=actor, request_id=request_id, app_job=app_job
+                )
             except UnknownOutcomeError as error:
                 unavailable = error
         assert unavailable is not None
@@ -560,7 +571,12 @@ class ArtifactJobService(OutputService):
             )
 
     def _submit_once(
-        self, job_id: str, *, actor: str, request_id: str
+        self,
+        job_id: str,
+        *,
+        actor: str,
+        request_id: str,
+        app_job: bool = False,
     ) -> ArtifactJobView:
         self._reinstall_lost_installation(job_id, actor=actor, request_id=request_id)
         now = self._clock()
@@ -592,44 +608,67 @@ class ArtifactJobService(OutputService):
                     reason=WaitReason.OBSERVATION_UNAVAILABLE,
                 )
             adapter = ArtifactJobAdapter(session, clock=self._clock)
-            # A prior job that may still run never holds this submit: the
-            # helper keeps one job container per run, removing an unowned
-            # earlier one and refusing this Start while one is still owned.
-            for prior in session.scalars(
-                select(ArtifactJob).where(
-                    ArtifactJob.run_id == run.id,
-                    ArtifactJob.id != artifact_job.id,
+            if app_job:
+                # App jobs wait in line (oldest first, at most MAX_APP_JOBS_PER_KEY
+                # per key) and never cancel earlier waiting jobs.
+                live_for_key = (
+                    session.scalar(
+                        select(func.count())
+                        .select_from(ArtifactJob)
+                        .where(
+                            ArtifactJob.actor == artifact_job.actor,
+                            ArtifactJob.id != artifact_job.id,
+                            ArtifactJob.operation_id.is_not(None),
+                            ArtifactJob.state.in_(ajs.LIVE),
+                        )
+                    )
+                    or 0
                 )
-            ):
-                if prior.operation_id is None:
-                    continue
-                orders = select(AgentOperation).where(
-                    AgentOperation.parent_job_id == prior.operation_id
-                )
-                unissued = tuple(
-                    session.scalars(orders.where(AgentOperation.current_attempt == 0))
-                )
-                some_issued = session.scalar(
-                    orders.where(AgentOperation.current_attempt > 0).limit(1)
-                )
-                if unissued and some_issued is None:
-                    # New intent fences a prior job none of whose ranks was
-                    # handed to a Spark, in this transaction: every unissued
-                    # order of it, not only its owner's.
-                    parent = session.get(Job, prior.operation_id)
-                    operations = AgentOperationAdapter(session)
-                    for order in unissued:
-                        if order.state in aos.LIVE:
-                            operations.record_outcome(
-                                order,
-                                AgentOperationAdapter.attempt_of(session, order),
-                                parent,
-                                Outcome.CANCELLED,
-                                now,
-                            )
-                    if parent is not None:
-                        set_parent_state(parent, ajs.CANCELLED, None, now)
-                    adapter.confirm_stopped(prior, WaitReason.SCOPE_CHANGED, now)
+                if live_for_key >= MAX_APP_JOBS_PER_KEY:
+                    raise ArtifactJobQueueFullError(
+                        f"at most {MAX_APP_JOBS_PER_KEY} active or waiting jobs per key"
+                    )
+            else:
+                # A prior job that may still run never holds an operator submit: the
+                # helper keeps one job container per run, removing an unowned
+                # earlier one and refusing this Start while one is still owned.
+                for prior in session.scalars(
+                    select(ArtifactJob).where(
+                        ArtifactJob.run_id == run.id,
+                        ArtifactJob.id != artifact_job.id,
+                    )
+                ):
+                    if prior.operation_id is None:
+                        continue
+                    orders = select(AgentOperation).where(
+                        AgentOperation.parent_job_id == prior.operation_id
+                    )
+                    unissued = tuple(
+                        session.scalars(
+                            orders.where(AgentOperation.current_attempt == 0)
+                        )
+                    )
+                    some_issued = session.scalar(
+                        orders.where(AgentOperation.current_attempt > 0).limit(1)
+                    )
+                    if unissued and some_issued is None:
+                        # New intent fences a prior job none of whose ranks was
+                        # handed to a Spark, in this transaction: every unissued
+                        # order of it, not only its owner's.
+                        parent = session.get(Job, prior.operation_id)
+                        operations = AgentOperationAdapter(session)
+                        for order in unissued:
+                            if order.state in aos.LIVE:
+                                operations.record_outcome(
+                                    order,
+                                    AgentOperationAdapter.attempt_of(session, order),
+                                    parent,
+                                    Outcome.CANCELLED,
+                                    now,
+                                )
+                        if parent is not None:
+                            set_parent_state(parent, ajs.CANCELLED, None, now)
+                        adapter.confirm_stopped(prior, WaitReason.SCOPE_CHANGED, now)
             installation = session.get(RecipeInstallation, run.installation_id)
             resolved = (
                 _active_recipe_revision(session, installation.recipe_revision_id)
@@ -769,20 +808,22 @@ class ArtifactJobService(OutputService):
         self._recipe_operations.notify_agents()
         return self.get(job_id)
 
-    def get(self, job_id: str) -> ArtifactJobView:
+    def get(self, job_id: str, *, owner: str | None = None) -> ArtifactJobView:
         with self._sessions() as session:
             job = session.get(ArtifactJob, job_id)
-            if job is None:
+            if job is None or (owner is not None and job.actor != owner):
                 raise MissingRecord(job_id, reason=InvalidRequestReason.NOT_FOUND)
             return self._view_in_session(session, job)
 
-    def get_by_request_id(self, request_id: str) -> ArtifactJobView:
+    def get_by_request_id(
+        self, request_id: str, *, owner: str | None = None
+    ) -> ArtifactJobView:
         """Resolve the original draft after a create response was lost."""
         with self._sessions() as session:
             job = session.scalar(
                 select(ArtifactJob).where(ArtifactJob.request_id == request_id)
             )
-            if job is None:
+            if job is None or (owner is not None and job.actor != owner):
                 raise MissingRecord(request_id, reason=InvalidRequestReason.NOT_FOUND)
             return self._view_in_session(session, job)
 
@@ -822,12 +863,18 @@ class ArtifactJobService(OutputService):
             return tuple(self._view_in_session(session, job) for job in jobs)
 
     def cancel(
-        self, job_id: str, *, actor: str, request_id: str, reason: str
+        self,
+        job_id: str,
+        *,
+        actor: str,
+        request_id: str,
+        reason: str,
+        owner: str | None = None,
     ) -> ArtifactJobView:
         cancellation_reason = " ".join(reason.split())[:512]
         with self._sessions() as session:
             job = session.get(ArtifactJob, job_id)
-            if job is None:
+            if job is None or (owner is not None and job.actor != owner):
                 raise MissingRecord(job_id, reason=InvalidRequestReason.NOT_FOUND)
             operation_id = job.operation_id
             parent_missing = (

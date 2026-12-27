@@ -14,6 +14,7 @@ class GatewayKeyView(StrictJSONModel):
 
     name: str = Field(min_length=1, max_length=256)
     models: list[str]
+    jobs: bool = False
     created_at: str | None = None
     expires_at: str | None = None
     last_used_at: str | None = None

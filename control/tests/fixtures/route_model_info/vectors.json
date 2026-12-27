@@ -1316,5 +1316,58 @@
     "name": "realtime-tool-choice",
     "parameters": {},
     "recipe": "recipe-realtime.json"
+  },
+  {
+    "api": "recipe-api-video-generation.json",
+    "model_info": {
+      "mode": "video_generation",
+      "supported_endpoints": [
+        "/v1/videos"
+      ],
+      "supported_openai_params": [],
+      "supports_audio_input": false,
+      "supports_audio_output": false,
+      "supports_function_calling": false,
+      "supports_native_streaming": false,
+      "supports_parallel_function_calling": false,
+      "supports_pdf_input": false,
+      "supports_reasoning": false,
+      "supports_response_schema": false,
+      "supports_system_messages": false,
+      "supports_tool_choice": false,
+      "supports_video_input": false,
+      "supports_vision": true,
+      "thinking_always_on": false
+    },
+    "name": "video-generation",
+    "parameters": {},
+    "recipe": "recipe-video-generation.json"
+  },
+  {
+    "api": "recipe-api-image-generation.json",
+    "model_info": {
+      "mode": "image_generation",
+      "supported_endpoints": [
+        "/v1/images/generations",
+        "/v1/images/edits"
+      ],
+      "supported_openai_params": [],
+      "supports_audio_input": false,
+      "supports_audio_output": false,
+      "supports_function_calling": false,
+      "supports_native_streaming": false,
+      "supports_parallel_function_calling": false,
+      "supports_pdf_input": false,
+      "supports_reasoning": false,
+      "supports_response_schema": false,
+      "supports_system_messages": false,
+      "supports_tool_choice": false,
+      "supports_video_input": false,
+      "supports_vision": true,
+      "thinking_always_on": false
+    },
+    "name": "image-generation",
+    "parameters": {},
+    "recipe": "recipe-image-generation.json"
   }
 ]

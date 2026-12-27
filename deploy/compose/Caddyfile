@@ -39,15 +39,15 @@
 	# JSON text and stays at 1 MiB, with /v1/models. /v1/embeddings carries
 	# document batches now and image data URIs later, so it is an inference
 	# POST like the chat paths. /v1/detect carries one image as a base64
-	# data URI in JSON, so it is an inference POST too. Nothing else exceeds
-	# 1 MiB.
+	# data URI in JSON, so it is an inference POST too. App video and image jobs
+	# use the same large-body limit; the Controller checks their keys directly.
 	@artifact_input_upload {
 		method PUT
 		path /api/artifact-jobs/*/inputs/*
 	}
 	@inference_request {
 		method POST
-		path /v1/chat/completions /v1/completions /v1/responses /v1/messages /v1/systemone /v1/audio/transcriptions /v1/embeddings /v1/detect
+		path /v1/chat/completions /v1/completions /v1/responses /v1/messages /v1/systemone /v1/audio/transcriptions /v1/embeddings /v1/detect /v1/videos /v1/images/generations /v1/images/edits
 	}
 	@ordinary_browser_request {
 		not {
@@ -56,7 +56,7 @@
 		}
 		not {
 			method POST
-			path /v1/chat/completions /v1/completions /v1/responses /v1/messages /v1/systemone /v1/audio/transcriptions /v1/embeddings /v1/detect
+			path /v1/chat/completions /v1/completions /v1/responses /v1/messages /v1/systemone /v1/audio/transcriptions /v1/embeddings /v1/detect /v1/videos /v1/images/generations /v1/images/edits
 		}
 	}
 	request_body @ordinary_browser_request {
@@ -365,6 +365,13 @@ http://:8087 {
 		handle @internal_path {
 			respond 404
 		}
+		handle /v1/images/* {
+			import browser_control_proxy
+		}
+		@app_video_routes path /v1/videos /v1/videos/*
+		handle @app_video_routes {
+			import browser_control_proxy
+		}
 		handle /v1/* {
 			# In written order: sanitize, check the key of a large body, then
 			# rewrite and proxy.
@@ -409,6 +416,13 @@ https://{$VONK_CONTROL_HOSTNAME}:{$VONK_BACKEND_PORT:8443}, https://{$VONK_LITEL
 # Internal inference clients reach the published routes without exposing
 # LiteLLM's native listener or management routes.
 :8081 {
+	handle /v1/images/* {
+		import browser_control_proxy
+	}
+	@internal_app_video_routes path /v1/videos /v1/videos/*
+	handle @internal_app_video_routes {
+		import browser_control_proxy
+	}
 	handle /v1/* {
 		@systemone path /v1/systemone
 		rewrite @systemone /vllm/systemone
