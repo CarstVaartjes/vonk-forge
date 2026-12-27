@@ -75,6 +75,7 @@ _DURATION_PATTERN = r"^[1-9][0-9]{0,5}[smhd]$"
 _KEY_PATTERN = re.compile(r"sk-[A-Za-z0-9_-]{16,256}\Z")
 _CLIENT_ID_PATTERN = re.compile(r"[0-9a-f]{32}\Z")
 _JOB_KEY_CACHE_TTL_SECONDS = 300.0
+_JOB_KEY_CACHE_MAX_ENTRIES = 1024
 _JOB_ACTOR_PREFIX = "app:"
 _PAGE_SIZE = 100
 _KEY_ROUTES = list(BASE_KEY_ROUTES)
@@ -406,6 +407,7 @@ class GatewayKeyService:
         self._now_utc = now_utc
         self._verified_cache_lock = threading.Lock()
         self._verified_cache: dict[str, _CachedJobKey] = {}
+        self._verified_cache_generation = 0
         self._master_key = master_key or (
             lambda: MASTER_KEY_FILE.read_text(encoding="utf-8").strip()
         )
@@ -481,6 +483,7 @@ class GatewayKeyService:
     def _invalidate_job_key_cache(self, *names: str) -> None:
         targets = set(names)
         with self._verified_cache_lock:
+            self._verified_cache_generation += 1
             stale = [
                 digest
                 for digest, entry in self._verified_cache.items()
@@ -488,6 +491,24 @@ class GatewayKeyService:
             ]
             for digest in stale:
                 self._verified_cache.pop(digest, None)
+
+    def _prune_job_key_cache_locked(self, now_mono: float, now_utc: datetime) -> None:
+        expired = [
+            digest
+            for digest, entry in self._verified_cache.items()
+            if (now_mono - entry.cached_at) >= _JOB_KEY_CACHE_TTL_SECONDS
+            or (
+                entry.verified.expires_at is not None
+                and now_utc >= entry.verified.expires_at
+            )
+        ]
+        for digest in expired:
+            self._verified_cache.pop(digest, None)
+        while len(self._verified_cache) >= _JOB_KEY_CACHE_MAX_ENTRIES:
+            oldest = min(
+                self._verified_cache.items(), key=lambda item: item[1].cached_at
+            )[0]
+            self._verified_cache.pop(oldest, None)
 
     def verify_job_key(self, secret: str) -> VerifiedJobKey:
         """Verify a client bearer key for app-job routes, using its SHA-256 hash.
@@ -502,6 +523,7 @@ class GatewayKeyService:
         now_mono = self._monotonic()
         now_utc = self._now_utc()
         with self._verified_cache_lock:
+            generation = self._verified_cache_generation
             cached = self._verified_cache.get(key_hash)
         if (
             cached is not None
@@ -521,6 +543,8 @@ class GatewayKeyService:
             with self._verified_cache_lock:
                 self._verified_cache.pop(key_hash, None)
             raise JobKeyUnauthorizedError("client key not found")
+        if "expires" not in info.model_fields_set:
+            raise GatewayKeyError("gateway key expiry observation is unavailable")
         try:
             expires_at = _stamp(info.expires)
         except ValueError as error:
@@ -544,9 +568,12 @@ class GatewayKeyService:
             expires_at=expires_at,
         )
         with self._verified_cache_lock:
-            self._verified_cache[key_hash] = _CachedJobKey(
-                verified=verified, cached_at=self._monotonic()
-            )
+            if self._verified_cache_generation == generation:
+                store_mono = self._monotonic()
+                self._prune_job_key_cache_locked(store_mono, self._now_utc())
+                self._verified_cache[key_hash] = _CachedJobKey(
+                    verified=verified, cached_at=store_mono
+                )
         return verified
 
     def list_keys(self) -> GatewayKeyList | UnknownError:
@@ -1093,6 +1120,7 @@ class GatewayKeyService:
         return GatewayKeyCreated(**view.model_dump(), key=body.key)
 
     def _gateway_delete_alias(self, name: str) -> None:
+        self._invalidate_job_key_cache(name)
         try:
             code, _ = self._gateway_request(
                 "POST", "/key/delete", json=_KeyDeleteRequest(key_aliases=[name])

@@ -248,3 +248,42 @@ def test_artifact_job_owner_isolation_across_keys(postgres_engine, tmp_path) -> 
 
     # Operator (owner=None) still sees the job.
     assert jobs_service.get(job.id).id == job.id
+
+
+def test_concurrent_revoke_during_verify_does_not_populate_cache(tmp_path) -> None:
+    fake = _RecordingLiteLlm()
+    service = _service(fake, tmp_path)
+    created = _created(service.create("openchatcut", jobs=True, actor="admin"))
+
+    revoked_once = False
+    original_handle = fake.handle
+
+    def handle_with_concurrent_revoke(request: httpx2.Request) -> httpx2.Response:
+        nonlocal revoked_once
+        response = original_handle(request)
+        if request.url.path == "/key/info" and not revoked_once:
+            revoked_once = True
+            # Simulate a revoke completing while verify_job_key is in flight.
+            service.revoke("openchatcut", actor="admin")
+        return response
+
+    service._client = httpx2.Client(
+        base_url="http://caddy:8087",
+        transport=httpx2.MockTransport(handle_with_concurrent_revoke),
+        timeout=10.0,
+    )
+    # The in-flight call returns what LiteLLM answered, but must NOT cache it
+    # because generation advanced during revoke.
+    service.verify_job_key(created.key)
+    with pytest.raises(JobKeyUnauthorizedError):
+        service.verify_job_key(created.key)
+
+
+def test_missing_expires_field_in_key_info_fails_closed(tmp_path) -> None:
+    fake = _RecordingLiteLlm()
+    service = _service(fake, tmp_path)
+    created = _created(service.create("openchatcut", jobs=True, actor="admin"))
+    del fake.keys["openchatcut"]["expires"]
+
+    with pytest.raises(GatewayKeyError, match="expiry observation"):
+        service.verify_job_key(created.key)
