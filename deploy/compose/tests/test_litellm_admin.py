@@ -85,12 +85,14 @@ def test_every_caddyfile_has_a_v1_only_internal_inference_edge() -> None:
         assert edge["listen"] == [":8081"]
         assert [route.get("match") for route in routes] == [
             MODEL_LIST_MATCH,
+            [{"path": ["/v1/images/*"]}],
             [{"path": ["/v1/videos", "/v1/videos/*"]}],
             [{"path": ["/v1/*"]}],
             None,
         ]
-        assert _reverse_proxy_dials(routes[0]) == ["control-api:8000"]
-        _assert_litellm_route_proxies_directly(routes[2])
+        for index in range(3):
+            assert _reverse_proxy_dials(routes[index]) == ["control-api:8000"]
+        _assert_litellm_route_proxies_directly(routes[3])
         assert routes[-1]["handle"] == [
             {"handler": "static_response", "status_code": 404}
         ]

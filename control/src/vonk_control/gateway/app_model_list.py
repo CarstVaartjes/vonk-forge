@@ -286,6 +286,9 @@ def install_app_model_list_routes(
     gateway_keys: GatewayKeyService | None,
     transport: httpx.BaseTransport | None = None,
 ) -> None:
+    if sessions is None and transport is None:
+        return
+
     @app.get(_MODELS, tags=["app-models"])
     @app.get(_MODEL_INFO, tags=["app-models"])
     def list_models(request: Request) -> Response:

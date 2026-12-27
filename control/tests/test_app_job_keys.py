@@ -22,7 +22,7 @@ from vonk_control.gateway.keys import (
 )
 
 from .agent_api_support import Jobs
-from .artifact_jobs_support import artifact_create_request
+from .artifact_jobs_support import artifact_create_request, create_artifact_job
 from .test_artifact_job_installed_cli import _artifact_api
 from .test_gateway_keys import MASTER, FakeLiteLlm, _created
 
@@ -219,7 +219,7 @@ def test_artifact_job_owner_isolation_across_keys(postgres_engine, tmp_path) -> 
     req_id = "00000000-0000-4000-8000-000000000901"
     create: dict[str, Any] = dict(artifact_create_request(run_id, req_id))
     create["actor"] = owner_a
-    job = jobs_service.create(**create)
+    job = create_artifact_job(jobs_service, **create)
 
     # Owner A sees its own job; owner B gets NOT_FOUND on get, request_id, cancel.
     assert jobs_service.get(job.id, owner=owner_a).id == job.id
