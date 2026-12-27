@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import time
 import uuid
 from collections.abc import Mapping
 from typing import Literal
@@ -21,7 +22,10 @@ from vonk_forge_contracts.recipe import (
     RecipeJobSettings,
 )
 
-from vonk_agent_protocol.job_limits import APP_JOB_REQUEST_MAX_BYTES
+from vonk_agent_protocol.job_limits import (
+    APP_JOB_REQUEST_MAX_BYTES,
+    MAX_TIMEOUT_SECONDS,
+)
 from vonk_agent_protocol.recipe_jobs import RecipeJobOutputLimits
 from vonk_control.artifact_jobs import states as ajs
 from vonk_control.artifact_jobs.contracts import (
@@ -63,6 +67,7 @@ _IMAGE_FIELDS = frozenset(
 _EDIT_FIELDS = _IMAGE_FIELDS | {"image", "image[]"}
 _OUTPUT_MEDIA_TYPES = {"png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp"}
 _POLL_SECONDS = 0.25
+_WAIT_TIMEOUT_SECONDS = float(MAX_TIMEOUT_SECONDS)
 
 
 class ImageData(BaseModel):
@@ -267,18 +272,41 @@ async def _image_uploads(
     return uploads
 
 
-async def _disconnected_before_poll(request: Request) -> bool:
+async def _disconnected_before_poll(request: Request, *, wait_seconds: float) -> bool:
     if await request.is_disconnected():
         return True
     # The nonblocking check can return before wrapped ASGI receive reaches the
     # socket. Wait on the same channel between reads so a disconnect wakes us.
     try:
-        async with asyncio.timeout(_POLL_SECONDS):
+        async with asyncio.timeout(wait_seconds):
             while (await request.receive())["type"] != "http.disconnect":
                 pass
     except TimeoutError:
         return False
     return True
+
+
+async def _cancel_caller_job(
+    artifact_jobs: ArtifactJobService,
+    job_id: str,
+    *,
+    owner: str,
+    reason: str,
+) -> None:
+    try:
+        await run_in_threadpool(
+            artifact_jobs.cancel,
+            job_id,
+            actor=owner,
+            request_id=str(uuid.uuid4()),
+            reason=reason,
+            owner=owner,
+        )
+    except ArtifactJobInvalid:
+        # Completion or a concurrent cancellation may win the race.
+        current = await run_in_threadpool(artifact_jobs.get, job_id, owner=owner)
+        if current.state in ajs.LIVE and current.cancel_requested_at is None:
+            raise
 
 
 async def _wait_for_image(
@@ -288,24 +316,29 @@ async def _wait_for_image(
     *,
     owner: str,
 ) -> ArtifactJobView:
+    deadline = time.monotonic() + _WAIT_TIMEOUT_SECONDS
     while job.state in ajs.LIVE:
-        if await _disconnected_before_poll(request):
-            try:
-                await run_in_threadpool(
-                    artifact_jobs.cancel,
-                    job.id,
-                    actor=owner,
-                    request_id=str(uuid.uuid4()),
-                    reason="image client disconnected",
-                    owner=owner,
-                )
-            except ArtifactJobInvalid:
-                # Completion or a concurrent cancellation may win the race.
-                current = await run_in_threadpool(
-                    artifact_jobs.get, job.id, owner=owner
-                )
-                if current.state in ajs.LIVE and current.cancel_requested_at is None:
-                    raise
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            await _cancel_caller_job(
+                artifact_jobs,
+                job.id,
+                owner=owner,
+                reason="image job timed out waiting for completion",
+            )
+            raise HTTPException(
+                status_code=504,
+                detail="image job timed out waiting for completion",
+            )
+        if await _disconnected_before_poll(
+            request, wait_seconds=min(_POLL_SECONDS, remaining)
+        ):
+            await _cancel_caller_job(
+                artifact_jobs,
+                job.id,
+                owner=owner,
+                reason="image client disconnected",
+            )
             raise HTTPException(status_code=499, detail="image client disconnected")
         job = await run_in_threadpool(artifact_jobs.get, job.id, owner=owner)
     return job

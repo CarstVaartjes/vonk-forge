@@ -437,3 +437,65 @@ def test_disconnect_cancels_the_callers_job_only(
     assert jobs.jobs[caller_job]["state"] == ajs.CANCELLED
     assert jobs.jobs[draft.id]["state"] == ajs.QUEUED
     assert not jobs.reads
+
+
+def test_wait_timeout_cancels_the_callers_job_only_and_returns_504(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, jobs, keys = _image_app(tmp_path)
+    jobs.complete_on_poll = False
+    headers = _key(keys)
+    other = _key(keys, "other-app")
+    other_owner = keys.verify_job_key(
+        other["Authorization"].removeprefix("Bearer ")
+    ).actor
+    draft = jobs.create(
+        run_id="unrelated",
+        actor=other_owner,
+        request_id=str(uuid4()),
+        interface="image-job",
+        parameters={},
+        output_limits=None,
+    )
+    jobs.submit(draft.id, actor=other_owner, request_id=str(uuid4()), app_job=True)
+
+    monkeypatch.setattr("vonk_control.gateway.app_images._POLL_SECONDS", 0.005)
+    monkeypatch.setattr("vonk_control.gateway.app_images._WAIT_TIMEOUT_SECONDS", 0.02)
+    response = client.post(_GENERATIONS, headers=headers, json=_REQUEST)
+    assert response.status_code == 504, response.text
+    assert "timed out" in response.text
+    _, caller_job = jobs.submit_order
+    owner = jobs.jobs[caller_job]["actor"]
+    assert jobs.cancelled == [(caller_job, owner, owner)]
+    assert jobs.jobs[caller_job]["state"] == ajs.CANCELLED
+    assert jobs.jobs[draft.id]["state"] == ajs.QUEUED
+    assert not jobs.reads
+
+
+@pytest.mark.parametrize(
+    ("terminal_state", "reason"),
+    [
+        (ajs.FAILED, "runner exited with code 1"),
+        (ajs.CANCELLED, "scope_changed"),
+    ],
+)
+def test_non_succeeded_terminal_job_returns_409(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    terminal_state: str,
+    reason: str,
+) -> None:
+    client, jobs, keys = _image_app(tmp_path)
+    jobs.complete_on_poll = False
+    original_get = jobs.get
+
+    def _fail_on_poll(job_id: str, *, owner: str | None = None) -> ArtifactJobView:
+        jobs.jobs[job_id]["state"] = terminal_state
+        jobs.jobs[job_id]["status_reason"] = reason
+        return original_get(job_id, owner=owner)
+
+    monkeypatch.setattr(jobs, "get", _fail_on_poll)
+    monkeypatch.setattr("vonk_control.gateway.app_images._POLL_SECONDS", 0.005)
+    response = client.post(_GENERATIONS, headers=_key(keys), json=_REQUEST)
+    assert response.status_code == 409, response.text
+    assert reason in response.text
