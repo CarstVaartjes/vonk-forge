@@ -339,6 +339,8 @@ class LiteLlmModelInfo(_ConfigModel):
         "embedding",
         "detection",
         "realtime",
+        "video_generation",
+        "image_generation",
     ]
     max_tokens: int | None = Field(default=None, ge=1)
     max_input_tokens: int | None = Field(default=None, ge=1)
@@ -384,7 +386,13 @@ class LiteLlmModelInfo(_ConfigModel):
     def _the_mode_decides_which_fields_apply(self) -> LiteLlmModelInfo:
         """Token limits belong to text modes; each ``vonk_*`` key to its own mode."""
 
-        tokenless = self.mode in ("audio_transcription", "audio_speech", "detection")
+        tokenless = self.mode in (
+            "audio_transcription",
+            "audio_speech",
+            "detection",
+            "video_generation",
+            "image_generation",
+        )
         if tokenless == (self.max_input_tokens is not None):
             raise ValueError(
                 "an audio or detection mode has no token limits and every other "

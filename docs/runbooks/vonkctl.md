@@ -1202,10 +1202,17 @@ creating and revoking need the administrator role:
 ```sh
 vonkctl key create laptop --output client-key   # private file, mode 600
 vonkctl key create ci --model ALIAS --expires 30d
+vonkctl key create openchatcut --jobs           # may also run its own /v1/videos jobs
 vonkctl key list
 vonkctl key roll ci --yes   # new secret, same name and models; the old one stops working
 vonkctl key revoke ci --yes
 ```
+
+Pass `--jobs` to allow a client key to submit, poll, download and cancel its own
+video jobs through `/v1/videos` on running video recipes (up to 4 active or
+waiting jobs per key, oldest first; each finished clip gets a 1-hour signed
+download link). Keys created without `--jobs` cannot submit jobs, and a key
+never sees another key's jobs.
 
 The web manages the same keys under the operator menu, **API keys**.
 

@@ -12,6 +12,7 @@ from fastapi import (
     Depends,
     FastAPI,
 )
+from sqlalchemy.orm import Session, sessionmaker
 
 from vonk_agent_protocol.capability_reply import ControllerCapability
 from vonk_control.agent_api.common import AgentApiServices, EnrollmentRateLimiter
@@ -36,6 +37,8 @@ from vonk_control.fleet_profiles.api import install_fleet_profile_routes
 from vonk_control.fleet_profiles.application_cancel_api import (
     install_profile_application_cancel_route,
 )
+from vonk_control.gateway.app_videos import install_app_video_routes
+from vonk_control.gateway.download_links import ArtifactDownloadLinkCodec
 from vonk_control.gateway.keys import GatewayKeyService, install_gateway_key_routes
 from vonk_control.installations.reconciliation_api import (
     install_installation_reconciliation_routes,
@@ -85,6 +88,8 @@ def create_app(
     model_cache: Any | None = None,
     recipe_image_availability: Any | None = None,
     gateway_keys: GatewayKeyService | None = None,
+    sessions: sessionmaker[Session] | None = None,
+    download_links: ArtifactDownloadLinkCodec | None = None,
     lifespan: Any | None = None,
     platform_observer: PlatformObserver | None = None,
 ) -> FastAPI:
@@ -162,6 +167,14 @@ def create_app(
     )
     install_gateway_key_routes(
         app, actor_dependency=authenticated_actor, service=gateway_keys
+    )
+    install_app_video_routes(
+        app,
+        sessions=sessions,
+        gateway_keys=gateway_keys,
+        artifact_jobs=artifact_jobs,
+        download_links=download_links,
+        now=now,
     )
     install_failure_evidence_routes(
         app,

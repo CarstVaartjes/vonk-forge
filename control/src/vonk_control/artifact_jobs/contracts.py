@@ -118,6 +118,10 @@ class ArtifactJobInvalid(InvalidRequestError, ArtifactJobError):
     """A request outside the job's, the run's or the recipe's contract."""
 
 
+class ArtifactJobQueueFullError(ArtifactJobError):
+    """The calling app key already has the maximum number of active/waiting jobs."""
+
+
 class ArtifactOutputBreachError(ArtifactJobInvalid):
     """Outputs outside the job's output contract, with the rule they broke.
 

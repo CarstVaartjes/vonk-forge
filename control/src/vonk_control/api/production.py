@@ -48,6 +48,7 @@ from vonk_control.fleet_events.outbox import FleetEventRepository
 from vonk_control.fleet_events.stream import FleetStream
 from vonk_control.fleet_profiles.factory import build_production_fleet_profile_service
 from vonk_control.fleet_projection.service import FleetProjection
+from vonk_control.gateway.download_links import ArtifactDownloadLinkCodec
 from vonk_control.gateway.keys import (
     GatewayKeyError,
     GatewayKeyService,
@@ -733,6 +734,10 @@ def production_app(settings: Settings | None = None) -> FastAPI:
         model_cache=model_cache,
         recipe_image_availability=recipe_image_production.service,
         gateway_keys=gateway_keys,
+        sessions=sessions,
+        download_links=ArtifactDownloadLinkCodec.from_signing_key(
+            settings.token_signing_key
+        ),
         lifespan=lifespan,
     )
     app.state.capabilities = capabilities
