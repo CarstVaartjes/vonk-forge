@@ -330,11 +330,19 @@ http://:8084 {
 	respond 404
 }
 
-# The Controller manages inference gateway client keys through this relay.
-# Only LiteLLM's key routes pass; LiteLLM still requires its master key.
+# The Controller uses this relay for LiteLLM key administration and the
+# unmodified discovery listings. LiteLLM authenticates both with their own
+# credentials; this listener never sends a discovery request back to Control.
 http://:8087 {
 	@litellm_key_admin path /key/generate /key/list /key/info /key/update /key/delete
 	handle @litellm_key_admin {
+		import litellm_upstream
+	}
+	@litellm_model_list {
+		method GET
+		path /v1/models /v1/model/info
+	}
+	handle @litellm_model_list {
 		import litellm_upstream
 	}
 	respond 404
@@ -367,6 +375,14 @@ http://:8087 {
 		}
 		@app_video_routes path /v1/videos /v1/videos/*
 		handle @app_video_routes {
+			import browser_control_proxy
+		}
+		# Only the exact OpenAI discovery reads are merged by the Controller.
+		@app_model_list {
+			method GET
+			path /v1/models /v1/model/info
+		}
+		handle @app_model_list {
 			import browser_control_proxy
 		}
 		handle /v1/* {
@@ -413,6 +429,13 @@ https://{$VONK_CONTROL_HOSTNAME}:{$VONK_BACKEND_PORT:8443}, https://{$VONK_LITEL
 # Internal inference clients reach the published routes without exposing
 # LiteLLM's native listener or management routes.
 :8081 {
+	@app_model_list {
+		method GET
+		path /v1/models /v1/model/info
+	}
+	handle @app_model_list {
+		import browser_control_proxy
+	}
 	@internal_app_video_routes path /v1/videos /v1/videos/*
 	handle @internal_app_video_routes {
 		import browser_control_proxy

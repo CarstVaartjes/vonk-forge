@@ -1214,6 +1214,12 @@ waiting jobs per key, oldest first; each finished clip gets a 1-hour signed
 download link). Keys created without `--jobs` cannot submit jobs, and a key
 never sees another key's jobs.
 
+The default `GET /v1/models` and `GET /v1/model/info` listings also show
+running recipes with `video_generation` or `image_generation` API facts to
+bearer keys with `--jobs`, limited to the key's `--model` list if set. Other
+artifact-job recipes are not advertised. The native `/litellm/*` listings
+are unchanged.
+
 The web manages the same keys under the operator menu, **API keys**.
 
 An agent such as Hermes is just another gateway client: create a key as above,
