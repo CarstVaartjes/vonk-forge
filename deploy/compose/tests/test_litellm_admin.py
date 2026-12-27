@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -14,9 +15,10 @@ from deploy.compose.tests.test_agent_ingress import (
 from vonk_control.gateway.route_grants import GatewayInferenceRoute
 
 ROOT = Path(__file__).resolve().parents[3]
+MODEL_LIST_MATCH = [{"method": ["GET"], "path": ["/v1/models", "/v1/model/info"]}]
 
 
-def _upstream(route: dict) -> str | None:
+def _upstream(route: dict[str, Any]) -> str | None:
     encoded = json.dumps(route, sort_keys=True)
     for candidate in ("litellm:4000", "control-api:8000"):
         if candidate in encoded:
@@ -24,7 +26,7 @@ def _upstream(route: dict) -> str | None:
     return None
 
 
-def _path_patterns(route: dict) -> list[str]:
+def _path_patterns(route: dict[str, Any]) -> list[str]:
     return [
         path for matcher in route.get("match", []) for path in matcher.get("path", [])
     ]
@@ -43,7 +45,7 @@ def _reverse_proxy_dials(value: object) -> list[str]:
     return dials
 
 
-def _route_for_path(adapted: dict, *, port: int, path: str) -> dict:
+def _route_for_path(adapted: dict[str, Any], *, port: int, path: str) -> dict[str, Any]:
     routes = _routes_with_handlers(_server_on_port(adapted, port)["routes"])
     # The route that serves the path, not the response-header policy for it.
     return next(
@@ -53,7 +55,7 @@ def _route_for_path(adapted: dict, *, port: int, path: str) -> dict:
     )
 
 
-def _assert_litellm_route_proxies_directly(route: dict) -> None:
+def _assert_litellm_route_proxies_directly(route: dict[str, Any]) -> None:
     # No request-time lease gate: a stalled Controller must not darken inference.
     # The large-body key check asks LiteLLM itself, never the Controller.
     assert set(_reverse_proxy_dials(route)) == {"litellm:4000"}
@@ -82,11 +84,14 @@ def test_every_caddyfile_has_a_v1_only_internal_inference_edge() -> None:
 
         assert edge["listen"] == [":8081"]
         assert [route.get("match") for route in routes] == [
+            MODEL_LIST_MATCH,
+            [{"path": ["/v1/videos", "/v1/videos/*"]}],
             [{"path": ["/v1/*"]}],
             None,
         ]
-        _assert_litellm_route_proxies_directly(routes[0])
-        assert routes[1]["handle"] == [
+        assert _reverse_proxy_dials(routes[0]) == ["control-api:8000"]
+        _assert_litellm_route_proxies_directly(routes[2])
+        assert routes[-1]["handle"] == [
             {"handler": "static_response", "status_code": 404}
         ]
 
@@ -148,9 +153,18 @@ def test_caddy_routes_native_ui_before_spa_and_blocks_dynamic_model_authority() 
     spa = next(
         (index, route)
         for index, route in enumerate(routes)
-        if _upstream(route) == "control-api:8000"
+        if not route.get("match")
+        and _upstream(route) == "control-api:8000"
+        and "default-src" in json.dumps(route)
+    )
+    listings = next(
+        (index, route)
+        for index, route in enumerate(routes)
+        if route.get("match") == MODEL_LIST_MATCH
     )
 
+    assert listings[0] < inference[0]
+    assert _reverse_proxy_dials(listings[1]) == ["control-api:8000"]
     assert inference[1]["match"] == [{"path": ["/v1/*"]}]
     assert _upstream(inference[1]) == "litellm:4000"
     assert model_guard[1]["match"] == [
@@ -179,7 +193,7 @@ def test_every_runtime_config_enables_ui_but_keeps_database_models_disabled() ->
     assert bootstrap["general_settings"]["store_model_in_db"] is False
 
 
-def test_controller_key_relay_forwards_only_litellm_key_routes() -> None:
+def test_controller_relay_forwards_only_key_routes_and_native_model_reads() -> None:
     relay = _server_on_port(_adapted_caddy(_environment()), 8087)
 
     assert relay["listen"] == [":8087"]
@@ -195,10 +209,11 @@ def test_controller_key_relay_forwards_only_litellm_key_routes() -> None:
                 ]
             }
         ],
+        MODEL_LIST_MATCH,
         None,
     ]
-    assert _reverse_proxy_dials(relay["routes"][0]) == ["litellm:4000"]
-    assert relay["routes"][1]["handle"] == [
+    assert _reverse_proxy_dials(relay["routes"][:2]) == ["litellm:4000"] * 2
+    assert relay["routes"][-1]["handle"] == [
         {"handler": "static_response", "status_code": 404}
     ]
 

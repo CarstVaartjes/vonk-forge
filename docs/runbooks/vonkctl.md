@@ -1220,6 +1220,12 @@ without `--jobs` cannot submit jobs, and a key never sees another key's jobs.
   recipe determines the valid sizes, output formats, and edit support.
   `quality` is accepted for client compatibility and always reported as `auto`.
 
+The default `GET /v1/models` and `GET /v1/model/info` listings also show
+running recipes with `video_generation` or `image_generation` API facts to
+bearer keys with `--jobs`, limited to the key's `--model` list if set. Other
+artifact-job recipes are not advertised. The native `/litellm/*` listings
+are unchanged.
+
 The web manages the same keys under the operator menu, **API keys**.
 
 An agent such as Hermes is just another gateway client: create a key as above,
