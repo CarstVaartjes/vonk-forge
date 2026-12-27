@@ -262,6 +262,8 @@ def _gateway_keys(payload: Mapping[str, object], action: object) -> None:
     if action in ("create", "roll"):
         _field("Key", payload.get("name"))
         _field("Models", _words(payload.get("models") or ["all"]))
+        if payload.get("jobs"):
+            _field("Jobs", "yes")
         _field("Expires", _key_expiry(payload.get("expires_at")))
         if payload.get("output") is not None:
             _field("Written to", payload.get("output"))
@@ -276,11 +278,12 @@ def _gateway_keys(payload: Mapping[str, object], action: object) -> None:
             print("No gateway client keys. Create one with: vonkctl key create NAME")
             return
         _table(
-            ("NAME", "MODELS", "CREATED", "EXPIRES", "LAST USED"),
+            ("NAME", "MODELS", "JOBS", "CREATED", "EXPIRES", "LAST USED"),
             [
                 (
                     row.get("name"),
                     _words(row.get("models") or ["all"]),
+                    "yes" if row.get("jobs") else "no",
                     _time(row.get("created_at")),
                     _key_expiry(row.get("expires_at")),
                     _time(row.get("last_used_at")),

@@ -86,7 +86,12 @@ def _key(args: argparse.Namespace, client: ControllerClient) -> dict[str, object
         query = {"request_id": request_id}
     else:
         path = "/api/key"
-        payload = {"name": args.name, "models": args.models, "request_id": request_id}
+        payload = {
+            "name": args.name,
+            "models": args.models,
+            "jobs": bool(args.jobs),
+            "request_id": request_id,
+        }
         if args.expires is not None:
             payload["expires"] = args.expires
     if args.output is None:

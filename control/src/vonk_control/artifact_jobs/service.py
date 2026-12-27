@@ -769,20 +769,22 @@ class ArtifactJobService(OutputService):
         self._recipe_operations.notify_agents()
         return self.get(job_id)
 
-    def get(self, job_id: str) -> ArtifactJobView:
+    def get(self, job_id: str, *, owner: str | None = None) -> ArtifactJobView:
         with self._sessions() as session:
             job = session.get(ArtifactJob, job_id)
-            if job is None:
+            if job is None or (owner is not None and job.actor != owner):
                 raise MissingRecord(job_id, reason=InvalidRequestReason.NOT_FOUND)
             return self._view_in_session(session, job)
 
-    def get_by_request_id(self, request_id: str) -> ArtifactJobView:
+    def get_by_request_id(
+        self, request_id: str, *, owner: str | None = None
+    ) -> ArtifactJobView:
         """Resolve the original draft after a create response was lost."""
         with self._sessions() as session:
             job = session.scalar(
                 select(ArtifactJob).where(ArtifactJob.request_id == request_id)
             )
-            if job is None:
+            if job is None or (owner is not None and job.actor != owner):
                 raise MissingRecord(request_id, reason=InvalidRequestReason.NOT_FOUND)
             return self._view_in_session(session, job)
 
@@ -822,12 +824,18 @@ class ArtifactJobService(OutputService):
             return tuple(self._view_in_session(session, job) for job in jobs)
 
     def cancel(
-        self, job_id: str, *, actor: str, request_id: str, reason: str
+        self,
+        job_id: str,
+        *,
+        actor: str,
+        request_id: str,
+        reason: str,
+        owner: str | None = None,
     ) -> ArtifactJobView:
         cancellation_reason = " ".join(reason.split())[:512]
         with self._sessions() as session:
             job = session.get(ArtifactJob, job_id)
-            if job is None:
+            if job is None or (owner is not None and job.actor != owner):
                 raise MissingRecord(job_id, reason=InvalidRequestReason.NOT_FOUND)
             operation_id = job.operation_id
             parent_missing = (
