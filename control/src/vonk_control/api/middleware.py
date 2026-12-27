@@ -17,6 +17,7 @@ from vonk_agent_protocol.agent_words import AgentClientDecision, Disposition
 from vonk_agent_protocol.error_response import (
     ErrorContextResponse,
 )
+from vonk_agent_protocol.job_limits import APP_JOB_REQUEST_MAX_BYTES
 from vonk_agent_protocol.reason_codes.admission import ControllerErrorCode
 from vonk_control.agent_api.common import (
     MAX_RECIPE_IMAGE_BYTES,
@@ -126,6 +127,11 @@ def install_request_boundaries(
         telemetry_ingest = (
             request.method == "POST" and request.url.path == _TELEMETRY_PATH
         )
+        app_job_request = request.method == "POST" and request.url.path in {
+            "/v1/videos",
+            "/v1/images/generations",
+            "/v1/images/edits",
+        }
         maximum = (
             MAX_RECIPE_IMAGE_BYTES
             if recipe_image_upload
@@ -133,6 +139,8 @@ def install_request_boundaries(
             if artifact_input_upload
             else MAX_ARTIFACT_OUTPUT_UPLOAD_BYTES
             if artifact_output_upload
+            else APP_JOB_REQUEST_MAX_BYTES
+            if app_job_request
             else MAX_CONTROL_DOCUMENT_BYTES
         )
         try:

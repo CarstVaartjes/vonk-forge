@@ -18,10 +18,12 @@ import os
 import re
 import secrets
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -71,8 +73,37 @@ DEFAULT_KEY_NAME = "default"
 _NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
 _DURATION_PATTERN = r"^[1-9][0-9]{0,5}[smhd]$"
 _KEY_PATTERN = re.compile(r"sk-[A-Za-z0-9_-]{16,256}\Z")
+_CLIENT_ID_PATTERN = re.compile(r"[0-9a-f]{32}\Z")
+_JOB_KEY_CACHE_TTL_SECONDS = 300.0
+_JOB_KEY_CACHE_MAX_ENTRIES = 1024
+_JOB_ACTOR_PREFIX = "app:"
 _PAGE_SIZE = 100
 _KEY_ROUTES = list(BASE_KEY_ROUTES)
+
+
+class JobKeyUnauthorizedError(Exception):
+    """The bearer key is unknown, revoked, deleted, malformed or expired."""
+
+
+class JobKeyForbiddenError(Exception):
+    """The bearer key is valid in LiteLLM but does not hold the jobs right."""
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedJobKey:
+    """A verified client key authorized to submit and follow its own jobs."""
+
+    name: str
+    client_id: str
+    actor: str
+    models: tuple[str, ...]
+    expires_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class _CachedJobKey:
+    verified: VerifiedJobKey
+    cached_at: float
 
 
 def _safe_routes(routes: list[str]) -> bool:
@@ -132,6 +163,7 @@ class GatewayKeyCreateRequest(StrictJSONModel):
     name: str = Field(pattern=_NAME_PATTERN, max_length=63)
     models: list[EndpointAlias] = Field(default_factory=list, max_length=64)
     expires: str | None = Field(default=None, pattern=_DURATION_PATTERN)
+    jobs: bool = False
 
 
 class GatewayKeyList(StrictJSONModel):
@@ -148,6 +180,19 @@ class _LiteLlmRequest(BaseModel):
 
 class _KeyMetadata(_LiteLlmRequest):
     managed_by: str = "vonk-forge"
+    jobs: bool = False
+    job_client_id: str | None = None
+
+
+def _valid_metadata(meta: _KeyMetadata) -> bool:
+    if meta.managed_by != "vonk-forge":
+        return False
+    if meta.jobs:
+        return (
+            meta.job_client_id is not None
+            and _CLIENT_ID_PATTERN.fullmatch(meta.job_client_id) is not None
+        )
+    return meta.job_client_id is None
 
 
 class _KeyGenerateRequest(_LiteLlmRequest):
@@ -174,6 +219,7 @@ class GatewayMutationStatus(StrictJSONModel):
     superseded: bool
     models: list[str]
     expires: str | None
+    jobs: bool = False
 
 
 class GatewayMutationReceipt(StrictJSONModel):
@@ -202,6 +248,8 @@ class _KeyRouteUpdateRequest(_LiteLlmRequest):
 
 class _ObservedKeyMetadata(BaseModel):
     managed_by: str
+    jobs: bool = False
+    job_client_id: str | None = None
 
 
 class _KeyListParams(_LiteLlmRequest):
@@ -309,6 +357,16 @@ def _rolling_alias(name: str) -> str:
     return f"{name}.rolling"
 
 
+def _has_jobs_right(meta: _ObservedKeyMetadata | None) -> bool:
+    return (
+        meta is not None
+        and meta.managed_by == "vonk-forge"
+        and meta.jobs
+        and meta.job_client_id is not None
+        and _CLIENT_ID_PATTERN.fullmatch(meta.job_client_id) is not None
+    )
+
+
 def _view(item: _LiteLlmKey) -> GatewayKeyView | None:
     name = item.key_alias or item.key_name
     if name is None:
@@ -316,6 +374,7 @@ def _view(item: _LiteLlmKey) -> GatewayKeyView | None:
     return GatewayKeyView(
         name=name[:256],
         models=item.models,
+        jobs=_has_jobs_right(item.metadata),
         created_at=item.created_at,
         expires_at=item.expires,
         last_used_at=item.last_active,
@@ -339,9 +398,16 @@ class GatewayKeyService:
         transport: httpx2.BaseTransport | None = None,
         intent_root: Path = DEFAULT_KEY_FILE.parent / "mutations",
         route_grants: Callable[[list[str], frozenset[str]], list[str]] | None = None,
+        monotonic: Callable[[], float] = time.monotonic,
+        now_utc: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._route_grants = route_grants or (lambda _models, _runs: list(_KEY_ROUTES))
         self._intent_root = intent_root
+        self._monotonic = monotonic
+        self._now_utc = now_utc
+        self._verified_cache_lock = threading.Lock()
+        self._verified_cache: dict[str, _CachedJobKey] = {}
+        self._verified_cache_generation = 0
         self._master_key = master_key or (
             lambda: MASTER_KEY_FILE.read_text(encoding="utf-8").strip()
         )
@@ -414,6 +480,102 @@ class GatewayKeyService:
         observed = _observe_gateway(self._gateway_check_health, attempts=3)
         return observed if isinstance(observed, bool) else False
 
+    def _invalidate_job_key_cache(self, *names: str) -> None:
+        targets = set(names)
+        with self._verified_cache_lock:
+            self._verified_cache_generation += 1
+            stale = [
+                digest
+                for digest, entry in self._verified_cache.items()
+                if entry.verified.name in targets
+            ]
+            for digest in stale:
+                self._verified_cache.pop(digest, None)
+
+    def _prune_job_key_cache_locked(self, now_mono: float, now_utc: datetime) -> None:
+        expired = [
+            digest
+            for digest, entry in self._verified_cache.items()
+            if (now_mono - entry.cached_at) >= _JOB_KEY_CACHE_TTL_SECONDS
+            or (
+                entry.verified.expires_at is not None
+                and now_utc >= entry.verified.expires_at
+            )
+        ]
+        for digest in expired:
+            self._verified_cache.pop(digest, None)
+        while len(self._verified_cache) >= _JOB_KEY_CACHE_MAX_ENTRIES:
+            oldest = min(
+                self._verified_cache.items(), key=lambda item: item[1].cached_at
+            )[0]
+            self._verified_cache.pop(oldest, None)
+
+    def verify_job_key(self, secret: str) -> VerifiedJobKey:
+        """Verify a client bearer key for app-job routes, using its SHA-256 hash.
+
+        The plaintext secret is never placed in any URL, query parameter or log.
+        A verified key is remembered for five minutes so gateway restarts do not
+        interrupt active apps; ``revoke`` and ``roll`` evict it immediately.
+        """
+        if not secret or _KEY_PATTERN.fullmatch(secret) is None:
+            raise JobKeyUnauthorizedError("invalid client key")
+        key_hash = hashlib.sha256(secret.encode("utf-8")).hexdigest()
+        now_mono = self._monotonic()
+        now_utc = self._now_utc()
+        with self._verified_cache_lock:
+            generation = self._verified_cache_generation
+            cached = self._verified_cache.get(key_hash)
+        if (
+            cached is not None
+            and (now_mono - cached.cached_at) < _JOB_KEY_CACHE_TTL_SECONDS
+        ):
+            if (
+                cached.verified.expires_at is not None
+                and now_utc >= cached.verified.expires_at
+            ):
+                with self._verified_cache_lock:
+                    self._verified_cache.pop(key_hash, None)
+                raise JobKeyUnauthorizedError("client key expired")
+            return cached.verified
+
+        info = self._gateway_key_info(key_hash)
+        if info is None:
+            with self._verified_cache_lock:
+                self._verified_cache.pop(key_hash, None)
+            raise JobKeyUnauthorizedError("client key not found")
+        if "expires" not in info.model_fields_set:
+            raise GatewayKeyError("gateway key expiry observation is unavailable")
+        try:
+            expires_at = _stamp(info.expires)
+        except ValueError as error:
+            raise GatewayKeyError(
+                "gateway key expiry observation is unavailable"
+            ) from error
+        if expires_at is not None and now_utc >= expires_at:
+            with self._verified_cache_lock:
+                self._verified_cache.pop(key_hash, None)
+            raise JobKeyUnauthorizedError("client key expired")
+        if not _has_jobs_right(info.metadata):
+            raise JobKeyForbiddenError("client key does not have the jobs right")
+        assert info.metadata is not None
+        assert info.metadata.job_client_id is not None
+        assert info.key_alias is not None
+        verified = VerifiedJobKey(
+            name=info.key_alias,
+            client_id=info.metadata.job_client_id,
+            actor=f"{_JOB_ACTOR_PREFIX}{info.metadata.job_client_id}",
+            models=tuple(info.models),
+            expires_at=expires_at,
+        )
+        with self._verified_cache_lock:
+            if self._verified_cache_generation == generation:
+                store_mono = self._monotonic()
+                self._prune_job_key_cache_locked(store_mono, self._now_utc())
+                self._verified_cache[key_hash] = _CachedJobKey(
+                    verified=verified, cached_at=store_mono
+                )
+        return verified
+
     def list_keys(self) -> GatewayKeyList | UnknownError:
         return _observe_gateway(self._gateway_list_keys, attempts=3)
 
@@ -423,6 +585,7 @@ class GatewayKeyService:
         *,
         models: list[str] | None = None,
         expires: str | None = None,
+        jobs: bool = False,
         key: str | None = None,
         request_id: str | None = None,
         actor: str | None = None,
@@ -436,7 +599,7 @@ class GatewayKeyService:
                     )
                 self._restore_request_intent(name)
                 return self._gateway_create(
-                    name, models=models, expires=expires, key=key
+                    name, models=models, expires=expires, jobs=jobs, key=key
                 )
 
         if request_id is not None:
@@ -444,6 +607,7 @@ class GatewayKeyService:
             if receipt is not None and (
                 receipt.body.models != list(models or [])
                 or receipt.body.duration != expires
+                or receipt.body.metadata.jobs != jobs
                 or (key is not None and receipt.body.key != key)
             ):
                 raise HTTPException(
@@ -457,6 +621,7 @@ class GatewayKeyService:
                 if (
                     body.models == list(models or [])
                     and body.duration == expires
+                    and body.metadata.jobs == jobs
                     and (key is None or key == body.key)
                 )
                 else str(uuid4())
@@ -517,6 +682,7 @@ class GatewayKeyService:
                             )
                 self._forget_intent(name, superseded=True)
                 self._forget_intent(_rolling_alias(name), superseded=True)
+                self._invalidate_job_key_cache(name, _rolling_alias(name))
                 completed = retained.model_copy(update={"completed": True})
                 _write_private(
                     self._receipt_path(name, identity), completed.model_dump_json()
@@ -599,6 +765,7 @@ class GatewayKeyService:
                 return GatewayKeyCreated(
                     name=alias.removesuffix(".rolling"),
                     models=completed.body.models,
+                    jobs=completed.body.metadata.jobs,
                     key=completed.body.key,
                     request_id=identity,
                 )
@@ -617,6 +784,7 @@ class GatewayKeyService:
                     return GatewayKeyCreated(
                         name=alias.removesuffix(".rolling"),
                         models=receipt.body.models,
+                        jobs=receipt.body.metadata.jobs,
                         key=receipt.body.key,
                     )
                 return action()
@@ -647,6 +815,7 @@ class GatewayKeyService:
                     superseded=retained.superseded,
                     models=retained.body.models,
                     expires=retained.body.duration,
+                    jobs=retained.body.metadata.jobs,
                 )
         raise HTTPException(status_code=404, detail=InvalidRequestReason.NOT_FOUND)
 
@@ -788,10 +957,11 @@ class GatewayKeyService:
         *,
         models: list[str] | None = None,
         expires: str | None = None,
+        jobs: bool = False,
         key: str | None = None,
     ) -> GatewayKeyCreated:
         created = self._gateway_create_under(
-            name, models=models, expires=expires, key=key
+            name, models=models, expires=expires, jobs=jobs, key=key
         )
         rolling = _rolling_alias(name)
         if self._intent_path(rolling).exists():
@@ -800,6 +970,7 @@ class GatewayKeyService:
             if self._gateway_exists(rolling):
                 self._gateway_delete_alias(rolling)
             self._forget_intent(rolling, superseded=True)
+        self._invalidate_job_key_cache(name, rolling)
         self._forget_intent(name)
         return created
 
@@ -809,12 +980,19 @@ class GatewayKeyService:
         *,
         models: list[str] | None = None,
         expires: str | None = None,
+        jobs: bool = False,
+        job_client_id: str | None = None,
         key: str | None = None,
     ) -> GatewayKeyCreated:
         body = self._read_intent(name)
         replacement = body is not None and (
             body.models != list(models or [])
             or body.duration != expires
+            or body.metadata.jobs != jobs
+            or (
+                job_client_id is not None
+                and body.metadata.job_client_id != job_client_id
+            )
             or (key is not None and key != body.key)
         )
         if replacement:
@@ -824,11 +1002,19 @@ class GatewayKeyService:
             if observed is not None:
                 return observed
         else:
+            metadata = (
+                _KeyMetadata(
+                    jobs=True,
+                    job_client_id=job_client_id or secrets.token_hex(16),
+                )
+                if jobs
+                else _KeyMetadata()
+            )
             body = _KeyGenerateRequest(
                 key_alias=name,
                 models=list(models or []),
                 allowed_routes=self._routes_for(models or []),
-                metadata=_KeyMetadata(),
+                metadata=metadata,
                 duration=expires,
                 key=key if key is not None else "sk-" + secrets.token_urlsafe(32),
             )
@@ -887,6 +1073,11 @@ class GatewayKeyService:
             key_alias=reply.key_alias or body.key_alias,
             key_name=reply.key_name,
             models=reply.models if "models" in reply.model_fields_set else body.models,
+            metadata=_ObservedKeyMetadata(
+                managed_by=body.metadata.managed_by,
+                jobs=body.metadata.jobs,
+                job_client_id=body.metadata.job_client_id,
+            ),
             created_at=reply.created_at,
             expires=reply.expires,
             last_active=reply.last_active,
@@ -915,12 +1106,21 @@ class GatewayKeyService:
             return None
         if info.models != body.models:
             raise GatewayKeyError("gateway key scope observation differs")
+        if _has_jobs_right(info.metadata) != body.metadata.jobs:
+            raise GatewayKeyError("gateway key jobs right observation differs")
+        if (
+            body.metadata.jobs
+            and info.metadata is not None
+            and info.metadata.job_client_id != body.metadata.job_client_id
+        ):
+            raise GatewayKeyError("gateway key job client identity observation differs")
         view = _view(info)
         if view is None:
             raise GatewayKeyError("gateway key description observation is unavailable")
         return GatewayKeyCreated(**view.model_dump(), key=body.key)
 
     def _gateway_delete_alias(self, name: str) -> None:
+        self._invalidate_job_key_cache(name)
         try:
             code, _ = self._gateway_request(
                 "POST", "/key/delete", json=_KeyDeleteRequest(key_aliases=[name])
@@ -983,7 +1183,7 @@ class GatewayKeyService:
                     and (body.key is None or _KEY_PATTERN.fullmatch(body.key) is None)
                 )
                 or not _safe_routes(body.allowed_routes)
-                or body.metadata != _KeyMetadata()
+                or not _valid_metadata(body.metadata)
             ):
                 return None
             return receipt
@@ -1046,7 +1246,7 @@ class GatewayKeyService:
             or body.key is None
             or _KEY_PATTERN.fullmatch(body.key) is None
             or not _safe_routes(body.allowed_routes)
-            or body.metadata != _KeyMetadata()
+            or not _valid_metadata(body.metadata)
         ):
             return None
         return body
@@ -1071,6 +1271,22 @@ class GatewayKeyService:
             return UnknownError(
                 category=ErrorCategory.UNKNOWN, reason=WaitReason.SCOPE_CHANGED
             )
+        roll_jobs = (
+            pending.metadata.jobs
+            if pending is not None
+            else _has_jobs_right(current.metadata)
+            if current is not None
+            else False
+        )
+        roll_client_id = (
+            pending.metadata.job_client_id
+            if pending is not None
+            else current.metadata.job_client_id
+            if current is not None
+            and current.metadata is not None
+            and _has_jobs_right(current.metadata)
+            else None
+        )
         created = self._gateway_create_under(
             temporary,
             models=pending.models
@@ -1083,10 +1299,13 @@ class GatewayKeyService:
             else _remaining(current.expires, current.created_at)
             if current is not None
             else None,
+            jobs=roll_jobs,
+            job_client_id=roll_client_id,
         )
         self._forget_intent(name, superseded=True)
         if self._gateway_exists(name):
             self._gateway_delete_alias(name)
+        self._invalidate_job_key_cache(name, temporary)
         _code, _ = self._gateway_request(
             "POST",
             "/key/update",
@@ -1098,7 +1317,11 @@ class GatewayKeyService:
                 key=created.key,
                 models=created.models,
                 allowed_routes=list(_KEY_ROUTES),
-                metadata=_KeyMetadata(),
+                metadata=(
+                    _KeyMetadata(jobs=True, job_client_id=roll_client_id)
+                    if roll_jobs
+                    else _KeyMetadata()
+                ),
             )
         )
         if observed is None:
@@ -1288,6 +1511,7 @@ def install_gateway_key_routes(
                 body.name,
                 models=body.models,
                 expires=body.expires,
+                jobs=body.jobs,
                 request_id=body.request_id,
                 actor=actor.subject,
             )

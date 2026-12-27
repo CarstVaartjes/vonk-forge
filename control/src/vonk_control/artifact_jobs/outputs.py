@@ -303,23 +303,23 @@ class ArtifactJobService(InputService):
             job.updated_at = now
 
     def result_blob(
-        self, job_id: str, name: str, sha256: str
+        self, job_id: str, name: str, sha256: str, *, owner: str | None = None
     ) -> tuple[Path, str, str, int]:
         unavailable: ArtifactJobUnavailableError | None = None
         for _attempt in bounded_attempts():
             try:
-                return self._result_blob_once(job_id, name, sha256)
+                return self._result_blob_once(job_id, name, sha256, owner=owner)
             except ArtifactJobUnavailableError as error:
                 unavailable = error
         assert unavailable is not None
         raise unavailable
 
     def _result_blob_once(
-        self, job_id: str, name: str, sha256: str
+        self, job_id: str, name: str, sha256: str, *, owner: str | None = None
     ) -> tuple[Path, str, str, int]:
         with self._sessions() as session:
             job = session.get(ArtifactJob, job_id)
-            if job is None:
+            if job is None or (owner is not None and job.actor != owner):
                 raise MissingRecord(job_id, reason=InvalidRequestReason.NOT_FOUND)
             if ajs.state_of(job) != ajs.SUCCEEDED:
                 raise ArtifactJobUnavailableError(

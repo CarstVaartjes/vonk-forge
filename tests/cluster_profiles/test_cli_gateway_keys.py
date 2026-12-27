@@ -44,6 +44,7 @@ class KeyClient:
         return {
             "name": payload["name"],
             "models": payload["models"],
+            "jobs": bool(payload.get("jobs", False)),
             "created_at": "2026-09-28T00:00:00+00:00",
             "expires_at": None,
             "last_used_at": None,
@@ -146,3 +147,25 @@ def test_key_create_answer_without_its_key_is_a_protocol_error(tmp_path, capsys)
     assert status == 2
     validator(DocumentKind.ERROR).validate(json.loads(capsys.readouterr().out))
     assert not destination.exists() or not destination.read_text()
+
+
+def test_key_create_jobs_sends_jobs_right(capsys):
+    client = KeyClient()
+    assert (
+        cli.main(
+            ["key", "create", "openchatcut", "--jobs"],
+            control_client=client,
+            request_id_factory=lambda: REQUEST_ID,
+        )
+        == 0
+    )
+    assert client.calls == [
+        (
+            "POST",
+            "/api/key",
+            GatewayKeyCreateRequest(
+                name="openchatcut", models=[], jobs=True, request_id=REQUEST_ID
+            ).to_dict(),
+        )
+    ]
+    assert capsys.readouterr().out.count(SECRET) == 1

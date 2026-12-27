@@ -905,6 +905,15 @@ wheels = [
 ]
 
 [[package]]
+name = "python-multipart"
+version = "0.0.37"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/fa/17/7e96d50b03f937bdd5702269da3c680d4fcd483f29d7caa6a38696332743/python_multipart-0.0.37.tar.gz", hash = "sha256:fb853e2f2e160cd6139a296c638bb656ab78c5fd37ae07b73e50801b7d936808", size = 57044, upload-time = "2026-12-18T14:58:26.201Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ba/0c/7cac656d268ae5b1c7626759d5481e1235656c6dfd21db32d0c8cdd9f066/python_multipart-0.0.37-py3-none-any.whl", hash = "sha256:d5b93904aa435d764f9fe8136daf870671aeaba51655be8c1112131bfe8369cd", size = 33830, upload-time = "2026-12-18T14:58:25Z" },
+]
+
+[[package]]
 name = "pyyaml"
 version = "6.0.4"
 source = { registry = "https://pypi.org/simple" }
@@ -1384,6 +1393,7 @@ dependencies = [
     { name = "httpx2" },
     { name = "jsonschema" },
     { name = "psycopg", extra = ["binary"] },
+    { name = "python-multipart" },
     { name = "pyyaml" },
     { name = "sigstore" },
     { name = "sqlalchemy" },
@@ -1418,12 +1428,13 @@ requires-dist = [
     { name = "httpx2", specifier = ">=2.13.1" },
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.6" },
+    { name = "python-multipart", specifier = ">=0.0.20" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "sigstore", specifier = "==4.6.0" },
     { name = "sqlalchemy", specifier = ">=2.1.1" },
     { name = "uvicorn", specifier = ">=0.54.0" },
     { name = "vonk-agent-protocol", editable = "agent_protocol" },
-    { name = "vonk-forge-public-contracts", path = "inventory/wheels/vonk_forge_public_contracts-5.20.0-py3-none-any.whl" },
+    { name = "vonk-forge-public-contracts", path = "inventory/wheels/vonk_forge_public_contracts-5.21.0-py3-none-any.whl" },
 ]
 
 [package.metadata.requires-dev]
@@ -1444,13 +1455,13 @@ dev = [
 
 [[package]]
 name = "vonk-forge-public-contracts"
-version = "5.20.0"
-source = { path = "inventory/wheels/vonk_forge_public_contracts-5.20.0-py3-none-any.whl" }
+version = "5.21.0"
+source = { path = "inventory/wheels/vonk_forge_public_contracts-5.21.0-py3-none-any.whl" }
 dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { filename = "vonk_forge_public_contracts-5.20.0-py3-none-any.whl", hash = "sha256:91bbf36a8027c107ae34c1bf8872edaff064beee5d1eafc76911057fd090f7e2" },
+    { filename = "vonk_forge_public_contracts-5.21.0-py3-none-any.whl", hash = "sha256:8503b3df7b8e8678fd06c98a87411c25e333f597e26c647249019a572b74116f" },
 ]
 
 [package.metadata]

@@ -132,7 +132,7 @@ class _TransferService(ArtifactJobService):
         self.result_media_types = result_media_types or {"result.png": "image/png"}
         self.upload: dict[str, object] | None = None
 
-    def get(self, job_id: str) -> ArtifactJobView:
+    def get(self, job_id: str, *, owner: str | None = None) -> ArtifactJobView:
         return _ArtifactJobView(id=job_id)
 
     async def put_input_stream(
@@ -156,7 +156,7 @@ class _TransferService(ArtifactJobService):
         return _ArtifactJobView(id=job_id)
 
     def result_blob(
-        self, job_id: str, name: str, sha256: str
+        self, job_id: str, name: str, sha256: str, *, owner: str | None = None
     ) -> tuple[Path, str, str, int]:
         assert job_id == JOB_ID
         if (

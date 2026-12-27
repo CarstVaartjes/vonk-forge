@@ -23,10 +23,12 @@ from vonk_forge_contracts import (
     DecisionApi,
     DetectionApi,
     EmbeddingApi,
+    ImageGenerationApi,
     RealtimeApi,
     RecipeApi,
     RecipeDefinition,
     UnrecognisedWord,
+    VideoGenerationApi,
 )
 from vonk_forge_contracts.api import (
     ApiReasoningAlwaysOn,
@@ -91,6 +93,9 @@ _SPEECH_ENDPOINT = "/v1/audio/speech"
 _EMBEDDING_ENDPOINT = "/v1/embeddings"
 _DETECTION_ENDPOINT = "/v1/detect"
 _REALTIME_ENDPOINT = "/v1/realtime"
+_VIDEO_ENDPOINT = "/v1/videos"
+_IMAGE_GENERATION_ENDPOINT = "/v1/images/generations"
+_IMAGE_EDIT_ENDPOINT = "/v1/images/edits"
 
 
 class ModelInfoError(ValueError):
@@ -220,6 +225,10 @@ def build_model_info(
             )
         case RealtimeApi():
             return _realtime_model_info(recipe, block, choices, settings)
+        case VideoGenerationApi():
+            return _video_generation_model_info(block)
+        case ImageGenerationApi():
+            return _image_generation_model_info(block)
         case ChatApi():
             return _chat_model_info(recipe, block, choices, settings)
         case _:
@@ -510,6 +519,33 @@ def _embedding_model_info(block: EmbeddingApi) -> LiteLlmModelInfo:
                 if not isinstance(item, UnrecognisedWord)
             ],
         ),
+    )
+
+
+def _video_generation_model_info(block: VideoGenerationApi) -> LiteLlmModelInfo:
+    return _non_chat_model_info(
+        mode="video_generation",
+        supports_vision=bool(
+            block.first_frame_slot or block.last_frame_slot or block.reference_slot
+        ),
+        supports_audio_input=False,
+        supports_audio_output=False,
+        supported_endpoints=[_VIDEO_ENDPOINT],
+        supported_openai_params=[],
+    )
+
+
+def _image_generation_model_info(block: ImageGenerationApi) -> LiteLlmModelInfo:
+    endpoints = [_IMAGE_GENERATION_ENDPOINT]
+    if block.image_slot is not None:
+        endpoints.append(_IMAGE_EDIT_ENDPOINT)
+    return _non_chat_model_info(
+        mode="image_generation",
+        supports_vision=block.image_slot is not None,
+        supports_audio_input=False,
+        supports_audio_output=False,
+        supported_endpoints=endpoints,
+        supported_openai_params=[],
     )
 
 

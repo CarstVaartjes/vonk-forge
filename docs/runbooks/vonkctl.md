@@ -1202,10 +1202,29 @@ creating and revoking need the administrator role:
 ```sh
 vonkctl key create laptop --output client-key   # private file, mode 600
 vonkctl key create ci --model ALIAS --expires 30d
+vonkctl key create openchatcut --jobs           # may also run its own image and video jobs
 vonkctl key list
 vonkctl key roll ci --yes   # new secret, same name and models; the old one stops working
 vonkctl key revoke ci --yes
 ```
+
+Pass `--jobs` to let a client key run jobs on running recipes within its model
+scope (up to 4 active or waiting jobs per key, oldest first). Keys created
+without `--jobs` cannot submit jobs, and a key never sees another key's jobs.
+
+- Video jobs through `/v1/videos` can be polled or cancelled; each finished clip
+  gets a 1-hour signed download link.
+- `POST /v1/images/generations` and `POST /v1/images/edits` wait for one image
+  and return it inline as `b64_json`. Disconnecting cancels unfinished work.
+  Edits take multipart uploads or base64 data URIs, not web URLs. The running
+  recipe determines the valid sizes, output formats, and edit support.
+  `quality` is accepted for client compatibility and always reported as `auto`.
+
+The default `GET /v1/models` and `GET /v1/model/info` listings also show
+running recipes with `video_generation` or `image_generation` API facts to
+bearer keys with `--jobs`, limited to the key's `--model` list if set. Other
+artifact-job recipes are not advertised. The native `/litellm/*` listings
+are unchanged.
 
 The web manages the same keys under the operator menu, **API keys**.
 

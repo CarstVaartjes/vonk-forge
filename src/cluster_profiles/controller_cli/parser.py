@@ -644,6 +644,11 @@ def add_controller_commands[ControllerParserT: argparse.ArgumentParser](
         "--expires", metavar="DURATION", help="Expire after e.g. 30d or 12h"
     )
     key_create.add_argument(
+        "--jobs",
+        action="store_true",
+        help="Allow this key to run and follow its own jobs on running recipes",
+    )
+    key_create.add_argument(
         "--output", type=Path, help="Write the key to this new private file"
     )
     _add_output(key_create)
