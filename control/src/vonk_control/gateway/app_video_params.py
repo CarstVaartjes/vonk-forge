@@ -165,11 +165,16 @@ def resolve_size_parameters(
                 status_code=422,
                 detail=f"size {size_str!r} is not supported; fixed size is {fixed}",
             )
-        if resolution is not None:
-            raise HTTPException(
-                status_code=422,
-                detail=f"resolution/aspect_ratio is not supported; fixed size is {fixed}",
-            )
+        if resolution is not None and aspect_ratio is not None:
+            target_w, target_h = _resolution_aspect_target(resolution, aspect_ratio)
+            if (
+                abs(target_w - size_api.width) > 32
+                or abs(target_h - size_api.height) > 32
+            ):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"resolution {resolution!r} ({aspect_ratio}) is not supported; fixed size is {fixed}",
+                )
         return {}, fixed
 
     if isinstance(size_api, ApiJobSizeKnob):
