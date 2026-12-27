@@ -126,8 +126,24 @@ def test_size_mapping_validates_grid_and_snaps_resolution_aspect_ratio() -> None
         aspect_ratio="16:9",
     ) == ({"width": 1280, "height": 704}, "1280x704")
 
-    # Fixed size refuses a different request.
+    # Fixed size refuses a different request, accepts matching resolution+aspect_ratio.
     fixed = ApiJobSizeFixed(kind="fixed", width=864, height=480)
+    assert resolve_size_parameters(
+        size_api=fixed,
+        knobs={},
+        size_str=None,
+        resolution="480p",
+        aspect_ratio="16:9",
+    ) == ({}, "864x480")
+    with pytest.raises(HTTPException) as fixed_res_exc:
+        resolve_size_parameters(
+            size_api=fixed,
+            knobs={},
+            size_str=None,
+            resolution="1080p",
+            aspect_ratio="16:9",
+        )
+    assert fixed_res_exc.value.status_code == 422
     with pytest.raises(HTTPException) as fixed_exc:
         resolve_size_parameters(
             size_api=fixed,
