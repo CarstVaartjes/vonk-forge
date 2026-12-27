@@ -842,3 +842,68 @@ def test_real_artifact_job_service_app_job_fifo_cap_and_operator_supersession(
         view = service.get(jid, owner=app_actor)
         assert view.state == ajs.CANCELLED
         assert view.status_reason == WaitReason.SCOPE_CHANGED.value
+
+
+def test_openchatcut_ofox_media_objects_and_unsigned_urls(tmp_path: Path) -> None:
+    client, fake_jobs, key_service, _clock = _video_test_app(
+        tmp_path, control_hostname="control.example.test"
+    )
+    key = _created(key_service.create("openchatcut", jobs=True, actor="admin"))
+    headers = {
+        "Authorization": f"Bearer {key.key}",
+        "Host": "control.example.test",
+    }
+
+    # Exact payload shape sent by OpenChatCut server/plugins/ofox-video-provider.ts
+    resp = client.post(
+        "/v1/videos",
+        headers=headers,
+        json={
+            "model": "h3-video",
+            "prompt": "a boat at sunset",
+            "duration": 5,
+            "aspect_ratio": "16:9",
+            "resolution": "720p",
+            "seed": 7,
+            "frame_images": [
+                {
+                    "type": "image_url",
+                    "image_url": {"url": TINY_PNG_URI},
+                    "frame_type": "first_frame",
+                },
+                {
+                    "type": "image_url",
+                    "image_url": {"url": TINY_PNG_URI},
+                    "frame_type": "last_frame",
+                },
+            ],
+        },
+    )
+    assert resp.status_code == 202, resp.text
+    job_id = resp.json()["id"]
+    assert "first-frame.png" in fake_jobs.uploads[job_id]
+    assert "last-frame.png" in fake_jobs.uploads[job_id]
+
+    fake_jobs.complete(job_id, b"mp4-bytes")
+    poll = client.get(f"/v1/videos/{job_id}", headers=headers)
+    assert poll.status_code == 200
+    body = poll.json()
+    assert body["unsigned_urls"] == [body["video_url"]]
+    assert body["unsigned_urls"][0].startswith(
+        "https://control.example.test/v1/videos/"
+    )
+
+    # Also verify input_references accepts OpenChatCut's image_url objects.
+    ref_resp = client.post(
+        "/v1/videos",
+        headers=headers,
+        json={
+            "model": "h3-video",
+            "prompt": "with ref",
+            "input_references": [
+                {"type": "image_url", "image_url": {"url": TINY_PNG_URI}},
+            ],
+        },
+    )
+    assert ref_resp.status_code == 202, ref_resp.text
+    assert "01-ref.png" in fake_jobs.uploads[ref_resp.json()["id"]]

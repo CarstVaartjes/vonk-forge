@@ -110,6 +110,7 @@ class VideoObject(BaseModel):
     size: str | None = None
     seconds: str | None = None
     video_url: str | None = None
+    unsigned_urls: list[str] | None = None
     error: VideoErrorObject | None = None
 
 
@@ -269,6 +270,7 @@ def _video_object(
         size=size,
         seconds=seconds,
         video_url=video_url,
+        unsigned_urls=[video_url] if video_url is not None else None,
         error=error,
     )
 
@@ -278,6 +280,27 @@ def _single_chunk(content: bytes) -> AsyncIterator[bytes]:
         yield content
 
     return _gen()
+
+
+def _media_source(item: object) -> object:
+    if isinstance(item, dict):
+        image_url = item.get("image_url")
+        if isinstance(image_url, dict) and "url" in image_url:
+            return image_url["url"]
+        return item.get("url") or item.get("data")
+    return item
+
+
+def _frame_position(item: object, idx: int) -> object:
+    if isinstance(item, dict):
+        raw = item.get("frame_type") or item.get("frame")
+        if raw in ("first", "first_frame"):
+            return "first"
+        if raw in ("last", "last_frame"):
+            return "last"
+        if raw is not None:
+            return raw
+    return "first" if idx == 0 else "last"
 
 
 async def _collect_video_uploads(
@@ -323,12 +346,8 @@ async def _collect_video_uploads(
                 status_code=422, detail="frame_images must contain 1 or 2 items"
             )
         for idx, item in enumerate(raw_frames):
-            if isinstance(item, dict):
-                frame_pos = item.get("frame") or ("first" if idx == 0 else "last")
-                source = item.get("url") or item.get("data")
-            else:
-                frame_pos = "first" if idx == 0 else "last"
-                source = item
+            frame_pos = _frame_position(item, idx)
+            source = _media_source(item)
             slot = (
                 block.first_frame_slot
                 if frame_pos == "first"
@@ -369,7 +388,9 @@ async def _collect_video_uploads(
                 detail="input_references cannot be combined with first or last frame",
             )
         for idx, item in enumerate(raw_refs, start=1):
-            mt, raw = await read_upload(item, field_name="input_references")
+            mt, raw = await read_upload(
+                _media_source(item), field_name="input_references"
+            )
             uploads.append(
                 UploadPayload.from_bytes(
                     slot=block.reference_slot,
