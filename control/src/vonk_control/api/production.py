@@ -738,6 +738,7 @@ def production_app(settings: Settings | None = None) -> FastAPI:
         download_links=ArtifactDownloadLinkCodec.from_signing_key(
             settings.token_signing_key
         ),
+        control_hostname=settings.control_hostname,
         lifespan=lifespan,
     )
     app.state.capabilities = capabilities

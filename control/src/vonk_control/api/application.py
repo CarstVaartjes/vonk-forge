@@ -90,6 +90,7 @@ def create_app(
     gateway_keys: GatewayKeyService | None = None,
     sessions: sessionmaker[Session] | None = None,
     download_links: ArtifactDownloadLinkCodec | None = None,
+    control_hostname: str | None = None,
     lifespan: Any | None = None,
     platform_observer: PlatformObserver | None = None,
 ) -> FastAPI:
@@ -174,6 +175,7 @@ def create_app(
         gateway_keys=gateway_keys,
         artifact_jobs=artifact_jobs,
         download_links=download_links,
+        control_hostname=control_hostname,
         now=now,
     )
     install_failure_evidence_routes(

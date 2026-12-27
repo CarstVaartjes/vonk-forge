@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.compiled_execution_plan import (
@@ -611,16 +611,18 @@ class ArtifactJobService(OutputService):
             if app_job:
                 # App jobs wait in line (oldest first, at most MAX_APP_JOBS_PER_KEY
                 # per key) and never cancel earlier waiting jobs.
-                live_for_key = sum(
-                    1
-                    for _item in session.scalars(
-                        select(ArtifactJob.id).where(
+                live_for_key = (
+                    session.scalar(
+                        select(func.count())
+                        .select_from(ArtifactJob)
+                        .where(
                             ArtifactJob.actor == artifact_job.actor,
                             ArtifactJob.id != artifact_job.id,
                             ArtifactJob.operation_id.is_not(None),
                             ArtifactJob.state.in_(ajs.LIVE),
                         )
                     )
+                    or 0
                 )
                 if live_for_key >= MAX_APP_JOBS_PER_KEY:
                     raise ArtifactJobQueueFullError(

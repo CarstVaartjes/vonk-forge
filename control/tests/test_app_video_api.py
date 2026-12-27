@@ -42,17 +42,26 @@ from vonk_control.catalog.revision_contract import (
     write_catalog_projection,
 )
 from vonk_control.categorized_errors import MissingRecord
-from vonk_control.gateway.app_videos import (
-    _decode_data_uri,
+from vonk_control.gateway.app_video_params import (
+    decode_data_uri,
     resolve_length_parameters,
     resolve_size_parameters,
 )
 from vonk_control.gateway.download_links import ArtifactDownloadLinkCodec
 from vonk_control.models.catalog import CatalogDocumentRevision
-from vonk_control.models.execution import RecipeInstallation, RecipeRun
+from vonk_control.models.execution import (
+    ArtifactJob,
+    RecipeInstallation,
+    RecipeRun,
+)
 from vonk_control.models.mapping import ClusterMapping
 
 from .agent_api_support import Jobs
+from .artifact_jobs_support import (
+    artifact_create_request,
+    create_artifact_job,
+    running_artifact_service,
+)
 from .test_app_job_keys import _RecordingLiteLlm, _service
 from .test_gateway_keys import _created
 
@@ -183,13 +192,13 @@ def test_length_mapping_matches_minimax_h3_17k_plus_5_grid() -> None:
 
 
 def test_web_urls_are_refused_while_data_uris_succeed() -> None:
-    mt, raw = _decode_data_uri(TINY_PNG_URI, field_name="frame_images")
+    mt, raw = decode_data_uri(TINY_PNG_URI, field_name="frame_images")
     assert mt == "image/png"
     assert raw == TINY_PNG
 
     for bad in ("https://example.com/frame.png", "http://100.64.0.1/frame.png"):
         with pytest.raises(HTTPException) as exc:
-            _decode_data_uri(bad, field_name="frame_images")
+            decode_data_uri(bad, field_name="frame_images")
         assert exc.value.status_code == 422
         assert "web URL" in str(exc.value.detail)
 
@@ -347,18 +356,34 @@ class _FakeSession:
         runs: list[Any],
         installations: dict[str, Any],
         revisions: dict[str, Any],
+        mappings: dict[str, Any] | None = None,
+        job_records: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         self._runs = runs
         self._installations = installations
         self._revisions = revisions
+        self._mappings = mappings or {}
+        self._job_records = job_records if job_records is not None else {}
+
+    def scalar(self, statement: Any) -> Any:
+        matches = self.scalars(statement)
+        return matches[0] if matches else None
 
     def scalars(self, statement: Any) -> list[Any]:
-        # Filter by alias when RecipeRun.alias == model is queried.
         params = statement.compile().params
-        alias = next(iter(params.values()), None)
-        if alias is None:
-            return list(self._runs)
-        return [r for r in self._runs if r.alias == alias]
+        alias = None
+        state = None
+        for key, value in params.items():
+            if "alias" in key:
+                alias = value
+            elif "state" in key:
+                state = value
+        matches = list(self._runs)
+        if alias is not None:
+            matches = [r for r in matches if r.alias == alias]
+        if state is not None:
+            matches = [r for r in matches if r.state == state]
+        return matches
 
     def get(self, model: type[Any], key: str) -> Any:
         if model is RecipeRun:
@@ -368,25 +393,45 @@ class _FakeSession:
         if model is CatalogDocumentRevision:
             return self._revisions.get(key)
         if model is ClusterMapping:
-            return None
+            return self._mappings.get(key)
+        if model is ArtifactJob:
+            rec = self._job_records.get(key)
+            return SimpleNamespace(parameters=rec["parameters"]) if rec else None
         return None
 
 
 def _video_test_app(
-    tmp_path: Path, *, run_state: RunState = RunState.RUNNING
+    tmp_path: Path,
+    *,
+    run_state: RunState = RunState.RUNNING,
+    control_hostname: str | None = None,
+    recipe_doc_override: dict[str, Any] | None = None,
+    api_doc_override: dict[str, Any] | None = None,
+    mapping_parameters: dict[str, Any] | None = None,
 ) -> tuple[TestClient, _FakeArtifactJobService, Any, list[int]]:
     examples = files("vonk_forge_contracts").joinpath("examples")
-    recipe_doc = json.loads(
-        examples.joinpath("recipe-video-generation.json").read_text(encoding="utf-8")
+    recipe_doc = (
+        recipe_doc_override
+        if recipe_doc_override is not None
+        else json.loads(
+            examples.joinpath("recipe-video-generation.json").read_text(
+                encoding="utf-8"
+            )
+        )
     )
-    api_doc = json.loads(
-        examples.joinpath("recipe-api-video-generation.json").read_text(
-            encoding="utf-8"
+    api_doc = (
+        api_doc_override
+        if api_doc_override is not None
+        else json.loads(
+            examples.joinpath("recipe-api-video-generation.json").read_text(
+                encoding="utf-8"
+            )
         )
     )
     rev_id = str(uuid4())
     inst_id = str(uuid4())
     run_id = str(uuid4())
+    mapping_id = str(uuid4()) if mapping_parameters is not None else None
     projection = write_catalog_projection(
         rederive_projection({}, read_recipe(recipe_doc)).model_copy(
             update={"api": read_recipe_api(api_doc)}
@@ -409,14 +454,22 @@ def _video_test_app(
     run = SimpleNamespace(
         id=run_id,
         installation_id=inst_id,
-        mapping_id=None,
+        mapping_id=mapping_id,
         alias="h3-video",
         state=run_state,
     )
+    mappings = (
+        {mapping_id: SimpleNamespace(id=mapping_id, parameters=mapping_parameters)}
+        if mapping_id is not None
+        else {}
+    )
+    fake_jobs = _FakeArtifactJobService(tmp_path)
     fake_session = _FakeSession(
         runs=[run],
         installations={inst_id: installation},
         revisions={rev_id: revision},
+        mappings=mappings,
+        job_records=fake_jobs.jobs,
     )
 
     @contextmanager
@@ -425,7 +478,6 @@ def _video_test_app(
 
     fake_litellm = _RecordingLiteLlm()
     key_service = _service(fake_litellm, tmp_path)
-    fake_jobs = _FakeArtifactJobService(tmp_path)
     clock = [1_766_850_000]
     app = create_app(
         jobs=Jobs(),
@@ -434,6 +486,7 @@ def _video_test_app(
         artifact_jobs=fake_jobs,  # pyright: ignore[reportArgumentType]  # test double
         sessions=sessions,  # pyright: ignore[reportArgumentType]  # test double
         download_links=ArtifactDownloadLinkCodec.from_signing_key(SIGNING_KEY),
+        control_hostname=control_hostname,
         now=lambda: clock[0],
     )
     return TestClient(app), fake_jobs, key_service, clock
@@ -626,3 +679,166 @@ def test_video_route_returns_409_when_recipe_is_not_running(tmp_path: Path) -> N
     )
     assert resp.status_code == 409
     assert "synthetic-video-job" in resp.text
+
+
+def test_video_route_refuses_bool_and_non_finite_duration_and_seed(
+    tmp_path: Path,
+) -> None:
+    client, _fake_jobs, key_service, _clock = _video_test_app(tmp_path)
+    key = _created(key_service.create("openchatcut", jobs=True, actor="admin"))
+    headers = {"Authorization": f"Bearer {key.key}"}
+
+    for payload in (
+        {"model": "h3-video", "prompt": "a boat", "duration": "NaN"},
+        {"model": "h3-video", "prompt": "a boat", "duration": "inf"},
+        {"model": "h3-video", "prompt": "a boat", "duration": True},
+        {"model": "h3-video", "prompt": "a boat", "seconds": "inf"},
+        {"model": "h3-video", "prompt": "a boat", "seed": True},
+    ):
+        resp = client.post("/v1/videos", headers=headers, json=payload)
+        assert resp.status_code == 422, (payload, resp.status_code, resp.text)
+
+
+def test_video_url_uses_https_for_control_hostname(tmp_path: Path) -> None:
+    client, fake_jobs, key_service, _clock = _video_test_app(
+        tmp_path, control_hostname="control.example.test"
+    )
+    key = _created(key_service.create("openchatcut", jobs=True, actor="admin"))
+    headers = {
+        "Authorization": f"Bearer {key.key}",
+        "Host": "control.example.test",
+    }
+    created = client.post(
+        "/v1/videos",
+        headers=headers,
+        json={"model": "h3-video", "prompt": "a boat"},
+    )
+    assert created.status_code == 202, created.text
+    job_id = created.json()["id"]
+    fake_jobs.complete(job_id, b"mp4-bytes")
+
+    status_resp = client.get(f"/v1/videos/{job_id}", headers=headers)
+    assert status_resp.status_code == 200
+    video_url = status_resp.json()["video_url"]
+    assert video_url.startswith(
+        f"https://control.example.test/v1/videos/{job_id}/content?token="
+    )
+
+
+def test_video_route_uses_cluster_mapping_option_choices(tmp_path: Path) -> None:
+    examples = files("vonk_forge_contracts").joinpath("examples")
+    recipe_doc = json.loads(
+        examples.joinpath("recipe-video-generation.json").read_text(encoding="utf-8")
+    )
+    recipe_doc["options"] = [
+        {
+            "name": "mode",
+            "label": "Mode",
+            "help": "Select generation mode.",
+            "choices": [
+                {
+                    "value": "standard",
+                    "label": "Standard",
+                    "help": "Variable clip length.",
+                    "default": True,
+                },
+                {
+                    "value": "fast",
+                    "label": "Fast",
+                    "help": "Fixed 5 second clip length.",
+                    "default": False,
+                },
+            ],
+        }
+    ]
+    api_doc = json.loads(
+        examples.joinpath("recipe-api-video-generation.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    override_block = {
+        **api_doc["api"],
+        "length": {"kind": "fixed_seconds", "seconds": 5},
+    }
+    api_doc["option_choices"] = [
+        {"option": "mode", "value": "fast", "api": override_block},
+    ]
+    client, _fake_jobs, key_service, _clock = _video_test_app(
+        tmp_path,
+        recipe_doc_override=recipe_doc,
+        api_doc_override=api_doc,
+        mapping_parameters={"option_choices": {"mode": "fast"}},
+    )
+    key = _created(key_service.create("openchatcut", jobs=True, actor="admin"))
+    headers = {"Authorization": f"Bearer {key.key}"}
+
+    # With mode=fast (fixed_seconds=5), requesting 8 seconds must be refused with 422.
+    bad = client.post(
+        "/v1/videos",
+        headers=headers,
+        json={"model": "h3-video", "prompt": "a boat", "duration": 8},
+    )
+    assert bad.status_code == 422
+    assert "5" in bad.text
+
+
+def test_real_artifact_job_service_app_job_fifo_cap_and_operator_supersession(
+    tmp_path: Path,
+) -> None:
+    _sessions, _ops, _queue, service, run_id, _node = running_artifact_service(tmp_path)
+    app_actor = "job-client:0123456789abcdef"
+
+    def _ready_job(suffix: int, actor: str) -> str:
+        req = artifact_create_request(run_id, f"00000000-0000-4000-8000-{suffix:012d}")
+        req["actor"] = actor
+        job = create_artifact_job(service, **req)
+        content = b"png"
+        service.put_input(
+            job.id,
+            name="input.png",
+            media_type="image/png",
+            expected_sha256=hashlib.sha256(content).hexdigest(),
+            content=content,
+        )
+        service.finalize(job.id)
+        return job.id
+
+    # Four app jobs wait in FIFO order without cancelling each other.
+    job_ids: list[str] = []
+    for idx in range(1, 5):
+        jid = _ready_job(idx, app_actor)
+        submitted = service.submit(
+            jid,
+            actor=app_actor,
+            request_id=f"00000000-0000-4000-8001-{idx:012d}",
+            app_job=True,
+        )
+        assert submitted.state == ajs.QUEUED
+        job_ids.append(jid)
+
+    for jid in job_ids:
+        assert service.get(jid, owner=app_actor).state == ajs.QUEUED
+
+    # A fifth app job for the same key fails with ArtifactJobQueueFullError.
+    fifth = _ready_job(5, app_actor)
+    with pytest.raises(ArtifactJobQueueFullError):
+        service.submit(
+            fifth,
+            actor=app_actor,
+            request_id="00000000-0000-4000-8001-000000000005",
+            app_job=True,
+        )
+
+    # An operator submit supersedes the waiting app jobs with WaitReason.SCOPE_CHANGED.
+    op_job = _ready_job(6, "operator")
+    op_submitted = service.submit(
+        op_job,
+        actor="operator",
+        request_id="00000000-0000-4000-8001-000000000006",
+        app_job=False,
+    )
+    assert op_submitted.state == ajs.QUEUED
+    for jid in job_ids:
+        view = service.get(jid, owner=app_actor)
+        assert view.state == ajs.CANCELLED
+        assert view.status_reason == WaitReason.SCOPE_CHANGED.value
