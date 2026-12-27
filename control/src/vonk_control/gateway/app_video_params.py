@@ -365,13 +365,16 @@ def filename_for(prefix: str, media_type: str) -> str:
 
 
 async def parse_request_fields(
-    request: Request, *, list_fields: frozenset[str]
+    request: Request,
+    *,
+    list_fields: frozenset[str],
+    max_part_size: int = 1024 * 1024,
 ) -> dict[str, Any]:
     content_type = (
         (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
     )
     if content_type == "multipart/form-data":
-        form = await request.form()
+        form = await request.form(max_part_size=max_part_size)
         data: dict[str, Any] = {}
         for key in form:
             values = form.getlist(key)

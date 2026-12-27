@@ -19,7 +19,11 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
-from vonk_forge_contracts import RecipeDefinition, VideoGenerationApi
+from vonk_forge_contracts import (
+    ImageGenerationApi,
+    RecipeDefinition,
+    VideoGenerationApi,
+)
 from vonk_forge_contracts.api import (
     ApiJobSizeFixed,
     ApiJobSizeKnob,
@@ -110,17 +114,20 @@ class VideoObject(BaseModel):
 
 
 @dataclass(frozen=True, slots=True)
-class _ResolvedVideoRun:
+class _ResolvedAppRun[JobApi]:
     run_id: str
     alias: str
     slug: str
     recipe: RecipeDefinition
-    api: VideoGenerationApi
+    api: JobApi
 
 
-def _resolve_video_run(
-    sessions: sessionmaker[Session], model: str, verified: VerifiedJobKey
-) -> _ResolvedVideoRun:
+def _resolve_app_run[JobApi: (ImageGenerationApi, VideoGenerationApi)](
+    sessions: sessionmaker[Session],
+    model: str,
+    verified: VerifiedJobKey,
+    api_type: type[JobApi],
+) -> _ResolvedAppRun[JobApi]:
     if verified.models and model not in verified.models:
         raise HTTPException(
             status_code=403, detail=f"model {model!r} is not allowed for this key"
@@ -163,11 +170,6 @@ def _resolve_video_run(
                 detail=f"recipe {slug} ({model}) is not running",
             )
         api_doc = read_recipe_projection(revision).api
-        if api_doc is None:
-            raise HTTPException(
-                status_code=422,
-                detail=f"model {model!r} ({slug}) does not expose a video API",
-            )
         mapping = (
             session.get(ClusterMapping, running.mapping_id)
             if running.mapping_id
@@ -176,13 +178,18 @@ def _resolve_video_run(
         choices, _ = split_option_choices(
             mapping.parameters if mapping is not None else {}
         )
-        block = api_doc.for_choices(recipe, choices)
-        if not isinstance(block, VideoGenerationApi):
+        block = api_doc.for_choices(recipe, choices) if api_doc is not None else None
+        if not isinstance(block, api_type):
+            mode = (
+                "video_generation"
+                if api_type is VideoGenerationApi
+                else "image_generation"
+            )
             raise HTTPException(
                 status_code=422,
-                detail=f"model {model!r} ({slug}) is not a video_generation model",
+                detail=f"model {model!r} ({slug}) is not a {mode} model",
             )
-        return _ResolvedVideoRun(
+        return _ResolvedAppRun(
             run_id=running.id,
             alias=running.alias,
             slug=slug,
@@ -274,7 +281,9 @@ def _single_chunk(content: bytes) -> AsyncIterator[bytes]:
 
 
 async def _collect_video_uploads(
-    fields: Mapping[str, Any], resolved: _ResolvedVideoRun, prompt: str
+    fields: Mapping[str, Any],
+    resolved: _ResolvedAppRun[VideoGenerationApi],
+    prompt: str,
 ) -> list[UploadPayload]:
     block = resolved.api
     recipe = resolved.recipe
@@ -402,6 +411,77 @@ async def _collect_video_uploads(
     return uploads
 
 
+async def _submit_app_job(
+    artifact_jobs: ArtifactJobService,
+    *,
+    run_id: str,
+    owner: str,
+    interface: str,
+    parameters: Mapping[str, ParameterScalar],
+    uploads: list[UploadPayload],
+    output_limits: RecipeJobOutputLimits,
+) -> ArtifactJobView:
+    declared_inputs = [
+        RecipeJobInputRequest(
+            slot=u.slot,
+            name=u.name,
+            size_bytes=len(u.content),
+            sha256=u.sha256,
+        )
+        for u in uploads
+    ]
+    try:
+        draft = await asyncio.to_thread(
+            artifact_jobs.create,
+            run_id=run_id,
+            actor=owner,
+            request_id=str(uuid.uuid4()),
+            interface=interface,
+            parameters=parameters,
+            inputs=declared_inputs,
+            output_limits=output_limits,
+            timeout_seconds=MAX_TIMEOUT_SECONDS,
+        )
+    except ArtifactJobInvalid as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except ArtifactJobUnavailableError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+
+    try:
+        for u in uploads:
+            await artifact_jobs.put_input_stream(
+                draft.id,
+                name=u.name,
+                media_type=u.media_type,
+                expected_sha256=u.sha256,
+                content_length=len(u.content),
+                chunks=_single_chunk(u.content),
+            )
+        await asyncio.to_thread(artifact_jobs.finalize, draft.id)
+        return await asyncio.to_thread(
+            artifact_jobs.submit,
+            draft.id,
+            actor=owner,
+            request_id=str(uuid.uuid4()),
+            app_job=True,
+        )
+    except (ArtifactJobQueueFullError, ArtifactJobInvalid) as error:
+        queue_full = isinstance(error, ArtifactJobQueueFullError)
+        await asyncio.to_thread(
+            artifact_jobs.cancel,
+            draft.id,
+            actor=owner,
+            request_id=str(uuid.uuid4()),
+            reason="queue full" if queue_full else "invalid input",
+            owner=owner,
+        )
+        raise HTTPException(
+            status_code=429 if queue_full else 422, detail=str(error)
+        ) from error
+    except ArtifactJobUnavailableError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+
+
 def install_app_video_routes(
     app: FastAPI,
     *,
@@ -512,7 +592,7 @@ def install_app_video_routes(
         if not isinstance(prompt, str) or not prompt.strip():
             raise HTTPException(status_code=422, detail="prompt is required")
         resolved = await asyncio.to_thread(
-            _resolve_video_run, sessions, model.strip(), verified
+            _resolve_app_run, sessions, model.strip(), verified, VideoGenerationApi
         )
         recipe = resolved.recipe
         block = resolved.api
@@ -569,77 +649,20 @@ def install_app_video_routes(
         interface = recipe.interfaces[0]
         assert isinstance(interface, RecipeJobInterface)
         out_slot = next(s for s in interface.output.slots if s.id == block.output_slot)
-        declared_inputs = [
-            RecipeJobInputRequest(
-                slot=u.slot,
-                name=u.name,
-                size_bytes=len(u.content),
-                sha256=u.sha256,
-            )
-            for u in uploads
-        ]
-        try:
-            draft = await asyncio.to_thread(
-                artifact_jobs.create,
-                run_id=resolved.run_id,
-                actor=verified.actor,
-                request_id=str(uuid.uuid4()),
-                interface=interface.adapter,
-                parameters=parameters,
-                inputs=declared_inputs,
-                output_limits=RecipeJobOutputLimits(
-                    max_files=out_slot.max_files,
-                    max_file_bytes=out_slot.max_file_bytes,
-                    max_total_bytes=interface.output.max_total_bytes,
-                    allowed_media_types=tuple(out_slot.media_types),
-                ),
-                timeout_seconds=MAX_TIMEOUT_SECONDS,
-            )
-        except ArtifactJobInvalid as error:
-            raise HTTPException(status_code=422, detail=str(error)) from error
-        except ArtifactJobUnavailableError as error:
-            raise HTTPException(status_code=503, detail=str(error)) from error
-
-        try:
-            for u in uploads:
-                await artifact_jobs.put_input_stream(
-                    draft.id,
-                    name=u.name,
-                    media_type=u.media_type,
-                    expected_sha256=u.sha256,
-                    content_length=len(u.content),
-                    chunks=_single_chunk(u.content),
-                )
-            await asyncio.to_thread(artifact_jobs.finalize, draft.id)
-            submitted = await asyncio.to_thread(
-                artifact_jobs.submit,
-                draft.id,
-                actor=verified.actor,
-                request_id=str(uuid.uuid4()),
-                app_job=True,
-            )
-        except ArtifactJobQueueFullError as error:
-            await asyncio.to_thread(
-                artifact_jobs.cancel,
-                draft.id,
-                actor=verified.actor,
-                request_id=str(uuid.uuid4()),
-                reason="queue full",
-                owner=verified.actor,
-            )
-            raise HTTPException(status_code=429, detail=str(error)) from error
-        except ArtifactJobInvalid as error:
-            await asyncio.to_thread(
-                artifact_jobs.cancel,
-                draft.id,
-                actor=verified.actor,
-                request_id=str(uuid.uuid4()),
-                reason="invalid input",
-                owner=verified.actor,
-            )
-            raise HTTPException(status_code=422, detail=str(error)) from error
-        except ArtifactJobUnavailableError as error:
-            raise HTTPException(status_code=503, detail=str(error)) from error
+        submitted = await _submit_app_job(
+            artifact_jobs,
+            run_id=resolved.run_id,
+            owner=verified.actor,
+            interface=interface.adapter,
+            parameters=parameters,
+            uploads=uploads,
+            output_limits=RecipeJobOutputLimits(
+                max_files=out_slot.max_files,
+                max_file_bytes=out_slot.max_file_bytes,
+                max_total_bytes=interface.output.max_total_bytes,
+                allowed_media_types=tuple(out_slot.media_types),
+            ),
+        )
 
         return _video_object(
             submitted,

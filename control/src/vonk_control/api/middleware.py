@@ -127,7 +127,11 @@ def install_request_boundaries(
         telemetry_ingest = (
             request.method == "POST" and request.url.path == _TELEMETRY_PATH
         )
-        app_job_request = request.method == "POST" and request.url.path == "/v1/videos"
+        app_job_request = request.method == "POST" and request.url.path in {
+            "/v1/videos",
+            "/v1/images/generations",
+            "/v1/images/edits",
+        }
         maximum = (
             MAX_RECIPE_IMAGE_BYTES
             if recipe_image_upload
