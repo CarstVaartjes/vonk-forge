@@ -241,6 +241,7 @@ class RecipeRun(Base):
             name="ck_recipe_runs_recovery_attempts",
         ),
         Index("ix_recipe_runs_state", "state"),
+        Index("ix_recipe_runs_alias_state_created_at", "alias", "state", "created_at"),
     )
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=lambda: str(uuid.uuid4())

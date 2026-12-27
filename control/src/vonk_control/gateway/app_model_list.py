@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import httpx2 as httpx
@@ -12,12 +14,14 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
+from vonk_forge_contracts import RecipeOptionError
 from vonk_forge_contracts.recipe import RecipeJobSettings
 
 from vonk_agent_protocol.state_machines import RunState
 from vonk_control.capabilities import CapabilityUnavailableError
 from vonk_control.catalog.revision_contract import (
     CatalogRevisionContractError,
+    read_recipe_projection,
     read_shared_recipe,
 )
 from vonk_control.gateway.alias_namespace import external_aliases
@@ -30,10 +34,14 @@ from vonk_control.gateway.keys import (
     VerifiedJobKey,
 )
 from vonk_control.gateway.litellm import LiteLlmModelInfo
-from vonk_control.gateway.route_model_info import RouteModelInfoReader
+from vonk_control.gateway.route_model_info import ModelInfoError, build_model_info
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import RecipeInstallation, RecipeRun
 from vonk_control.models.mapping import ClusterMapping
+from vonk_control.recipe_operations.runtime_specs import (
+    RecipeRuntimeSpecError,
+    split_option_choices,
+)
 
 _LOGGER = logging.getLogger(__name__)
 _MODELS = "/v1/models"
@@ -67,23 +75,25 @@ _JOB_MODES = {"video_generation", "image_generation"}
 
 @dataclass(frozen=True, slots=True)
 class _JobModel:
-    run: RecipeRun
+    run_id: str
+    alias: str
+    created_at: datetime
     info: LiteLlmModelInfo
 
     def row(self, path: str) -> dict[str, Any]:
         if path == _MODELS:
             return {
-                "id": self.run.alias,
+                "id": self.alias,
                 "object": "model",
-                "created": int(self.run.created_at.timestamp()),
+                "created": int(self.created_at.timestamp()),
                 "owned_by": "vonk-forge",
                 "mode": self.info.mode,
             }
         return {
-            "model_name": self.run.alias,
+            "model_name": self.alias,
             "model_info": {
                 **self.info.model_dump(mode="json", exclude_none=True),  # output-only
-                "id": self.run.id,
+                "id": self.run_id,
             },
         }
 
@@ -131,7 +141,14 @@ def _job_models(
     )
     candidates = list(
         session.execute(
-            select(RecipeRun, CatalogDocumentRevision, ClusterMapping)
+            select(
+                RecipeRun.id,
+                RecipeRun.alias,
+                RecipeRun.state,
+                RecipeRun.created_at,
+                CatalogDocumentRevision,
+                ClusterMapping.parameters,
+            )
             .join(
                 RecipeInstallation, RecipeInstallation.id == RecipeRun.installation_id
             )
@@ -145,35 +162,63 @@ def _job_models(
             .order_by(RecipeRun.alias)
         )
     )
-    jobs = []
-    for run, revision, mapping in candidates:
+    jobs: list[
+        tuple[
+            str,
+            str,
+            str,
+            datetime,
+            CatalogDocumentRevision,
+            Any,
+            Mapping[str, object] | None,
+        ]
+    ] = []
+    for run_id, alias, state, created_at, revision, mapping_params in candidates:
         try:
-            if isinstance(read_shared_recipe(revision).settings, RecipeJobSettings):
-                jobs.append((run, mapping))
+            recipe = read_shared_recipe(revision)
+            if isinstance(recipe.settings, RecipeJobSettings):
+                jobs.append(
+                    (run_id, alias, state, created_at, revision, recipe, mapping_params)
+                )
         except CatalogRevisionContractError:
             _LOGGER.warning(
                 "Unreadable recipe revision in model discovery: %s", revision.id
             )
     if not jobs:
         return set(), []
-    external = external_aliases(session, {run.alias for run, _ in jobs})
-    job_aliases = {run.alias for run, _ in jobs} - external
+    external = external_aliases(session, {alias for _, alias, *_ in jobs})
+    job_aliases = {alias for _, alias, *_ in jobs} - external
     allowed = [
-        (run, mapping)
-        for run, mapping in jobs
+        row
+        for row in jobs
         if key is not None
-        and run.state == RunState.RUNNING
-        and run.alias in job_aliases
-        and (not key.models or run.alias in key.models)
+        and row[2] == RunState.RUNNING
+        and row[1] in job_aliases
+        and (not key.models or row[1] in key.models)
     ]
     if not allowed:
         return job_aliases, []
-    reader = RouteModelInfoReader(session, [run for run, _ in allowed], lambda *_: None)
-    models = []
-    for run, mapping in allowed:
-        info = reader.for_run(run, mapping)
-        if info is not None and info.mode in _JOB_MODES:
-            models.append(_JobModel(run, info))
+    models: list[_JobModel] = []
+    for run_id, alias, _state, created_at, revision, recipe, mapping_params in allowed:
+        try:
+            api = read_recipe_projection(revision).api
+            if api is None:
+                continue
+            choices, settings = split_option_choices(mapping_params or {})
+            info = build_model_info(recipe, api, choices, settings)
+        except (
+            ModelInfoError,
+            RecipeOptionError,
+            RecipeRuntimeSpecError,
+            CatalogRevisionContractError,
+            TypeError,
+        ):
+            _LOGGER.warning(
+                "Unusable recipe API metadata in model discovery: %s", revision.id
+            )
+            continue
+        if info.mode in _JOB_MODES:
+            models.append(_JobModel(run_id, alias, created_at, info))
     return job_aliases, models
 
 
@@ -225,7 +270,7 @@ def _merge_listing(
         return None
     hidden = job_aliases if path == _MODELS else set()
     native = aliases - hidden
-    added = [model.row(path) for model in models if model.run.alias not in native]
+    added = [model.row(path) for model in models if model.alias not in native]
     if not added and not aliases & hidden:
         return None
     listing["data"] = [

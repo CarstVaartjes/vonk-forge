@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from vonk_forge_contracts import read_recipe, read_recipe_api
 
@@ -21,10 +22,16 @@ from vonk_control.catalog.revision_contract import (
     write_catalog_projection,
 )
 from vonk_control.gateway.app_model_list import install_app_model_list_routes
+from vonk_control.gateway.external_contract import (
+    ExternalDeploymentSpec,
+    ExternalDestination,
+)
+from vonk_control.gateway.keys import GatewayKeyError
 from vonk_control.model_primitives import Base
 from vonk_control.models.catalog import CatalogDocument, CatalogDocumentRevision
 from vonk_control.models.execution import RecipeInstallation, RecipeRun
 from vonk_control.models.fleet import AgentNode
+from vonk_control.models.gateway import GatewayExternalDeployment
 from vonk_control.models.mapping import ClusterMapping
 
 from .test_app_job_keys import _RecordingLiteLlm, _service
@@ -322,3 +329,67 @@ def test_native_query_and_alternate_listing_shape_pass_through(scenario) -> None
     )
     assert response.status_code == 200
     assert response.json() == {"models": [{"slug": alias} for alias in NATIVE]}
+
+
+def test_external_deployment_sharing_historical_job_alias_is_preserved(
+    scenario,
+) -> None:
+    client, keys, sessions = scenario
+    with sessions.begin() as session:
+        session.add(
+            GatewayExternalDeployment(
+                alias="stopped-video",
+                desired_revision=1,
+                desired_spec=ExternalDeploymentSpec(
+                    alias="stopped-video",
+                    litellm_params={"model": "openai/external-video"},
+                    destination=ExternalDestination(origins=["provider:openai"]),
+                ),
+                request_id=str(uuid4()),
+                created_at=NOW,
+                updated_at=NOW,
+            )
+        )
+    secret = _created(
+        keys.create("ext-viewer", jobs=False, models=["voice", "stopped-video"])
+    ).key
+    rows = _rows(client, MODELS, {"authorization": f"Bearer {secret}"})
+    assert set(rows) == {"voice", "stopped-video"}
+
+
+def test_upstream_request_error_returns_502() -> None:
+    def _boom(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("gateway down")
+
+    app = FastAPI()
+    install_app_model_list_routes(
+        app,
+        sessions=None,
+        gateway_keys=None,
+        transport=httpx.MockTransport(_boom),
+    )
+    resp = TestClient(app).get(MODELS, headers={"authorization": "Bearer sk-any"})
+    assert resp.status_code == 502
+    assert resp.json() == {"error": {"message": "Inference gateway unavailable"}}
+
+
+def test_key_and_db_faults_fall_back_to_native_listing(
+    scenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, keys, _ = scenario
+    secret = _created(keys.create("app", jobs=True)).key
+    headers = {"authorization": f"Bearer {secret}"}
+
+    def _key_err(_secret: str):
+        raise GatewayKeyError("litellm key info unavailable")
+
+    monkeypatch.setattr(keys, "verify_job_key", _key_err)
+    assert _modes(_rows(client, MODELS, headers), MODELS) == NATIVE
+
+    monkeypatch.undo()
+
+    def _db_err(*_args, **_kwargs):
+        raise OperationalError("SELECT 1", {}, Exception("db down"))
+
+    monkeypatch.setattr("vonk_control.gateway.app_model_list._job_models", _db_err)
+    assert _modes(_rows(client, MODELS, headers), MODELS) == NATIVE
