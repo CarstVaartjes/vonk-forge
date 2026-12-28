@@ -35,7 +35,11 @@ from pathlib import Path
 
 from sqlalchemy import select, true, update
 from sqlalchemy.orm import Session, sessionmaker
-from vonk_forge_contracts import read_recipe_display
+from vonk_forge_contracts import (
+    CatalogIndex,
+    CatalogRecipeEntry,
+    read_catalog,
+)
 from vonk_forge_contracts.catalog_index import PREBUILT_REFERENCE_PATTERN
 
 from vonk_agent_protocol.agent_operations import AgentFailureKind, AgentFailureResult
@@ -87,27 +91,20 @@ PREBUILT_NOT_PINNED = PrebuiltImageCode.NOT_PINNED
 
 
 def _library_recipe(
-    library_root: Path, index: Mapping[str, object], entry: Mapping[str, object]
+    library_root: Path, index: CatalogIndex, entry: CatalogRecipeEntry
 ) -> tuple[RecipeLibraryItem, GeneratedSourceBundle]:
     """Load one indexed recipe package with its verified build-context bundle."""
 
-    document = entry["document"]
-    assert isinstance(document, Mapping)
-    identity = document["identity"]
-    package = entry["package"]
-    display = entry["display"]
-    assert isinstance(identity, Mapping)
-    assert isinstance(package, Mapping)
-    assert isinstance(display, Mapping)
+    identity = entry.document.identity
     item = load_recipe_package(
-        library_root / str(package["path"]),
-        package_sha256=str(package["sha256"]),
-        publisher=str(identity["publisher"]),
-        slug=str(identity["slug"]),
-        recipe_content_sha256=str(entry["content_sha256"]),
-        library_commit=str(index["source_commit"]),
-        source_path=str(entry["source_path"]),
-        display=read_recipe_display(display),
+        library_root / entry.package.path,
+        package_sha256=entry.package.sha256,
+        publisher=identity.publisher,
+        slug=identity.slug,
+        recipe_content_sha256=entry.content_sha256,
+        library_commit=index.source_commit,
+        source_path=entry.source_path,
+        display=entry.display,
     )
     if item.source_bundle is None or item.source_bundle_sha256 is None:
         raise ValueError("package has no build context")
@@ -141,10 +138,12 @@ def library_source_policy_failures(library_root: Path) -> dict[str, str]:
     must not pass validation, whether or not it has a prebuilt image.
     """
 
-    index = json.loads((library_root / "catalog-index.json").read_text("utf-8"))
+    index = read_catalog(
+        json.loads((library_root / "catalog-index.json").read_text("utf-8"))
+    ).index
     failures: dict[str, str] = {}
-    for entry in index.get("recipes", []):
-        slug = str(entry.get("document", {}).get("identity", {}).get("slug", ""))
+    for entry in index.recipes:
+        slug = entry.document.identity.slug
         try:
             item, bundle = _library_recipe(library_root, index, entry)
             _require_source_policy(item.document, bundle, item.source_bundle_sha256)

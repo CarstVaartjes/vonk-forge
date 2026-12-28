@@ -272,6 +272,32 @@ def test_litellm_dockerfile_must_match_locked_digest(
     )
 
 
+def test_release_image_dockerfile_path_must_match_the_reviewed_path(
+    tmp_path: Path,
+) -> None:
+    # Wrong implementation: the verifier only checked that the Dockerfile named
+    # in the lock exists, so renaming the path handed the release to another
+    # build recipe without failing the supply-chain gate.
+    repository = _copy(tmp_path)
+    assert _errors(_run(repository)) == []
+    lock_path = repository / "deploy/compose/images.lock.json"
+    lock = json.loads(lock_path.read_text())
+    renamed = "control/Dockerfile.renamed"
+    shutil.copy2(repository / "control/Dockerfile", repository / renamed)
+    for release in lock["release_images"]:
+        if release["dockerfile"] == "control/Dockerfile":
+            release["dockerfile"] = renamed
+    lock_path.write_text(json.dumps(lock))
+
+    result = _run(repository)
+
+    assert result.returncode != 0
+    assert (
+        "API, worker, and LiteLLM release images must be explicitly version-pinned"
+        in " ".join(_errors(result))
+    )
+
+
 def test_verifier_rejects_protocol_version_drift(tmp_path: Path) -> None:
     repository = _copy(tmp_path)
     project = repository / "agent_protocol/pyproject.toml"
