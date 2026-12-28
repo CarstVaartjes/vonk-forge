@@ -197,43 +197,6 @@ def _scan_recipe_rows(
             yield decoded
 
 
-def _recipe_usage(
-    client: ControllerClient, selector: str, *, deadline: float | None = None
-) -> list[str]:
-    """Read a recipe's served capabilities for an authoring-time alias hint.
-
-    This optional read never fails a profile edit: the Controller fills a
-    missing alias itself when the catalog carries the role.
-    """
-
-    if deadline is None:
-        deadline = time.monotonic() + 30
-    wanted = selector.casefold()
-    try:
-        for raw_recipes in _library_pages(
-            client,
-            "/api/recipe/library",
-            "recipes",
-            {"sort": "name", "assess": False},
-            deadline=deadline,
-        ):
-            for row in raw_recipes:
-                _selection_remaining(deadline)
-                if not isinstance(row, Mapping):
-                    continue
-                if not isinstance(row.get("selector"), str):
-                    continue
-                if str(row["selector"]).casefold() != wanted:
-                    continue
-                usage = row.get("usage")
-                if isinstance(usage, list):
-                    return [item for item in usage if isinstance(item, str)]
-                return []
-    except ControlClientError, OSError, TypeError, ValueError:
-        return []
-    return []
-
-
 class LibraryQuery(TypedDict, total=False):
     """The filters a paged library read sends with every page."""
 

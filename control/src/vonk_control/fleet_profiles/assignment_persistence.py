@@ -31,9 +31,9 @@ from vonk_control.fleet_profile_contract.review import FleetProfilePreview
 from vonk_control.fleet_profiles.contracts import FleetProfileAdmissionEffectBusy
 from vonk_control.fleet_profiles.external_alias import refuse_external_aliases
 from vonk_control.fleet_profiles.projection_support import _effective_option_choices
-from vonk_control.gateway.alias_namespace import external_aliases
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.catalog import CatalogDocumentRevision
+from vonk_control.models.gateway import GatewayExternalDeployment
 
 if TYPE_CHECKING:
     from vonk_control.fleet_profiles.service import FleetProfileService
@@ -93,6 +93,14 @@ class FleetProfileService:
         taken_aliases = {
             item.assignment_name for item in values if item.assignment_name
         }
+        if any(
+            item.assignment_name is None
+            and item.desired_state == DesiredAssignmentState.RUNNING
+            for item in values
+        ):
+            taken_aliases.update(
+                session.scalars(select(GatewayExternalDeployment.alias))
+            )
         for value in values:
             resolved = self._recipe_document(session, value.recipe_selector)
             if isinstance(resolved, Residue):
@@ -130,11 +138,6 @@ class FleetProfileService:
                 alias = suggest_assignment_alias(
                     definition.served_capabilities, taken_aliases, mode=mode
                 )
-                while alias is not None and external_aliases(session, {alias}):
-                    taken_aliases.add(alias)
-                    alias = suggest_assignment_alias(
-                        definition.served_capabilities, taken_aliases, mode=mode
-                    )
                 if alias is not None:
                     taken_aliases.add(alias)
             # Save the canonical catalog selector.  This is a logical recipe

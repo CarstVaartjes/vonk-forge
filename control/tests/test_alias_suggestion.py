@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 import pytest
+from sqlalchemy import event
 from sqlalchemy.orm import Session, sessionmaker
 
 from vonk_control.catalog.entities import CatalogEntityService
@@ -12,7 +15,12 @@ from vonk_control.fleet_profile_contract.alias_suggestion import (
 )
 from vonk_control.fleet_profile_contract.definitions import FleetProfileInput
 from vonk_control.fleet_profiles.service import FleetProfileService
+from vonk_control.gateway.external_contract import (
+    ExternalDeploymentSpec,
+    ExternalDestination,
+)
 from vonk_control.models.catalog import CatalogDocumentRevision
+from vonk_control.models.gateway import GatewayExternalDeployment
 
 from .test_fleet_profiles_canonical import (
     NODE_1,
@@ -153,3 +161,78 @@ def test_profile_save_leaves_installed_only_assignment_without_an_alias() -> Non
     definition = service.definition_number(created.number).definition
     assert definition is not None
     assert definition.assignments[0].assignment_name is None
+
+
+def test_profile_save_skips_external_aliases_in_a_single_query() -> None:
+    # Catches both collisions with GatewayExternalDeployment aliases and N+1
+    # per-candidate queries inside _validated_assignments.
+    sessions = _sessions()
+    _seed(sessions)
+    _set_served_capabilities(sessions, ["chat"])
+    with sessions() as session:
+        for external_alias in ("chat", "chat-2"):
+            session.add(
+                GatewayExternalDeployment(
+                    alias=external_alias,
+                    desired_revision=1,
+                    desired_spec=ExternalDeploymentSpec(
+                        alias=external_alias,
+                        litellm_params={"model": f"openai/{external_alias}"},
+                        destination=ExternalDestination(origins=["provider:openai"]),
+                    ),
+                    request_id=str(uuid4()),
+                    created_at=NOW,
+                    updated_at=NOW,
+                )
+            )
+        session.commit()
+
+    external_queries: list[str] = []
+
+    def _record_sql(
+        _conn: object,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        if "gateway_external_deployments" in statement:
+            external_queries.append(statement)
+
+    engine = sessions.kw["bind"]
+    event.listen(engine, "before_cursor_execute", _record_sql)
+    try:
+        service = FleetProfileService(sessions, clock=lambda: NOW)
+        created = service.create(
+            FleetProfileInput.model_validate(
+                {
+                    "name": "External-aware aliases",
+                    "assignments": [
+                        {
+                            "recipe_selector": "vonk-forge/synthetic-tiny-build",
+                            "spark_ids": [NODE_1],
+                            "desired_state": "running",
+                        },
+                        {
+                            "recipe_selector": "vonk-forge/synthetic-tiny-build",
+                            "spark_ids": [NODE_2],
+                            "desired_state": "running",
+                        },
+                    ],
+                }
+            ),
+            actor="test",
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", _record_sql)
+
+    definition = service.definition_number(created.number).definition
+    assert definition is not None
+    assert [item.assignment_name for item in definition.assignments] == [
+        "chat-3",
+        "chat-4",
+    ]
+    # One read to load occupied external aliases before suggesting + at most one
+    # read in refuse_external_aliases (never N+1 per candidate suffix).
+    assert len(external_queries) <= 2

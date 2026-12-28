@@ -19,6 +19,7 @@ from vonk_forge_contracts.recipe import RecipeJobSettings
 
 from vonk_agent_protocol.state_machines import RunState
 from vonk_control.capabilities import CapabilityUnavailableError
+from vonk_control.catalog.queries import WITHOUT_DOCUMENT
 from vonk_control.catalog.revision_contract import (
     CatalogRevisionContractError,
     read_recipe_projection,
@@ -257,6 +258,7 @@ def _alias_roles(session: Session, aliases: set[str]) -> dict[str, str]:
     )
     rows = session.execute(
         select(RecipeRun.alias, CatalogDocumentRevision)
+        .options(WITHOUT_DOCUMENT)
         .join(RecipeInstallation, RecipeInstallation.id == RecipeRun.installation_id)
         .join(
             CatalogDocumentRevision,
@@ -317,15 +319,19 @@ def _merge_listing(
     aliases = {row[field] for row in listing["data"]}
     try:
         with sessions() as session:
-            job_aliases, models = _job_models(
-                session, aliases if path == _MODELS else set(), key
-            )
-            roles = _alias_roles(session, aliases)
+            if path == _MODEL_INFO and key is None:
+                job_aliases: set[str] = set()
+                models: list[_JobModel] = []
+            else:
+                job_aliases, models = _job_models(
+                    session, aliases if path == _MODELS else set(), key
+                )
+            hidden = job_aliases if path == _MODELS else set()
+            native = aliases - hidden
+            roles = _alias_roles(session, native)
     except OperationalError:
         _LOGGER.warning("Running jobs unavailable; returning only the LiteLLM listing")
         return None
-    hidden = job_aliases if path == _MODELS else set()
-    native = aliases - hidden
     added = [model.row(path) for model in models if model.alias not in native]
     changed = bool(added) or bool(aliases & hidden)
     rows: list[dict[str, Any]] = []

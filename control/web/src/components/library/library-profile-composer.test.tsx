@@ -266,15 +266,7 @@ test("selects the largest canonical profile identity and preserves its revision"
   ).toHaveAttribute("href", "/library/profiles?profile=2147483647");
 });
 
-const roleDetail = {
-  ...detail,
-  recipe: {
-    ...detail.recipe,
-    capabilities: ["code-generation", "chat"],
-  },
-} as unknown as LibraryViewRecipeDetail;
-
-test("suggests the recipe role alias, with code following chat", async () => {
+test("leaves assignment_name omitted by default so the Controller suggests from role", async () => {
   const user = userEvent.setup();
   const autosaveProfile = vi.fn(async () => saved);
   const api = {
@@ -283,70 +275,18 @@ test("suggests the recipe role alias, with code following chat", async () => {
   } as unknown as ControlApi;
   render(
     <LibraryNodeNamesProvider names={{ [nodeId]: "Spark Alpha" }}>
-      <LibraryProfileComposer api={api} detail={roleDetail} />
+      <LibraryProfileComposer api={api} detail={detail} />
     </LibraryNodeNamesProvider>,
   );
   await user.click(screen.getByRole("button", { name: "Add to Fleet Profile" }));
   await user.click(screen.getByRole("button", { name: "Create Fleet Profile" }));
-  expect(autosaveProfile).toHaveBeenCalledWith(
-    1,
-    expect.objectContaining({
-      assignments: [expect.objectContaining({ assignment_name: "chat" })],
-    }),
-  );
+  const call = autosaveProfile.mock.calls[0] as unknown as
+    | [number, { assignments?: Record<string, unknown>[] }]
+    | undefined;
+  expect(call?.[1].assignments?.[0]).not.toHaveProperty("assignment_name");
 });
 
-test("deduplicates a suggested alias against the selected profile names", async () => {
-  const user = userEvent.setup();
-  const definition = {
-    name: "Stored",
-    description: "",
-    favorite: false,
-    installation_policy: "exact",
-    labels: {},
-    assignments: [
-      {
-        recipe_selector: "vonk-forge/other-recipe",
-        spark_ids: [nodeId],
-        assignment_name: "chat",
-        desired_state: "running",
-      },
-    ],
-  };
-  const existing = {
-    number: 2,
-    revision: 3,
-    name: "Stored",
-    definition,
-    assignments: definition.assignments,
-  } as unknown as FleetProfile;
-  const autosaveProfile = vi.fn(async () => existing);
-  const api = {
-    profiles: vi.fn(async () => ({ profiles: [existing] })),
-    autosaveProfile,
-  } as unknown as ControlApi;
-  render(
-    <LibraryNodeNamesProvider names={{ [nodeId]: "Spark Alpha" }}>
-      <LibraryProfileComposer api={api} detail={roleDetail} />
-    </LibraryNodeNamesProvider>,
-  );
-  await user.click(screen.getByRole("button", { name: "Add to Fleet Profile" }));
-  await screen.findByRole("option", { name: "Profile 2 · Stored · 1 workloads" });
-  await waitFor(() => expect(screen.getByLabelText("Destination")).toBeEnabled());
-  await user.selectOptions(screen.getByLabelText("Destination"), "2");
-  await user.click(screen.getByRole("button", { name: "Add workload" }));
-  expect(autosaveProfile).toHaveBeenCalledWith(
-    2,
-    expect.objectContaining({
-      assignments: [
-        definition.assignments[0],
-        expect.objectContaining({ assignment_name: "chat-2" }),
-      ],
-    }),
-  );
-});
-
-test("omits a suggested alias for an installed-only assignment", async () => {
+test("sends an explicit assignment_name override for running assignments", async () => {
   const user = userEvent.setup();
   const autosaveProfile = vi.fn(async () => saved);
   const api = {
@@ -355,10 +295,34 @@ test("omits a suggested alias for an installed-only assignment", async () => {
   } as unknown as ControlApi;
   render(
     <LibraryNodeNamesProvider names={{ [nodeId]: "Spark Alpha" }}>
-      <LibraryProfileComposer api={api} detail={roleDetail} />
+      <LibraryProfileComposer api={api} detail={detail} />
     </LibraryNodeNamesProvider>,
   );
   await user.click(screen.getByRole("button", { name: "Add to Fleet Profile" }));
+  await user.type(screen.getByLabelText("Assignment name"), "studio-chat");
+  await user.click(screen.getByRole("button", { name: "Create Fleet Profile" }));
+  expect(autosaveProfile).toHaveBeenCalledWith(
+    1,
+    expect.objectContaining({
+      assignments: [expect.objectContaining({ assignment_name: "studio-chat" })],
+    }),
+  );
+});
+
+test("omits assignment_name for installed-only assignments even when typed", async () => {
+  const user = userEvent.setup();
+  const autosaveProfile = vi.fn(async () => saved);
+  const api = {
+    profiles: vi.fn(async () => ({ profiles: [] })),
+    autosaveProfile,
+  } as unknown as ControlApi;
+  render(
+    <LibraryNodeNamesProvider names={{ [nodeId]: "Spark Alpha" }}>
+      <LibraryProfileComposer api={api} detail={detail} />
+    </LibraryNodeNamesProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: "Add to Fleet Profile" }));
+  await user.type(screen.getByLabelText("Assignment name"), "studio-chat");
   await user.selectOptions(screen.getByLabelText("Desired state"), "installed");
   await user.click(screen.getByRole("button", { name: "Create Fleet Profile" }));
   const call = autosaveProfile.mock.calls[0] as unknown as

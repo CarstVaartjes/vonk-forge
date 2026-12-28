@@ -12,76 +12,6 @@ import { useLibraryNodeName } from "./library-node-names";
 import { RecipeOptionSelects, effectiveChoices } from "../ui/recipe-option-selects";
 import type { OptionChoices } from "../ui/recipe-option-selects";
 
-const ALIAS_ROLE_GROUPS: readonly (readonly [string, ReadonlySet<string>])[] = [
-  ["chat", new Set(["chat", "text-generation"])],
-  ["code", new Set(["code-generation"])],
-  [
-    "vision",
-    new Set([
-      "image-understanding",
-      "video-understanding",
-      "audio-understanding",
-      "ocr",
-      "object-detection",
-      "person-detection",
-      "pose-estimation",
-      "segmentation",
-    ]),
-  ],
-  ["embeddings", new Set(["embedding"])],
-  [
-    "image",
-    new Set(["image-generation", "image-editing", "image-upscaling", "background-removal"]),
-  ],
-  ["video", new Set(["video-generation"])],
-  [
-    "speech",
-    new Set([
-      "audio-generation",
-      "text-to-speech",
-      "speech-recognition",
-      "voice-cloning",
-      "voice-design",
-    ]),
-  ],
-  [
-    "3d",
-    new Set([
-      "3d-generation",
-      "material-estimation",
-      "parametric-body-model",
-      "motion-capture",
-      "motion-generation",
-      "retopology",
-    ]),
-  ],
-  ["decision", new Set(["decision"])],
-];
-
-/** The base default alias for a recipe's highest-priority declared role. */
-export function defaultAliasForRoles(
-  capabilities: readonly string[] | undefined,
-): string | undefined {
-  if (!capabilities || capabilities.length === 0) return undefined;
-  const served = new Set(capabilities);
-  const match = ALIAS_ROLE_GROUPS.find(([, words]) => [...served].some((word) => words.has(word)));
-  return match?.[0];
-}
-
-/** The next free alias in a profile; a repeated role takes -2, -3, and so on. */
-export function suggestAssignmentAlias(
-  capabilities: readonly string[] | undefined,
-  taken: readonly string[] = [],
-): string | undefined {
-  const base = defaultAliasForRoles(capabilities);
-  if (!base) return undefined;
-  const occupied = new Set(taken.filter(Boolean).map((value) => value.toLowerCase()));
-  if (!occupied.has(base.toLowerCase())) return base;
-  let ordinal = 2;
-  while (occupied.has(`${base}-${ordinal}`.toLowerCase())) ordinal += 1;
-  return `${base}-${ordinal}`;
-}
-
 function nextProfileNumber(profiles: FleetProfileRead[]): FleetProfileNumber {
   return Math.max(0, ...profiles.map((profile) => profile.number)) + 1;
 }
@@ -108,10 +38,7 @@ export function LibraryProfileComposer({
     `Keep ${detail.recipe.title} ready on its selected Spark group.`,
   );
   const [desiredState, setDesiredState] = useState<"installed" | "running">("running");
-  const [assignmentName, setAssignmentName] = useState(
-    () => suggestAssignmentAlias(detail.recipe.capabilities) ?? detail.recipe.slug,
-  );
-  const [aliasEdited, setAliasEdited] = useState(false);
+  const [assignmentName, setAssignmentName] = useState("");
   const [groupIndex, setGroupIndex] = useState(0);
   const [loadingProfiles, setLoadingProfiles] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -133,23 +60,6 @@ export function LibraryProfileComposer({
   const group = eligibleGroups[groupIndex];
   const modelVariant = detail.model_documents[0]?.model_document.identity.variant;
   const recipeSelector = canonicalRecipeSelector(detail.recipe);
-  const selectedProfile = useMemo(
-    () =>
-      target === "new"
-        ? undefined
-        : profiles.filter(readableProfile).find((profile) => String(profile.number) === target),
-    [profiles, target],
-  );
-  const suggestedAssignmentName = useMemo(() => {
-    const taken = (selectedProfile?.definition.assignments ?? [])
-      .map((assignment) => assignment.assignment_name)
-      .filter((name): name is string => typeof name === "string" && name.length > 0);
-    return suggestAssignmentAlias(detail.recipe.capabilities, taken) ?? detail.recipe.slug;
-  }, [detail.recipe.capabilities, detail.recipe.slug, selectedProfile]);
-
-  useEffect(() => {
-    if (!aliasEdited) setAssignmentName(suggestedAssignmentName);
-  }, [aliasEdited, suggestedAssignmentName]);
 
   useEffect(() => {
     if (!open) return;
@@ -343,11 +253,8 @@ export function LibraryProfileComposer({
           <input
             value={assignmentName}
             maxLength={128}
-            placeholder={suggestedAssignmentName}
-            onChange={(event) => {
-              setAliasEdited(true);
-              setAssignmentName(event.target.value);
-            }}
+            placeholder="Automatic from role"
+            onChange={(event) => setAssignmentName(event.target.value)}
           />
         </label>
         <label className="profile-composer-wide">
