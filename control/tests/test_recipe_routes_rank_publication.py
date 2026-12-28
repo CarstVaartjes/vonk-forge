@@ -18,11 +18,8 @@ from vonk_forge_contracts import (
 from vonk_forge_contracts.endpoint_alias import ENDPOINT_ALIAS_MAX_LENGTH
 
 from tests.token_support import TokenCodec
-from vonk_agent_protocol.lifecycle_vocabulary import (
-    LifecycleState,
-    SecurityRefusalReason,
-)
-from vonk_agent_protocol.outcome import SecurityRefusalError, UnknownError
+from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
+from vonk_agent_protocol.outcome import UnknownError
 from vonk_agent_protocol.route_activation import SupervisorPhase
 from vonk_agent_protocol.state_machines import (
     DesiredAssignmentState,
@@ -515,62 +512,6 @@ def test_invalid_publication_ends_immediately_with_its_evidence(tmp_path: Path) 
         assert run.route_error is not None
         assert str(error) in run.route_error
     assert routes.attempts == 1
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        RuntimeError("recipe route document is invalid"),
-        SecurityRefusalError(
-            "denied acknowledgement", reason=SecurityRefusalReason.FORBIDDEN
-        ),
-    ],
-    ids=["deterministic", "security"],
-)
-def test_failed_first_publication_retries_only_when_its_inputs_change(
-    tmp_path: Path, error: BaseException
-) -> None:
-    """Wrong implementation: a failed first publication stays failed forever, or
-    the same deterministic input is retried on every timer tick."""
-
-    clock = MutableClock(NOW)
-    service, _publisher, _applied, run_id = setup(tmp_path, clock=clock)
-    with service.sessions.begin() as session:
-        _recipe_run(session, run_id).route_state = RouteState.PENDING
-    routes = _PublicationFault(service, error, failures=1)
-    worker = RecipeOperationWorker(service.sessions, routes, clock=clock)
-
-    assert worker.tick() is True
-    with service.sessions() as session:
-        run = _recipe_run(session, run_id)
-        assert run.route_state == RouteState.FAILED
-        assert run.route_generation is None
-        assert run.next_action_at is None
-        assert run.route_failure_input_digest is not None
-        assert str(error) in (run.route_error or "")
-    assert routes.attempts == 1
-
-    clock.now += timedelta(minutes=1)
-    assert worker.tick() is False  # same inputs: no timer retry
-    assert routes.attempts == 1
-
-    with service.sessions.begin() as session:
-        node = session.query(RunNode).filter_by(run_id=run_id, rank=0).one()
-        node.endpoint = {"url": "http://10.0.0.9:8000"}
-        node.updated_at = clock.now
-        node.observation_observed_at = clock.now
-    assert worker.tick() is True  # maintenance sees changed inputs, requeues
-    with service.sessions() as session:
-        run = _recipe_run(session, run_id)
-        assert run.route_state == RouteState.PENDING
-        assert run.route_failure_input_digest is None
-    assert worker.tick() is True
-    with service.sessions() as session:
-        run = _recipe_run(session, run_id)
-        assert run.route_state == RouteState.PUBLISHED
-        assert run.route_generation is not None
-        assert run.route_error is None
-    assert routes.attempts == 2
 
 
 def test_worker_publishes_pending_route_and_records_failure(tmp_path: Path) -> None:

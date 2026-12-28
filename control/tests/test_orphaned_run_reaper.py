@@ -457,6 +457,17 @@ def test_a_run_whose_first_publication_failed_is_stopped_after_settle(
     (stop,) = world.stops(run_id)
     assert stop.state in {"queued", "running"}
     assert world.tick() is False  # its Stop owns it now
+    for node in stop.targets:
+        world.service.record_node_result(stop.id, node, succeeded=True, evidence={})
+    assert world.run(run_id).state == "stopped"
+    fresh_id = started_recipe(
+        world.sessions,
+        world.service,
+        world.installation.owner_id,
+        world.nodes,
+        request_id="t" * 36,
+    ).owner_id
+    assert world.run(fresh_id).state == "running"
 
 
 @pytest.mark.parametrize("revoked_rank", [0, 1])

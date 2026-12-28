@@ -22,7 +22,6 @@ def withdraw_route(run: RecipeRun, hold: RouteHold = RouteHold.HEALTH_RECOVERY) 
 
     run.route_state = RouteState.WITHDRAWN
     run.route_hold = hold if run.state == RunState.RUNNING else None
-    run.route_failure_input_digest = None
 
 
 def advance_route(run: RecipeRun, state: RouteState) -> None:
@@ -30,12 +29,3 @@ def advance_route(run: RecipeRun, state: RouteState) -> None:
 
     run.route_state = state
     run.route_hold = None
-    if state != RouteState.FAILED:
-        run.route_failure_input_digest = None
-
-
-def fail_route(run: RecipeRun, input_digest: str) -> None:
-    """Record a deterministic first-publication failure with its exact inputs."""
-
-    advance_route(run, RouteState.FAILED)
-    run.route_failure_input_digest = input_digest

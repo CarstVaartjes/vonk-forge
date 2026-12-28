@@ -33,7 +33,6 @@ from vonk_control.recipe_operations.execution_contract import (
     parse_stored_run_plan,
 )
 from vonk_control.recipe_operations.lifecycle_contract import RecipeOperationResult
-from vonk_control.recipe_routes.failure_recovery import publication_input_digest
 from vonk_control.recipe_routes.shared import (
     RecipeEndpointAuthorityRefused,
     RecipeRouteOwnerBusy,
@@ -41,7 +40,7 @@ from vonk_control.recipe_routes.shared import (
     publication_disposition,
 )
 from vonk_control.recovery_policy import RECOVERY, ROUTE_RECOVERY, WAIT_STEP, schedule
-from vonk_control.runs.route_transitions import fail_route, withdraw_route
+from vonk_control.runs.route_transitions import advance_route, withdraw_route
 from vonk_control.stored.states import RouteHold
 from vonk_control.waits.persisted import schedule_wait
 from vonk_control.waits.stall_window import stall_deadline
@@ -350,10 +349,8 @@ class RecipeOperationWorker:
             run.route_error = error_detail(error, limit=512)
             schedule_wait(run, step.next_at, now=now, detail=run.route_error)
             if run.next_action_at is None:
-                # End publication observation, never invent a remote stop.  The
-                # exact inputs are recorded so maintenance retries only when
-                # they change; the reaper stops an unchanged failed run.
-                fail_route(run, publication_input_digest(session, run))
+                # End publication observation, never invent a remote stop.
+                advance_route(run, RouteState.FAILED)
                 # Initial observation has its own persisted lifetime. Publication
                 # exhaustion cannot erase it before the expiry pass reconciles it.
                 # End only this owner's route-observation job. No rank stop or
