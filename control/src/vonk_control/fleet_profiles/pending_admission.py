@@ -56,6 +56,7 @@ from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.fleet import FleetProfile, FleetProfileApplication
 from vonk_control.operations.blockers import OperationBlocker, make_blocker
+from vonk_control.storage_demands import STORAGE_EVICTION_TIMED_OUT
 
 #: Every stored ISO time sorts below this; anything above it is not a time.
 
@@ -80,9 +81,9 @@ class FleetProfileService:
         """Reconcile reviewed applications that could not acquire admission locks."""
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
 
-        candidate: tuple[str, str, str, FleetProfilePreview, int, str | None] | None = (
-            None
-        )
+        candidate: (
+            tuple[str, str, str, FleetProfilePreview, int, str | None, bool] | None
+        ) = None
         retirements: list[str] = []
         # A waiting load follows a newer recipe revision at once, not when its
         # own retry backoff falls due.
@@ -175,6 +176,13 @@ class FleetProfileService:
                         )
                         else None
                     )
+                    # A storage stall without fresh evidence waits for one
+                    # fresh review against current inventory, never a new
+                    # request from the operator.
+                    storage_replan = any(
+                        blocker.code == STORAGE_EVICTION_TIMED_OUT
+                        for blocker in progress.blockers
+                    )
                     candidate = (
                         row.id,
                         row.request_key,
@@ -182,6 +190,7 @@ class FleetProfileService:
                         plan,
                         progress.admission_attempt,
                         stale_review,
+                        storage_replan,
                     )
         for application_id in retirements:
             self._finish_pending_admission(
@@ -191,10 +200,19 @@ class FleetProfileService:
             )
         if candidate is None:
             return bool(retirements)
-        application_id, request_key, actor, plan, refused, stale_review = candidate
-        if not plan.allowed or stale_review is not None:
-            # Blocked or stale reviewed evidence must be assessed afresh before
-            # another admission attempt, including after a Controller restart.
+        (
+            application_id,
+            request_key,
+            actor,
+            plan,
+            refused,
+            stale_review,
+            storage_replan,
+        ) = candidate
+        if not plan.allowed or stale_review is not None or storage_replan:
+            # Blocked, stale or stalled storage evidence must be assessed
+            # afresh before another admission attempt, including after a
+            # Controller restart.
             replanned = self._replan_pending_application(application_id, plan, actor)
             if replanned is None:
                 return True
@@ -249,12 +267,18 @@ class FleetProfileService:
                 )
             return True
         except (FleetProfileAdmissionBusy, FleetProfileAdmissionEffectBusy) as error:
-            self._defer_pending_application(
+            deferred = self._defer_pending_application(
                 application_id,
                 str(error),
                 code=_deferral_code(error),
                 storage=_storage_wait_of(error),
             )
+            if any(
+                item.code == STORAGE_EVICTION_TIMED_OUT for item in deferred.blockers
+            ):
+                # The wait stalled without fresh collector evidence: review
+                # the accepted intent against current inventory once now.
+                return self._observe_pending_admissions(now, requested_id)
             return True
         except FleetProfileAdmissionDefect as error:
             # A defect fails at once with evidence; it is never retried.

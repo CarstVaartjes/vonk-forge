@@ -72,11 +72,11 @@ from vonk_control.storage_demands import (
     STORAGE_EVICTING,
     STORAGE_EVICTION_TIMED_OUT,
     STORAGE_INSUFFICIENT,
+    STORAGE_WAIT_CODES,
     StorageDemands,
     StorageRelief,
     spark_scope,
 )
-from vonk_control.unused_storage_collection.common import _STORAGE_WAIT_CODES
 from vonk_control.unused_storage_collection.service import UnusedStorageCollector
 
 from .control_schema_oracle import validate_control_document
@@ -847,40 +847,37 @@ def _after(lifecycle, service, planner, seconds: int) -> None:
         service.tick()
 
 
-def test_a_disk_wait_without_new_inventory_ends_then_fresh_intent_recovers(
+def test_a_disk_wait_without_new_inventory_replans_then_recovers_in_place(
     tmp_path: Path,
 ) -> None:
-    """An unobserved demand cannot keep admission queued forever or poison recovery."""
-    sessions, lifecycle, service, planner, waiting, nodes = _disk_starved_load(tmp_path)
+    """A silent stall re-plans against current inventory instead of ending the
+    request, and the same accepted load recovers once the Spark reports room."""
+    sessions, lifecycle, service, planner, waiting, _nodes = _disk_starved_load(
+        tmp_path
+    )
     _after(lifecycle, service, planner, PROFILE_STALL_WINDOW_SECONDS + 120)
-    ended = service.application(waiting.id)
-    assert ended.state == LifecycleState.FAILED, ended.status_reason
-    assert ended.current_operation_id is None
-    assert any(
-        item.code == STORAGE_EVICTION_TIMED_OUT and item.node_ids == [nodes[0]]
-        for item in ended.progress.blockers
+    replanned = service.application(waiting.id)
+    assert replanned.state == LifecycleState.QUEUED, replanned.status_reason
+    assert replanned.current_operation_id is None
+    assert replanned.progress.storage_wait_since == lifecycle._clock()
+    assert all(
+        item.code != STORAGE_EVICTION_TIMED_OUT for item in replanned.progress.blockers
     )
-    with sessions.begin() as session:
-        snapshot = session.scalar(select(NodeInventorySnapshot))
-        assert snapshot is not None
-        snapshot.disk_free_bytes = snapshot.disk_total_bytes
-        snapshot.observed_at = lifecycle._clock()
-        snapshot.received_at = lifecycle._clock()
-    replacement = service.apply(
-        waiting.profile_id, request_key=str(uuid4()), actor="admin"
-    )
+    # Space appears after the stall: the same receipt resumes by itself, with
+    # no operator resubmission.
     for _ in range(6):
         with sessions.begin() as session:
             snapshot = session.scalar(select(NodeInventorySnapshot))
             assert snapshot is not None
+            snapshot.disk_free_bytes = snapshot.disk_total_bytes
             snapshot.observed_at = lifecycle._clock()
             snapshot.received_at = lifecycle._clock()
         _after(lifecycle, service, planner, STORAGE_ADMISSION_RETRY_SECONDS + 1)
-        if service.application(replacement.id).current_operation_id is not None:
+        if service.application(waiting.id).current_operation_id is not None:
             break
-    admitted = service.application(replacement.id)
+    admitted = service.application(waiting.id)
     assert admitted.current_operation_id is not None, admitted.status_reason
-    assert service.application(waiting.id).state == LifecycleState.FAILED
+    assert admitted.state != LifecycleState.FAILED
 
 
 def test_a_load_ends_with_typed_evidence_when_reclamation_cannot_make_room(
@@ -1493,7 +1490,7 @@ def test_a_started_load_waiting_for_disk_lets_a_failed_run_be_stopped_and_evicte
     waiting = service.application(accepted.id)
     assert waiting.current_operation_id is not None, waiting.status_reason
     assert issued("recipe.run-switch.v2") is None, waiting.status_reason
-    assert waiting.progress.blockers[0].code in _STORAGE_WAIT_CODES
+    assert waiting.progress.blockers[0].code in STORAGE_WAIT_CODES
     assert {item.scope for item in collector._demands.active()} == {
         spark_scope(node) for node in nodes
     }
