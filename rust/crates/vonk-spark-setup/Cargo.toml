@@ -24,6 +24,7 @@ vonk-agent-protocol = { path = "../vonk-agent-protocol" }
 
 [dev-dependencies]
 rcgen.workspace = true
+vonk-test-support = { path = "../vonk-test-support" }
 
 [lints]
 workspace = true

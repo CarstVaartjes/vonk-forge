@@ -6,8 +6,6 @@
     reason = "test crate: a failed unwrap is the test failure"
 )]
 mod common;
-#[path = "support/executable.rs"]
-mod executable;
 
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -18,7 +16,6 @@ use std::{
     process::{Command as ProcessCommand, Stdio},
 };
 
-use executable::write_executable;
 use sha2::{Digest, Sha256};
 use tempfile::tempdir;
 use vonk_spark_setup::{
@@ -26,6 +23,7 @@ use vonk_spark_setup::{
     ReleaseAuthority, SetupError, SetupRequest, SystemCommandRunner, TtyPrompt,
     apply_setup_from_with_authority, handoff_to_root_with_authority, prepare_setup_with_authority,
 };
+use vonk_test_support::write_executable;
 
 const HELPER_ROOT: &str = "VONK_SPARK_PROCESS_HELPER_ROOT";
 const APPLY_HELPER: &str = "VONK_SPARK_PROCESS_APPLY_HELPER";
@@ -399,7 +397,8 @@ fn run_headless_upgrade_process(root: &Path) {
             receipt.display(),
             receipt.display(),
         ),
-    );
+    )
+    .unwrap();
     let mut prompt = TtyPrompt::new();
     let mut no_commands = NoCommands;
     let prepared = prepare_setup_with_authority(
@@ -456,7 +455,8 @@ fn run_fresh_handoff_process(root: &Path) {
             receipt.display(),
             receipt.display(),
         ),
-    );
+    )
+    .unwrap();
     let prepared = prepare_setup_with_authority(
         &request,
         &paths,
@@ -655,7 +655,8 @@ fn install_executing_sudo(paths: &InstallPaths) {
     write_executable(
         &paths.sudo,
         "#!/bin/sh\nset -eu\n[ \"$1\" = -n ]\nshift\nexec \"$@\"\n",
-    );
+    )
+    .unwrap();
 }
 
 #[test]
@@ -843,7 +844,8 @@ fn headless_upgrade_reaches_the_real_stdin_only_sudo_boundary() {
     write_executable(
         &executable,
         fs::read(temporary.path().join("vonk-spark-setup")).unwrap(),
-    );
+    )
+    .unwrap();
     let package = session.join("vonk-forge-agent.deb");
     fs::copy(temporary.path().join(package_filename()), &package).unwrap();
     fs::set_permissions(&package, fs::Permissions::from_mode(0o600)).unwrap();

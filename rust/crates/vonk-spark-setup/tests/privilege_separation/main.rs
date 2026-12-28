@@ -435,8 +435,8 @@ fn root_session(root: &std::path::Path, prepared: &vonk_spark_setup::PreparedSet
     fs::create_dir_all(&session).unwrap();
     fs::set_permissions(&session, PermissionsExt::from_mode(0o700)).unwrap();
     let executable = session.join("vonk-spark-setup");
-    fs::copy(prepared.executable_path(), &executable).unwrap();
-    fs::set_permissions(&executable, PermissionsExt::from_mode(0o700)).unwrap();
+    vonk_test_support::write_executable(&executable, fs::read(prepared.executable_path()).unwrap())
+        .unwrap();
     let package = session.join("vonk-forge-agent.deb");
     fs::copy(prepared.package_path(), &package).unwrap();
     fs::set_permissions(package, PermissionsExt::from_mode(0o600)).unwrap();
@@ -516,8 +516,8 @@ fn apply_setup_from(
     fs::set_permissions(&session, PermissionsExt::from_mode(0o700)).unwrap();
     let executable = session.join("vonk-spark-setup");
     if executable_source.is_file() {
-        fs::copy(executable_source, &executable).unwrap();
-        fs::set_permissions(&executable, PermissionsExt::from_mode(0o700)).unwrap();
+        vonk_test_support::write_executable(&executable, fs::read(executable_source).unwrap())
+            .unwrap();
     }
     let package = session.join("vonk-forge-agent.deb");
     if package_source.is_file() {

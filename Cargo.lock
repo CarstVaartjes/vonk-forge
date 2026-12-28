@@ -2264,8 +2264,13 @@ dependencies = [
  "url",
  "uuid",
  "vonk-agent-protocol",
+ "vonk-test-support",
  "wait-timeout",
 ]
+
+[[package]]
+name = "vonk-test-support"
+version = "1.2.2"
 
 [[package]]
 name = "vonk-wire-codegen"
