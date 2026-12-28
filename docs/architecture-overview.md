@@ -394,6 +394,13 @@ run on:
 `route_error` is what a person reads; no rule decides on its text. A row without
 a hold (written by a Controller that lacks the column) follows the health rule.
 
+A first route publication that fails for good (a deterministic failure or a
+security refusal other than the run's own endpoint) leaves the run `running`
+with `route_state = failed` and `route_generation = None`. Route maintenance
+retains only previously published failed routes (`route_generation` set); after
+`OWNER_SETTLE_GRACE`, the run reaper queues the exact Stop while preserving
+`route_error`, freeing its Sparks for fresh admission.
+
 Rank health comes from one transition (`runs/rank_liveness.py`)
 applied to every run observation: a process that exited, a readiness probe that
 failed for two minutes, or a request stall (requests pending and the engine's
