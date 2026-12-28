@@ -12,6 +12,10 @@ from pydantic import ValidationError
 from vonk_agent_protocol.lifecycle_vocabulary import RunAdmissionCode
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.state_machines import InstallationState
+from vonk_control.catalog.revision_contract import (
+    CatalogRevisionContractError,
+    read_shared_recipe,
+)
 from vonk_control.categorized_errors import MissingRecord
 from vonk_control.content_identity import differing_image_fields
 from vonk_control.fleet_profiles.capacity import (
@@ -125,7 +129,13 @@ class RunPlanningMixin:
                 requested_recipe_digest=revision.content_digest,
             )
             blockers.extend(document_blockers)
-            settings_resolution = resolve_effective_settings(revision.document)
+            try:
+                settings_source = read_shared_recipe(revision)
+            except CatalogRevisionContractError:
+                settings_source = revision.document
+            settings_resolution = resolve_effective_settings(
+                settings_source, option_choices=request.option_choices
+            )
             effective_settings = settings_resolution.settings
             effective_settings_view = None
             if effective_settings is None:

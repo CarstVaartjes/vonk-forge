@@ -71,6 +71,7 @@ from vonk_control.models.mapping import ClusterMapping
 from vonk_control.recipe_operations.runtime_specs import (
     RecipeRuntimeSpecError,
     _compiled_arguments,
+    launched_context_tokens,
     split_option_choices,
 )
 from vonk_control.runtime.spec_contract import SpecArgument
@@ -250,20 +251,12 @@ def _context_tokens(
         recipe_settings, RecipeGenerationSettings | RecipeDecisionSettings
     ):
         raise ModelInfoError("the recipe does not serve a generation or decision route")
-    window_arguments = {
-        argument.name
-        for argument in recipe.runtime.arguments
-        if argument.setting == "context_tokens"
-    }
-    launched = [
-        argument.value
-        for argument in _launched_arguments(recipe, choices, settings)
-        if argument.name in window_arguments
-        and isinstance(argument.value, int)
-        and not isinstance(argument.value, bool)
-    ]
-    if launched:
-        return min(launched)
+    try:
+        launched = launched_context_tokens(recipe, choices, settings)
+    except KeyError as error:
+        raise ModelInfoError("an argument names a setting the recipe lacks") from error
+    if launched is not None:
+        return launched
     context = _integer_setting(settings, "context_tokens")
     return recipe_settings.context_tokens.value if context is None else context
 
