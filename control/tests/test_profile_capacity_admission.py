@@ -17,7 +17,6 @@ from sqlalchemy.exc import OperationalError
 from cluster_profiles.cli_render.dispatch import render_payload
 from vonk_agent_protocol.inventory import ModelStoreObject
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
-from vonk_agent_protocol.reason_codes.resources import StorageDemandCode
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.fleet_profile_contract.applications import (
@@ -51,11 +50,15 @@ from vonk_control.models.mapping import ClusterMapping
 from vonk_control.models.telemetry import NodeInventorySnapshot
 from vonk_control.platform_ports import ENDPOINT_HOST_PORTS, RENDEZVOUS_PORT
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
-from vonk_control.settings import PROFILE_STALL_WINDOW_SECONDS
+from vonk_control.settings import (
+    PROFILE_STALL_WINDOW_SECONDS,
+    STORAGE_ADMISSION_RETRY_SECONDS,
+)
 from vonk_control.storage_demands import (
     STORAGE_EVICTING,
     STORAGE_EVICTION_TIMED_OUT,
     STORAGE_INSUFFICIENT,
+    STORAGE_WAIT_CODES,
     StorageDemands,
     StorageRelief,
 )
@@ -1555,21 +1558,61 @@ def test_fresh_settled_insufficient_inventory_ends_admission_and_fresh_request_h
     assert resumed.state != LifecycleState.FAILED
 
 
-def test_storage_observation_without_fresh_inventory_has_a_durable_deadline(
+def test_storage_stall_without_fresh_inventory_replans_once_then_fresh_evidence_ends(
     tmp_path,
     monkeypatch,
 ) -> None:
+    """A transient stall re-plans against current inventory; only a fresh
+    collector answer that the shortfall cannot be freed ends the load."""
 
     relief = _Relief(STORAGE_INSUFFICIENT)
-    sessions, profiles, _nodes, _lifecycle = _load_short_of_disk(
+    sessions, profiles, nodes, _lifecycle = _load_short_of_disk(
         tmp_path, monkeypatch, relief
     )
     pending = _only_application(sessions)
+    replanned: list[str] = []
+    original_replan = profiles._replan_pending_application
+
+    def count_replan(application_id, plan, actor):
+        replanned.append(application_id)
+        return original_replan(application_id, plan, actor)
+
+    monkeypatch.setattr(profiles, "_replan_pending_application", count_replan)
     _later(profiles, PROFILE_STALL_WINDOW_SECONDS + 1)
     profiles.tick()
+    waiting = profiles.application(pending.id)
+    assert waiting.state == LifecycleState.QUEUED, waiting.status_reason
+    assert waiting.progress.admission_pending
+    assert waiting.current_operation_id is None
+    assert replanned == [pending.id]
+    assert waiting.progress.storage_wait_since == profiles._clock()
+    assert all(
+        blocker.code != STORAGE_EVICTION_TIMED_OUT
+        for blocker in waiting.progress.blockers
+    )
+    assert waiting.next_attempt_at == profiles._clock() + timedelta(
+        seconds=STORAGE_ADMISSION_RETRY_SECONDS
+    )
+    # No fresh evidence arrived, so a retry before the new window does not
+    # re-plan again.
+    _later(profiles, STORAGE_ADMISSION_RETRY_SECONDS + 1)
+    profiles.tick()
+    assert profiles.application(pending.id).state == LifecycleState.QUEUED
+    assert replanned == [pending.id]
+    # Fresh post-demand evidence that the shortfall cannot be freed ends it
+    # with that typed evidence.
+    _later(profiles, STORAGE_ADMISSION_RETRY_SECONDS + 1)
+    relief.inventory_observed_at = profiles._clock()
+    profiles.tick()
     ended = profiles.application(pending.id)
-    assert ended.state == LifecycleState.FAILED
-    assert any(b.code == STORAGE_EVICTION_TIMED_OUT for b in ended.blockers)
+    assert ended.state == LifecycleState.FAILED, ended.status_reason
+    assert not ended.progress.admission_pending
+    assert any(
+        blocker.code == STORAGE_INSUFFICIENT
+        and blocker.node_ids == [nodes[0]]
+        and blocker.storage is not None
+        for blocker in ended.progress.blockers
+    )
 
 
 def test_active_storage_relief_waits_then_settled_shortfall_ends(
@@ -1595,10 +1638,11 @@ def test_active_storage_relief_waits_then_settled_shortfall_ends(
 
 @pytest.mark.parametrize("paused", [False, True])
 @pytest.mark.parametrize("code", [STORAGE_EVICTING, STORAGE_INSUFFICIENT])
-def test_storage_wait_ends_without_measured_progress_after_restart(
+def test_storage_wait_replans_without_measured_progress_after_restart(
     tmp_path, monkeypatch, postgres_engine, code, paused
 ) -> None:
-    """Catches eviction reports resetting the durable wait on each fresh inventory."""
+    """Catches eviction reports resetting the durable wait on each fresh
+    inventory, and a stall ending a load the collector has not proven stuck."""
 
     relief = _Relief(code, paused=paused)
     sessions, profiles, nodes, _lifecycle = _load_short_of_disk(
@@ -1607,7 +1651,7 @@ def test_storage_wait_ends_without_measured_progress_after_restart(
     parked = profiles.application(_only_application(sessions).id)
     since = parked.progress.storage_wait_since
     assert since is not None
-    for seconds in (60, 120, PROFILE_STALL_WINDOW_SECONDS):
+    for seconds in (60, 120):
         _later(profiles, seconds)
         with sessions.begin() as session:
             snapshot = session.scalar(select(NodeInventorySnapshot))
@@ -1626,15 +1670,36 @@ def test_storage_wait_ends_without_measured_progress_after_restart(
         profiles.tick()
         observed = profiles.application(parked.id)
         assert observed.progress.storage_wait_since == since
-    assert observed.state == LifecycleState.FAILED, observed.status_reason
-    assert not observed.progress.admission_pending
-    assert observed.next_attempt_at is None
-    (blocker,) = observed.progress.blockers
-    assert blocker.code == StorageDemandCode.EVICTION_TIMED_OUT
+    # One silent stall window later the load is still queued: it re-plans
+    # against current inventory and starts a new wait window.
+    _later(profiles, PROFILE_STALL_WINDOW_SECONDS)
+    with sessions.begin() as session:
+        snapshot = session.scalar(select(NodeInventorySnapshot))
+        assert snapshot is not None
+        snapshot.observed_at = profiles._clock()
+        snapshot.received_at = profiles._clock()
+    profiles = FleetProfileService(
+        sessions,
+        clock=profiles._clock,
+        switch_adapter=profiles._switch_adapter,
+        cache_resolver=profiles._cache_resolver,
+        assessment_provider=profiles._assessment_provider,
+    )
+    profiles.bind_storage_relief(relief)
+    profiles.tick()
+    observed = profiles.application(parked.id)
+    assert observed.state == LifecycleState.QUEUED, observed.status_reason
+    assert observed.progress.admission_pending
+    assert observed.current_operation_id is None
+    assert observed.progress.storage_wait_since == profiles._clock()
+    assert observed.next_attempt_at is not None
+    blocker = next(
+        item for item in observed.progress.blockers if item.code in STORAGE_WAIT_CODES
+    )
+    assert blocker.code in {STORAGE_EVICTING, STORAGE_INSUFFICIENT}
     assert blocker.node_ids == list(nodes)
     assert blocker.storage is not None
     assert blocker.storage.required_free_bytes > blocker.storage.available_bytes
-    assert observed.current_operation_id is None
 
 
 def test_storage_wait_extends_only_when_measured_available_bytes_increase(

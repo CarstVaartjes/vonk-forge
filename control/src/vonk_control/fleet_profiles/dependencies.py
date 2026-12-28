@@ -32,11 +32,6 @@ from vonk_control.fleet_profiles import states as fleet_profile_states
 from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.types import State as _LifecycleState
 from vonk_control.runs.states import SERVING_RUN_STATES
-from vonk_control.storage_demands import (
-    STORAGE_EVICTING,
-    STORAGE_EVICTION_TIMED_OUT,
-    STORAGE_INSUFFICIENT,
-)
 
 _NODE_ID = re.compile(r"spk_[0-9a-f]{32}\Z")
 
@@ -111,14 +106,6 @@ ENDING_BLOCKER_CODES = frozenset(
         RunSwitchCode.RESOURCE_DEMAND_EXCEEDS_CAPACITY,
     }
 )
-_DISK_REFUSALS = frozenset(
-    {RunSwitchCode.INSUFFICIENT_DISK, RunSwitchCode.DISK_EVICTION_PLANNED}
-)
-
-_STORAGE_CODES = frozenset(
-    {STORAGE_EVICTING, STORAGE_INSUFFICIENT, STORAGE_EVICTION_TIMED_OUT}
-)
-
 _CANCELLED_OPERATION: FleetProfileOperationState = _typing_cast(
     "FleetProfileOperationState", _LifecycleState.CANCELLED.value
 )

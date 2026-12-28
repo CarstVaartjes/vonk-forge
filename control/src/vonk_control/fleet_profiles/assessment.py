@@ -58,10 +58,7 @@ from vonk_control.fleet_profiles.contracts import (
     planner_contract_defect,
 )
 from vonk_control.fleet_profiles.control_effects import _control_effects
-from vonk_control.fleet_profiles.dependencies import (
-    _DISK_REFUSALS,
-    _PREPARATION_RESOLVABLE_CODES,
-)
+from vonk_control.fleet_profiles.dependencies import _PREPARATION_RESOLVABLE_CODES
 from vonk_control.fleet_profiles.persistence import (
     _persisted_profile_plan,
     _reviewed_profile_plan,
@@ -83,6 +80,7 @@ from vonk_control.preparation_contract import RolloutPreparation, RuntimeImageId
 from vonk_control.recipe_operations.runtime_specs import recipe_topology
 from vonk_control.revision_images import installed_runtime_image
 from vonk_control.run_switch_contract.plans import RunSwitchAssessment
+from vonk_control.storage_demands import STORAGE_WAIT_CODES
 
 if TYPE_CHECKING:
     from vonk_control.fleet_profiles.service import FleetProfileService
@@ -731,8 +729,9 @@ class FleetProfileService:
             # even when the model and image are already cached.
             waits_for_preparation = bool(
                 blocker_count > 0
-                and (preparation_steps or blocking_codes & _DISK_REFUSALS)
-                and blocking_codes <= (_PREPARATION_RESOLVABLE_CODES | _DISK_REFUSALS)
+                and (preparation_steps or blocking_codes & STORAGE_WAIT_CODES)
+                and blocking_codes
+                <= (_PREPARATION_RESOLVABLE_CODES | STORAGE_WAIT_CODES)
             )
             ordered_preparations = sorted(
                 assignment_preparations, key=lambda item: item.assignment_id

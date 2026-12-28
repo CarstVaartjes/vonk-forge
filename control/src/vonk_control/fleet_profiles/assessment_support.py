@@ -33,7 +33,6 @@ from vonk_control.fleet_profiles.contracts import (
     _FleetProfileRecoveryBindingConflict,
 )
 from vonk_control.fleet_profiles.dependencies import (
-    _DISK_REFUSALS,
     _OPERATION_STATE_ADAPTER,
     _PREPARATION_RESOLVABLE_CODES,
 )
@@ -47,7 +46,11 @@ from vonk_control.operations.blockers import (
 )
 from vonk_control.preparation_contract import RolloutPreparation
 from vonk_control.run_switch_contract.evidence import RunSwitchReason
-from vonk_control.storage_demands import STORAGE_INSUFFICIENT, StorageRelief
+from vonk_control.storage_demands import (
+    STORAGE_INSUFFICIENT,
+    STORAGE_WAIT_CODES,
+    StorageRelief,
+)
 from vonk_control.strict_json import read_stored_model
 
 
@@ -230,7 +233,7 @@ def _disk_shortfalls(assessment: Any) -> tuple[tuple[str, int, int], ...]:
     refused = {
         node_id
         for reason in (*assessment.blockers, *assessment.warnings)
-        if reason.code in _DISK_REFUSALS
+        if reason.code in STORAGE_WAIT_CODES
         for node_id in reason.node_ids
     }
     fit = assessment.fit_after_stop or assessment.fit_current
