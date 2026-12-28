@@ -834,6 +834,7 @@ def test_every_edge_admits_each_body_the_controller_accepts_and_no_more() -> Non
                 # keep the document bound.
                 ("POST", "/v1/audio/speech"),
                 ("GET", "/v1/models"),
+                ("GET", "/v1/audio/voices"),
                 ("GET", "/v1/audio/transcriptions"),
                 ("POST", "/v1/chat/completions/extra"),
                 ("GET", "/v1/chat/completions"),
@@ -1658,6 +1659,7 @@ def test_only_the_controller_pages_carry_the_controller_page_policy(tmp_path):
         "edge_guards",
         "litellm_inference_post_paths",
         "app_job_post_paths",
+        "app_model_list_paths",
         "browser_edge_guards",
         "litellm_large_body_gate",
         "browser_proxy_headers",

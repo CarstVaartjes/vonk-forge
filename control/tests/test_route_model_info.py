@@ -268,7 +268,10 @@ def test_the_audio_endpoint_is_the_mode_never_a_recipe_choice() -> None:
     assert _built(_vector("transcription")).supported_endpoints == [
         "/v1/audio/transcriptions"
     ]
-    assert _built(_vector("speech")).supported_endpoints == ["/v1/audio/speech"]
+    assert _built(_vector("speech")).supported_endpoints == [
+        "/v1/audio/speech",
+        "/v1/audio/voices",
+    ]
 
 
 def test_the_speech_health_check_voice_is_the_first_voice() -> None:

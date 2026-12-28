@@ -41,6 +41,7 @@ NOW = datetime(2026, 12, 27, tzinfo=UTC)
 NODE = "spk_" + "a" * 32
 MODELS = "/v1/models"
 INFO = "/v1/model/info"
+VOICES = "/v1/audio/voices"
 NATIVE = {
     "conversation": "chat",
     "voice": "audio_speech",
@@ -169,11 +170,25 @@ class _LiteLlm(_RecordingLiteLlm):
             )
         aliases = item["models"] or list(NATIVE)
         if request.url.path == INFO:
+            allowed_routes = item.get("allowed_routes")
+            if allowed_routes is not None and "model_info_routes" not in allowed_routes:
+                return httpx.Response(
+                    403,
+                    json={"error": {"message": "Route not allowed"}},
+                )
             aliases = [alias for alias in aliases if alias in NATIVE]
-            rows = [
-                {"model_name": alias, "model_info": {"mode": NATIVE[alias]}}
-                for alias in aliases
-            ]
+            rows = []
+            for alias in aliases:
+                info: dict[str, Any] = {"mode": NATIVE[alias]}
+                if alias == "voice":
+                    info["supported_endpoints"] = [
+                        "/v1/audio/speech",
+                        VOICES,
+                    ]
+                    info["vonk_audio_speech"] = {
+                        "voices": ["alloy", "echo"],
+                    }
+                rows.append({"model_name": alias, "model_info": info})
             return httpx.Response(200, json={"data": rows})
         if request.url.params.get("client_version"):
             return httpx.Response(
@@ -364,6 +379,77 @@ def test_external_deployment_sharing_historical_job_alias_is_preserved(
     ).key
     rows = _rows(client, MODELS, {"authorization": f"Bearer {secret}"})
     assert set(rows) == {"voice", "stopped-video"}
+
+
+def test_audio_voices_are_served_from_published_model_info(scenario) -> None:
+    client, keys, _ = scenario
+    secret = _created(keys.create("tts")).key
+    headers = {"authorization": f"Bearer {secret}"}
+    response = client.get(VOICES, headers=headers)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"object": "list", "voices": ["alloy", "echo"]}
+
+    selected = client.get(f"{VOICES}?model=voice", headers=headers)
+    assert selected.status_code == 200
+    assert selected.json() == {"object": "list", "voices": ["alloy", "echo"]}
+    assert (
+        client.get(f"{VOICES}?model=conversation", headers=headers).status_code == 404
+    )
+    assert client.get(VOICES).status_code == 401
+    assert client.get(VOICES, headers={"api-key": secret}).status_code == 200
+
+
+def test_audio_voices_enforces_model_scope_and_passes_through_litellm_403(
+    scenario, tmp_path: Path
+) -> None:
+    client, keys, _ = scenario
+    scoped_secret = _created(keys.create("chat-only", models=["conversation"])).key
+    scoped_headers = {"authorization": f"Bearer {scoped_secret}"}
+    scoped = client.get(VOICES, headers=scoped_headers)
+    assert scoped.status_code == 200
+    assert scoped.json() == {"object": "list", "voices": []}
+    assert (
+        client.get(f"{VOICES}?model=voice", headers=scoped_headers).status_code == 404
+    )
+
+    fake = _LiteLlm()
+    isolated_keys = _service(fake, tmp_path / "isolated")
+    restricted = _created(isolated_keys.create("no-model-info"))
+    for record in fake.keys.values():
+        if record["key"] == restricted.key:
+            record["allowed_routes"] = ["openai_routes"]
+    app = FastAPI()
+    install_app_model_list_routes(
+        app,
+        sessions=None,
+        gateway_keys=isolated_keys,
+        transport=httpx.MockTransport(fake.handle),
+    )
+    forbidden = TestClient(app).get(
+        VOICES, headers={"authorization": f"Bearer {restricted.key}"}
+    )
+    assert forbidden.status_code == 403
+
+
+@pytest.mark.parametrize("payload", [{}, [], {"data": "not-a-list"}])
+def test_audio_voices_returns_502_on_malformed_upstream_listing(
+    payload: object,
+) -> None:
+    app = FastAPI()
+    install_app_model_list_routes(
+        app,
+        sessions=None,
+        gateway_keys=None,
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(200, json=payload)
+        ),
+    )
+    resp = TestClient(app).get(VOICES, headers={"authorization": "Bearer sk-any"})
+    assert resp.status_code == 502
+    assert resp.json() == {
+        "error": {"message": "Inference gateway answer is unreadable"}
+    }
 
 
 def test_upstream_request_error_returns_502() -> None:

@@ -129,6 +129,18 @@ bound as the other inference POSTs. The request and answer are the contracts'
 `DetectionRequest` and `DetectionResponse`; the qualification check
 `openai.detect` with `detection.result` validates the answer.
 
+## Audio routes
+A recipe whose API block has `mode: audio_speech` publishes
+`model_info` with `mode: audio_speech`, `supported_endpoints` listing both
+`/v1/audio/speech` and `/v1/audio/voices`, and the custom `vonk_audio_speech`
+key, whose `voices` is the typed list of voice names the recipe serves. A
+recipe with `mode: audio_transcription` publishes `/v1/audio/transcriptions`.
+`GET /v1/audio/voices` is served by the Controller from those published facts
+(optionally narrowed with `?model=<alias>`), never by passing through to an
+engine, and uses the caller's `/v1/model/info` (`model_info_routes`) grant and
+model scope. The voice list is therefore the recipe's accepted API fact, not an
+engine-specific upload or discovery surface.
+
 ## Realtime routes
 A recipe whose API block has `mode: realtime` (a live voice or streaming
 transcription model, such as tessera's live task) serves OpenAI's Realtime

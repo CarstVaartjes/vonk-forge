@@ -93,6 +93,7 @@ _DECISION_ENDPOINT = "/v1/systemone"
 # One endpoint per audio mode, as in LiteLLM's own audio entries.
 _TRANSCRIPTION_ENDPOINT = "/v1/audio/transcriptions"
 _SPEECH_ENDPOINT = "/v1/audio/speech"
+_VOICES_ENDPOINT = "/v1/audio/voices"
 _EMBEDDING_ENDPOINT = "/v1/embeddings"
 _DETECTION_ENDPOINT = "/v1/detect"
 _REALTIME_ENDPOINT = "/v1/realtime"
@@ -495,7 +496,7 @@ def _speech_model_info(block: AudioSpeechApi) -> LiteLlmModelInfo:
         mode="audio_speech",
         supports_audio_input=False,
         supports_audio_output=True,
-        supported_endpoints=[_SPEECH_ENDPOINT],
+        supported_endpoints=[_SPEECH_ENDPOINT, _VOICES_ENDPOINT],
         supported_openai_params=sorted(parameters),
         supported_modalities=["text"],
         supported_output_modalities=["audio"],
