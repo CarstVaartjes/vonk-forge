@@ -27,6 +27,7 @@ from vonk_agent_protocol.state_machines import DesiredAssignmentState
 from vonk_control.fleet_profile_contract.applications import (
     FleetProfileApplicationProgress,
 )
+from vonk_control.fleet_profiles.states import LIVE as LIVE_APPLICATION_STATES
 from vonk_control.gateway.external_contract import ExternalEntryCode
 from vonk_control.models.execution import RecipeRun
 from vonk_control.models.fleet import FleetProfileApplication, FleetProfileSelection
@@ -104,25 +105,62 @@ def _local_aliases(session: Session, aliases: Collection[str]) -> set[str]:
     return served | (wanted & _selected_profile_aliases(session))
 
 
-def _selected_profile_aliases(session: Session) -> set[str]:
-    """The names the selected profile's accepted assignments run under."""
-
+def _profile_progress(session: Session) -> FleetProfileApplicationProgress | None:
     selection = session.get(FleetProfileSelection, 1)
     if selection is None or selection.application_id is None:
-        return set()
+        return None
     application = session.get(FleetProfileApplication, selection.application_id)
     if application is None:
-        return set()
+        return None
     progress = read_row_column(application, "progress")
-    if (
-        not isinstance(progress, FleetProfileApplicationProgress)
-        or progress.intended_profile is None
-    ):
-        return set()  # a damaged receipt is retired by the profile worker
+    return (
+        progress
+        if isinstance(progress, FleetProfileApplicationProgress)
+        else None  # a damaged receipt is retired by the profile worker
+    )
+
+
+def _running_aliases(progress: FleetProfileApplicationProgress) -> set[str]:
     intended = progress.intended_profile
+    if intended is None:
+        return set()
     return {
         assignment.alias
         for assignment in intended.assignments
         if assignment.alias is not None
         and assignment.desired_state == DesiredAssignmentState.RUNNING
     }
+
+
+def _selected_profile_aliases(session: Session) -> set[str]:
+    """The names the selected profile's accepted assignments run under."""
+
+    progress = _profile_progress(session)
+    return set() if progress is None else _running_aliases(progress)
+
+
+def switching_aliases(session: Session) -> frozenset[str]:
+    """Aliases the selected profile is still working to serve.
+
+    While the selected application is live, an alias it accepts for running
+    may have no run behind it because its switch is in flight. The route
+    renderer keeps such an alias in ``model_list`` pointing at the retryable
+    503 responder instead of withdrawing it into ``model not found``. A
+    finished, cancelled, superseded or damaged selection contributes nothing.
+    """
+
+    selection = session.get(FleetProfileSelection, 1)
+    if selection is None or selection.application_id is None:
+        return frozenset()
+    application = session.get(FleetProfileApplication, selection.application_id)
+    if (
+        application is None
+        or application.profile_id != selection.profile_id
+        or application.selection_generation != selection.generation
+        or application.state not in LIVE_APPLICATION_STATES
+    ):
+        return frozenset()
+    progress = read_row_column(application, "progress")
+    if not isinstance(progress, FleetProfileApplicationProgress):
+        return frozenset()  # a damaged receipt is retired by the profile worker
+    return frozenset(_running_aliases(progress))

@@ -41,6 +41,13 @@ if TYPE_CHECKING:
 
 _UPSTREAM_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/+-]{0,119}\Z")
 
+#: The internal gateway answer for a model alias whose switch is in flight.
+#: LiteLLM retries this entry internally, honouring the responder's
+#: ``Retry-After``, before it hands the 503 to the client.
+MODEL_SWITCHING_API_BASE = "http://caddy:8081/internal/model-switching"
+MODEL_SWITCHING_RETRY_AFTER_SECONDS = 5
+MODEL_SWITCHING_RETRIES = 2
+
 
 class LiteLlmPolicyError(ValueError):
     pass
@@ -48,10 +55,16 @@ class LiteLlmPolicyError(ValueError):
 
 @dataclass(frozen=True)
 class RouteState:
-    """One route candidate: rendered alias API bases and its identity digest."""
+    """One route candidate: rendered alias API bases and its identity digest.
+
+    ``switching`` names aliases whose profile switch is in flight: they stay in
+    ``model_list`` pointing at the retryable 503 responder even while none of
+    ``aliases`` serves them.
+    """
 
     aliases: Mapping[str, str]
     digest: str
+    switching: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -189,6 +202,13 @@ class LiteLlmUpstreamParams(_ConfigModel):
     api_base: str
     api_key: Literal["os.environ/LITELLM_UPSTREAM_KEY"] = (
         "os.environ/LITELLM_UPSTREAM_KEY"
+    )
+    # Only the switching placeholder pins its retry budget; real routes leave
+    # this absent and inherit LiteLLM's gateway retry policy.
+    num_retries: int | None = Field(
+        default=None,
+        ge=MODEL_SWITCHING_RETRIES,
+        le=MODEL_SWITCHING_RETRIES,
     )
 
 
@@ -502,15 +522,19 @@ def render_config(
     policy: LiteLlmPolicy,
     externals: Sequence[ExternalRouteEntry] = (),
 ) -> bytes:
-    """Render the LiteLLM configuration serving exactly the published aliases.
+    """Render the LiteLLM configuration serving the published and switching aliases.
 
     ``externals`` are served beside the local routes; an external entry whose
     alias a local route serves is left out (the local route owns the name).
+    A switching alias has no run to route to yet: it stays listed, pointing at
+    the internal retryable 503 responder so a client waits instead of seeing
+    ``model not found`` during the switch.
     """
 
-    if not routes.aliases and not externals:
+    switching = frozenset(routes.switching) - frozenset(routes.aliases)
+    if not routes.aliases and not switching and not externals:
         raise LiteLlmPolicyError("LiteLLM models require a published route snapshot")
-    if not routes.aliases:
+    if not routes.aliases and not switching:
         if policy.models:
             raise LiteLlmPolicyError(
                 "LiteLLM policy contains models outside published aliases"
@@ -523,7 +547,7 @@ def render_config(
         raise LiteLlmPolicyError(
             "LiteLLM policy contains models outside published aliases"
         )
-    if not models:
+    if routes.aliases and not models:
         raise LiteLlmPolicyError("LiteLLM policy must publish at least one model")
     model_list: list[LocalRouteEntry | ExternalRouteEntry] = []
     for alias in sorted(models):
@@ -542,7 +566,18 @@ def render_config(
                 model_info=accepted.model_info,
             )
         )
-    model_list.extend(_external_entries(externals, frozenset(models)))
+    model_list.extend(
+        LocalRouteEntry(
+            model_name=alias,
+            litellm_params=LiteLlmUpstreamParams(
+                model="openai/model-switching",
+                api_base=MODEL_SWITCHING_API_BASE,
+                num_retries=MODEL_SWITCHING_RETRIES,
+            ),
+        )
+        for alias in sorted(switching)
+    )
+    model_list.extend(_external_entries(externals, frozenset(models) | switching))
     return _document(model_list)
 
 
