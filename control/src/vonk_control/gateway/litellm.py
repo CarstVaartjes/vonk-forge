@@ -205,7 +205,11 @@ class LiteLlmUpstreamParams(_ConfigModel):
     )
     # Only the switching placeholder pins its retry budget; real routes leave
     # this absent and inherit LiteLLM's gateway retry policy.
-    num_retries: Literal[2] | None = None
+    num_retries: int | None = Field(
+        default=None,
+        ge=MODEL_SWITCHING_RETRIES,
+        le=MODEL_SWITCHING_RETRIES,
+    )
 
 
 class OpenAiRequestParameter(StrEnum):
@@ -568,7 +572,7 @@ def render_config(
             litellm_params=LiteLlmUpstreamParams(
                 model="openai/model-switching",
                 api_base=MODEL_SWITCHING_API_BASE,
-                num_retries=2,
+                num_retries=MODEL_SWITCHING_RETRIES,
             ),
         )
         for alias in sorted(switching)

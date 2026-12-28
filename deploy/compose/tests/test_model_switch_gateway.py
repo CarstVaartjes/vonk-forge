@@ -43,6 +43,9 @@ def test_caddyfile_serves_the_model_switch_answer_only_on_the_internal_edge() ->
     assert f"header Retry-After {MODEL_SWITCHING_RETRY_AFTER_SECONDS}" in _snippet(
         "litellm_switching_503"
     )
+    assert f"header Retry-After {MODEL_SWITCHING_RETRY_AFTER_SECONDS}" in _snippet(
+        "litellm_upstream"
+    )
     assert (
         "import litellm_switching_503"
         in text.split(":8081 {", 1)[1].split("\nhttp", 1)[0]

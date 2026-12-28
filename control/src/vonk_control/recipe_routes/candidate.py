@@ -352,15 +352,16 @@ def _candidate_once(
                 included.add(run.id)
                 self._note_retained(run.id, [str(error)])
     switching = tuple(sorted(switching_aliases(session) - set(aliases)))
-    identity = RouteIdentityDocument(runs=run_identities, aliases=aliases)
-    identity_payload = identity.model_dump(mode="json", exclude_none=True)
-    if switching:
-        identity_payload["switching"] = list(switching)
+    identity = RouteIdentityDocument(
+        runs=run_identities,
+        aliases=aliases,
+        switching=list(switching) or None,
+    )
     digest = hashlib.sha256(
         json.dumps(
             # An absent fact is not part of the identity, so a route without
-            # model_info keeps the digest it had before the field existed.
-            identity_payload,
+            # model_info or switching aliases keeps the digest it had before.
+            identity.model_dump(mode="json", exclude_none=True),
             sort_keys=True,
             separators=(",", ":"),
         ).encode()
