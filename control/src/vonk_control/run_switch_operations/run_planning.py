@@ -125,7 +125,9 @@ class RunPlanningMixin:
                 requested_recipe_digest=revision.content_digest,
             )
             blockers.extend(document_blockers)
-            settings_resolution = resolve_effective_settings(revision.document)
+            settings_resolution = resolve_effective_settings(
+                revision.document, option_choices=request.option_choices
+            )
             effective_settings = settings_resolution.settings
             effective_settings_view = None
             if effective_settings is None:

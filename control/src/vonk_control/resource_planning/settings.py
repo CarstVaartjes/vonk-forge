@@ -6,14 +6,16 @@ import json
 from collections.abc import Mapping
 
 from pydantic import ValidationError
-from vonk_forge_contracts import RecipeDefinition
+from vonk_forge_contracts import RecipeDefinition, read_recipe
 from vonk_forge_contracts.recipe import (
     RecipeDecisionSettings,
     RecipeEmbeddingSettings,
     RecipeGenerationSettings,
+    RecipeOptionError,
 )
 
 from vonk_agent_protocol.reason_codes.resources import ResourcePlanningCode
+from vonk_control.recipe_operations.runtime_specs import launched_context_tokens
 from vonk_control.resource_planning.contract import ResourceRecipeProjection
 from vonk_control.resource_planning.identity import _canonical, _digest
 from vonk_control.resource_planning.reasons import _reason
@@ -36,7 +38,9 @@ _TOKEN_BATCHED = (
 )
 
 
-def resolve_effective_settings(value: object) -> SettingsResolution:
+def resolve_effective_settings(
+    value: object, *, option_choices: Mapping[str, str] | None = None
+) -> SettingsResolution:
     """Read canonical settings once, then plan from typed owned fields."""
     if isinstance(value, EffectiveResourceSettings):
         return SettingsResolution(value)
@@ -60,8 +64,9 @@ def resolve_effective_settings(value: object) -> SettingsResolution:
                 value.identity_sha256,
             )
         )
-    if isinstance(value, RecipeDefinition):
-        raw = value.model_dump(mode="json")
+    full_recipe = value if isinstance(value, RecipeDefinition) else None
+    if full_recipe is not None:
+        raw = full_recipe.model_dump(mode="json")
     elif isinstance(value, Mapping):
         raw = value
     else:
@@ -75,7 +80,7 @@ def resolve_effective_settings(value: object) -> SettingsResolution:
             ),
         )
     try:
-        recipe = ResourceRecipeProjection.model_validate_json(
+        projection = ResourceRecipeProjection.model_validate_json(
             json.dumps(raw, allow_nan=False), strict=True
         )
     except ValidationError as error:
@@ -114,11 +119,11 @@ def resolve_effective_settings(value: object) -> SettingsResolution:
                 ),
             ),
         )
-    settings = recipe.settings
-    parallel = recipe.topology.parallelism
+    settings = projection.settings
+    parallel = projection.topology.parallelism
     if (
         parallel.tensor * parallel.pipeline * parallel.data
-        != recipe.topology.node_count
+        != projection.topology.node_count
     ):
         return SettingsResolution(
             None,
@@ -134,6 +139,19 @@ def resolve_effective_settings(value: object) -> SettingsResolution:
         if isinstance(settings, RecipeGenerationSettings | RecipeDecisionSettings)
         else None
     )
+    if context is not None:
+        if full_recipe is None and "runtime" in raw:
+            try:
+                full_recipe = read_recipe(raw)
+            except TypeError, ValueError:
+                full_recipe = None
+        if full_recipe is not None:
+            try:
+                launched = launched_context_tokens(full_recipe, option_choices)
+            except KeyError, RecipeOptionError:
+                launched = None
+            if launched is not None:
+                context = launched
     concurrency = (
         settings.concurrency.value if settings.concurrency is not None else None
     )
@@ -159,7 +177,7 @@ def resolve_effective_settings(value: object) -> SettingsResolution:
         "concurrency": concurrency,
         "max_batch_tokens": batch,
         "parallelism": {
-            "world_size": recipe.topology.node_count,
+            "world_size": projection.topology.node_count,
             "tensor": parallel.tensor,
             "pipeline": parallel.pipeline,
             "data": parallel.data,
@@ -174,7 +192,7 @@ def resolve_effective_settings(value: object) -> SettingsResolution:
             concurrency,
             batch,
             ParallelismSettings(
-                recipe.topology.node_count,
+                projection.topology.node_count,
                 parallel.tensor,
                 parallel.pipeline,
                 parallel.data,

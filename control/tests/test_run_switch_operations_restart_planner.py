@@ -102,6 +102,70 @@ from .runtime_identity_support import (
 from .runtime_image_fixtures import install_image_of_replaced_source
 
 
+def test_preview_and_recheck_use_the_context_window_an_option_choice_launches(
+    tmp_path: Path,
+) -> None:
+    """Catches resource planning reading the recipe setting instead of the chosen window."""
+
+    def add_window_choice(document: dict[str, object]) -> None:
+        runtime = document["runtime"]
+        assert isinstance(runtime, dict)
+        arguments = runtime["arguments"]
+        assert isinstance(arguments, list)
+        arguments.append({"name": "max-model-len", "setting": "context_tokens"})
+        document["options"] = [
+            {
+                "name": "window",
+                "label": "Window",
+                "help": "Context window.",
+                "choices": [
+                    {
+                        "value": "default",
+                        "label": "Default",
+                        "help": "Recipe default.",
+                        "default": True,
+                        "args": [],
+                    },
+                    {
+                        "value": "large",
+                        "label": "Large",
+                        "help": "Larger launch window.",
+                        "args": [{"name": "max-model-len", "value": 4096}],
+                    },
+                ],
+            }
+        ]
+
+    sessions, lifecycle, _queue, _mapping_id, _build_id, nodes = setup_services(
+        tmp_path, recipe_transform=add_window_choice
+    )
+    with sessions() as session:
+        revision = session.scalar(
+            select(CatalogDocumentRevision).where(
+                CatalogDocumentRevision.kind == "recipe",
+                CatalogDocumentRevision.state == "active",
+            )
+        )
+        assert revision is not None
+    mappings = ClusterMappingService(sessions)
+    chosen_mapping = mappings.preview(
+        revision.id, (nodes[0],), {"option_choices": {"window": "large"}}, "admin"
+    )
+    mappings.materialize(chosen_mapping, actor="admin", now=NOW)
+    service = _service(sessions, NOW, lifecycle, RecordingArtifactExecutor())
+    request = _request(sessions, nodes[0]).model_copy(
+        update={"option_choices": {"window": "large"}}
+    )
+    plan = service.preview(request, actor="admin")
+    assert plan.effective_settings is not None
+    assert plan.effective_settings.context_tokens == 4096
+    assessment = plan.assessment()
+    with sessions() as session:
+        rechecked = service.recheck_resources_in_session(session, request, assessment)
+    assert rechecked.effective_settings is not None
+    assert rechecked.effective_settings.context_tokens == 4096
+
+
 def test_parked_switch_observes_recovered_child_after_controller_restart(
     tmp_path: Path,
 ) -> None:

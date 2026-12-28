@@ -376,6 +376,44 @@ def _compiled_arguments(
     ]
 
 
+def launched_context_tokens(
+    recipe: RecipeDefinition,
+    option_choices: Mapping[str, str] | None = None,
+    settings: Mapping[str, Scalar] | None = None,
+) -> int | None:
+    """The smallest context window the recipe binds to ``context_tokens``.
+
+    An option choice can replace that runtime argument with its own value, so
+    the setting alone is not the launched window. ``None`` when the recipe
+    binds no such argument.
+    """
+    base_windows = {
+        argument.name
+        for argument in recipe.runtime.arguments
+        if argument.setting == "context_tokens"
+    }
+    chosen = recipe.with_option_choices(option_choices)
+    chosen_arguments = {
+        argument.name: argument for argument in chosen.runtime.arguments
+    }
+    window_arguments = {
+        name
+        for name, argument in chosen_arguments.items()
+        if argument.setting == "context_tokens"
+        or (argument.setting is None and name in base_windows)
+    }
+    if not window_arguments:
+        return None
+    launched = [
+        argument.value
+        for argument in _compiled_arguments(chosen, settings)
+        if argument.name in window_arguments
+        and isinstance(argument.value, int)
+        and not isinstance(argument.value, bool)
+    ]
+    return min(launched) if launched else None
+
+
 @dataclass(frozen=True, slots=True)
 class ResolvedRecipe:
     """A canonical recipe with the exact active Model revisions it selects."""

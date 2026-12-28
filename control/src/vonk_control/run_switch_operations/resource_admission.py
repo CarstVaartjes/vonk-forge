@@ -118,7 +118,9 @@ class ResourceAdmissionMixin:
             request.model_content_sha256,
             requested_recipe_digest=revision.content_digest,
         )
-        resolution = resolve_effective_settings(revision.document)
+        resolution = resolve_effective_settings(
+            revision.document, option_choices=request.option_choices
+        )
         blockers.extend(
             _resource_reason(
                 reason,
