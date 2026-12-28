@@ -224,6 +224,17 @@ def test_an_index_row_whose_digest_does_not_match_its_document_fails(
     )
 
 
+def test_catalog_index_minor_contract_version_drift_fails(tmp_path: Path) -> None:
+    library, index = _one_recipe_library(tmp_path)
+    major = index["contract_version"].split(".")[0]
+    index["contract_version"] = f"{major}.999.0"
+    _write_index(library, index)
+
+    result = _run("--library-root", str(library), "--platform-root", str(ROOT))
+    assert result.returncode != 0
+    assert "contract_version" in result.stderr
+
+
 def test_an_authored_file_without_an_index_row_fails(tmp_path: Path) -> None:
     library, index = _one_recipe_library(tmp_path)
     _write_index(library, index)

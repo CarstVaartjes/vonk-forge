@@ -48,7 +48,7 @@ def awaited_jobs(
 ) -> AwaitedJobs:
     """Everything this Run/Switch waits on, with the key of the start it issues."""
 
-    issues_start = plan is not None and plan.action in {"run", "switch"}
+    issues_start = plan is not None and plan.issues_start
     return AwaitedJobs(
         child_job_ids(progress), start_request_key(job) if issues_start else None
     )

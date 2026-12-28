@@ -17,7 +17,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
-from vonk_forge_contracts import PrebuiltImage, RecipeDefinition
+from vonk_forge_contracts import CatalogIndexRefused, PrebuiltImage, RecipeDefinition
 
 from tests.recipe_builds_support import RecordingQueue
 from tests.recipe_library_source import recipe_library_root
@@ -319,6 +319,22 @@ def test_a_recipe_the_controller_refuses_is_reported_with_the_finding(
 
     (reason,) = failures.values()
     assert "dockerfile.heredoc_forbidden Dockerfile:23" in reason
+
+
+def test_library_source_policy_reads_the_index_through_the_contract_reader(
+    tmp_path: Path,
+) -> None:
+    # Wrong implementation: parsing the index by hand ignored its envelope, so a
+    # schema the contract refuses was still validated and passed.
+    index = _one_recipe_index()
+    index["schema_version"] = 1
+    library = tmp_path / "library"
+    library.mkdir()
+    (library / "catalog-index.json").write_text(json.dumps(index), encoding="utf-8")
+    (library / "packages").symlink_to(ROOT / "packages")
+
+    with pytest.raises(CatalogIndexRefused):
+        prebuilt_images.library_source_policy_failures(library)
 
 
 def test_catalog_prebuilt_image_is_pulled_instead_of_built_on_a_spark(
@@ -957,3 +973,23 @@ def test_prebuilt_import_observes_cancellation_between_claim_and_io(
     assert fresh.id != job.id
     assert importer.run_pending() == 1
     assert registry.copied == [REFERENCE]
+
+
+def test_library_source_policy_failures_reports_skipped_catalog_problems(
+    tmp_path: Path,
+) -> None:
+    """Malformed recipe entries skipped by read_catalog must not silently pass."""
+
+    index = _one_recipe_index()
+    identity = index["recipes"][0]["document"]["identity"]
+    expected_key = f"{identity['publisher']}/{identity['slug']}"
+    index["recipes"][0]["package"]["expected_bytes"] = 0
+    library = tmp_path / "library"
+    library.mkdir()
+    (library / "catalog-index.json").write_text(json.dumps(index), encoding="utf-8")
+    (library / "packages").symlink_to(ROOT / "packages")
+
+    failures = prebuilt_images.library_source_policy_failures(library)
+    assert expected_key in failures, (
+        f"read_catalog problems must not be silently dropped: {failures}"
+    )

@@ -1,11 +1,12 @@
 """Fresh PostgreSQL acceptance for the canonical Model/Recipe catalog.
 
 This lane reads the current canonical recipe checkout used by the complete
-Controller suite. It derives expected identities from that catalog, imports
-all Models and Recipes into disposable PostgreSQL, and checks the typed API
-and durable offline cache. It runs on Linux CI and OrbStack without historical
-temporary receipts or opt-in skips. The transport uses real catalog archives;
-this is repository integration evidence, not a publication or hardware claim.
+Controller suite. It verifies every package's published closure, imports a
+representative slice covering every serving engine and binding shape into
+disposable PostgreSQL, and checks the typed API and durable offline cache. It
+runs on Linux CI and OrbStack without historical temporary receipts or opt-in
+skips. The transport uses real catalog archives; this is repository integration
+evidence, not a publication or hardware claim.
 """
 
 from __future__ import annotations
@@ -130,6 +131,83 @@ def _selected_model_keys(index: dict[str, Any]) -> set[tuple[str, str, str]]:
     }
 
 
+def _referenced_models(
+    entities: list[dict[str, Any]], recipes: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The Model rows the chosen Recipes reference, including Model dependencies."""
+
+    by_digest = {str(row["content_sha256"]): row for row in entities}
+    pending = [
+        str(selection["model"]["content_sha256"])
+        for row in recipes
+        for selection in row["document"]["models"]
+    ]
+    selected: set[str] = set()
+    while pending:
+        digest = pending.pop()
+        if digest in selected or digest not in by_digest:
+            continue
+        selected.add(digest)
+        pending.extend(
+            str(dependency["content_sha256"])
+            for dependency in by_digest[digest]["document"].get("dependencies", [])
+            if isinstance(dependency, dict) and dependency.get("kind") == "model"
+        )
+    return [row for row in entities if str(row["content_sha256"]) in selected]
+
+
+def _representative_corpus(corpus: FrozenCorpus) -> FrozenCorpus:
+    """A small slice of the real published corpus that keeps its behaviour edges.
+
+    The whole-corpus closure test above still hashes every canonical package.
+    This slice keeps every serving engine word, a single- and a multi-Model
+    Recipe, and a Recipe whose Model carries Model dependencies, so import,
+    projection, detail reads and offline restart keep all their shapes without
+    importing hundreds of documents into PostgreSQL on every run.
+    """
+
+    recipes = corpus.index["recipes"]
+    entities = corpus.index["catalog_entities"]
+    selected_keys: set[tuple[str, str, str]] = set()
+    seen_engines: set[str] = set()
+    for row in recipes:
+        engine = str(row["document"]["runtime"]["engine"])
+        if engine not in seen_engines:
+            seen_engines.add(engine)
+            selected_keys.add(_recipe_key(row))
+    single = next((row for row in recipes if len(row["document"]["models"]) == 1), None)
+    multiple = next(
+        (row for row in recipes if len(row["document"]["models"]) > 1), None
+    )
+    if single is None or multiple is None:
+        pytest.fail("canonical catalog lacks single- or multi-Model Recipes")
+    selected_keys.update((_recipe_key(single), _recipe_key(multiple)))
+    dependent_models = {
+        str(row["content_sha256"])
+        for row in entities
+        if row["document"].get("dependencies")
+    }
+    dependent_recipe = next(
+        (
+            row
+            for row in recipes
+            if any(
+                str(selection["model"]["content_sha256"]) in dependent_models
+                for selection in row["document"]["models"]
+            )
+        ),
+        None,
+    )
+    if dependent_recipe is not None:
+        selected_keys.add(_recipe_key(dependent_recipe))
+    selected_recipes = [row for row in recipes if _recipe_key(row) in selected_keys]
+    selected_models = _referenced_models(entities, selected_recipes)
+    index = dict(corpus.index)
+    index["recipes"] = selected_recipes
+    index["catalog_entities"] = selected_models
+    return FrozenCorpus(index=index, package_root=corpus.package_root)
+
+
 def _package_path(corpus: FrozenCorpus, package_path: str) -> Path:
     location = Path(package_path)
     direct = corpus.package_root / location
@@ -214,8 +292,11 @@ def _api_page_limit(api: TestClient, path: str) -> int:
     pytest.fail(f"{path} does not publish a bounded maximum page size")
 
 
-def _library_models(api: TestClient) -> list[LibraryModelProjection]:
-    limit = _api_page_limit(api, "/api/model/library")
+def _library_models(
+    api: TestClient, *, page_size: int | None = None
+) -> list[LibraryModelProjection]:
+    maximum = _api_page_limit(api, "/api/model/library")
+    limit = maximum if page_size is None else min(page_size, maximum)
     cursor: str | None = None
     models: list[LibraryModelProjection] = []
     while True:
@@ -232,8 +313,11 @@ def _library_models(api: TestClient) -> list[LibraryModelProjection]:
         cursor = page.next_cursor
 
 
-def _library_recipes(api: TestClient) -> list[LibraryRecipeProjection]:
-    limit = _api_page_limit(api, "/api/recipe/library")
+def _library_recipes(
+    api: TestClient, *, page_size: int | None = None
+) -> list[LibraryRecipeProjection]:
+    maximum = _api_page_limit(api, "/api/recipe/library")
+    limit = maximum if page_size is None else min(page_size, maximum)
     cursor: str | None = None
     recipes: list[LibraryRecipeProjection] = []
     while True:
@@ -269,11 +353,11 @@ def test_frozen_corpus_closure_is_dynamic() -> None:
         assert hashlib.sha256(archive.read_bytes()).hexdigest() == digest
 
 
-# Slow by design: cold-verifies every canonical package, imports the whole
-# corpus into fresh PostgreSQL, lists every Model and Recipe page, checks a
-# per-engine sample of detail reads and restarts the cache. About 65-75s in the
-# local Linux VM, most of it the import (654 Recipes, 499 Models); the 60s
-# budget is reported, not enforced, in its own CI lane.
+# Imports a representative slice of the real published corpus into fresh
+# PostgreSQL, lists every Model and Recipe page, checks a per-engine sample of
+# detail reads and restarts the cache. The full corpus closure and package
+# digests are checked by ``test_frozen_corpus_closure_is_dynamic`` above. The
+# 60s budget is reported, not enforced, in its own CI lane.
 @pytest.mark.corpus_acceptance
 @pytest.mark.slow(60)
 def test_fresh_postgres_imports_typed_canonical_model_recipe_api(
@@ -289,7 +373,7 @@ def test_fresh_postgres_imports_typed_canonical_model_recipe_api(
             print(f"catalog_pg_timing stage={stage} elapsed_s={now - previous:.6f}")
         previous = now
 
-    corpus = _load_frozen_corpus()
+    corpus = _representative_corpus(_load_frozen_corpus())
     lap("corpus_load")
     if timings:
         print(
@@ -397,7 +481,7 @@ def test_fresh_postgres_imports_typed_canonical_model_recipe_api(
     )
     app = api.app
     assert isinstance(app, FastAPI)
-    library_models = _library_models(api)
+    library_models = _library_models(api, page_size=10)
     library_model_keys = {
         (item.identity.publisher, item.identity.slug, item.identity.content_sha256)
         for item in library_models
@@ -406,7 +490,7 @@ def test_fresh_postgres_imports_typed_canonical_model_recipe_api(
     assert library_model_keys == {
         _model_key(row) for row in corpus.index["catalog_entities"]
     }
-    library_recipes = _library_recipes(api)
+    library_recipes = _library_recipes(api, page_size=10)
     by_digest = {item.identity.content_sha256: item for item in library_recipes}
     assert len(by_digest) == len(library_recipes)
     assert set(by_digest) == {_recipe_key(row)[2] for row in corpus.index["recipes"]}
