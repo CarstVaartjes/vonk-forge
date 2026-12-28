@@ -20,7 +20,6 @@ from vonk_control.library.api import install_library_routes
 from vonk_control.library.contract import RecipeDetailResponse
 from vonk_control.library_projection.common import _canonical_recipe
 from vonk_control.library_projection.service import LibraryProjection
-from vonk_control.model_cache.service import ModelCacheService
 from vonk_control.model_primitives import Base
 from vonk_control.models.catalog import CatalogDocumentHead, CatalogDocumentRevision
 from vonk_control.recipe_update_batches.notice import newest_active_revisions
@@ -111,8 +110,8 @@ def _assert_current(catalog, first, expected):
         assert active is not None
         assert active.id == expected.id
         assert (
-            ModelCacheService._latest_recipe_digest(session, first.content_digest)
-            == expected.content_digest
+            newest_active_revisions(session, {first.document_id})[first.document_id].id
+            == expected.id
         )
 
 
@@ -233,10 +232,7 @@ def test_stable_recipe_reads_do_not_guess_when_active_head_is_missing(catalog):
     assert catalog.get_recipe(first.id).id == first.id
     with catalog._sessions() as session:
         assert _active_revision(session, first.document_id) is None
-        assert (
-            ModelCacheService._latest_recipe_digest(session, first.content_digest)
-            is None
-        )
+        assert newest_active_revisions(session, {first.document_id}) == {}
 
     restored = catalog.import_recipe_library(
         "test",

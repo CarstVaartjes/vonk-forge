@@ -129,10 +129,10 @@ class InventoryMixin:
                         "source": spec.source,
                     }
                 )
-            update = (
-                cache._update_flags(session, row, manifest)
+            model_update = (
+                cache._model_update_candidate(session, manifest) is not None
                 if manifest is not None
-                else (False, False)
+                else False
             )
             return {
                 "schema_version": SCHEMA_VERSION,
@@ -147,8 +147,7 @@ class InventoryMixin:
                 "artifacts": artifacts,
                 "protected": bool(row.protected),
                 "protected_reasons": list(row.protected_reasons or ()),
-                "update_available": update[0],
-                "recipe_update_available": update[1],
+                "update_available": model_update,
                 "created_at": _iso(row.created_at) or "",
                 "updated_at": _iso(row.updated_at) or "",
                 "verified_at": _iso(row.verified_at),
@@ -317,19 +316,3 @@ class InventoryMixin:
         return cache._recipe_references_cache(
             session, revision.id, cache._cache_model_content_digests(row)
         )
-
-    def _update_flags(
-        self, session: Session, row: ModelCacheSet, manifest: ArtifactSetManifest
-    ) -> tuple[bool, bool]:
-        cache = cast("ModelCacheService", self)
-        model_update = cache._model_update_candidate(session, manifest) is not None
-        recipe_update = False
-        if row.recipe_revision_sha256 is not None:
-            latest_recipe = cache._latest_recipe_digest(
-                session, row.recipe_revision_sha256
-            )
-            recipe_update = (
-                latest_recipe is not None
-                and latest_recipe != row.recipe_revision_sha256
-            )
-        return model_update, recipe_update

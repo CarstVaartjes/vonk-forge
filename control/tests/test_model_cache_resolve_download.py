@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import errno
 import hashlib
 import json
@@ -18,7 +19,9 @@ from vonk_forge_contracts.model import ModelReference
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_control.model_cache.artifacts import ArtifactSetManifest, ArtifactSpec
 from vonk_control.model_cache.contract import (
+    CacheEntryResponse,
     ModelCacheDownloadResult,
+    ModelCacheUpdateResponse,
 )
 from vonk_control.models.cache import (
     ModelCacheOperation,
@@ -28,6 +31,7 @@ from vonk_control.models.cache import (
 )
 from vonk_control.models.catalog import (
     CatalogDocument,
+    CatalogDocumentHead,
     CatalogDocumentRevision,
 )
 from vonk_control.models.fleet import AgentNode
@@ -356,6 +360,197 @@ def test_resolve_latest_cached_returns_the_head_even_when_an_older_revision_is_c
     assert missing.recipe.expected_bytes is None
     assert missing.model.expected_bytes is None
     assert missing.resources.additional_disk_bytes is None
+
+
+def test_model_cache_view_drops_recipe_update_flags_and_recipe_view_keeps_its_update(
+    cache,
+) -> None:
+    """A shared set judged no recipe; each recipe view reports its own update."""
+
+    service, sessions = cache
+    model = _canonical_model(
+        publisher="vonk-forge",
+        slug="shared-model",
+        file_id="weights",
+        file_digest="1" * 64,
+    )
+    model_digest = document_sha256(model.model_dump(mode="json"))
+
+    def recipe_document(slug: str) -> dict[str, object]:
+        document = _canonical_recipe(model_digest)
+        document["identity"] = {"publisher": "vonk-forge", "slug": slug}
+        models = document["models"]
+        assert isinstance(models, list)
+        selection = models[0]
+        assert isinstance(selection, dict)
+        reference = selection["model"]
+        assert isinstance(reference, dict)
+        reference["publisher"] = "vonk-forge"
+        reference["slug"] = "shared-model"
+        return document
+
+    first_document = recipe_document("first-recipe")
+    first_recipe = RecipeDefinition.model_validate(first_document)
+    first_digest = document_sha256(first_recipe.model_dump(mode="json"))
+
+    second_document = recipe_document("second-recipe")
+    second_old = RecipeDefinition.model_validate(copy.deepcopy(second_document))
+    second_new_document = copy.deepcopy(second_document)
+    reword(second_new_document, "second recipe refreshed")
+    second_new = RecipeDefinition.model_validate(second_new_document)
+    second_old_digest = document_sha256(second_old.model_dump(mode="json"))
+    second_new_digest = document_sha256(second_new.model_dump(mode="json"))
+
+    ids = {
+        name: str(uuid.uuid4())
+        for name in (
+            "model_root",
+            "model_revision",
+            "first_root",
+            "first_revision",
+            "second_root",
+            "second_old_revision",
+            "second_new_revision",
+        )
+    }
+    with sessions.begin() as session:
+        session.add_all(
+            [
+                CatalogDocument(
+                    id=ids["model_root"],
+                    kind="model",
+                    publisher="vonk-forge",
+                    slug="shared-model",
+                    title="Shared model",
+                    created_by="test",
+                    created_at=NOW,
+                    updated_at=NOW,
+                ),
+                CatalogDocumentRevision(
+                    id=ids["model_revision"],
+                    document_id=ids["model_root"],
+                    kind="model",
+                    publisher="vonk-forge",
+                    slug="shared-model",
+                    revision_number=1,
+                    schema_version=2,
+                    state="active",
+                    document=model.model_dump(mode="json"),
+                    content_digest=model_digest,
+                    projected={},
+                    created_by="test",
+                    created_at=NOW,
+                ),
+                CatalogDocument(
+                    id=ids["first_root"],
+                    kind="recipe",
+                    publisher="vonk-forge",
+                    slug="first-recipe",
+                    title="First recipe",
+                    created_by="test",
+                    created_at=NOW,
+                    updated_at=NOW,
+                ),
+                CatalogDocumentRevision(
+                    id=ids["first_revision"],
+                    document_id=ids["first_root"],
+                    kind="recipe",
+                    publisher="vonk-forge",
+                    slug="first-recipe",
+                    revision_number=1,
+                    schema_version=2,
+                    state="active",
+                    document=first_recipe.model_dump(mode="json"),
+                    content_digest=first_digest,
+                    projected={},
+                    created_by="test",
+                    created_at=NOW,
+                ),
+                CatalogDocumentHead(
+                    kind="recipe",
+                    publisher="vonk-forge",
+                    slug="first-recipe",
+                    active_revision_id=ids["first_revision"],
+                ),
+                CatalogDocument(
+                    id=ids["second_root"],
+                    kind="recipe",
+                    publisher="vonk-forge",
+                    slug="second-recipe",
+                    title="Second recipe",
+                    created_by="test",
+                    created_at=NOW,
+                    updated_at=NOW,
+                ),
+                CatalogDocumentRevision(
+                    id=ids["second_old_revision"],
+                    document_id=ids["second_root"],
+                    kind="recipe",
+                    publisher="vonk-forge",
+                    slug="second-recipe",
+                    revision_number=1,
+                    schema_version=2,
+                    state="active",
+                    document=second_old.model_dump(mode="json"),
+                    content_digest=second_old_digest,
+                    projected={},
+                    created_by="test",
+                    created_at=NOW,
+                ),
+                CatalogDocumentRevision(
+                    id=ids["second_new_revision"],
+                    document_id=ids["second_root"],
+                    kind="recipe",
+                    publisher="vonk-forge",
+                    slug="second-recipe",
+                    revision_number=2,
+                    schema_version=2,
+                    state="active",
+                    document=second_new.model_dump(mode="json"),
+                    content_digest=second_new_digest,
+                    projected={},
+                    created_by="test",
+                    created_at=NOW,
+                ),
+                CatalogDocumentHead(
+                    kind="recipe",
+                    publisher="vonk-forge",
+                    slug="second-recipe",
+                    active_revision_id=ids["second_new_revision"],
+                ),
+            ]
+        )
+
+    # The set keeps the first recipe that requested it as provenance, but the
+    # model cache view no longer turns that provenance into a recipe update flag.
+    manifest = service.resolve_artifact_set(recipe_revision_sha256=first_digest)
+    with sessions.begin() as session:
+        service._ensure_set(session, manifest)
+
+    entry = service.get_entry(manifest.digest)
+    assert "recipe_update_available" not in entry
+    CacheEntryResponse.model_validate(entry)
+
+    page = service.discover_updates(artifact_set_sha256=manifest.digest)
+    updates = page["updates"]
+    assert isinstance(updates, tuple)
+    (update,) = updates
+    assert isinstance(update, dict)
+    assert "recipe_update_available" not in update
+    assert "latest_recipe_revision_sha256" not in update
+    ModelCacheUpdateResponse.model_validate(update)
+
+    # The recipe's own view still reports its refresh even though the shared
+    # cache set names the other recipe as its first requester.
+    head = service.resolve_latest_cached(recipe_identity="vonk-forge/second-recipe")
+    assert head.recipe.recipe_revision_id == ids["second_new_revision"]
+    assert head.recipe.update_available is False
+    older = service.resolve_latest_cached(
+        recipe_identity="vonk-forge/second-recipe",
+        exact_revision_id=ids["second_old_revision"],
+    )
+    assert older.recipe.recipe_revision_id == ids["second_old_revision"]
+    assert older.recipe.update_available is True
 
 
 @pytest.mark.parametrize("shared_object", [False, True])
