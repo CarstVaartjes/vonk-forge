@@ -50,6 +50,7 @@ from vonk_control.recipe_operations.runtime_specs import (
 _LOGGER = logging.getLogger(__name__)
 _MODELS = "/v1/models"
 _MODEL_INFO = "/v1/model/info"
+_AUDIO_VOICES = "/v1/audio/voices"
 _AUTH_HEADERS = frozenset(
     {
         "authorization",
@@ -355,6 +356,56 @@ def _merge_listing(
     return listing
 
 
+def _response_headers(upstream: httpx.Response) -> dict[str, str]:
+    headers = {
+        name: value
+        for name, value in upstream.headers.items()
+        if name in _RESPONSE_HEADERS or name.startswith("access-control-")
+    }
+    headers["cache-control"] = "no-store"
+    return headers
+
+
+def _speech_voices(listing: object) -> dict[str, list[str]]:
+    """Every listed speech route's voices, read only from its published facts."""
+    if not isinstance(listing, dict) or not isinstance(listing.get("data"), list):
+        return {}
+    voices: dict[str, list[str]] = {}
+    for row in listing["data"]:
+        if not isinstance(row, dict):
+            continue
+        alias = row.get("model_name")
+        info = row.get("model_info")
+        if not isinstance(alias, str) or not isinstance(info, dict):
+            continue
+        if info.get("mode") != "audio_speech":
+            continue
+        speech = info.get("vonk_audio_speech")
+        if not isinstance(speech, dict):
+            continue
+        names = speech.get("voices")
+        if not isinstance(names, list) or not all(
+            isinstance(name, str) for name in names
+        ):
+            continue
+        voices[alias] = list(names)
+    return voices
+
+
+def _voices_answer(listing: object, model: str | None) -> tuple[int, dict[str, object]]:
+    voices = _speech_voices(listing)
+    if model is not None:
+        if model not in voices:
+            return 404, {"error": {"message": f"model {model!r} has no voices"}}
+        return 200, {"object": "list", "voices": voices[model]}
+    unique: list[str] = []
+    for alias in sorted(voices):
+        for name in voices[alias]:
+            if name not in unique:
+                unique.append(name)
+    return 200, {"object": "list", "voices": unique}
+
+
 def install_app_model_list_routes(
     app: FastAPI,
     *,
@@ -385,12 +436,7 @@ def install_app_model_list_routes(
             return JSONResponse(
                 {"error": {"message": "Inference gateway unavailable"}}, status_code=502
             )
-        response_headers = {
-            name: value
-            for name, value in upstream.headers.items()
-            if name in _RESPONSE_HEADERS or name.startswith("access-control-")
-        }
-        response_headers["cache-control"] = "no-store"
+        response_headers = _response_headers(upstream)
         if sessions is not None:
             listing = _merge_listing(request, upstream, sessions, gateway_keys)
             if listing is not None:
@@ -400,3 +446,41 @@ def install_app_model_list_routes(
             status_code=upstream.status_code,
             headers=response_headers,
         )
+
+    @app.get(_AUDIO_VOICES, tags=["app-models"])
+    def list_audio_voices(request: Request) -> Response:
+        headers = [(k, v) for k, v in request.headers.items() if k in _REQUEST_HEADERS]
+        try:
+            with httpx.Client(
+                timeout=5, trust_env=False, transport=transport
+            ) as client:
+                upstream = client.get(
+                    httpx.URL(LITELLM_KEY_ADMIN_URL + _MODEL_INFO), headers=headers
+                )
+        except httpx.RequestError:
+            return JSONResponse(
+                {"error": {"message": "Inference gateway unavailable"}}, status_code=502
+            )
+        response_headers = _response_headers(upstream)
+        if upstream.status_code != 200:
+            return Response(
+                upstream.content,
+                status_code=upstream.status_code,
+                headers=response_headers,
+            )
+        try:
+            listing: object = upstream.json()
+        except ValueError:
+            return JSONResponse(
+                {"error": {"message": "Inference gateway answer is unreadable"}},
+                status_code=502,
+                headers=response_headers,
+            )
+        if not isinstance(listing, dict) or not isinstance(listing.get("data"), list):
+            return JSONResponse(
+                {"error": {"message": "Inference gateway answer is unreadable"}},
+                status_code=502,
+                headers=response_headers,
+            )
+        status, answer = _voices_answer(listing, request.query_params.get("model"))
+        return JSONResponse(answer, status_code=status, headers=response_headers)
