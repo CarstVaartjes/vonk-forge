@@ -1,5 +1,9 @@
 import type { ArtifactJob, ArtifactJobFile, LibraryApi } from "../../api/types";
-import { LifecycleState } from "../../api/vocabulary.generated";
+import {
+  LIVE_LIFECYCLE_STATES,
+  LifecycleState,
+  UNSUCCESSFUL_LIFECYCLE_STATES,
+} from "../../api/vocabulary.generated";
 import { isTerminal, jobElapsed, phaseOf } from "../../lib/artifact-job";
 import { formatBytes } from "../../lib/fleet";
 import { humanizeIdentifier, TechnicalDetails } from "../library/library-technical-details";
@@ -8,14 +12,8 @@ import { isCancelling } from "./artifact-job-submission";
 
 function jobTone(state: string): "ok" | "warn" | "bad" | "info" {
   if (state === LifecycleState.SUCCEEDED) return "ok";
-  if (state === LifecycleState.FAILED || state === LifecycleState.CANCELLED) return "bad";
-  if (
-    state === "running" ||
-    state === "queued" ||
-    state === LifecycleState.BACKOFF ||
-    state === LifecycleState.OBSERVING
-  )
-    return "info";
+  if (UNSUCCESSFUL_LIFECYCLE_STATES.has(state) || state === LifecycleState.CANCELLED) return "bad";
+  if (LIVE_LIFECYCLE_STATES.has(state) && state !== LifecycleState.NEEDS_OPERATOR) return "info";
   return "warn";
 }
 

@@ -1,4 +1,5 @@
 import { ApiError } from "../api/errors";
+import { LIFECYCLE_STATES } from "../api/vocabulary.generated";
 import { LibraryNodeNamesProvider } from "../components/library/library-node-names";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ActivityFilters, JobDetail, OperationDetail } from "../api/types";
@@ -20,7 +21,6 @@ import {
 } from "./activity-records";
 import {
   type ActivityView,
-  OPERATION_STATES,
   REQUEST_ID,
   VIEW_PREFERENCE_KEY,
   readFilters,
@@ -437,7 +437,7 @@ export function ActivityPage({ api, now = new Date() }: { api: ActivityApi; now?
                 }
               >
                 <option value="">All states</option>
-                {OPERATION_STATES.map((value) => (
+                {LIFECYCLE_STATES.map((value) => (
                   <option key={value} value={value}>
                     {titleCase(value)}
                   </option>

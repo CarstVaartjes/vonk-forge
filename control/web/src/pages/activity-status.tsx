@@ -81,20 +81,7 @@ function statusTone(status: ActivityStatus): "neutral" | "ok" | "warn" | "bad" |
 }
 export { statusTone };
 
-const LIVE_JOB_STATES = new Set<string>([
-  LifecycleState.BACKOFF,
-  LifecycleState.OBSERVING,
-  "compensating",
-  "pending",
-  "planned",
-  "queued",
-  "running",
-  "starting",
-  "stopping",
-  "waiting",
-]);
-
 /** The one decision "this card polls itself": live work needs no Refresh button. */
 export function stateUpdatesItself(state: string): boolean {
-  return LIVE_JOB_STATES.has(state);
+  return operationStatus(state) === "in_progress";
 }
