@@ -48,7 +48,7 @@ from vonk_control.fleet_profiles.operation_projection import _operation_item
 from vonk_control.jobs.documents import AvailabilityJobPayload
 from vonk_control.lifecycle.job_ranks import ended_artifact_job
 from vonk_control.lifecycle.run_switch import _stored_child
-from vonk_control.logging import redact_text
+from vonk_control.logging import names_credential_value, redact_text
 from vonk_control.models.cache import ModelCacheOperation
 from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.models.jobs import Job
@@ -70,20 +70,14 @@ _SENSITIVE = re.compile(
     re.IGNORECASE,
 )
 # A line-level filter, so every alternative must name a credential *value*, not
-# merely a topic.  A bare ``authorization`` alternative redacted any line that
-# mentioned a table such as ``runtime_image_authorizations``, and a bare
-# ``token`` alternative redacted any line that mentioned
-# ``num_speculative_tokens`` -- both are exactly the configuration and history a
-# failed workload is diagnosed from.  Assignment and authentication shapes still
-# match, and ``redact_text`` removes the credential inside them.  So does a quoted
-# key with a quoted value, as in a dict or JSON dump; the agent applies the same
-# rule (the shared vector below).
+# merely a topic.  The named-secret rule in ``logging`` owns the assignment shapes;
+# a bare ``authorization`` or ``token`` alternative here would redact lines about
+# ``runtime_image_authorizations`` or ``num_speculative_tokens`` -- exactly the
+# configuration and history a failed workload is diagnosed from.  A bare API or
+# private key name still redacts the refusal line that says it is missing, and the
+# agent applies the same rule (the shared vector below).
 _SECRET_LINE = re.compile(
-    r"(?:password|passwd|secret|token|authorization|cookie|credential)"
-    r"(?:\s*[:=]|\\?['\"]\s*:\s*\\?['\"][^'\"\\])"
-    r"|private[ _-]?key|api[ _-]?key"
-    r"|(?:bearer|basic)\s+\S"
-    r"|-----BEGIN|-----END",
+    r"private[ _-]?key|api[ _-]?key|-----BEGIN|-----END",
     re.IGNORECASE,
 )
 # An engine that refuses to start without an API key names it too.  Such a line can
@@ -237,7 +231,7 @@ def safe_text(value: str) -> str:
     # PEM blocks and encoded values without trying to understand credentials.
     lines = []
     for line in value.splitlines():
-        if _SECRET_LINE.search(line):
+        if _SECRET_LINE.search(line) or names_credential_value(line, whole_word=False):
             lines.append(
                 _ABSENT_KEY_MARKER if _ABSENT_KEY.search(line) else _SECRET_LINE_MARKER
             )

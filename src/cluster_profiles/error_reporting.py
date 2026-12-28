@@ -60,10 +60,24 @@ _REQUEST_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 
 
 _SECRET_NAMES = (
-    r"authorization|api[_-]?key|credential|password|private[_-]?key|secret|token"
+    r"authorization|api[ _-]?key|cookie|credential(?:s)?|passw(?:or)?d"
+    r"|private[ _-]?key|secret[_-]?key|secret|token"
 )
-# After a name: its separator. A quoted name needs a quoted value.
-_SEPARATOR = r"(?:\s*[:=]\s*|\\?['\"]\s*:\s*(?=\\?['\"][^'\"\\]))"
+_QUOTED = r"(?:\\*'(?:[^'\\]|\\.)*\\*'|\\*\"(?:[^\"\\]|\\.)*\\*\")"
+_QUOTED_VALUE = rf"(?:[bBrRuU]{{0,2}}{_QUOTED})"
+_ATOM = rf"(?:[^()\[\]{{}}'\"\\]+|\\.|{_QUOTED_VALUE})"
+_INNER = rf"(?:{_ATOM}|\[{_ATOM}*\]|\{{{_ATOM}*\}}|\({_ATOM}*\))*"
+_CONTAINER = rf"(?:\[{_INNER}\]|\{{{_INNER}\}}|\({_INNER}\))"
+_CALL = r"[A-Za-z_][A-Za-z0-9_]*\([^()]*\)"
+_VALUE = (
+    r"(?!(?:\\*''|\\*\"\")(?=[\s,;}\]\)]|$))"
+    r"(?!(?:None|null)(?![\w]))"
+    rf"(?:{_CONTAINER}|{_CALL}|{_QUOTED_VALUE}[^\s,;}}\]\)]*|[^\s,;}}\]\)]+)"
+)
+# After a name: its separator. A quoted name may close before ``:``, ``=`` or a
+# pair comma; an unquoted name may be a pair too. The value may be a quoted,
+# prefixed (``b'X'``), wrapped (``SecretStr('X')``), container or scalar form.
+_SEPARATOR = r"(?:\s*[:=]\s*|\\*['\"]\s*(?:[:=]|,)\s*|\s*,\s*)"
 # A secret's name behind a scheme ("bearer token: X"): X is the value, not "token:".
 _NAME_AFTER_SCHEME = (
     rf"[\\'\"]*(?:\w{{1,32}}[_-])?(?:{_SECRET_NAMES}){_SEPARATOR}(?=[^\s,;])"
@@ -74,15 +88,16 @@ def named_value(names: str) -> re.Pattern[str]:
     """An assignment to one of ``names``: the name with its separator, then the value.
 
     A name counts with any prefix (``hf_token``), but not inside a longer word
-    (``max_tokens``). A quoted name, as in a dict or JSON dump, carries a value only
-    when that is quoted too. The Controller's logs follow the same rule; the shared
-    vector ``opaque-value-redaction-v1.json`` holds both to it.
+    (``max_tokens``). A quoted name, as in a dict or JSON dump, carries a value
+    when that is quoted, wrapped (list, dict, SecretStr), or unquoted except an
+    empty string or ``None``/``null`` configuration sentinel. The Controller's
+    logs follow the same rule; the shared vector
+    ``opaque-value-redaction-v1.json`` holds both to it.
     """
     return re.compile(
         rf"(?i)(?<![a-z0-9])((?:{names}){_SEPARATOR})"
         rf"(?:(?:bearer|basic)\s+(?:{_NAME_AFTER_SCHEME})?)?"
-        r"(?:(?:\\\".*?\\\"|\\'.*?\\'|'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\""
-        r"|'[^']*'|\"[^\"]*\")[^\s,;]*|[^\s,;]+)"
+        rf"{_VALUE}"
     )
 
 
