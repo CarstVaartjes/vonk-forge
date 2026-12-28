@@ -17,9 +17,11 @@ from sqlalchemy.pool import StaticPool
 from vonk_forge_contracts import ModelDefinition, document_sha256
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
+from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
 from vonk_control.bounded_retry import REQUEST_PAUSES
 from vonk_control.lifecycle.model_cache import RECOVERY_BUDGET
 from vonk_control.model_cache.constants import _GITHUB_USER_AGENT
+from vonk_control.model_cache.errors import ModelCacheStorageRefused
 from vonk_control.model_cache.service import ModelCacheService
 from vonk_control.model_primitives import Base
 from vonk_control.models.cache import ModelCacheOperation
@@ -432,6 +434,162 @@ def test_github_asset_redirect_rejects_untrusted_hosts_without_credentials(
         spec = service.resolve_artifact_set(model_content_sha256=digest).artifacts[0]
         with pytest.raises(Exception):  # noqa: B017 -- effects and repaired input establish the outcome
             service._open_github_release_asset(client, spec, {})
+        assert [str(request.url) for request in requests] == [ASSET_URL]
+    finally:
+        service.close()
+        client.close()
+
+
+@pytest.mark.parametrize(
+    "renamed_url",
+    [
+        f"https://api.github.com/repos/new-owner/new-repo/releases/assets/{ASSET_ID}",
+        f"https://api.github.com/repositories/987654321/releases/assets/{ASSET_ID}",
+    ],
+)
+def test_github_release_api_301_to_renamed_repo_follows_once_anonymously(
+    sessions, tmp_path: Path, renamed_url: str
+) -> None:
+    data = b"verified content behind one renamed-repository redirect"
+    digest, _selector = _insert_model(sessions, _model(data))
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        _assert_anonymous(request)
+        requests.append(request)
+        if str(request.url) == ASSET_URL:
+            return httpx2.Response(
+                301, request=request, headers={"Location": renamed_url}
+            )
+        if str(request.url) == renamed_url:
+            assert request.headers.get("accept") == "application/octet-stream"
+            assert request.headers.get("x-github-api-version") == "2022-11-28"
+            return httpx2.Response(302, request=request, headers={"Location": CDN_URL})
+        if str(request.url) == CDN_URL:
+            assert request.headers.get("x-github-api-version") is None
+            return httpx2.Response(200, request=request, content=data)
+        raise AssertionError(f"unexpected provider request: {request.url}")
+
+    client = _client(handler)
+    service = _service(sessions, tmp_path / "rename-redirect-cache", client)
+    try:
+        spec = service.resolve_artifact_set(model_content_sha256=digest).artifacts[0]
+        response = service._open_github_release_asset(client, spec, {})
+        try:
+            assert response.read() == data
+        finally:
+            response.close()
+        assert [str(request.url) for request in requests] == [
+            ASSET_URL,
+            renamed_url,
+            CDN_URL,
+        ]
+    finally:
+        service.close()
+        client.close()
+
+
+def test_github_release_api_chained_301_is_refused(sessions, tmp_path: Path) -> None:
+    data = b"chained redirects must fail closed"
+    digest, _selector = _insert_model(sessions, _model(data))
+    first_renamed_url = (
+        f"https://api.github.com/repos/new-owner/new-repo/releases/assets/{ASSET_ID}"
+    )
+    second_renamed_url = f"https://api.github.com/repos/newer-owner/newer-repo/releases/assets/{ASSET_ID}"
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        _assert_anonymous(request)
+        requests.append(request)
+        if str(request.url) == ASSET_URL:
+            return httpx2.Response(
+                301, request=request, headers={"Location": first_renamed_url}
+            )
+        if str(request.url) == first_renamed_url:
+            return httpx2.Response(
+                301, request=request, headers={"Location": second_renamed_url}
+            )
+        raise AssertionError(f"unexpected provider request: {request.url}")
+
+    client = _client(handler)
+    service = _service(sessions, tmp_path / "chained-redirect-cache", client)
+    try:
+        spec = service.resolve_artifact_set(model_content_sha256=digest).artifacts[0]
+        with pytest.raises(ModelCacheStorageRefused) as refused:
+            service._open_github_release_asset(client, spec, {})
+        assert refused.value.code == ModelCacheCode.REDIRECT_FORBIDDEN
+        assert [str(request.url) for request in requests] == [
+            ASSET_URL,
+            first_renamed_url,
+        ]
+    finally:
+        service.close()
+        client.close()
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        f"https://evil.example/repos/new-owner/new-repo/releases/assets/{ASSET_ID}",
+        f"http://api.github.com/repos/new-owner/new-repo/releases/assets/{ASSET_ID}",
+        f"https://api.github.com/repos/new-owner/new-repo/releases/assets/{ASSET_ID + 1}",
+        f"https://api.github.com/repos/new-owner/new-repo/releases/{RELEASE_ID}",
+    ],
+)
+def test_github_release_api_301_outside_safe_boundary_is_refused(
+    sessions, tmp_path: Path, location: str
+) -> None:
+    data = b"the redirect target must stay on the same release asset"
+    digest, _selector = _insert_model(sessions, _model(data))
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        _assert_anonymous(request)
+        requests.append(request)
+        if str(request.url) == ASSET_URL:
+            return httpx2.Response(301, request=request, headers={"Location": location})
+        raise AssertionError(f"unexpected provider request: {request.url}")
+
+    client = _client(handler)
+    service = _service(sessions, tmp_path / "unsafe-redirect-cache", client)
+    try:
+        spec = service.resolve_artifact_set(model_content_sha256=digest).artifacts[0]
+        with pytest.raises(ModelCacheStorageRefused) as refused:
+            service._open_github_release_asset(client, spec, {})
+        assert refused.value.code == ModelCacheCode.REDIRECT_FORBIDDEN
+        assert [str(request.url) for request in requests] == [ASSET_URL]
+    finally:
+        service.close()
+        client.close()
+
+
+@pytest.mark.parametrize("status", [302, 303, 307, 308])
+def test_github_release_api_non_301_redirect_to_renamed_repo_is_refused(
+    sessions, tmp_path: Path, status: int
+) -> None:
+    data = b"only a 301 may name the renamed repository"
+    digest, _selector = _insert_model(sessions, _model(data))
+    renamed_url = (
+        f"https://api.github.com/repos/new-owner/new-repo/releases/assets/{ASSET_ID}"
+    )
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        _assert_anonymous(request)
+        requests.append(request)
+        if str(request.url) == ASSET_URL:
+            return httpx2.Response(
+                status, request=request, headers={"Location": renamed_url}
+            )
+        raise AssertionError(f"unexpected provider request: {request.url}")
+
+    client = _client(handler)
+    service = _service(sessions, tmp_path / f"non-301-redirect-{status}", client)
+    try:
+        spec = service.resolve_artifact_set(model_content_sha256=digest).artifacts[0]
+        with pytest.raises(ModelCacheStorageRefused) as refused:
+            service._open_github_release_asset(client, spec, {})
+        assert refused.value.code == ModelCacheCode.REDIRECT_FORBIDDEN
         assert [str(request.url) for request in requests] == [ASSET_URL]
     finally:
         service.close()
