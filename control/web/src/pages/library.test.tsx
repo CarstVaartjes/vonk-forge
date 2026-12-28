@@ -253,8 +253,9 @@ test("assesses placement only when the library fleet filter is requested", async
   ).toBe("true");
 });
 
-test("projects measured cache bytes and retained owners instead of document download size", async () => {
-  // Catches billing the document size after the Controller measured shared objects.
+test("projects measured disk bytes without carrying per-file or cache dedup fields", async () => {
+  // Catches billing the document size after the Controller measured shared objects,
+  // or keeping the Models-not-files view model tied to file-dedup accounting.
   const usage = {
     disk_bytes: 12,
     unique_bytes: 3,
@@ -272,7 +273,8 @@ test("projects measured cache bytes and retained owners instead of document down
   } as unknown as ControlApi;
   const snapshot = await loadLibraryView(api, new AbortController().signal);
   expect(snapshot.models[0]!.model_bytes).toBe(12);
-  expect(snapshot.models[0]!.cache_usage).toEqual(usage);
+  expect(snapshot.models[0]).not.toHaveProperty("cache_usage");
+  expect(snapshot.models[0]).not.toHaveProperty("model_file_count");
 });
 
 test("keeps storage observation age, failure and cadence visible on an empty model page", async () => {

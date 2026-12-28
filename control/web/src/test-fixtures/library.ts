@@ -124,7 +124,6 @@ function model(index: number, recipes: LibraryViewRecipe[]): ModelSeed {
     return {
       ...clone(actualLtxModels[index - 2]!),
       model_document: document,
-      model_file_count: document.files.length,
       model_bytes: document.files.reduce((sum, file) => sum + Number(file.size_bytes), 0),
       local,
       actions: [CacheOperationKind.DOWNLOAD],
@@ -142,7 +141,6 @@ function model(index: number, recipes: LibraryViewRecipe[]): ModelSeed {
       content_sha256: digest(`m${index}`),
     },
     model_document: document,
-    model_file_count: document.files.length,
     model_bytes: document.files.reduce((sum, file) => sum + Number(file.size_bytes), 0),
     local,
     actions: [CacheOperationKind.DOWNLOAD],
@@ -321,7 +319,7 @@ export const modelLibrary: ModelLibrary = {
       projected: {
         identity: entry.model_document.identity,
         format: entry.model_document.format,
-        artifact_count: entry.model_file_count,
+        artifact_count: (entry.model_document as ModelDefinition).files.length,
         download_bytes: entry.model_bytes,
         installed_bytes: entry.model_bytes,
       },
