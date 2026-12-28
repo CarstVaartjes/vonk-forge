@@ -35,7 +35,10 @@ from vonk_control.run_switch_contract.requests import (
     RunSwitchReconciliationAuthority,
     SparkGroup,
 )
-from vonk_control.run_switch_contract.vocabulary import RunSwitchAction
+from vonk_control.run_switch_contract.vocabulary import (
+    RunSwitchAction,
+    action_issues_start,
+)
 from vonk_control.strict_json import StrictModel
 
 
@@ -206,6 +209,12 @@ class RunSwitchPlan(RunSwitchAssessment):
         if authority_targets != reviewed_targets:
             raise ValueError("reconciliation authority differs from target membership")
         return self
+
+    @property
+    def issues_start(self) -> bool:
+        """Whether this plan issues a start of the selected workload."""
+
+        return action_issues_start(self.action)
 
     def assessment(self) -> RunSwitchAssessment:
         return RunSwitchAssessment.model_validate(

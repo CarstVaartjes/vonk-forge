@@ -26,6 +26,7 @@ from vonk_control.lifecycle.run_switch import end_unclaimed_children
 from vonk_control.models.execution import RecipeRun
 from vonk_control.models.jobs import Job
 from vonk_control.operations.blockers import OperationBlocker, bound_blockers
+from vonk_control.owner_liveness import Owner
 from vonk_control.recipe_operations.errors import RecipeRequestInvalid
 from vonk_control.recipe_operations.interfaces import RecipeOperationView
 from vonk_control.reservations.owners import release_dead_owner_reservations
@@ -44,6 +45,7 @@ from vonk_control.run_switch_operations.observation_window import (
     TARGET_WAITS,
     checkpoint_deadline,
     checkpoint_verdict,
+    observation_owners,
 )
 from vonk_control.run_switch_operations.ownership import (
     _checkpoint_matches,
@@ -139,6 +141,7 @@ class EndingsMixin:
         plan: RunSwitchPlan,
         progress: RunSwitchOperationResult,
         now: datetime,
+        owners: tuple[Owner, ...] | None = None,
     ) -> bool:
         """End an absent target or expired stop observer without inventing effects.
 
@@ -162,7 +165,7 @@ class EndingsMixin:
         if plan.run_id is not None and session.get(RecipeRun, plan.run_id) is None:
             release_dead_owner_reservations(session, now)
             code = RunSwitchCode.STOP_TARGET_DISAPPEARED
-        elif checkpoint_verdict(job, progress, now) is Verdict.STALLED:
+        elif checkpoint_verdict(job, progress, now, owners) is Verdict.STALLED:
             # Its Stop child is the owner of the wait: only once nothing it
             # waits on is live for a whole window does the observer end.
             code = RunSwitchCode.FINAL_VERIFICATION_TIMEOUT
@@ -177,6 +180,7 @@ class EndingsMixin:
         job: Job,
         progress: RunSwitchOperationResult,
         now: datetime,
+        owners: tuple[Owner, ...] | None = None,
     ) -> bool:
         """End this observer, preserving independent effects and accepted scope.
 
@@ -190,12 +194,15 @@ class EndingsMixin:
             and plan.action == ProfileSwitchChildKind.STOP
         ):
             return False
-        if checkpoint_verdict(job, progress, now) is not Verdict.STALLED:
+        owners = observation_owners(job, progress) if owners is None else owners
+        if checkpoint_verdict(job, progress, now, owners) is not Verdict.STALLED:
             return False
-        progress.observation_deadline_at = checkpoint_deadline(job, progress, now)
+        progress.observation_deadline_at = checkpoint_deadline(
+            job, progress, now, owners
+        )
         verification = (
             (plan := _stored_job_plan(job)) is None
-            or plan.action not in {"run", "switch"}
+            or not plan.issues_start
             or progress.final_verify_started_at is not None
         )
         code = (
@@ -429,8 +436,9 @@ class EndingsMixin:
             job.result = _persisted_result(progress)
             job.updated_at = now
             return
-        deadline = checkpoint_deadline(job, progress, now)
-        verdict = checkpoint_verdict(job, progress, now)
+        owners = observation_owners(job, progress)
+        deadline = checkpoint_deadline(job, progress, now, owners)
+        verdict = checkpoint_verdict(job, progress, now, owners)
         held = progress.observation_deadline_at
         if (
             held is not None
@@ -448,7 +456,7 @@ class EndingsMixin:
         if verdict is Verdict.STALLED:
             verification = (
                 plan is None
-                or plan.action not in {"run", "switch"}
+                or not plan.issues_start
                 or progress.final_verify_started_at is not None
             )
             EndingsMixin._mark_failed(

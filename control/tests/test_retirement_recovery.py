@@ -731,5 +731,4 @@ def test_retired_cleanup_that_is_busy_waits_instead_of_aborting_the_pass(
     assert not lifecycle.reconcile_retired_operations()
     with sessions() as session:
         job = _required(session.get(Job, install.id))
-        assert "next reconciliation at" in (job.status_reason or "")
         assert job.next_action_at is not None

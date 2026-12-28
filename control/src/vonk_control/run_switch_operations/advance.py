@@ -15,6 +15,7 @@ from vonk_agent_protocol.agent_words import (
     Disposition,
     ProfileChildPhase,
     ProfileEffectState,
+    ProfileSwitchChildKind,
 )
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
@@ -79,7 +80,10 @@ from vonk_control.run_switch_operations.observation_helpers import (
     _established_stop_effect,
     _start_still_progressing,
 )
-from vonk_control.run_switch_operations.observation_window import checkpoint_deadline
+from vonk_control.run_switch_operations.observation_window import (
+    checkpoint_deadline,
+    observation_owners,
+)
 from vonk_control.run_switch_operations.ownership import (
     _checkpoint_matches,
     _complete_cancellation,
@@ -147,17 +151,19 @@ class AdvanceMixin:
                 and plan is not None
                 and progress is not None
                 and not _progress_damaged(read_row_column(snapshot, "result"))
-                and (
-                    service._settle_checkpoint_observation(
-                        session, snapshot, progress, now
-                    )
-                    or service._settle_stop_observation(
-                        session, snapshot, plan, progress, now
-                    )
-                )
             ):
-                session.commit()
-                return True
+                skip_owners = cancellation is not None or (
+                    progress.profile_application_id is not None
+                    and plan.action == ProfileSwitchChildKind.STOP
+                )
+                owners = None if skip_owners else observation_owners(snapshot, progress)
+                if service._settle_checkpoint_observation(
+                    session, snapshot, progress, now, owners
+                ) or service._settle_stop_observation(
+                    session, snapshot, plan, progress, now, owners
+                ):
+                    session.commit()
+                    return True
             detach_build = (
                 snapshot is not None
                 and snapshot.state in _LIVE_STATES
@@ -547,7 +553,7 @@ class AdvanceMixin:
                     )
                     if (
                         progress.final_verify_started_at is None
-                        and persisted_plan.action in {"run", "switch"}
+                        and persisted_plan.issues_start
                     ):
                         status_reason = (
                             f"Waiting for dependency {child_id} "
