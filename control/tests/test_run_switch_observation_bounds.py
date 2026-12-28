@@ -7,6 +7,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import select
 
 from vonk_agent_protocol.agent_words import ProfileChildPhase
@@ -253,8 +254,8 @@ def test_final_verification_conflict_retries_in_place_without_replanning(tmp_pat
     assert fresh.operation_id != operation.operation_id
 
 
-def test_a_stale_stop_preview_is_replanned_and_its_key_replays(tmp_path):
-    """Catches a Stop refused as stale, or its retry refused for another digest."""
+def test_stop_apply_rejects_plan_digest_and_replays_by_request_key(tmp_path):
+    """Catches a Stop accepting an ignored plan_digest or refusing a key replay."""
 
     service, parent, _index = _parked_start_switch(tmp_path, healthy=True)
     with service._sessions() as session:
@@ -266,16 +267,19 @@ def test_a_stale_stop_preview_is_replanned_and_its_key_replays(tmp_path):
         node_id = job.targets[0]
     key = str(uuid.uuid4())
 
-    def stop(previewed: str):
+    with pytest.raises(ValidationError):
+        RunSwitchStopApplyRequest.model_validate(
+            {"run_id": run_id, "plan_digest": "a" * 64, "request_key": key}
+        )
+
+    def stop():
         return service.apply_stop(
-            RunSwitchStopApplyRequest(
-                run_id=run_id, plan_digest=previewed, request_key=key
-            ),
+            RunSwitchStopApplyRequest(run_id=run_id, request_key=key),
             actor="admin",
         )
 
-    first = stop("a" * 64)
-    assert stop("b" * 64).operation_id == first.operation_id
+    first = stop()
+    assert stop().operation_id == first.operation_id
     # The newest request still wins after the Stop.
     fresh = service.apply(
         RunSwitchApplyRequest(
