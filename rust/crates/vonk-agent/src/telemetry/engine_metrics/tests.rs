@@ -64,6 +64,14 @@ fn derived_kv_ratio_ignores_zero_pool_and_out_of_range_ratios() {
             .kv_cache_usage_ratio,
         None
     );
+    let overflowed_pool =
+        "ds41_kv_used_tokens 100\nds41_kv_pool_tokens 1e308\nds41_kv_pool_tokens 1e308\n";
+    assert_eq!(
+        parse_engine(overflowed_pool, Uuid::nil())
+            .unwrap()
+            .kv_cache_usage_ratio,
+        None
+    );
     let rexl3_fallback = "rexl3_kv_pool_tokens_used 1024\nrexl3_kv_pool_tokens 4096\n";
     assert_eq!(
         parse_engine(rexl3_fallback, Uuid::nil())

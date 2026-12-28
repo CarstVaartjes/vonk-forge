@@ -370,9 +370,10 @@ const TESSERA: Format = Format {
     by_label: &[],
 };
 
-/// `rexl3` (`REXL3/REXL3`, `crates/server/src/observability.rs`). Prefers
-/// `rexl3_kv_cache_usage_ratio` and falls back to
-/// `rexl3_kv_pool_tokens_used / rexl3_kv_pool_tokens` when the ratio is absent.
+/// `rexl3` (`REXL3/REXL3`, `crates/server/src/observability.rs` and
+/// `crates/server/src/http.rs`). Prefers `rexl3_kv_cache_usage_ratio` and
+/// falls back to `rexl3_kv_pool_tokens_used / rexl3_kv_pool_tokens` when the
+/// ratio is absent.
 const REXL3: Format = Format {
     format: EngineFormat::Rexl3,
     prefix: "rexl3_",
@@ -380,6 +381,11 @@ const REXL3: Format = Format {
         ("prompt_tokens_total", Field::PromptTokens),
         ("completion_tokens_total", Field::GenerationTokens),
         ("prefill_tokens_cached_total", Field::CachedPromptTokens),
+        ("spec_drafted_total", Field::DraftTokens),
+        ("spec_accepted_total", Field::AcceptedTokens),
+        ("active_sequences", Field::Running),
+        ("prefilling_sequences", Field::Running),
+        ("queue_depth", Field::Waiting),
         ("kv_cache_usage_ratio", Field::KvRatio),
         ("kv_pool_tokens_used", Field::KvUsedTokens),
         ("kv_pool_tokens", Field::KvPoolTokens),
@@ -455,6 +461,8 @@ pub fn parse_engine(body: &str, run_id: Uuid) -> Option<EngineReading> {
     }
     if reading.kv_cache_usage_ratio.is_none()
         && let (Some(used), Some(pool)) = (kv_used_tokens, kv_pool_tokens)
+        && used.is_finite()
+        && pool.is_finite()
         && pool > 0.0
     {
         let ratio = used / pool;
