@@ -519,6 +519,7 @@ def _switch_world(tmp_path, postgres_engine, *, rise, total_gib, used, loading=0
     old_plan = admission.plan_run(installation_id, "old", now=lifecycle._clock())
     old = admission.accept_run(old_plan, actor="admin", now=lifecycle._clock())
     steady = old_plan.nodes[0].required_memory_bytes
+    other: str | None = None
     if loading:
         # Another load of this content on the Spark is still starting.
         with sessions.begin() as session:
@@ -555,7 +556,12 @@ def _switch_world(tmp_path, postgres_engine, *, rise, total_gib, used, loading=0
         RecordingArtifactExecutor(),
         phase_executor=SynchronousPhaseExecutor(),
     )
-    plan = service.preview(_request(sessions, nodes[0], action="switch"), actor="admin")
+    request = _request(sessions, nodes[0], action="switch")
+    plan = (
+        service.inspect_request(request, actor="admin", kept_run_ids=frozenset({other}))
+        if other is not None
+        else service.preview(request, actor="admin")
+    )
     return sessions, lifecycle, installation_id, old, plan
 
 
