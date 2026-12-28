@@ -363,31 +363,33 @@ def test_cancelled_dns_cannot_delay_exit_or_send_a_late_request(
             finished.set()
 
     monkeypatch.setattr(socket, "getaddrinfo", stalled)
-    client = ControlClient(
+    with ControlClient(
         state["url"].replace("127.0.0.1", "localhost"),
         Path(state["token"]),
         timeout_seconds=0.25,
-    )
-    try:
-        with _not_adopted():
-            client.request(
-                "POST",
-                "/api/model/chosen/download",
-                {"request_key": KEY},
+    ) as client:
+        try:
+            with _not_adopted():
+                client.request(
+                    "POST",
+                    "/api/model/chosen/download",
+                    {"request_key": KEY},
+                )
+            # The request ended while the stalled lookup was still blocked.
+            assert not finished.is_set(), "resolver cleanup delayed exit"
+            with _not_adopted():
+                client.request("GET", "/api/model/library")
+            assert len(lookups) == 1, (
+                "repeated requests accumulated stalled resolver workers"
             )
-        # The request ended while the stalled lookup was still blocked.
-        assert not finished.is_set(), "resolver cleanup delayed exit"
-        with _not_adopted():
-            client.request("GET", "/api/model/library")
-        assert len(lookups) == 1, (
-            "repeated requests accumulated stalled resolver workers"
+        finally:
+            release.set()
+        assert finished.wait(30)
+        assert not state["calls"], (
+            "late resolution submitted a cancelled network request"
         )
-    finally:
-        release.set()
-    assert finished.wait(30)
-    assert not state["calls"], "late resolution submitted a cancelled network request"
-    monkeypatch.setattr(socket, "getaddrinfo", original)
-    _fresh_read(client, state)
+        monkeypatch.setattr(socket, "getaddrinfo", original)
+        _fresh_read(client, state)
 
 
 def test_transport_preserves_streamed_artifact_upload_and_verified_download(

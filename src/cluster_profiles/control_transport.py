@@ -192,16 +192,22 @@ class HTTPSSession:
             await self._client.aclose()
 
     def _reset_interrupted(self) -> None:
-        runner = self._runner
+        runner, client = self._runner, self._client
         self._runner = None
-        if runner is not None:
-            with contextlib.suppress(Exception):
-                runner.run(self._close_client())
-            self._client = None
+        self._client = None
+        self._env_key = None
+        self._interrupted = False
+        if runner is None:
+            return
+
+        def teardown() -> None:
+            if client is not None:
+                with contextlib.suppress(Exception):
+                    runner.run(client.aclose())
             with contextlib.suppress(Exception):
                 runner.close()
-        self._client = None
-        self._interrupted = False
+
+        _defer_sigint(teardown)
 
     def _close_runner(self) -> None:
         if self._closed:

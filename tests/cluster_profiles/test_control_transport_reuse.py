@@ -6,8 +6,10 @@ import base64
 import hashlib
 import ipaddress
 import json
+import os
 import ssl
 import threading
+import urllib.error
 import urllib.request
 from contextlib import redirect_stdout
 from datetime import UTC, datetime, timedelta
@@ -267,3 +269,90 @@ def test_cli_main_closes_owned_control_client(
     assert json.loads(output.getvalue())["connected"] is True
     assert state["handshakes"] == 1
     assert state["closed"].wait(5), "cli.main left the ControlClient TLS socket open"
+
+
+def test_https_session_refreshes_client_when_tls_env_changes(
+    keepalive_https_peer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Changing SSL_CERT_FILE refreshes the pooled httpx2 client without dropping the runner."""
+
+    url, _token, state = keepalive_https_peer
+    trusted_ca = os.environ["SSL_CERT_FILE"]
+
+    with HTTPSSession() as session:
+        with session.open(
+            urllib.request.Request(f"{url}/api/first", method="GET"), timeout=5
+        ) as response:
+            assert response.status == 200
+            assert response.read(1024)
+        runner = session._runner
+        first_client = session._client
+        assert runner is not None
+        assert first_client is not None
+
+        monkeypatch.delenv("SSL_CERT_FILE")
+        with pytest.raises(urllib.error.URLError):
+            session.open(
+                urllib.request.Request(f"{url}/api/untrusted", method="GET"), timeout=5
+            )
+        untrusted_client = session._client
+        assert untrusted_client is not None
+        assert untrusted_client is not first_client
+        assert session._runner is runner
+
+        monkeypatch.setenv("SSL_CERT_FILE", trusted_ca)
+        with session.open(
+            urllib.request.Request(f"{url}/api/recovered", method="GET"), timeout=5
+        ) as response:
+            assert response.status == 200
+            assert response.read(1024)
+        assert session._client is not None
+        assert session._client is not untrusted_client
+        assert session._runner is runner
+        assert len(state["calls"]) == 2
+
+
+def test_https_session_recovers_after_keyboard_interrupt(
+    keepalive_https_peer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A subsequent request after KeyboardInterrupt replaces the interrupted runner and client."""
+
+    url, _token, state = keepalive_https_peer
+
+    with HTTPSSession() as session:
+        with session.open(
+            urllib.request.Request(f"{url}/api/before", method="GET"), timeout=5
+        ) as response:
+            assert response.status == 200
+            assert response.read(1024)
+        first_runner = session._runner
+        first_client = session._client
+        assert first_runner is not None
+        assert first_client is not None
+        first_loop = first_runner.get_loop()
+
+        def interrupted(work):
+            work.close()
+            raise KeyboardInterrupt
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(first_runner, "run", interrupted)
+            with pytest.raises(KeyboardInterrupt):
+                session.open(
+                    urllib.request.Request(f"{url}/api/interrupted", method="GET"),
+                    timeout=5,
+                )
+        assert session._interrupted is True
+
+        with session.open(
+            urllib.request.Request(f"{url}/api/after", method="GET"), timeout=5
+        ) as response:
+            assert response.status == 200
+            assert response.read(1024)
+        assert session._interrupted is False
+        assert session._runner is not None
+        assert session._runner is not first_runner
+        assert session._client is not None
+        assert session._client is not first_client
+        assert first_loop.is_closed()
+        assert len(state["calls"]) == 2

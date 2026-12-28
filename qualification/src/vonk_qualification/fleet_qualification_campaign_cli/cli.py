@@ -112,22 +112,29 @@ def run(
     if args.step == "status" or batch is None:
         return status(campaign, log, batch)
     client = client_factory()
-    number = args.profile_number
-    if args.step == "load":
-        return load(client, campaign, log, batch, number, args.spark, clock, sleeper)
-    if args.step == "recover":
-        return recover(
-            client,
-            campaign,
-            log,
-            batch,
-            number,
-            args.failure_spark,
-            clock,
-            sleeper,
-            notify,
-        )
-    return stop(client, campaign, log, batch, number, clock, sleeper)
+    try:
+        number = args.profile_number
+        if args.step == "load":
+            return load(
+                client, campaign, log, batch, number, args.spark, clock, sleeper
+            )
+        if args.step == "recover":
+            return recover(
+                client,
+                campaign,
+                log,
+                batch,
+                number,
+                args.failure_spark,
+                clock,
+                sleeper,
+                notify,
+            )
+        return stop(client, campaign, log, batch, number, clock, sleeper)
+    finally:
+        close = getattr(client, "close", None)
+        if callable(close):
+            close()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
