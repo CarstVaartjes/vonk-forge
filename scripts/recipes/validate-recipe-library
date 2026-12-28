@@ -583,6 +583,7 @@ def _validate_v2(library_root: Path, platform_root: Path) -> dict[str, Any]:
     sys.path.insert(0, str(contract_root))
     import vonk_forge_contracts  # noqa: PLC0415 - the candidate's own contracts, put on sys.path above
     from vonk_forge_contracts import (  # noqa: PLC0415 - the candidate's own contracts, put on sys.path above
+        CONTRACT_VERSION,
         PACKAGE_MEDIA_TYPE,
         PACKAGE_SCHEMA_VERSION,
         CatalogIndexRefused,
@@ -650,6 +651,11 @@ def _validate_v2(library_root: Path, platform_root: Path) -> dict[str, Any]:
             + "; ".join(str(problem) for problem in catalog_read.problems)
         )
     index = catalog_read.index
+    if index.contract_version != CONTRACT_VERSION:
+        raise LibraryValidationError(
+            f"catalog index contract_version {index.contract_version!r} does not match "
+            f"candidate contracts {CONTRACT_VERSION!r}"
+        )
     indexed_models: dict[tuple[str, str], Any] = {}
     for row in index.catalog_entities:
         indexed_model = row.document

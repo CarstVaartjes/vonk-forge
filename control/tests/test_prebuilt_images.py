@@ -973,3 +973,33 @@ def test_prebuilt_import_observes_cancellation_between_claim_and_io(
     assert fresh.id != job.id
     assert importer.run_pending() == 1
     assert registry.copied == [REFERENCE]
+
+
+def test_library_source_policy_failures_reports_skipped_catalog_problems(
+    tmp_path: Path,
+) -> None:
+    """Malformed recipe entries skipped by read_catalog must not silently pass."""
+
+    index = {
+        "schema_version": 2,
+        "kind": "recipe-library-index",
+        "contract_version": "5.21.0",
+        "source_commit": "a" * 40,
+        "updated_at": "2026-12-28T00:00:00Z",
+        "catalog_entities": [],
+        "recipes": [
+            {
+                "source_path": "recipes/bad.json",
+                "content_sha256": "0" * 64,
+                "document": {"identity": {"publisher": "vonk-forge", "slug": "bad"}},
+                "package": {
+                    "path": "packages/bad.tar.gz",
+                    "sha256": "0" * 64,
+                    "expected_bytes": 0,
+                },
+            }
+        ],
+    }
+    (tmp_path / "catalog-index.json").write_text(json.dumps(index), encoding="utf-8")
+    failures = prebuilt_images.library_source_policy_failures(tmp_path)
+    assert failures, "read_catalog problems must not be silently dropped"

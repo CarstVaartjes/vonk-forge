@@ -292,18 +292,21 @@ def _catalog_recipe(library_root: Path, source: Path) -> tuple[object, Path]:
         source_path = source.relative_to(library_root).as_posix()
     except ValueError as error:
         raise QualificationError(f"recipe is outside the library: {source}") from error
-    index = _load_json(library_root / "catalog-index.json")
-    rows = index.get("recipes") if isinstance(index, Mapping) else None
-    if not isinstance(rows, list):
-        raise QualificationError("canonical catalog recipe rows are invalid")
-    for row in rows:
-        if not isinstance(row, Mapping) or not isinstance(row.get("document"), Mapping):
-            raise QualificationError("canonical catalog recipe row is invalid")
-        if row.get("source_path") != source_path:
+    from vonk_forge_contracts import (  # noqa: PLC0415 -- imported after ensure_catalog prepares the contracts environment
+        CatalogIndexRefused,
+        read_catalog,
+    )
+
+    raw_index = _load_json(library_root / "catalog-index.json")
+    try:
+        catalog_read = read_catalog(raw_index)
+    except CatalogIndexRefused as error:
+        raise QualificationError(f"canonical catalog index is refused: {error}") from error
+    for entry in catalog_read.index.recipes:
+        if entry.source_path != source_path:
             continue
-        package = row.get("package")
-        package_path = package.get("path") if isinstance(package, Mapping) else None
-        if not isinstance(package_path, str) or not package_path.startswith("packages/"):
+        package_path = entry.package.path
+        if not package_path.startswith("packages/"):
             raise QualificationError("catalog recipe package path is invalid")
         path = (library_root / package_path).resolve()
         try:
@@ -313,10 +316,10 @@ def _catalog_recipe(library_root: Path, source: Path) -> tuple[object, Path]:
         if path.is_symlink() or not path.is_file():
             raise QualificationError("catalog recipe package is unavailable")
         payload = path.read_bytes()
-        if (not isinstance(package, Mapping) or package.get("expected_bytes") != len(payload)
-                or package.get("sha256") != hashlib.sha256(payload).hexdigest()):
+        if (entry.package.expected_bytes != len(payload)
+                or entry.package.sha256 != hashlib.sha256(payload).hexdigest()):
             raise QualificationError("catalog recipe package identity is stale")
-        return row["document"], path
+        return entry.document.model_dump(mode="json"), path
     raise QualificationError("recipe is not present in the canonical catalog index")
 
 

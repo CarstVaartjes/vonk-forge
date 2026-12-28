@@ -138,10 +138,18 @@ def library_source_policy_failures(library_root: Path) -> dict[str, str]:
     must not pass validation, whether or not it has a prebuilt image.
     """
 
-    index = read_catalog(
+    catalog_read = read_catalog(
         json.loads((library_root / "catalog-index.json").read_text("utf-8"))
-    ).index
+    )
+    index = catalog_read.index
     failures: dict[str, str] = {}
+    for idx, problem in enumerate(catalog_read.problems):
+        key = (
+            getattr(problem, "path", None)
+            or getattr(problem, "slug", None)
+            or f"catalog-problem-{idx}"
+        )
+        failures[str(key)] = str(problem)[:600]
     for entry in index.recipes:
         slug = entry.document.identity.slug
         try:

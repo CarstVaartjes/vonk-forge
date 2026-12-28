@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
-from vonk_forge_contracts import read_recipe
+from vonk_forge_contracts import read_catalog, read_recipe
 from vonk_forge_contracts.recipe import RecipeOpenAIInterface
 
 from vonk_control.artifact_jobs.contracts import slot_input_media_type
@@ -158,7 +158,11 @@ def test_build_identity_is_the_packaged_source_bundle(
 ) -> None:
     """Builds are selected and prebuilt by the bundle the package carries."""
 
-    item, bundle = _library_recipe(ROOT, INDEX, RECIPES[slug])
+    typed_index = read_catalog(INDEX).index
+    typed_entry = next(
+        entry for entry in typed_index.recipes if entry.document.identity.slug == slug
+    )
+    item, bundle = _library_recipe(ROOT, typed_index, typed_entry)
     assert item.source_bundle_sha256 == bundle.sha256
     assert revision_source_bundle(dry_run.revision(_digest(slug))) == bundle.sha256
 
