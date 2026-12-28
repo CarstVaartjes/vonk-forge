@@ -36,9 +36,13 @@ const SPECS = {
   gpu_utilization: spec("gpu_utilization", "GPU utilisation", "percent"),
   host_memory_used: spec("host_memory_used", "Unified memory used", "bytes"),
   gpu_temperature: spec("gpu_temperature", "GPU temperature", "celsius"),
-  request_rate: spec("request_rate", "Requests per model", "per_second", model),
+  request_rate: spec("request_rate", "Requests per model", "per_second", {
+    ...model,
+    total_unit: "requests",
+  }),
   output_token_rate: spec("output_token_rate", "Generated tokens per model", "tokens_per_second", {
     ...model,
+    total_unit: "tokens",
     hint: "Counted by the gateway.",
   }),
   certificate_expiry: spec("certificate_expiry", "Certificate expiry", "seconds"),
@@ -127,7 +131,7 @@ test("shows generated tokens per model, counted, with the Controller's summary",
   const tile = await screen.findByRole("region", { name: "Generated tokens per model" });
   await within(tile).findByText("glm · tok/s");
   expect(tile).toHaveTextContent(
-    "glm: now 42.5 tok/s · average 40.0 tok/s · peak 61.2 tok/s · total 12400",
+    "glm: now 42.5 tok/s · average 40.0 tok/s · peak 61.2 tok/s · total 12400 tokens",
   );
   rerender(<Ranged api={fakeApi(metricsSeries)} node="spk_abc" />);
   await waitFor(() =>

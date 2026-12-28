@@ -61,15 +61,29 @@ export function waitWords(code: string, phase?: string): string {
 
 /**
  * A named secret: the name with its separator, then the value. A quoted name, as in
- * a JSON dump, counts when its value is quoted too. The shared vector
- * `opaque-value-redaction-v1.json` holds every redactor to this rule.
+ * a JSON dump, counts with a quoted, wrapped or unquoted value except an empty
+ * string or `None`/`null`; a tuple or flag pair separates with a comma. The shared
+ * vector `opaque-value-redaction-v1.json` holds every redactor to this rule.
  */
-const NAMED_SECRET =
-  /((?:token|api[_-]?key|secret|password)(?:\s*[:=]\s*|\\?["']\s*:\s*(?=\\?["'][^"'\\])))(?:(?:\\".*?\\"|\\'.*?\\'|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|'[^']*'|"[^"]*")[^\s,;]*|[^\s,;]+)/gi;
+const SECRET_NAMES =
+  "authorization|api[ _-]?key|cookie|credential(?:s)?|passw(?:or)?d|private[ _-]?key|secret[_-]?key|secret|token";
+const QUOTED = String.raw`(?:\\*'(?:[^'\\]|\\.)*\\*'|\\*"(?:[^"\\]|\\.)*\\*")`;
+const QUOTED_VALUE = `(?:[bBrRuU]{0,2}${QUOTED})`;
+const CONTAINER = String.raw`(?:\[[^\[\]]*\]|\{[^{}]*\}|\([^()]*\))`;
+const CALL = String.raw`[A-Za-z_][A-Za-z0-9_]*\([^()]*\)`;
+const NAMED_VALUE = String.raw`(?!(?:\\*''|\\*"")(?=[\s,;}\]\)]|$))(?!(?:None|null)(?=[\s,;}\]\)]|$))(?:${CONTAINER}|${CALL}|${QUOTED_VALUE}[^\s,;}\]\)]*|[^\s,;}\]\)]+)`;
+const NAMED_SEPARATOR = String.raw`(?:\s*[:=]\s*|\\*['"]\s*(?:[:=]|,)\s*)`;
+const NAME_AFTER_SCHEME = String.raw`[\\'"]*(?:\w{1,32}[_-])?(?:${SECRET_NAMES})${NAMED_SEPARATOR}(?=[^\s,;])`;
+const NAMED_SECRET = new RegExp(
+  `(?<![a-z0-9])((?:${SECRET_NAMES})${NAMED_SEPARATOR})${NAMED_VALUE}`,
+  "gi",
+);
 
 /** An authorization value; not the name of a secret that follows, which the rule above hides. */
-const AUTHORIZATION =
-  /(authorization\s*:\s*(?:bearer|basic)\s+)(?!["'\\]*(?:\w{1,32}[_-])?(?:token|api[_-]?key|secret|password)(?:\s*[:=]\s*|\\?["']\s*:\s*(?=\\?["'][^"'\\]))(?=[^\s,;]))[^\s,;]+/gi;
+const AUTHORIZATION = new RegExp(
+  String.raw`(authorization\s*:\s*(?:bearer|basic)\s+)(?!${NAME_AFTER_SCHEME})(?=[^\s,;])[^\s,;]+`,
+  "gi",
+);
 
 /** Bound untrusted error text and remove credentials before rendering it. */
 export function safeErrorText(value: string, maximum = 512): string {

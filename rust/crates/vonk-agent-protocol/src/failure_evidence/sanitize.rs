@@ -24,14 +24,17 @@ const TRUNCATED_LOG_MARKER: &str = "[earlier diagnostic output truncated]";
 /// `token` alternative replaced every line mentioning `num_speculative_tokens`
 /// with `[redacted diagnostic line]`, which is exactly the launch configuration
 /// a failed workload is diagnosed from.
-const CREDENTIAL_NAMES: [&str; 12] = [
+const CREDENTIAL_NAMES: [&str; 15] = [
     "password",
     "passwd",
     "secret",
+    "secret_key",
+    "secret-key",
     "token",
     "authorization",
     "cookie",
     "credential",
+    "credentials",
     "api_key",
     "api-key",
     "private_key",
@@ -49,27 +52,60 @@ fn is_word_byte(byte: u8) -> bool {
 
 /// `text` after its opening or closing quote, which JSON inside a string escapes.
 fn after_quote(text: &str) -> Option<&str> {
-    text.strip_prefix('\\')
-        .unwrap_or(text)
-        .strip_prefix(['\'', '"'])
+    text.trim_start_matches('\\').strip_prefix(['\'', '"'])
 }
 
-/// True when `rest` begins with an assignment that carries a value. A quoted
-/// name (`'hf_token': 'value'`, a dict or JSON dump) carries one only when the
-/// value is quoted too: `'hf_token': None` is configuration.
-fn carries_value(rest: &str) -> bool {
-    if let Some(quoted) = after_quote(rest) {
-        return quoted
-            .trim_start()
-            .strip_prefix(':')
-            .and_then(|value| after_quote(value.trim_start()))
-            .is_some_and(|value| !value.is_empty() && !value.starts_with(['\'', '"', '\\']));
-    }
+/// True when the rest of a quoted value is only punctuation, not a secret.
+fn ends_value(rest: &str) -> bool {
     let rest = rest.trim_start();
-    match rest.strip_prefix(':').or_else(|| rest.strip_prefix('=')) {
-        Some(value) => !value.trim().is_empty(),
-        None => false,
+    rest.is_empty() || rest.starts_with([',', ';', '}', ']', ')'])
+}
+
+/// True when `value` carries an actual value rather than `None`, `null` or an
+/// empty quoted/container literal used as configuration.
+fn has_value(value: &str) -> bool {
+    let value = value.trim_start();
+    if value.is_empty() {
+        return false;
     }
+    if let Some(rest) = value
+        .strip_prefix("none")
+        .or_else(|| value.strip_prefix("null"))
+        && ends_value(rest)
+    {
+        return false;
+    }
+    if let Some(rest) = after_quote(value)
+        .and_then(|inner| inner.trim_start_matches('\\').strip_prefix(['\'', '"']))
+        && ends_value(rest)
+    {
+        return false;
+    }
+    for empty in ["[]", "{}", "()"] {
+        if let Some(rest) = value.strip_prefix(empty)
+            && ends_value(rest)
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// True when `rest` begins with a separator that carries a value. A quoted
+/// name (`'hf_token': 'value'`, a dict or JSON dump) also counts with an
+/// unquoted value, and a quoted tuple or flag pair (`('token', 'value')`)
+/// separates name and value with a comma. Unquoted names require `:` or `=`
+/// so diagnostic prose like `missing token, please login` is preserved.
+fn carries_value(rest: &str) -> bool {
+    let value = if let Some(after) = after_quote(rest) {
+        after.trim_start().strip_prefix([':', '=', ','])
+    } else {
+        rest.trim_start().strip_prefix([':', '='])
+    };
+    let Some(value) = value else {
+        return false;
+    };
+    has_value(value)
 }
 
 /// True when the line carries a credential value rather than the topic's name.

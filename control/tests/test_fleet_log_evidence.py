@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from vonk_control.agent_operation_facts import progressed_start_deadline
 from vonk_control.auth import Actor
 from vonk_control.fleet_projection.common import FleetSnapshot
 from vonk_control.model_primitives import Base
@@ -134,6 +135,7 @@ def _parked_start(
     current_attempt: int = 1,
     operation_state: str = "needs-operator",
     updated_at: datetime = _NOW,
+    progress: dict[str, object] | None = None,
 ) -> str:
     """One ``recipe.start`` whose attempt stopped renewing and parked the order.
 
@@ -169,7 +171,7 @@ def _parked_start(
                 agent_certificate_serial="test-serial",
                 state="observing",
                 observation_cause="lease-lapsed",
-                progress={"phase": "rank-launch"},
+                progress=progress or {"phase": "rank-launch"},
                 result=None,
             )
         )
@@ -314,6 +316,32 @@ def test_lease_expiry_is_retrievable_through_the_operator_log_path(tmp_path):
     assert {
         entry["level"] for entry in payload["entries"] if "clock=" in entry["message"]
     } == {"warning"}
+
+
+@pytest.mark.usefixtures("damaged_json_rows")
+def test_parked_start_reports_ruling_progress_extended_start_deadline(tmp_path):
+    """Progress on the current attempt extends the ruling start deadline past the accepted one."""
+    sessions = _sessions(tmp_path)
+    progressed_at = _NOW - timedelta(seconds=30)
+    accepted = datetime.fromisoformat(_START_DEADLINE)
+    expected = progressed_start_deadline(accepted, progressed_at, _NOW)
+    assert expected > accepted
+    _parked_start(
+        sessions,
+        progress={
+            "phase": "rank-launch",
+            "last_progress_at": progressed_at.isoformat(),
+        },
+    )
+    payload = _client(sessions).get(f"/api/fleet/{_NODE}/loginfo").json()
+    clocks = [
+        entry["message"]
+        for entry in payload["entries"]
+        if "clock=operation-lease" in entry["message"]
+    ]
+    [clock] = clocks
+    assert f"start_deadline={expected.isoformat()}" in clock, clock
+    assert f"start_deadline={_START_DEADLINE}" not in clock, clock
 
 
 @pytest.mark.usefixtures("damaged_json_rows")

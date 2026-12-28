@@ -77,7 +77,9 @@ from cluster_profiles.runtime_identity import packaged_runtime_identity
 _MAX_TEXT_CHARS = 1_024
 _BEARER = scheme_value("bearer")
 _SENSITIVE_OPTION = re.compile(
-    r"(?i)^--(?:[a-z0-9]+-)*(?:authorization|api-key|password|secret|token|private-key)(?:=|$)"
+    r"(?i)^--(?:[a-z0-9]+-)*"
+    r"(?:authorization|api-key|credential(?:s)?|password|private-key|secret(?:-key)?|token)"
+    r"(?:=|$)"
 )
 
 

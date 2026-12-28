@@ -1,8 +1,10 @@
 import type { MetricSpec, MetricsSeriesResponse } from "../api/types";
 
+type DisplayUnit = MetricSpec["unit"] | NonNullable<MetricSpec["total_unit"]>;
+
 const GIB = 1024 ** 3;
 // How the Controller's unit names read on the page; titles and basis come from the catalogue.
-export const UNITS: Record<MetricSpec["unit"], { symbol: string; scale: number }> = {
+export const UNITS: Record<DisplayUnit, { symbol: string; scale: number }> = {
   percent: { symbol: "%", scale: 1 },
   bytes: { symbol: "GiB", scale: GIB },
   celsius: { symbol: "°C", scale: 1 },
@@ -13,6 +15,9 @@ export const UNITS: Record<MetricSpec["unit"], { symbol: string; scale: number }
   per_second: { symbol: "/s", scale: 1 },
   bytes_per_second: { symbol: "GiB/s", scale: GIB },
   tokens_per_second: { symbol: "tok/s", scale: 1 },
+  tokens: { symbol: "tokens", scale: 1 },
+  requests: { symbol: "requests", scale: 1 },
+  preemptions: { symbol: "preemptions", scale: 1 },
   seconds: { symbol: "s", scale: 1 },
   ratio: { symbol: "%", scale: 0.01 },
   count: { symbol: "", scale: 1 },
@@ -66,6 +71,11 @@ export function formatValue(value: number, unit: string): string {
     default:
       return `${short(value)} ${unit}`;
   }
+}
+
+/** The unit of a summary total: the catalogue's `total_unit` when set, else `spec.unit`. */
+export function totalUnit(spec: MetricSpec): DisplayUnit {
+  return spec.total_unit ?? spec.unit;
 }
 
 /** A count as a short figure and its unit: 1840000 is "1.84" and "M". */
@@ -172,7 +182,8 @@ export function fleetFigure(
   const line = data?.series.find((item) => Object.keys(item.labels).length === 0);
   const raw = line?.summary[field];
   if (!data || !line || raw == null) return null;
-  const { symbol, scale } = UNITS[data.spec.unit];
+  const unit = field === "total" ? totalUnit(data.spec) : data.spec.unit;
+  const { symbol, scale } = UNITS[unit];
   return {
     value: Number(raw) / scale,
     symbol,
