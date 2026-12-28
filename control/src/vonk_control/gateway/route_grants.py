@@ -23,12 +23,14 @@ class GatewayInferenceRoute(StrEnum):
     MODEL_INFO = "model_info_routes"
     SYSTEMONE = "/vllm/systemone"
     DETECT = "/vllm/detect"
+    AUDIO_VOICES = "/v1/audio/voices"
 
 
 # The routes every managed key holds.
 BASE_KEY_ROUTES: tuple[str, ...] = (
     GatewayInferenceRoute.OPENAI.value,
     GatewayInferenceRoute.MODEL_INFO.value,
+    GatewayInferenceRoute.AUDIO_VOICES.value,
 )
 # Native inference routes (LiteLLM ``/vllm`` passthroughs) granted per serving run.
 NATIVE_INFERENCE_ROUTES: tuple[GatewayInferenceRoute, ...] = tuple(

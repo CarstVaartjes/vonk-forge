@@ -26,6 +26,8 @@ from vonk_control.gateway import keys as gateway_keys
 from vonk_control.gateway.keys import (
     GatewayKeyError,
     GatewayKeyService,
+    InferenceKeyForbiddenError,
+    InferenceKeyUnauthorizedError,
     install_gateway_key_routes,
     keep_default_key,
 )
@@ -239,6 +241,30 @@ def test_roll_that_fails_to_create_keeps_the_old_key_working():
     assert list(litellm.keys) == ["ci"]
 
 
+def test_verify_inference_key_checks_the_exact_route_grant(tmp_path):
+    litellm = FakeLiteLlm()
+    service = _service(litellm)
+    created = _created(service.create("tts"))
+    assert (
+        service.verify_inference_key(
+            created.key, GatewayInferenceRoute.AUDIO_VOICES.value
+        )
+        == ()
+    )
+    litellm.keys["tts"]["allowed_routes"] = [
+        GatewayInferenceRoute.OPENAI.value,
+        GatewayInferenceRoute.MODEL_INFO.value,
+    ]
+    with pytest.raises(InferenceKeyForbiddenError):
+        service.verify_inference_key(
+            created.key, GatewayInferenceRoute.AUDIO_VOICES.value
+        )
+    with pytest.raises(InferenceKeyUnauthorizedError):
+        service.verify_inference_key(
+            "invalid", GatewayInferenceRoute.AUDIO_VOICES.value
+        )
+
+
 def test_create_list_and_revoke_client_keys():
     litellm = FakeLiteLlm()
     client = _client(_service(litellm))
@@ -252,6 +278,7 @@ def test_create_list_and_revoke_client_keys():
     assert litellm.keys["laptop"]["allowed_routes"] == [
         "openai_routes",
         "model_info_routes",
+        "/v1/audio/voices",
     ]
     assert created.json().get("expires_at") is None
 
@@ -1186,6 +1213,7 @@ def test_existing_inference_only_keys_converge_to_model_info_without_renewal():
     assert litellm.keys["laptop"]["allowed_routes"] == [
         GatewayInferenceRoute.OPENAI,
         GatewayInferenceRoute.MODEL_INFO,
+        GatewayInferenceRoute.AUDIO_VOICES,
     ]
     assert litellm.keys["laptop"]["key"] == secret
     assert service.reconcile_route_grants() is False

@@ -18,7 +18,13 @@ from vonk_control.gateway.route_grants import (
 )
 
 ROOT = Path(__file__).resolve().parents[3]
-MODEL_LIST_MATCH = [{"method": ["GET"], "path": ["/v1/models", "/v1/model/info"]}]
+MODEL_LIST_MATCH = [
+    {
+        "method": ["GET"],
+        "path": ["/v1/models", "/v1/model/info", "/v1/audio/voices"],
+    }
+]
+RELAY_MODEL_LIST_MATCH = [{"method": ["GET"], "path": ["/v1/models", "/v1/model/info"]}]
 
 
 def _upstream(route: dict[str, Any]) -> str | None:
@@ -214,7 +220,7 @@ def test_controller_relay_forwards_only_key_routes_and_native_model_reads() -> N
                 ]
             }
         ],
-        MODEL_LIST_MATCH,
+        RELAY_MODEL_LIST_MATCH,
         None,
     ]
     assert _reverse_proxy_dials(relay["routes"][:2]) == ["litellm:4000"] * 2

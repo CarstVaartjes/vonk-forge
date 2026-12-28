@@ -26,7 +26,10 @@ from vonk_control.gateway.external_contract import (
     ExternalDeploymentSpec,
     ExternalDestination,
 )
-from vonk_control.gateway.keys import GatewayKeyError
+from vonk_control.gateway.keys import (
+    GatewayKeyError,
+    InferenceKeyForbiddenError,
+)
 from vonk_control.model_primitives import Base
 from vonk_control.models.catalog import CatalogDocument, CatalogDocumentRevision
 from vonk_control.models.execution import RecipeInstallation, RecipeRun
@@ -41,6 +44,7 @@ NOW = datetime(2026, 12, 27, tzinfo=UTC)
 NODE = "spk_" + "a" * 32
 MODELS = "/v1/models"
 INFO = "/v1/model/info"
+VOICES = "/v1/audio/voices"
 NATIVE = {
     "conversation": "chat",
     "voice": "audio_speech",
@@ -161,10 +165,18 @@ class _LiteLlm(_RecordingLiteLlm):
         aliases = item["models"] or list(NATIVE)
         if request.url.path == INFO:
             aliases = [alias for alias in aliases if alias in NATIVE]
-            rows = [
-                {"model_name": alias, "model_info": {"mode": NATIVE[alias]}}
-                for alias in aliases
-            ]
+            rows = []
+            for alias in aliases:
+                info: dict[str, Any] = {"mode": NATIVE[alias]}
+                if alias == "voice":
+                    info["supported_endpoints"] = [
+                        "/v1/audio/speech",
+                        VOICES,
+                    ]
+                    info["vonk_audio_speech"] = {
+                        "voices": ["alloy", "echo"],
+                    }
+                rows.append({"model_name": alias, "model_info": info})
             return httpx.Response(200, json={"data": rows})
         if request.url.params.get("client_version"):
             return httpx.Response(
@@ -355,6 +367,39 @@ def test_external_deployment_sharing_historical_job_alias_is_preserved(
     ).key
     rows = _rows(client, MODELS, {"authorization": f"Bearer {secret}"})
     assert set(rows) == {"voice", "stopped-video"}
+
+
+def test_audio_voices_are_served_from_published_model_info(scenario) -> None:
+    client, keys, _ = scenario
+    secret = _created(keys.create("tts")).key
+    headers = {"authorization": f"Bearer {secret}"}
+    response = client.get(VOICES, headers=headers)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"object": "list", "voices": ["alloy", "echo"]}
+
+    selected = client.get(f"{VOICES}?model=voice", headers=headers)
+    assert selected.status_code == 200
+    assert selected.json() == {"object": "list", "voices": ["alloy", "echo"]}
+    assert (
+        client.get(f"{VOICES}?model=conversation", headers=headers).status_code == 404
+    )
+    assert client.get(VOICES).status_code == 401
+    assert client.get(VOICES, headers={"api-key": secret}).status_code == 200
+
+
+def test_audio_voices_requires_the_route_grant(
+    scenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, keys, _ = scenario
+    secret = _created(keys.create("tts")).key
+
+    def _forbidden(_secret: str, route: str) -> tuple[str, ...]:
+        raise InferenceKeyForbiddenError(f"client key is not allowed to call {route}")
+
+    monkeypatch.setattr(keys, "verify_inference_key", _forbidden)
+    response = client.get(VOICES, headers={"authorization": f"Bearer {secret}"})
+    assert response.status_code == 403
 
 
 def test_upstream_request_error_returns_502() -> None:
