@@ -93,6 +93,9 @@ class EngineFormat(StrEnum):
     SGLANG = "sglang"
     TENSORFOLD = "tensorfold"
     LLAMA_CPP = "llama-cpp"
+    DS41_FAST = "ds41-fast"
+    TESSERA = "tessera"
+    REXL3 = "rexl3"
 
 
 class EngineReading(OptionalEvidenceModel, TelemetryWireModel):

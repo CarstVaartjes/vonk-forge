@@ -774,8 +774,20 @@ def test_readings_that_stopped_early_in_the_window_are_not_judged(telemetry) -> 
         # SGLang before realtime_tokens_total: finished-request counts and a
         # rounded KV ratio only, so a long generation reads flat.
         {"format": "sglang", "e2e_seconds_count": 3, "kv_cache_usage_ratio": 0.25},
+        # ds41-fast, tessera, rexl3: mapped counters are not yet proven to move per step.
+        {"format": "ds41-fast", "generation_tokens": 40, "kv_cache_usage_ratio": 0.25},
+        {"format": "tessera", "generation_tokens": 40, "prompt_tokens": 900},
+        {"format": "rexl3", "generation_tokens": 40, "kv_cache_usage_ratio": 0.25},
     ],
-    ids=["gr8", "tensorfold", "llama-cpp", "old-sglang"],
+    ids=[
+        "gr8",
+        "tensorfold",
+        "llama-cpp",
+        "old-sglang",
+        "ds41-fast",
+        "tessera",
+        "rexl3",
+    ],
 )
 def test_a_window_without_a_per_step_field_is_never_judged(telemetry, reading) -> None:
     assert _stalled(telemetry, reading) is False

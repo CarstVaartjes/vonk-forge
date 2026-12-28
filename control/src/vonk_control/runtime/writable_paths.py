@@ -185,8 +185,8 @@ _ENGINE_TELEMETRY["pytorch-server"] = _ENGINE_TELEMETRY["exllamav3"]
 # gr8's front end serves vLLM-named /metrics and the agent parses it as the vllm
 # format; this adapter and path pair has no reader and stays as launch identity.
 _ENGINE_TELEMETRY["gr8"] = _ENGINE_TELEMETRY["exllamav3"]
-# tessera serves /metrics with tessera:* names the agent has no parser for yet:
-# launch identity only, like gr8. A tessera parser is a later, separate change.
+# tessera serves /metrics with tessera:* names and the agent parses it as the
+# tessera format; this adapter and path pair has no reader and stays as launch identity.
 _ENGINE_TELEMETRY["tessera"] = _ENGINE_TELEMETRY["exllamav3"]
 # qwengb10's front end has no agent parser either: launch identity only.
 _ENGINE_TELEMETRY["qwengb10"] = _ENGINE_TELEMETRY["exllamav3"]
@@ -198,11 +198,13 @@ _ENGINE_TELEMETRY["dsgb10"] = _ENGINE_TELEMETRY["exllamav3"]
 _ENGINE_TELEMETRY["basalt"] = _ENGINE_TELEMETRY["exllamav3"]
 # kimi-fast's kimi-serve has no agent parser either: launch identity only.
 _ENGINE_TELEMETRY["kimi-fast"] = _ENGINE_TELEMETRY["exllamav3"]
-# ds41-fast's ds41-serve has no agent parser either: launch identity only.
+# ds41-fast's ds41-serve serves /metrics with ds41_* names and the agent parses
+# it as the ds41-fast format; this adapter and path pair stays as launch identity.
 _ENGINE_TELEMETRY["ds41-fast"] = _ENGINE_TELEMETRY["exllamav3"]
 # aldrise's q4_http serves /metrics, but the agent has no parser for it: launch identity only.
 _ENGINE_TELEMETRY["aldrise"] = _ENGINE_TELEMETRY["exllamav3"]
-# spark-engine's Python front ends have no agent parser either: launch identity only.
+# spark-engine serves vLLM-named /metrics (vllm:*) and the agent parses it as
+# the vllm format, like gr8; this adapter and path pair stays as launch identity.
 _ENGINE_TELEMETRY["spark-engine"] = _ENGINE_TELEMETRY["exllamav3"]
 # atlas (Enntity SparkGLM) has no agent parser either: launch identity only.
 _ENGINE_TELEMETRY["atlas"] = _ENGINE_TELEMETRY["exllamav3"]
@@ -210,7 +212,8 @@ _ENGINE_TELEMETRY["atlas"] = _ENGINE_TELEMETRY["exllamav3"]
 _ENGINE_TELEMETRY["nosia"] = _ENGINE_TELEMETRY["exllamav3"]
 # nemochonk-engine (MiaAI-Lab) has no agent parser either: launch identity only.
 _ENGINE_TELEMETRY["nemochonk-engine"] = _ENGINE_TELEMETRY["exllamav3"]
-# rexl3 (REXL3 EXL3 server) has no agent parser either: launch identity only.
+# rexl3 serves /metrics with rexl3_* names and the agent parses it as the rexl3
+# format; this adapter and path pair stays as launch identity.
 _ENGINE_TELEMETRY["rexl3"] = _ENGINE_TELEMETRY["exllamav3"]
 # hibana (Python/PyTorch server) has no agent parser either: launch identity only.
 _ENGINE_TELEMETRY["hibana"] = _ENGINE_TELEMETRY["exllamav3"]
