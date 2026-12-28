@@ -16,6 +16,9 @@ from cluster_profiles.control_client.errors import (
     ControlClientError,
     ControlMalformedResponse,
 )
+from cluster_profiles.controller_cli.alias_suggestion import (
+    suggest_assignment_alias,
+)
 from cluster_profiles.controller_cli.common import (
     ControllerClient,
     _known_http_refusal_status,
@@ -29,6 +32,7 @@ from cluster_profiles.controller_cli.profile_options import (
 )
 from cluster_profiles.controller_cli.selection import (
     _read_concurrently,
+    _recipe_usage,
     _resolve_recipe_selector,
     _resolve_spark_selectors,
     _selection_remaining,
@@ -78,6 +82,21 @@ def _with_assignment(
         assignment = {"recipe_selector": recipe_selector, "spark_ids": spark_ids}
         if args.assignment_name is not None:
             assignment["assignment_name"] = args.assignment_name
+        elif getattr(args, "desired_state", None) != "installed":
+            taken = [
+                str(item["assignment_name"])
+                for item in assignments
+                if isinstance(item, Mapping) and item.get("assignment_name")
+            ]
+            usage = _recipe_usage(
+                client,
+                recipe_selector,
+                deadline=time.monotonic()
+                + float(getattr(args, "timeout_seconds", 30) or 30),
+            )
+            suggestion = suggest_assignment_alias(usage, taken)
+            if suggestion is not None:
+                assignment["assignment_name"] = suggestion
         assignments.append(assignment)
     _apply_option_choices(client, assignment, args)
     if args.model_variant is not None:

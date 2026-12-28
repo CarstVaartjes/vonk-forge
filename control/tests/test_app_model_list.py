@@ -50,7 +50,14 @@ NATIVE = {
 }
 
 
-def _seed(session: Session, alias: str, example: str, state: RunState) -> None:
+def _seed(
+    session: Session,
+    alias: str,
+    example: str,
+    state: RunState,
+    *,
+    capabilities: list[str] | None = None,
+) -> None:
     examples = files("vonk_forge_contracts").joinpath("examples")
     if example in {"audio-job", "mesh-job"}:
         raw = (
@@ -69,6 +76,8 @@ def _seed(session: Session, alias: str, example: str, state: RunState) -> None:
             json.loads(examples.joinpath(f"recipe-api-{example}.json").read_text())
         )
         projection = projection.model_copy(update={"api": api})
+    if capabilities is not None:
+        projection = projection.model_copy(update={"served_capabilities": capabilities})
     document = CatalogDocument(
         kind="recipe",
         publisher=recipe.identity.publisher,
@@ -393,3 +402,37 @@ def test_key_and_db_faults_fall_back_to_native_listing(
 
     monkeypatch.setattr("vonk_control.gateway.app_model_list._job_models", _db_err)
     assert _modes(_rows(client, MODELS, headers), MODELS) == NATIVE
+
+
+@pytest.mark.parametrize("path", [MODELS, INFO])
+def test_discovery_reports_the_role_for_a_job_model(scenario, path: str) -> None:
+    client, keys, _ = scenario
+    secret = _created(keys.create("app", jobs=True)).key
+    rows = _rows(client, path, {"authorization": f"Bearer {secret}"})
+    assert rows["make-video"]["role"] == "video"
+    assert rows["make-image"]["role"] == "image"
+    if path == INFO:
+        assert rows["make-video"]["model_info"]["role"] == "video"
+        assert rows["make-image"]["model_info"]["role"] == "image"
+
+
+@pytest.mark.parametrize("path", [MODELS, INFO])
+def test_discovery_reports_the_role_for_a_native_recipe_name(
+    scenario, path: str
+) -> None:
+    client, keys, sessions = scenario
+    # ``conversation`` is in the fake LiteLLM listing; save its run with both
+    # chat and code roles so the alias role follows chat, not code.
+    with sessions.begin() as session:
+        _seed(
+            session,
+            "conversation",
+            "source-build",
+            RunState.RUNNING,
+            capabilities=["code-generation", "chat"],
+        )
+    old = _created(keys.create("old")).key
+    rows = _rows(client, path, {"authorization": f"Bearer {old}"})
+    assert rows["conversation"]["role"] == "chat"
+    if path == INFO:
+        assert rows["conversation"]["model_info"]["role"] == "chat"

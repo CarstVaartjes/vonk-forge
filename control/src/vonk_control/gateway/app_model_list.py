@@ -24,6 +24,9 @@ from vonk_control.catalog.revision_contract import (
     read_recipe_projection,
     read_shared_recipe,
 )
+from vonk_control.fleet_profile_contract.alias_suggestion import (
+    default_alias_for_roles,
+)
 from vonk_control.gateway.alias_namespace import external_aliases
 from vonk_control.gateway.keys import (
     LITELLM_KEY_ADMIN_URL,
@@ -79,8 +82,10 @@ class _JobModel:
     alias: str
     created_at: datetime
     info: LiteLlmModelInfo
+    role: str | None = None
 
     def row(self, path: str) -> dict[str, Any]:
+        role = {} if self.role is None else {"role": self.role}
         if path == _MODELS:
             return {
                 "id": self.alias,
@@ -88,13 +93,16 @@ class _JobModel:
                 "created": int(self.created_at.timestamp()),
                 "owned_by": "vonk-forge",
                 "mode": self.info.mode,
+                **role,
             }
         return {
             "model_name": self.alias,
             "model_info": {
                 **self.info.model_dump(mode="json", exclude_none=True),  # output-only
                 "id": self.run_id,
+                **role,
             },
+            **role,
         }
 
 
@@ -201,11 +209,15 @@ def _job_models(
     models: list[_JobModel] = []
     for run_id, alias, _state, created_at, revision, recipe, mapping_params in allowed:
         try:
-            api = read_recipe_projection(revision).api
+            projection = read_recipe_projection(revision)
+            api = projection.api
             if api is None:
                 continue
             choices, settings = split_option_choices(mapping_params or {})
             info = build_model_info(recipe, api, choices, settings)
+            role = default_alias_for_roles(
+                projection.served_capabilities, mode=info.mode
+            )
         except (
             ModelInfoError,
             RecipeOptionError,
@@ -218,8 +230,53 @@ def _job_models(
             )
             continue
         if info.mode in _JOB_MODES:
-            models.append(_JobModel(run_id, alias, created_at, info))
+            models.append(_JobModel(run_id, alias, created_at, info, role))
     return job_aliases, models
+
+
+def _alias_roles(session: Session, aliases: set[str]) -> dict[str, str]:
+    """The role word each running recipe alias serves, by alias name."""
+
+    if not aliases:
+        return {}
+    owners = (
+        select(
+            RecipeRun.id,
+            func.row_number()
+            .over(
+                partition_by=RecipeRun.alias,
+                order_by=(RecipeRun.created_at.desc(), RecipeRun.id),
+            )
+            .label("position"),
+        )
+        .where(
+            RecipeRun.state == RunState.RUNNING,
+            RecipeRun.alias.in_(aliases),
+        )
+        .subquery()
+    )
+    rows = session.execute(
+        select(RecipeRun.alias, CatalogDocumentRevision)
+        .join(RecipeInstallation, RecipeInstallation.id == RecipeRun.installation_id)
+        .join(
+            CatalogDocumentRevision,
+            CatalogDocumentRevision.id == RecipeInstallation.recipe_revision_id,
+        )
+        .join(owners, owners.c.id == RecipeRun.id)
+        .where(owners.c.position == 1)
+        .order_by(RecipeRun.alias)
+    )
+    roles: dict[str, str] = {}
+    for alias, revision in rows:
+        try:
+            projection = read_recipe_projection(revision)
+        except CatalogRevisionContractError:
+            continue
+        mode = None if projection.api is None else projection.api.api.mode
+        role = default_alias_for_roles(projection.served_capabilities, mode=mode)
+        if role is not None:
+            roles[alias] = role
+    return roles
 
 
 def _native_listing(upstream: httpx.Response, path: str) -> dict[str, Any] | None:
@@ -256,8 +313,6 @@ def _merge_listing(
     if listing is None:
         return None
     key = _job_key(request, gateway_keys)
-    if path == _MODEL_INFO and key is None:
-        return None
     field = "id" if path == _MODELS else "model_name"
     aliases = {row[field] for row in listing["data"]}
     try:
@@ -265,17 +320,32 @@ def _merge_listing(
             job_aliases, models = _job_models(
                 session, aliases if path == _MODELS else set(), key
             )
+            roles = _alias_roles(session, aliases)
     except OperationalError:
         _LOGGER.warning("Running jobs unavailable; returning only the LiteLLM listing")
         return None
     hidden = job_aliases if path == _MODELS else set()
     native = aliases - hidden
     added = [model.row(path) for model in models if model.alias not in native]
-    if not added and not aliases & hidden:
+    changed = bool(added) or bool(aliases & hidden)
+    rows: list[dict[str, Any]] = []
+    for item in listing["data"]:
+        alias = item[field]
+        if alias in hidden:
+            continue
+        role = roles.get(alias)
+        if role is not None:
+            row = {**item, "role": role}
+            if path == _MODEL_INFO and isinstance(row.get("model_info"), dict):
+                row["model_info"] = {**row["model_info"], "role": role}
+            changed = True
+            rows.append(row)
+        else:
+            rows.append(item)
+    rows.extend(added)
+    if not changed:
         return None
-    listing["data"] = [
-        row for row in listing["data"] if row[field] not in hidden
-    ] + added
+    listing["data"] = rows
     return listing
 
 

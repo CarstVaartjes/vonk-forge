@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import RunSwitchReasonScopeName
+from vonk_agent_protocol.state_machines import DesiredAssignmentState
 from vonk_control.artifact_jobs.lifecycle import (
     ArtifactIdentity,
     ArtifactLifecycleError,
@@ -22,11 +23,15 @@ from vonk_control.catalog.revision_contract import (
     RecipeRevisionProjection,
     read_shared_catalog_document,
 )
+from vonk_control.fleet_profile_contract.alias_suggestion import (
+    suggest_assignment_alias,
+)
 from vonk_control.fleet_profile_contract.definitions import FleetProfileAssignmentInput
 from vonk_control.fleet_profile_contract.review import FleetProfilePreview
 from vonk_control.fleet_profiles.contracts import FleetProfileAdmissionEffectBusy
 from vonk_control.fleet_profiles.external_alias import refuse_external_aliases
 from vonk_control.fleet_profiles.projection_support import _effective_option_choices
+from vonk_control.gateway.alias_namespace import external_aliases
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.catalog import CatalogDocumentRevision
 
@@ -85,6 +90,9 @@ class FleetProfileService:
         notes: list[str] = []
         models: set[str] = set()
         projections: dict[str, RecipeRevisionProjection] = {}
+        taken_aliases = {
+            item.assignment_name for item in values if item.assignment_name
+        }
         for value in values:
             resolved = self._recipe_document(session, value.recipe_selector)
             if isinstance(resolved, Residue):
@@ -116,14 +124,28 @@ class FleetProfileService:
                 definition, value.option_choices
             )
             notes.extend(f"{value.recipe_selector}: {note}" for note in replaced)
+            alias = value.assignment_name
+            if alias is None and value.desired_state == DesiredAssignmentState.RUNNING:
+                mode = None if definition.api is None else definition.api.api.mode
+                alias = suggest_assignment_alias(
+                    definition.served_capabilities, taken_aliases, mode=mode
+                )
+                while alias is not None and external_aliases(session, {alias}):
+                    taken_aliases.add(alias)
+                    alias = suggest_assignment_alias(
+                        definition.served_capabilities, taken_aliases, mode=mode
+                    )
+                if alias is not None:
+                    taken_aliases.add(alias)
             # Save the canonical catalog selector.  This is a logical recipe
             # choice; its active revision is deliberately resolved later.
-            normalized = value.model_copy(
-                update={
-                    "recipe_selector": self._recipe_selector(document),
-                    "option_choices": choices,
-                }
-            )
+            updates: dict[str, object] = {
+                "recipe_selector": self._recipe_selector(document),
+                "option_choices": choices,
+            }
+            if alias is not None:
+                updates["assignment_name"] = alias
+            normalized = value.model_copy(update=updates)
             assignments.append(normalized)
         # Saving names a model and needs none of its bytes, so neither a removal nor
         # a damaged model refuses it: a waiting removal sees the profile and ends, a
