@@ -111,7 +111,7 @@ class StopAcceptanceMixin:
                     if child.kind == ProfileSwitchChildKind.STOP.value
                     else candidate_root.action != "install"
                     if child.kind == "install"
-                    else candidate_root.action not in {"run", "switch"}
+                    else not candidate_root.plan.issues_start
                 )
             ):
                 raise RecipeRequestInvalid(

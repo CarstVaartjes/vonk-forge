@@ -38,6 +38,7 @@ from vonk_control.run_switch_contract.vocabulary import (
     RunSwitchAction,
     RunSwitchPhaseKind,
     RunSwitchSubphase,
+    action_issues_start,
 )
 from vonk_control.run_switch_operations.identity_helpers import _is_hex_digest
 from vonk_control.run_switch_operations.interfaces import ArtifactInspection
@@ -381,7 +382,7 @@ class PhasePlanningMixin:
             add(
                 "stop", "Stop conflicting workloads as one complete group before start."
             )
-        if action in {"run", "switch"}:
+        if action_issues_start(action):
             add("start", "Start the selected exact model and recipe outcome.")
         add(
             "final_verify",

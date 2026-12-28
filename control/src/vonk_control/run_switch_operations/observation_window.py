@@ -63,7 +63,7 @@ def observation_owners(
     if session is None:
         return ()
     plan = _stored_job_plan(job)
-    run_or_switch = plan is not None and plan.action in {"run", "switch"}
+    run_or_switch = plan is not None and plan.issues_start
     awaited = awaited_jobs(job, progress, plan)
     ids = list(awaited.job_ids)
     if awaited.start_request_key is not None:
@@ -103,7 +103,7 @@ def observation_owners(
 
 def _window(job: Job, progress: RunSwitchOperationResult) -> tuple[datetime, timedelta]:
     plan = _stored_job_plan(job)
-    if plan is not None and plan.action in {"run", "switch"}:
+    if plan is not None and plan.issues_start:
         if progress.final_verify_started_at is None:
             return _aware(job.created_at), DEPENDENCY_WINDOW
         started = datetime.fromtimestamp(progress.final_verify_started_at, UTC)
@@ -117,7 +117,7 @@ def _transfer_deadline(job: Job, progress: RunSwitchOperationResult) -> datetime
     plan = _stored_job_plan(job)
     if (
         plan is not None
-        and plan.action in {"run", "switch"}
+        and plan.issues_start
         and progress.final_verify_started_at is None
     ):
         return progress.recovery_deadline_at
@@ -150,11 +150,14 @@ def checkpoint_deadline(
 
 
 def checkpoint_verdict(
-    job: Job, progress: RunSwitchOperationResult, now: datetime
+    job: Job,
+    progress: RunSwitchOperationResult,
+    now: datetime,
+    owners: tuple[Owner, ...] | None = None,
 ) -> Verdict:
     """``STALLED`` only once nothing it waits on is live for a whole window."""
 
-    owners = observation_owners(job, progress)
+    owners = observation_owners(job, progress) if owners is None else owners
     if any(item.live for item in owners):
         return Verdict.WAITING
     if _aware(now) >= _aware(checkpoint_deadline(job, progress, now, owners)):

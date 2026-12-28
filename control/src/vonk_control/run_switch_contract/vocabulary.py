@@ -21,6 +21,12 @@ RunSwitchPlacementAction = Literal["install", "run", "switch"]
 RunSwitchAction = Literal[RunSwitchPlacementAction, "stop", "cleanup"]
 
 
+def action_issues_start(action: RunSwitchAction) -> bool:
+    """Whether an accepted action issues a start of the selected workload."""
+
+    return action in {"run", "switch"}
+
+
 RunSwitchReasonSeverity = Literal["blocker", "warning", "info"]
 
 RunSwitchReasonScope = Literal[

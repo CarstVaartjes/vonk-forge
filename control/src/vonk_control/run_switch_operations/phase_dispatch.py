@@ -159,7 +159,7 @@ class PhaseDispatchMixin:
             if (
                 phase.kind
                 in {ProfileChildPhase.START, ProfileReportedPhase.FINAL_VERIFY}
-                and plan.action in {"run", "switch"}
+                and plan.issues_start
                 and progress.final_verify_started_at is None
             ):
                 # Sequential preparation, transfer and verify receipts are now
@@ -552,7 +552,7 @@ class PhaseDispatchMixin:
                                 start_deadline = anchored
                                 progress.start_deadline = anchored
                     deadline_expired = (
-                        plan.action in {"run", "switch"}
+                        plan.issues_start
                         and start_deadline is not None
                         and now >= start_deadline
                     )
