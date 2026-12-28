@@ -45,7 +45,6 @@ from vonk_control.fleet_profiles.contracts import (
 from vonk_control.fleet_profiles.dependencies import (
     _INSTALLATION_POLICY_ADAPTER,
     _LOGGER,
-    _STORAGE_CODES,
 )
 from vonk_control.fleet_profiles.persistence import (
     _intended_profile,
@@ -70,6 +69,7 @@ from vonk_control.settings import (
 from vonk_control.storage_demands import (
     STORAGE_EVICTION_TIMED_OUT,
     STORAGE_INSUFFICIENT,
+    STORAGE_WAIT_CODES,
     StorageRelief,
 )
 from vonk_control.waits.persisted import schedule_wait
@@ -300,7 +300,12 @@ class FleetProfileService:
                 )
 
     def _wait_for_conditions(
-        self, application_id: str, preview: FleetProfilePreview, actor: str
+        self,
+        application_id: str,
+        preview: FleetProfilePreview,
+        actor: str,
+        *,
+        replan_on_stall: bool = True,
     ) -> FleetProfileApplicationView:
         """A load whose plan current conditions block waits, naming them.
 
@@ -320,6 +325,7 @@ class FleetProfileService:
             blockers=blockers,
             storage=_storage_wait_of_preview(preview),
             wait_for_space=True,
+            replan_on_stall=replan_on_stall,
         )
 
     def _defer_pending_application(
@@ -332,12 +338,14 @@ class FleetProfileService:
         code: str = ProfileReasonCode.ADMISSION_BUSY,
         storage: FleetProfileAdmissionEffectBusy | None = None,
         wait_for_space: bool = False,
+        replan_on_stall: bool = True,
     ) -> FleetProfileApplicationView:
         """Record bounded retry state after a nonblocking admission refusal.
 
-        Settled post-demand inventory resolves a shortfall with typed evidence.
-        Otherwise only measured byte progress extends the bounded storage wait;
-        eviction status or a paused collector cannot hold admission forever.
+        Only a fresh post-demand collector answer that it cannot free the
+        shortfall ends the wait with evidence. A stall without that evidence
+        starts a new window and asks the admission observer to re-plan once
+        against current inventory instead of ending the request.
         """
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
 
@@ -362,7 +370,7 @@ class FleetProfileService:
                     # The plan's other blockers stay; the disk ones are replaced
                     # by what the collector just said about them.
                     blockers = [
-                        item for item in blockers if item.code not in _STORAGE_CODES
+                        item for item in blockers if item.code not in STORAGE_WAIT_CODES
                     ] + relief_blockers
             retry_delay = timedelta(seconds=STORAGE_ADMISSION_RETRY_SECONDS)
         with self._sessions.begin() as session:
@@ -406,7 +414,7 @@ class FleetProfileService:
                     and item.inventory_observed_at is not None
                     and since < _aware(item.inventory_observed_at) <= now
                 ]
-                storage_wait_since = since.isoformat()
+                storage_replan: list[OperationBlocker] = []
                 if (
                     not exhausted
                     and progress_verdict(
@@ -417,7 +425,7 @@ class FleetProfileService:
                     )
                     is Verdict.STALLED
                 ):
-                    exhausted = [
+                    timed_out = [
                         item.model_copy(
                             update={
                                 "code": STORAGE_EVICTION_TIMED_OUT,
@@ -428,15 +436,22 @@ class FleetProfileService:
                             }
                         )
                         for item in blockers or ()
-                        if item.code in _STORAGE_CODES
+                        if item.code in STORAGE_WAIT_CODES
                     ] or [
                         make_blocker(
                             STORAGE_EVICTION_TIMED_OUT,
                             "Storage reclamation could not obtain fresh evidence "
-                            f"within {PROFILE_STALL_WINDOW_SECONDS}s; re-plan against "
-                            "current inventory.",
+                            f"within {PROFILE_STALL_WINDOW_SECONDS}s; the Controller "
+                            "will re-plan against current inventory.",
                         )
                     ]
+                    # A new window starts with the fresh re-plan (or with the
+                    # fresh review that is already this answer).
+                    since = now
+                    if replan_on_stall:
+                        storage_replan = timed_out
+                        retry_delay = timedelta(0)
+                storage_wait_since = since.isoformat()
                 if exhausted:
                     row.progress = _progress_with_blockers(
                         progress,
@@ -445,7 +460,7 @@ class FleetProfileService:
                             *(
                                 item
                                 for item in blockers or ()
-                                if item.code not in _STORAGE_CODES
+                                if item.code not in STORAGE_WAIT_CODES
                             ),
                         ],
                         admission_pending=False,
@@ -454,6 +469,15 @@ class FleetProfileService:
                     schedule_wait(row, None)
                     self._lifecycle.fail(row, exhausted[0].detail, now, session=session)
                     return self._application_view(row)
+                if storage_replan:
+                    blockers = [
+                        *storage_replan,
+                        *(
+                            item
+                            for item in blockers or ()
+                            if item.code not in STORAGE_WAIT_CODES
+                        ),
+                    ]
             attempt = progress.admission_attempt + 1
             next_retry = (
                 FleetProfileAdapter.next_retry(application_id, attempt, now)

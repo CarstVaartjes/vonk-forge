@@ -15,22 +15,19 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
-from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.state_machines import InstallationState
 from vonk_control.fleet_profile_contract.definitions import FleetProfileAssignmentInput
 from vonk_control.jobs import states as job_states
 from vonk_control.model_cache.contract import CacheManifest
 from vonk_control.models.cache import ModelCacheSet
 from vonk_control.recipe_operations.impact_plans import StopPlan
-from vonk_control.storage_demands import (
-    STORAGE_EVICTING,
-    STORAGE_EVICTION_TIMED_OUT,
-    STORAGE_INSUFFICIENT,
-)
+from vonk_control.storage_demands import STORAGE_WAIT_CODES
 from vonk_control.stored.rows import read_row_column
 
 if TYPE_CHECKING:
     from vonk_control.unused_storage_collection.evidence import _Item
+
+__all__ = ["STORAGE_WAIT_CODES"]
 
 """Unused storage collection: common concerns."""
 
@@ -198,17 +195,6 @@ _KEPT_WORDS = {
     "live operation": "a live operation names it",
     "not installed": "not installed",
 }
-
-
-_STORAGE_WAIT_CODES = frozenset(
-    {
-        RunSwitchCode.INSUFFICIENT_DISK,
-        RunSwitchCode.DISK_EVICTION_PLANNED,
-        STORAGE_EVICTING,
-        STORAGE_EVICTION_TIMED_OUT,
-        STORAGE_INSUFFICIENT,
-    }
-)
 
 
 def _kept_sentence(kept_bytes: Mapping[str, int]) -> str:

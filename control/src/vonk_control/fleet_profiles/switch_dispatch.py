@@ -33,10 +33,7 @@ from vonk_control.fleet_profiles.contracts import (
     FleetProfileInvalid,
     FleetProfileReviewStale,
 )
-from vonk_control.fleet_profiles.dependencies import (
-    _DISK_REFUSALS,
-    ENDING_BLOCKER_CODES,
-)
+from vonk_control.fleet_profiles.dependencies import ENDING_BLOCKER_CODES
 from vonk_control.fleet_profiles.persistence import (
     _intended_profile,
     _persisted_profile_plan,
@@ -64,6 +61,7 @@ from vonk_control.run_switch_contract.requests import (
     RunSwitchStopApplyRequest,
     RunSwitchStopPreviewRequest,
 )
+from vonk_control.storage_demands import STORAGE_WAIT_CODES
 from vonk_control.stored.rows import read_row_column
 
 if TYPE_CHECKING:
@@ -230,7 +228,11 @@ class RunSwitchFleetProfileAdapter:
         if not plan.allowed or shortfalls:
             reasons = [
                 *plan.blockers,
-                *(reason for reason in plan.warnings if reason.code in _DISK_REFUSALS),
+                *(
+                    reason
+                    for reason in plan.warnings
+                    if reason.code in STORAGE_WAIT_CODES
+                ),
             ]
             blockers = tuple(operation_blocker_of(reason) for reason in reasons)
             raise FleetProfileChildPlanBlocked(

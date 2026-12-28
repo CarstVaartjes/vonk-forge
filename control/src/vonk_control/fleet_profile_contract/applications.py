@@ -140,7 +140,8 @@ class FleetProfileApplicationProgress(StrictModel):
     admission_pending: bool = False
     admission_attempt: int = Field(default=0, ge=0)
     #: When the admission began waiting for disk it asked the collector to free;
-    #: the wait is bounded, then the load ends with a typed refusal.
+    #: a stall without fresh evidence re-plans against current inventory and
+    #: only a fresh collector shortfall ends the load with that typed refusal.
     storage_wait_since: datetime | None = None
     #: When a preparation this load asked for was last seen working. A load
     #: waiting on one ends only a whole wait window after this (or acceptance).
