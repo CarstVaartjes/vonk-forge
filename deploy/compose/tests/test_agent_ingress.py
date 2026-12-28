@@ -35,7 +35,7 @@ from vonk_control.artifact_jobs.api import (
     MAX_ARTIFACT_OUTPUT_UPLOAD_BYTES,
 )
 from vonk_control.control_limits import MAX_CONTROL_DOCUMENT_BYTES
-from vonk_control.gateway.route_grants import GatewayInferenceRoute
+from vonk_control.gateway.route_grants import NATIVE_INFERENCE_ROUTES
 
 ROOT = Path(__file__).resolve().parents[3]
 DEV_CADDYFILE = ROOT / "deploy/compose/Caddyfile"
@@ -711,19 +711,29 @@ _UUID = str(uuid4())
 #: constant, 256 MiB). A 180 MB media upload as a base64 data URI is 240 MB, under
 #: it too. LiteLLM sets no limit itself.
 _INFERENCE_BODY_BYTES = MAX_AUDIO_FILE_BYTES
-#: The OpenAI-shaped paths plus the granted native routes, which the edge
-#: serves as /v1/systemone and /v1/detect and rewrites to their
-#: GatewayInferenceRoute.
-_INFERENCE_POSTS = (
-    "/v1/chat/completions",
-    "/v1/completions",
-    "/v1/responses",
-    "/v1/messages",
-    "/v1" + GatewayInferenceRoute.SYSTEMONE.value.removeprefix("/vllm"),
-    "/v1/audio/transcriptions",
-    "/v1/embeddings",
-    "/v1" + GatewayInferenceRoute.DETECT.value.removeprefix("/vllm"),
-)
+
+
+def _caddy_snippet(name: str) -> str:
+    text = DEV_CADDYFILE.read_text(encoding="utf-8")
+    match = re.search(rf"^\({name}\) \{{\n.*?^\}}\n", text, re.DOTALL | re.MULTILINE)
+    assert match is not None, f"missing Caddyfile snippet ({name})"
+    return match.group(0)
+
+
+def _caddy_snippet_paths(name: str) -> tuple[str, ...]:
+    paths: list[str] = []
+    for line in _caddy_snippet(name).splitlines()[1:-1]:
+        stripped = line.strip()
+        if stripped.startswith("path "):
+            paths.extend(stripped.split()[1:])
+    assert paths, f"no path entries in Caddyfile snippet ({name})"
+    return tuple(paths)
+
+
+#: The inference POST paths served by LiteLLM, owned once in the Caddyfile.
+_INFERENCE_POSTS = _caddy_snippet_paths("litellm_inference_post_paths")
+#: App video and image job POSTs that share the 256 MiB edge bound.
+_APP_JOB_POSTS = _caddy_snippet_paths("app_job_post_paths")
 #: Each request the Controller bounds, on the edge site that carries it, with the
 #: Controller's own maximum. The large-body paths are proven against the
 #: Controller's route patterns, so the sample is the route the boundary bounds.
@@ -1646,6 +1656,8 @@ def test_only_the_controller_pages_carry_the_controller_page_policy(tmp_path):
     for name in (
         "edge_headers",
         "edge_guards",
+        "litellm_inference_post_paths",
+        "app_job_post_paths",
         "browser_edge_guards",
         "litellm_large_body_gate",
         "browser_proxy_headers",
@@ -1785,20 +1797,19 @@ def test_a_large_inference_body_waits_for_a_key_litellm_accepts(tmp_path: Path) 
         for matcher in route["match"]
         for path in matcher["path"]
     }
-    app_job_posts = {"/v1/videos", "/v1/images/generations", "/v1/images/edits"}
+    app_job_posts = set(_APP_JOB_POSTS)
+    native_public_posts = {
+        "/v1" + route.value.removeprefix("/vllm") for route in NATIVE_INFERENCE_ROUTES
+    }
+    assert native_public_posts <= set(_INFERENCE_POSTS)
     assert app_job_posts <= large
     assert large - app_job_posts == gated == set(_INFERENCE_POSTS)
 
-    match = re.search(
-        r"^\(litellm_large_body_gate\) \{\n.*?^\}\n",
-        DEV_CADDYFILE.read_text(),
-        re.DOTALL | re.MULTILINE,
-    )
-    assert match is not None
     caddyfile = tmp_path / "Caddyfile"
     caddyfile.write_text(
         "{\n admin off\n auto_https off\n}\n"
-        + match.group(0)
+        + _caddy_snippet("litellm_inference_post_paths")
+        + _caddy_snippet("litellm_large_body_gate")
         + ":8080 {\n route {\n  import litellm_large_body_gate 127.0.0.1:9000\n"
         + "  reverse_proxy 127.0.0.1:9000\n }\n}\n"
         # Stub LiteLLM: the key check passes only as a bodyless GET with a
