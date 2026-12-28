@@ -106,6 +106,8 @@ class RecipePackageError(RecipeLibraryError):
 class RecipePackageUnsettled(UnknownOutcomeError, RecipePackageError):
     """Unavailable package bookkeeping, preserving the last verified generation."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(
         self,
         code: RecipePackageCode,

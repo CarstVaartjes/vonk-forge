@@ -458,6 +458,8 @@ class RecipeBuildInvalid(InvalidRequestError, RecipeBuildError):
 class RecipeBuildUnknown(UnknownOutcomeError, RecipeBuildError):
     """Missing or stale inventory, capacity or bookkeeping: the owner observes it again; never a refusal."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(
         self,
         *args: Any,

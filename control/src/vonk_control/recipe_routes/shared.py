@@ -82,6 +82,8 @@ class RecipeEndpointAuthorityRefused(SecurityRefusalError, RecipeRouteError):
 class RecipeRouteNotReady(UnknownOutcomeError, RecipeRouteError):
     """Bounded observation of missing or unmatched publication evidence."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(self, message: str, *, run_id: str | None = None) -> None:
         UnknownOutcomeError.__init__(
             self, message, reason=WaitReason.OBSERVATION_UNAVAILABLE
@@ -91,6 +93,8 @@ class RecipeRouteNotReady(UnknownOutcomeError, RecipeRouteError):
 
 class RecipeRouteOwnerBusy(RecipeRouteNotReady):
     """Another publisher holds the route publication owner: a wait, not a failure."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     #: A live owner or dependency holds the work: a wait, never a spent retry.
     disposition = Disposition.WAIT
@@ -103,6 +107,8 @@ class RecipeRouteSuperseded(RecipeRouteNotReady):
     reads the current state again, so this is never a failed attempt.
     """
 
+    code = WaitReason.SCOPE_CHANGED.value
+
     def __init__(self, message: str, *, run_id: str | None = None) -> None:
         UnknownOutcomeError.__init__(self, message, reason=WaitReason.SCOPE_CHANGED)
         self.run_id = run_id
@@ -110,6 +116,8 @@ class RecipeRouteSuperseded(RecipeRouteNotReady):
 
 class _RecipeRunContended(UnknownOutcomeError, RecipeRouteError):
     """A stale run decision yields to the next tick, unlike a settled deadline."""
+
+    code = WaitReason.SCOPE_CHANGED.value
 
     disposition = Disposition.WAIT
 
@@ -121,12 +129,16 @@ class _RecipeRunContended(UnknownOutcomeError, RecipeRouteError):
 class RecipeRecoveryDeadlineError(UnknownOutcomeError, RecipeRouteError):
     """The bounded recovery scope ended before publication was confirmed."""
 
+    code = WaitReason.SCOPE_CHANGED.value
+
     def __init__(self, message: str, *, run_id: str | None = None) -> None:
         UnknownOutcomeError.__init__(self, message, reason=WaitReason.SCOPE_CHANGED)
         self.run_id = run_id
 
 
 class _ActivatedRecipeRouteError(UnknownOutcomeError, RecipeRouteError):
+    code = WaitReason.RUNTIME_EFFECT_UNCONFIRMED.value
+
     def __init__(self, message: str, *, generation: LiteLlmGeneration) -> None:
         UnknownOutcomeError.__init__(
             self, message, reason=WaitReason.RUNTIME_EFFECT_UNCONFIRMED

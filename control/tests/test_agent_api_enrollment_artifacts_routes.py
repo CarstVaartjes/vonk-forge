@@ -888,7 +888,7 @@ def test_authorized_artifact_storage_unknown_ends_then_fresh_transfer_succeeds(
     assert 0 < int(unknown.headers["retry-after"]) <= 300
     assert "x-vonk-file" not in unknown.headers
     assert "etag" not in unknown.headers
-    assert len(calls) == 4
+    assert len(calls) == 2
     assert path.read_bytes() == payload
     calls.clear()
 

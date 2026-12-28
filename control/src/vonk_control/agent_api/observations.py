@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import math
-import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, cast
@@ -669,9 +668,7 @@ def install_observations_routes(
                 raise HTTPException(
                     status_code=404, detail="source bundle does not exist"
                 )
-        for delay in (0.0, 0.05, 0.1, 0.2):
-            if delay:
-                time.sleep(delay)
+        for _ in range(2):
             try:
                 bundle = required.source_bundles.get(source_sha256)
                 break

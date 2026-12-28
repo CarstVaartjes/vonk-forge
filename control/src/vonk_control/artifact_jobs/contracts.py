@@ -109,6 +109,8 @@ class ArtifactJobError(ValueError):
 class ArtifactJobUnavailableError(UnknownOutcomeError, ArtifactJobError):
     """Stored job state cannot be read now; the lifecycle core observes and retries."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
 
 class ArtifactJobTransferClosedError(InvalidRequestError, ArtifactJobError):
     """A request against a transfer that is already closed."""

@@ -194,6 +194,8 @@ class FleetProfileDefinitionUnavailable(FleetProfileInvalid):
 class FleetProfileUnavailable(UnknownOutcomeError, FleetProfileConflict):
     """Persisted bookkeeping or evidence that cannot settle the outcome here."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
 
 class FleetProfileUnsupportedStore(InvalidRequestError, RuntimeError):
     """The database dialect cannot hold Fleet profile selection."""
@@ -201,6 +203,8 @@ class FleetProfileUnsupportedStore(InvalidRequestError, RuntimeError):
 
 class FleetProfileChildPlanBlocked(UnknownOutcomeError, RunSwitchOperationConflict):
     """The exact accepted child waits for a recoverable admission observation."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     #: A live owner or dependency holds the work: a wait, never a spent retry.
     disposition = Disposition.WAIT
@@ -293,6 +297,8 @@ class FleetProfilePortPromiseConflict(FleetProfileAdmissionEffectBusy):
     counts what was taken and chooses again.
     """
 
+    code = ProfileReasonCode.ADMISSION_EFFECT_BUSY
+
 
 class FleetProfileResourceRecheckUnavailable(FleetProfileAdmissionEffectBusy):
     """The resource recheck under the admission fence failed for a named cause."""
@@ -357,6 +363,8 @@ class FleetProfilePermissionDenied(SecurityRefusalError, PermissionError):
 
 class _FleetProfileRecoveryBindingConflict(UnknownOutcomeError, FleetProfileConflict):
     """Recovery cannot adopt the currently available artifact identity."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     def __init__(
         self,

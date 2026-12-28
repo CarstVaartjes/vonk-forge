@@ -369,7 +369,6 @@ def assemble_production_worker(
     worker = Worker(
         jobs,
         worker_id,
-        {},
         coordinator_failures=CoordinatorFailures(
             sessions, clock, _coordinator_source_content()
         ),
@@ -446,6 +445,11 @@ def assemble_production_worker(
             return unavailable(kind)
         return automatic_catalog.tick()
 
+    def generic_job(_key: RowKey, _kind: WaitOwnerKind) -> object:
+        # Production registers no generic job handler, so no executor can
+        # advance a generic job wait.
+        return False
+
     advancers: dict[WaitOwnerKind, AdvanceWait] = {
         WaitOwnerKind.COORDINATOR: lambda key, _wait: worker.redrive_coordinator(
             str(key[0])
@@ -462,7 +466,7 @@ def assemble_production_worker(
         ),
         WaitOwnerKind.IMAGE_AVAILABILITY: images,
         WaitOwnerKind.PREBUILT_IMAGE: prebuilt,
-        WaitOwnerKind.JOB: lambda key, _wait: worker._run_generic(str(key[0])),
+        WaitOwnerKind.JOB: generic_job,
         WaitOwnerKind.MODEL_CACHE: cache,
         WaitOwnerKind.RECIPE_OPERATION: recipe,
         WaitOwnerKind.RECIPE_UPDATE_BATCH: images,

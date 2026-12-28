@@ -12,6 +12,7 @@ from pydantic import ConfigDict, Field, RootModel, ValidationError
 
 from vonk_agent_protocol.grant_requests import HostHelperGrantResponse
 from vonk_agent_protocol.outcome import UnknownOutcomeError
+from vonk_agent_protocol.reason_codes.admission import ControllerErrorCode
 from vonk_control.library.contract import (
     FreshnessPolicy,
     LibraryFacetValues,
@@ -405,8 +406,14 @@ def test_unknown_mutation_ends_observation_and_fresh_request_succeeds() -> None:
         async_answer = client.post("/busy-async")
         assert sync_answer.status_code == 503
         assert sync_answer.headers["retry-after"] == "17"
+        assert (
+            sync_answer.headers["x-vonk-error-code"] == ControllerErrorCode.UNAVAILABLE
+        )
         assert async_answer.status_code == 503
         assert async_answer.headers["retry-after"] == "5"
+        assert (
+            async_answer.headers["x-vonk-error-code"] == ControllerErrorCode.UNAVAILABLE
+        )
         assert not effects
         blocked = False
         assert client.post("/busy").json() == {"accepted": True}

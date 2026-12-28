@@ -40,6 +40,7 @@ from vonk_forge_contracts.recipe import (
 )
 
 from vonk_agent_protocol.build_import import RecipeBuildOptions
+from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.bounded_json import require_mapping
@@ -64,6 +65,8 @@ type PublishedDocument = dict[str, PublishedValue]
 
 class CatalogRevisionContractError(UnknownOutcomeError, ValueError):
     """A persisted catalog document or projection is not current contract JSON."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
 
 class RecipePackageHandleProjection(StrictJSONModel):

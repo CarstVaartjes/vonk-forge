@@ -6,7 +6,7 @@ the work with; evidence that is not readable yet is a retry-later answer.
 
 from __future__ import annotations
 
-from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason
+from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason, WaitReason
 from vonk_control.host_authority.helper import (
     HostRuntimeEvidenceUnavailable,
     HostRuntimeGrantUnsatisfiable,
@@ -65,9 +65,13 @@ def test_unreadable_plan_evidence_is_retried_later_not_refused(tmp_path) -> None
         tmp_path, HostRuntimeEvidenceUnavailable("evidence is unavailable")
     )
     assert response.status_code == 503
+    assert (
+        response.headers["x-vonk-error-code"]
+        == WaitReason.OBSERVATION_UNAVAILABLE.value
+    )
     assert int(response.headers["retry-after"]) >= 1
     assert "grant" not in response.json()
-    assert asks > 1
+    assert asks == 2
 
 
 def test_a_lapsed_lease_is_answered_at_once_with_its_named_wait(tmp_path) -> None:

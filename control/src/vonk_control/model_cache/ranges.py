@@ -29,6 +29,8 @@ class RangeResponseError(ValueError):
 class RangeTruncatedError(UnknownOutcomeError, httpx2.RemoteProtocolError):
     """A valid range ended early; retry may resume its retained prefix."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
 
 class _RangeIgnored(Exception):
     pass

@@ -53,6 +53,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
     WaitReason,
 )
 from vonk_agent_protocol.package_upgrade import PackageActivationReceipt
+from vonk_agent_protocol.reason_codes.admission import ControllerErrorCode
 from vonk_agent_protocol.recipe_jobs import RecipeJobEnding, RecipeJobRunResult
 from vonk_agent_protocol.recipe_operations import (
     RecipeReconcileResult,
@@ -331,16 +332,30 @@ class InvalidRequestError(CategorizedError):
         )
 
 
+_WAIT_OR_GENERIC_CODES = frozenset(
+    {ControllerErrorCode.UNAVAILABLE.value, *(r.value for r in WaitReason)}
+)
+
+
 class UnknownOutcomeError(CategorizedError):
     """Anything else (bookkeeping, a busy owner, unavailable evidence): observed
     and reconciled by the lifecycle core, never parked and never a refusal."""
 
     category = ErrorCategory.UNKNOWN
+    #: The typed code a retry-later answer names in ``x-vonk-error-code``.
+    #: Every concrete subclass declares its own specific code.
+    code: str = ControllerErrorCode.UNAVAILABLE.value
     typed_reason: WaitReason | None
 
     def __init__(self, *args: object, reason: WaitReason | None = None) -> None:
         super().__init__(*args)
         self.typed_reason = reason
+        if (
+            reason is not None
+            and "code" not in self.__dict__
+            and type(self).code in _WAIT_OR_GENERIC_CODES
+        ):
+            self.code = reason.value
 
     def typed_error(self) -> UnknownError | None:
         if self.typed_reason is None:

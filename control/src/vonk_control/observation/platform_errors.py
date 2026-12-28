@@ -16,6 +16,8 @@ from vonk_control.categorized_errors import BookkeepingUnknown
 class ObservationCaptureUnavailable(BookkeepingUnknown):
     """An observed capture failure, with no fabricated worker membership."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(
         self, *, phase: Literal["stored-worker-validation", "database-capture"]
     ) -> None:

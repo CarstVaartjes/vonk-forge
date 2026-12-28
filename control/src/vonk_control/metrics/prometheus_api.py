@@ -15,6 +15,7 @@ from fastapi import FastAPI, Query
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_control.auth import Actor
 from vonk_control.metrics.contract import (
@@ -340,6 +341,8 @@ class _Reply(_External):
 
 class PrometheusUnavailable(UnknownOutcomeError):
     """An observation can be retried without changing operator intent."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
 
 async def _nothing() -> dict[str, float]:

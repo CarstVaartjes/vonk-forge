@@ -606,9 +606,7 @@ def _owned_artifact(
     """Return the stored artifact this node's live operation names, and its size."""
     if _DIGEST.fullmatch(digest) is None:
         raise HTTPException(status_code=404, detail="artifact not found")
-    for delay in (0.0, 0.05, 0.1, 0.2):
-        if delay:
-            time.sleep(delay)
+    for _ in range(2):
         with services.sessions() as session:
             operations = list(
                 session.scalars(
@@ -642,9 +640,7 @@ def _owned_artifact(
         )
     maximum = services.max_artifact_bytes
     path = services.artifact_root / digest
-    for delay in (0.0, 0.05, 0.1, 0.2):
-        if delay:
-            time.sleep(delay)
+    for _ in range(2):
         try:
             metadata = path.stat(follow_symlinks=False)
         except PermissionError:

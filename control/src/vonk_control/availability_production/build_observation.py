@@ -45,6 +45,8 @@ from vonk_control.strict_json import read_stored_model
 class AvailabilityUnsettled(UnknownOutcomeError, RecipeImageAvailabilityError):
     """Unknown build evidence re-observed by the bounded request owner."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(
         self,
         code: str,

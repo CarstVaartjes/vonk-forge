@@ -268,6 +268,8 @@ _UNKNOWN_CONSTRAINT = "unknown-constraint"
 class ConstraintReplan(UnknownOutcomeError):
     """A plan assumption was taken by another writer: plan again with it."""
 
+    code = WaitReason.SCOPE_CHANGED.value
+
     def __init__(
         self,
         message: str | None = None,

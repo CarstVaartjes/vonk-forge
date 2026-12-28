@@ -36,12 +36,16 @@ class ExpiredRenewalGraceExhausted(EnrollmentDenied):
 class EnrollmentIssuanceUncertain(UnknownOutcomeError, RuntimeError):
     """Provider evidence is unknown; reconcile the durable exact request on retry."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(self, message: str) -> None:
         super().__init__(message, reason=WaitReason.OBSERVATION_UNAVAILABLE)
 
 
 class RemoteRevocationUncertain(UnknownOutcomeError, RuntimeError):
     """Local denial committed, but provider confirmation remains pending."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     def __init__(self, message: str) -> None:
         super().__init__(message, reason=WaitReason.OBSERVATION_UNAVAILABLE)
@@ -50,6 +54,8 @@ class RemoteRevocationUncertain(UnknownOutcomeError, RuntimeError):
 class RenewalInProgress(UnknownOutcomeError, RuntimeError):
     """A committed renewal owner may still persist its provider result."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(self, message: str) -> None:
         super().__init__(message, reason=WaitReason.OBSERVATION_UNAVAILABLE)
 
@@ -57,12 +63,16 @@ class RenewalInProgress(UnknownOutcomeError, RuntimeError):
 class RenewalIssuanceUncertain(UnknownOutcomeError, RuntimeError):
     """Exact renewal evidence is temporarily unavailable or historically unknown."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(self, message: str) -> None:
         super().__init__(message, reason=WaitReason.OBSERVATION_UNAVAILABLE)
 
 
 class RenewalConflictRevocationUncertain(UnknownOutcomeError, RuntimeError):
     """An obsolete staged certificate is denied locally but CA revocation is pending."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     def __init__(self, message: str) -> None:
         super().__init__(message, reason=WaitReason.OBSERVATION_UNAVAILABLE)

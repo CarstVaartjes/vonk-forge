@@ -101,6 +101,8 @@ class RuntimeImagePreparationInvalid(InvalidRequestError, RuntimeImagePreparatio
 class RuntimeImagePreparationUnknown(UnknownOutcomeError, RuntimeImagePreparationError):
     """Unconfirmed storage or bookkeeping: the owner observes it again and retries; never a refusal."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(
         self,
         *args: Any,

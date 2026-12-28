@@ -44,6 +44,8 @@ class WorkloadIntentTargetGone(InvalidRequestError, RuntimeError):
 class WorkloadIntentUnavailable(UnknownOutcomeError, RuntimeError):
     """The Sparks kept changing owner through every attempt: a typed wait."""
 
+    code = WaitReason.SCOPE_CHANGED.value
+
     disposition = Disposition.WAIT
 
     def __init__(self, message: str) -> None:

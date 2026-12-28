@@ -164,6 +164,8 @@ class _CacheUnknown(UnknownOutcomeError, ModelCacheError):
     """A busy owner, an unavailable source or unconfirmed bookkeeping: the worker
     observes and retries; it is never a refusal."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     default_reason: ClassVar[WaitReason | None] = None
 
     def __init__(
@@ -203,7 +205,7 @@ class ModelCacheSelectorAmbiguous(ModelCacheConflictInvalid):
 
 
 class ModelCacheConflictUnknown(_CacheUnknown, ModelCacheConflict):
-    pass
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
 
 class ModelCacheNotFoundInvalid(_CacheInvalid, ModelCacheNotFound):
@@ -227,6 +229,7 @@ class ModelCacheStorageInvalid(_CacheInvalid, ModelCacheStorageError):
 
 
 class ModelCacheStorageUnknown(_CacheUnknown, ModelCacheStorageError):
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
     default_reason = WaitReason.OBSERVATION_UNAVAILABLE
 
 
@@ -234,6 +237,8 @@ class ProviderNotAsked(ModelCacheStorageUnknown):
     """A refusal this request got without asking the provider: a running
     cooldown, or a peer's answer shared with it.  The request that got the
     answer already throttled and recorded it; nothing is done again."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     @classmethod
     def shared(cls, error: ModelCacheStorageUnknown) -> ProviderNotAsked:
@@ -259,6 +264,8 @@ def _reference_error_type(error: ArtifactLifecycleError) -> type[ModelCacheError
 
 class ModelCacheRemovalOwnerInvalid(UnknownOutcomeError, ArtifactLifecycleError):
     """Incomplete stored owner bookkeeping; its effects remain fenced."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     def __init__(
         self,
@@ -287,6 +294,8 @@ class ModelCacheCredentialPathUnsafe(SecurityRefusalError, RuntimeSecretError):
 
 class _ArtifactWriterBusy(_CacheUnknown):
     """A dependency wait, not a failed transfer or consumed retry."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     disposition = Disposition.WAIT  # type: ignore[assignment]
 

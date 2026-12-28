@@ -18,6 +18,7 @@ from vonk_forge_contracts import (
 )
 
 from vonk_agent_protocol.error_response import RequestValidationProblem
+from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.state_machines import AssetAvailability, RunState
 from vonk_control.catalog.revision_contract import (
@@ -46,6 +47,8 @@ from vonk_control.unreadable_rows import LOGGED_UNREADABLE, note_unreadable
 
 class LibraryProjectionError(UnknownOutcomeError):
     """The active catalog contains a document outside the public authority."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
 
 class LibrarySelectorAmbiguous(ValueError):
