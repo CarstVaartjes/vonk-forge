@@ -55,6 +55,12 @@ def metric_value_text(unit: str, value: float | None) -> str:
     match unit:
         case "tokens_per_second":
             return f"{value:.1f} tok/s" if abs(value) < 100 else f"{value:.0f} tok/s"
+        case "tokens":
+            return f"{_short(value)} tokens"
+        case "requests":
+            return f"{_short(value)} requests"
+        case "preemptions":
+            return f"{_short(value)} preemptions"
         case "seconds":
             return f"{value * 1000:.0f} ms" if abs(value) < 1 else f"{value:.2f} s"
         case "watts":
@@ -143,9 +149,12 @@ def _metric_series(response: MetricsSeriesResponse, names: Mapping[str, str]) ->
         if all(value is None for value in found):
             rows.append((label, NO_DATA, "", "", "", ""))
             continue
+        total_unit = spec.total_unit if isinstance(spec.total_unit, str) else spec.unit
         cells = [
-            "-" if value is None else metric_value_text(spec.unit, value)
-            for value in found
+            "-"
+            if value is None
+            else metric_value_text(total_unit if index == 3 else spec.unit, value)
+            for index, value in enumerate(found)
         ]
         trend = sparkline([point.value for point in item.points])
         rows.append((label, *cells, f"{trend}{estimate}"))

@@ -1,6 +1,13 @@
 """`vonkctl metrics`: the series request, the Spark names it adds, and sparklines."""
 
-from cluster_profiles.cli_render.metrics import sparkline
+from cluster_profiles.cli_render.metrics import (
+    _metric_series,
+    metric_value_text,
+    sparkline,
+)
+from cluster_profiles.generated_control.models.metrics_series_response import (
+    MetricsSeriesResponse,
+)
 
 NODE = "spk_" + "1" * 32
 
@@ -40,6 +47,7 @@ def _spec(**fields):
         "basis": "measured",
         "source": "spark",
         "summary_total": False,
+        "total_unit": None,
         "fleet_sum": False,
         "hint": "GPU die temperature.",
         **fields,
@@ -118,3 +126,37 @@ def test_show_of_an_empty_series_reads_no_roster_and_is_no_contract_document(
     ]
     assert document["names"] == {}
     assert "schema_version" not in document
+
+
+def test_summary_totals_render_the_integrated_count_unit_not_the_rate_suffix(capsys):
+    response = MetricsSeriesResponse.from_dict(
+        _document(
+            _spec(
+                metric="output_token_rate",
+                title="Generated tokens per model",
+                unit="tokens_per_second",
+                total_unit="tokens",
+                summary_total=True,
+                scope="alias",
+            ),
+            [
+                _series(
+                    {"alias": "coder"},
+                    [34.0, 57.3, 105.0],
+                    latest=34.0,
+                    average=57.3,
+                    peak=105.0,
+                    total=133374.0,
+                )
+            ],
+            "1h",
+        )
+    )
+    _metric_series(response, {})
+    output = capsys.readouterr().out
+    assert "34.0 tok/s" in output
+    assert "133374 tokens" in output
+    assert "133374 tok/s" not in output
+    assert metric_value_text("bytes", 1536) == "1.5 KiB"
+    assert metric_value_text("requests", 42) == "42 requests"
+    assert metric_value_text("preemptions", 3) == "3 preemptions"

@@ -114,6 +114,21 @@ def test_every_metric_has_one_spec_and_one_query():
     assert {s.metric for s in METRIC_SPECS.values() if s.summary_total} == {
         m for m, q in QUERIES.items() if q.total("", 1)
     }
+    assert all(
+        spec.total_unit is not None
+        for spec in METRIC_SPECS.values()
+        if spec.summary_total
+    )
+    assert all(
+        spec.total_unit is None
+        for spec in METRIC_SPECS.values()
+        if not spec.summary_total
+    )
+    assert all(
+        spec.total_unit not in {"per_second", "bytes_per_second", "tokens_per_second"}
+        for spec in METRIC_SPECS.values()
+        if spec.summary_total
+    )
 
 
 def test_no_query_reads_a_gateway_family_the_gateway_does_not_export():

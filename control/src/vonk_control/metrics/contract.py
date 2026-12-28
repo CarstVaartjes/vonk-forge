@@ -68,6 +68,9 @@ MetricUnit = Literal[
     "per_second",
     "bytes_per_second",
     "tokens_per_second",
+    "tokens",
+    "requests",
+    "preemptions",
     "seconds",
     "ratio",
     "count",
@@ -106,6 +109,9 @@ class MetricSpec(StrictJSONModel):
     source: Literal["spark", "engine", "gateway"]
     # True when each series' summary carries a range total.
     summary_total: bool
+    # The unit of that range total when it is an integrated count (for example
+    # tokens for a tokens-per-second metric); None when there is no total.
+    total_unit: MetricUnit | None = None
     # True when the response also carries the fleet line: one series without a
     # label that sums the others, with its own summary (and each series' share).
     fleet_sum: bool
@@ -119,6 +125,7 @@ def _spark(
     hint: str,
     *,
     total: bool = False,
+    total_unit: MetricUnit | None = None,
     fleet: bool = False,
     basis: Literal["measured", "estimated"] = "measured",
 ) -> MetricSpec:
@@ -131,6 +138,7 @@ def _spark(
         basis=basis,
         source="spark",
         summary_total=total,
+        total_unit=total_unit,
         fleet_sum=fleet,
         hint=hint,
     )
@@ -143,6 +151,7 @@ def _gateway(
     hint: str,
     *,
     total: bool = False,
+    total_unit: MetricUnit | None = None,
     fleet: bool = False,
     basis: Literal["measured", "estimated"] = "estimated",
 ) -> MetricSpec:
@@ -155,6 +164,7 @@ def _gateway(
         basis=basis,
         source="gateway",
         summary_total=total,
+        total_unit=total_unit,
         fleet_sum=fleet,
         hint=hint,
     )
@@ -175,6 +185,7 @@ def _engine(
     hint: str,
     *,
     total: bool = False,
+    total_unit: MetricUnit | None = None,
     fleet: bool = False,
 ) -> MetricSpec:
     """A per-model figure the engine reported through the Spark agent."""
@@ -186,6 +197,7 @@ def _engine(
         basis="measured",
         source="engine",
         summary_total=total,
+        total_unit=total_unit,
         fleet_sum=fleet,
         hint=f"{hint} {_ENGINE_COVERAGE}",
     )
@@ -245,6 +257,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
             "per_second",
             _COUNTED_HINT,
             total=True,
+            total_unit="requests",
             fleet=True,
             basis="measured",
         ),
@@ -254,6 +267,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
             "tokens_per_second",
             _COUNTED_HINT,
             total=True,
+            total_unit="tokens",
             fleet=True,
             basis="measured",
         ),
@@ -263,6 +277,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
             "tokens_per_second",
             _COUNTED_HINT,
             total=True,
+            total_unit="tokens",
             fleet=True,
             basis="measured",
         ),
@@ -272,6 +287,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
             "per_second",
             "Counted at the gateway: requests answered with an error, retries included.",
             total=True,
+            total_unit="requests",
             fleet=True,
             basis="measured",
         ),
@@ -311,6 +327,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
             "tokens_per_second",
             "Tokens generated per second, all requests together.",
             total=True,
+            total_unit="tokens",
             fleet=True,
         ),
         _engine(
@@ -319,6 +336,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
             "tokens_per_second",
             "Prompt tokens processed per second, all requests together.",
             total=True,
+            total_unit="tokens",
             fleet=True,
         ),
         _engine(
@@ -387,6 +405,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
             "per_second",
             "Requests the engine paused under KV cache pressure.",
             total=True,
+            total_unit="preemptions",
         ),
         MetricSpec(
             metric="certificate_expiry",
@@ -412,6 +431,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
             "watt_hours",
             "GPU only. Estimate: GPU power summed over the samples the Spark reported.",
             total=True,
+            total_unit="watt_hours",
             fleet=True,
             basis="estimated",
         ),
@@ -481,6 +501,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
             "bytes_per_second",
             "Default-route interface.",
             total=True,
+            total_unit="bytes",
             fleet=True,
         ),
         _spark(
@@ -489,6 +510,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
             "bytes_per_second",
             "Default-route interface.",
             total=True,
+            total_unit="bytes",
             fleet=True,
         ),
         _spark(
@@ -497,6 +519,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
             "bytes_per_second",
             "RDMA fabric ports, which bypass the network interface counters.",
             total=True,
+            total_unit="bytes",
             fleet=True,
         ),
         _spark(
@@ -505,6 +528,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
             "bytes_per_second",
             "RDMA fabric ports, which bypass the network interface counters.",
             total=True,
+            total_unit="bytes",
             fleet=True,
         ),
         _spark(
@@ -513,6 +537,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
             "bytes_per_second",
             "The disk that holds the model store.",
             total=True,
+            total_unit="bytes",
             fleet=True,
         ),
         _spark(
@@ -521,6 +546,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
             "bytes_per_second",
             "The disk that holds the model store.",
             total=True,
+            total_unit="bytes",
             fleet=True,
         ),
         _spark(
@@ -529,6 +555,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
             "count",
             "Processes the kernel killed for lack of memory; the total counts the range.",
             total=True,
+            total_unit="count",
             fleet=True,
         ),
     )
