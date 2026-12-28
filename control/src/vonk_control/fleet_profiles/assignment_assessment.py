@@ -42,6 +42,7 @@ from vonk_control.recipe_operations.execution_contract import (
     RecipeExecutionContractError,
     installation_matches_runtime_image,
     installation_serves_authorised_ports,
+    parse_stored_installation_plan,
 )
 from vonk_control.recipe_operations.observation_helpers import _run_is_one_shot
 from vonk_control.revision_images import revision_source_bundle
@@ -225,6 +226,15 @@ def _assignment_rows(
     )
 
 
+def _plan_is_unreadable(installation: RecipeInstallation) -> bool:
+    """Whether the stored installation plan cannot be parsed."""
+    try:
+        parse_stored_installation_plan(installation.plan)
+    except RecipeExecutionContractError:
+        return True
+    return False
+
+
 def _runs_image(
     installation: RecipeInstallation, wanted: RuntimeImageIdentity | RecipeBuild
 ) -> bool:
@@ -329,6 +339,17 @@ def _assignment_state(
             installation=None,
             run=None,
         )
+    serving = serving_run(rows.runs, installation.id)
+    if serving is None and _plan_is_unreadable(installation):
+        # A stopped workload whose stored plan cannot be read has no usable
+        # installation: count it as not installed so a fresh one is prepared.
+        # A serving run keeps its unknown plan and is left alone.
+        return _AssignmentState(
+            current_state=ObservedAssignmentState.PLACED,
+            mapping=mapping,
+            installation=None,
+            run=None,
+        )
     install_members = tuple(
         item
         for item in rows.installation_nodes
@@ -354,7 +375,7 @@ def _assignment_state(
             installation=installation,
             run=None,
         )
-    run = serving_run(rows.runs, installation.id)
+    run = serving
     if run is None:
         return _AssignmentState(
             current_state=ObservedAssignmentState.INSTALLED,

@@ -26,12 +26,19 @@ from vonk_control.content_identity import same_image
 from vonk_control.machine_states import rank_installed
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
-from vonk_control.models.execution import InstallationNode, RecipeInstallation
+from vonk_control.models.execution import (
+    STOPPABLE_RUN_STATES,
+    InstallationNode,
+    RecipeInstallation,
+    RecipeRun,
+)
 from vonk_control.models.mapping import ClusterMapping, ClusterMappingNode
 from vonk_control.preparation_contract import RuntimeImageIdentity
 from vonk_control.recipe_operations.execution_contract import (
+    RecipeExecutionContractError,
     StoredInstallationPlan,
     installation_serves_authorised_ports,
+    parse_stored_installation_plan,
 )
 from vonk_control.recipe_operations.runtime_specs import (
     OPTION_CHOICES_KEY,
@@ -49,6 +56,21 @@ from vonk_control.stored.states import ClusterMappingState, RecipeBuildState
 
 if TYPE_CHECKING:
     from vonk_control.run_switch_operations.service import RunSwitchOperationService
+
+
+def _has_live_run(session: Session, installation_id: str) -> bool:
+    """Whether this installation still has a run the platform can act on."""
+    return (
+        session.scalar(
+            select(RecipeRun.id)
+            .where(
+                RecipeRun.installation_id == installation_id,
+                RecipeRun.state.in_(STOPPABLE_RUN_STATES),
+            )
+            .limit(1)
+        )
+        is not None
+    )
 
 
 class ResolutionMixin:
@@ -287,6 +309,13 @@ class ResolutionMixin:
         for installation in candidates:
             if not installation_serves_authorised_ports(installation):
                 continue
+            try:
+                parse_stored_installation_plan(installation.plan)
+            except RecipeExecutionContractError:
+                if not _has_live_run(session, installation.id):
+                    # A stopped workload whose stored plan cannot be read is
+                    # not installed: prepare a fresh readable installation.
+                    continue
             installed = {
                 (node.node_id, node.rank, node.role)
                 for node in session.scalars(

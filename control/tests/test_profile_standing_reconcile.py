@@ -38,6 +38,9 @@ from vonk_control.models.fleet import (
     FleetProfileApplication,
     FleetProfileSelection,
 )
+from vonk_control.recipe_operations.execution_contract import (
+    parse_stored_installation_plan,
+)
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
 from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.waits.persisted import read_wait
@@ -437,6 +440,45 @@ def test_an_unreadable_plan_of_a_running_workload_does_not_refuse_a_load(
     running = _running(world)
     assert running[first] == serving[first]
     assert second in running
+
+
+def test_a_stopped_workload_with_an_unreadable_plan_heals_and_the_running_one_stays(
+    sim: Simulation,
+) -> None:
+    world = sim.world
+    profile_id, _number = _load(sim, SOLO, SOLO_B)
+    kept, stopped = world.nodes
+    serving = _running(world)
+    _stop(sim, stopped)
+    with write_guard_mode(strict=False), world.sessions.begin() as session:
+        session.execute(
+            update(RecipeInstallation)
+            .values(plan={"schema_version": 1})
+            .execution_options(synchronize_session=False)
+        )
+
+    review = world.controller.profiles.preview(profile_id, repair=True)
+    assert review.allowed
+    stopped_preview = next(
+        item for item in review.assignments if stopped in item.node_ids
+    )
+    assert stopped_preview.actions == [ProfileAction.SWITCH.value]
+
+    _pass_time(sim, 90)
+    running = _running(world)
+    assert running[kept] == serving[kept]
+    assert running[stopped] != serving[stopped]
+    with world.sessions() as session:
+        repaired = session.get(RecipeRun, running[stopped])
+        assert repaired is not None
+        installed = session.get(RecipeInstallation, repaired.installation_id)
+        assert installed is not None
+        assert parse_stored_installation_plan(installed.plan).compiled_execution_plans
+        kept_run = session.get(RecipeRun, running[kept])
+        assert kept_run is not None
+        kept_installation = session.get(RecipeInstallation, kept_run.installation_id)
+        assert kept_installation is not None
+        assert kept_installation.plan == {"schema_version": 1}
 
 
 @pytest.mark.parametrize("accepted", ["another image", "no image"])
