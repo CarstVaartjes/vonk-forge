@@ -237,7 +237,7 @@ def _parser() -> argparse.ArgumentParser:
         "--channel",
         choices=("dev", "stable"),
         default=None,
-        help="Release channel (default: the one this install came from)",
+        help="Release channel (default: VONK_CLI_UPDATE_CHANNEL or stable)",
     )
     update.add_argument(
         "--json",

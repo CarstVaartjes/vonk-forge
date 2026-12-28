@@ -351,7 +351,7 @@ def add_controller_commands[ControllerParserT: argparse.ArgumentParser](
         recipe_library,
         "--creator",
         "creator",
-        "Upstream creator of the recipe, such as MiaAI-Lab",
+        "Recipe creator, such as MiaAI-Lab",
     )
     _value_list(
         recipe_library,

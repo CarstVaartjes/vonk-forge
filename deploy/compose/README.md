@@ -26,7 +26,7 @@ including hidden secret prompts; a blank line accepts a default or skips an
 optional value. It must be a regular file with no group or other permissions (`0600`) and a
 single link, otherwise the installer refuses it.
 
-Until the first stable release is published, the unqualified `/nas`, `/spark` and `/vonkctl` URLs serve the newest accepted development release; once a stable release exists they serve stable. To choose a channel explicitly, use `https://install.vonkforge.ai/dev/nas` (or `/dev/spark`, `/dev/vonkctl`).
+The unqualified `/nas`, `/spark` and `/vonkctl` URLs serve the latest stable release. To use the development channel instead, use `https://install.vonkforge.ai/dev/nas` (or `/dev/spark`, `/dev/vonkctl`).
 
 The command verifies the signed release, exact Python setup wheel and payload,
 asks for the selected

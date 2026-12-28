@@ -33,7 +33,7 @@ import { LibrarySetupStrip } from "./library-setup";
 // Filter names mirror `vonkctl model library` and `vonkctl recipe library`
 // one-for-one: --model --usage --family --version --quantization --publisher
 // --alignment, plus --sparks for recipe topology size and --engine/--creator
-// for the runtime engine and the upstream creator of a recipe. `fits` is
+// for the runtime engine and the creator of a recipe. `fits` is
 // --fits-fleet: the Controller's placement verdict against fresh fleet capacity.
 // `publisher` is the MODEL publisher and is filtered on the Models tab. `sort` and `updated`
 // mirror --sort and --updated-since; `updated` is the recency window that the
@@ -245,7 +245,7 @@ export function recipeEngine(recipe: LibraryViewRecipe): string {
   return recipe.engine ?? recipe.recipe_document.runtime.engine;
 }
 
-/** The upstream creator (same as `vonkctl --creator`), when one is known. */
+/** The recipe creator (same as `vonkctl --creator`), when one is known. */
 export function recipeCreator(recipe: LibraryViewRecipe): string | undefined {
   return recipe.creator ?? undefined;
 }
