@@ -298,6 +298,20 @@ def test_runtime_spec_preserves_digest_bound_snapshot_selection() -> None:
     }
 
 
+def test_runtime_spec_exports_the_primary_model_revision() -> None:
+    recipe = _recipe("recipe-source-build.json")
+    model = _model()
+    spec = _compile(recipe, model=model)
+    runtime = _json_object(spec["runtime"])
+    values = {
+        _json_object(item)["name"]: _json_object(item)["value"]
+        for item in _json_array(runtime["environment"])
+    }
+
+    source = _json_object(model["source"])
+    assert values["VONK_MODEL_REVISION"] == source["revision"]
+
+
 def test_runtime_spec_writable_paths_ignore_recipe_metadata_identity() -> None:
     raw = _example("recipe-source-build.json")
     raw["identity"] = {"publisher": "anemll", "slug": "anemll-vllm-mia"}
