@@ -115,7 +115,7 @@ class InstallPlanStale(InvalidRequestError, InstallPlanConflict):
 class InstallEvidenceChanged(UnknownOutcomeError, InstallPlanConflict):
     """Evidence the plan rested on moved or is unavailable: observe and retry."""
 
-    code = InstallAdmissionCode.PLAN_INVALID
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
 
 class StoredInstallIdentityDamaged(UnknownOutcomeError, ValueError, TypeError):

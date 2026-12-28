@@ -100,12 +100,6 @@ class _LeaseLapsedWait(UnknownOutcomeError):
     code = WaitReason.LEASE_LAPSED.value
 
 
-class _GrantEvidenceUnavailable(UnknownOutcomeError):
-    """The observation wait answered when the grant evidence cannot be read."""
-
-    code = WaitReason.OBSERVATION_UNAVAILABLE.value
-
-
 def issue_host_runtime_grant(
     service: HostRuntimeAuthorityService,
     body: HostRuntimeGrantRequest,
@@ -254,7 +248,7 @@ def install_authority_routes(
                 continue
             note_grant(node_id, subject, denied=None)
             return grant
-        raise _GrantEvidenceUnavailable(
+        raise UnknownOutcomeError(
             "grant authority observation is unavailable",
             reason=WaitReason.OBSERVATION_UNAVAILABLE,
         )

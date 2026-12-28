@@ -22,7 +22,6 @@ from vonk_agent_protocol.outcome import (
     SecurityRefusalError,
     UnknownOutcomeError,
 )
-from vonk_agent_protocol.reason_codes.admission import ControllerErrorCode
 from vonk_agent_protocol.state_machines import RunState
 from vonk_control.api.application import create_app
 from vonk_control.auth import Actor
@@ -104,12 +103,17 @@ from .test_operator_acceptance_postgres import _api
                 "observation unavailable", reason=WaitReason.OBSERVATION_UNAVAILABLE
             ),
             503,
-            ControllerErrorCode.UNAVAILABLE,
+            WaitReason.OBSERVATION_UNAVAILABLE,
         ),
         (
             RecipeRetryLater("admission busy"),
             503,
             WaitReason.OBSERVATION_UNAVAILABLE,
+        ),
+        (
+            RecipeRetryLater("scope changed", reason=WaitReason.SCOPE_CHANGED),
+            503,
+            WaitReason.SCOPE_CHANGED,
         ),
     ],
 )

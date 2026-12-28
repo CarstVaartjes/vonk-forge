@@ -345,6 +345,8 @@ class UnknownOutcomeError(CategorizedError):
     def __init__(self, *args: object, reason: WaitReason | None = None) -> None:
         super().__init__(*args)
         self.typed_reason = reason
+        if reason is not None:
+            self.code = reason.value
 
     def typed_error(self) -> UnknownError | None:
         if self.typed_reason is None:
