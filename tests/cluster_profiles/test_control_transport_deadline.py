@@ -214,6 +214,7 @@ def https_peer(tmp_path, monkeypatch):
         try:
             yield client, state
         finally:
+            client.close()
             stop.set()
             server.shutdown()
             thread.join(timeout=30)
@@ -715,8 +716,8 @@ def test_continuous_valid_observation_progress_cannot_extend_attempt(
     # A fresh read-only attempt gets its own normal caller budget, then adopts
     # the same complete frozen document, without partial membership or reapply.
     state.update(stage="fast")
-    repaired = ControlClient(state["url"], Path(state["token"]))
-    assert repaired.request("GET", "/api/fleet") == frozen
+    with ControlClient(state["url"], Path(state["token"])) as repaired:
+        assert repaired.request("GET", "/api/fleet") == frozen
     assert len(state["calls"]) == 2
 
 
