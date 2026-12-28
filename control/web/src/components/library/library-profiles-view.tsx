@@ -336,7 +336,7 @@ export function LibraryProfilesView({
     const assignment: AssignmentDraft = {
       key: `assignment-${crypto.randomUUID()}`,
       recipeSelector: selector,
-      assignmentName: record.recipe.slug,
+      assignmentName: "",
       modelVariant: record.modelDocument?.identity.variant ?? "",
       desiredState: "running",
       sparkIds,

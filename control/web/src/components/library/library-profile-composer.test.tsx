@@ -265,3 +265,68 @@ test("selects the largest canonical profile identity and preserves its revision"
     await screen.findByRole("link", { name: "Review and load profile 2147483647" }),
   ).toHaveAttribute("href", "/library/profiles?profile=2147483647");
 });
+
+test("leaves assignment_name omitted by default so the Controller suggests from role", async () => {
+  const user = userEvent.setup();
+  const autosaveProfile = vi.fn(async () => saved);
+  const api = {
+    profiles: vi.fn(async () => ({ profiles: [] })),
+    autosaveProfile,
+  } as unknown as ControlApi;
+  render(
+    <LibraryNodeNamesProvider names={{ [nodeId]: "Spark Alpha" }}>
+      <LibraryProfileComposer api={api} detail={detail} />
+    </LibraryNodeNamesProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: "Add to Fleet Profile" }));
+  await user.click(screen.getByRole("button", { name: "Create Fleet Profile" }));
+  const call = autosaveProfile.mock.calls[0] as unknown as
+    | [number, { assignments?: Record<string, unknown>[] }]
+    | undefined;
+  expect(call?.[1].assignments?.[0]).not.toHaveProperty("assignment_name");
+});
+
+test("sends an explicit assignment_name override for running assignments", async () => {
+  const user = userEvent.setup();
+  const autosaveProfile = vi.fn(async () => saved);
+  const api = {
+    profiles: vi.fn(async () => ({ profiles: [] })),
+    autosaveProfile,
+  } as unknown as ControlApi;
+  render(
+    <LibraryNodeNamesProvider names={{ [nodeId]: "Spark Alpha" }}>
+      <LibraryProfileComposer api={api} detail={detail} />
+    </LibraryNodeNamesProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: "Add to Fleet Profile" }));
+  await user.type(screen.getByLabelText("Assignment name"), "studio-chat");
+  await user.click(screen.getByRole("button", { name: "Create Fleet Profile" }));
+  expect(autosaveProfile).toHaveBeenCalledWith(
+    1,
+    expect.objectContaining({
+      assignments: [expect.objectContaining({ assignment_name: "studio-chat" })],
+    }),
+  );
+});
+
+test("omits assignment_name for installed-only assignments even when typed", async () => {
+  const user = userEvent.setup();
+  const autosaveProfile = vi.fn(async () => saved);
+  const api = {
+    profiles: vi.fn(async () => ({ profiles: [] })),
+    autosaveProfile,
+  } as unknown as ControlApi;
+  render(
+    <LibraryNodeNamesProvider names={{ [nodeId]: "Spark Alpha" }}>
+      <LibraryProfileComposer api={api} detail={detail} />
+    </LibraryNodeNamesProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: "Add to Fleet Profile" }));
+  await user.type(screen.getByLabelText("Assignment name"), "studio-chat");
+  await user.selectOptions(screen.getByLabelText("Desired state"), "installed");
+  await user.click(screen.getByRole("button", { name: "Create Fleet Profile" }));
+  const call = autosaveProfile.mock.calls[0] as unknown as
+    | [number, { assignments?: Record<string, unknown>[] }]
+    | undefined;
+  expect(call?.[1].assignments?.[0]).not.toHaveProperty("assignment_name");
+});

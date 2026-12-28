@@ -38,7 +38,7 @@ export function LibraryProfileComposer({
     `Keep ${detail.recipe.title} ready on its selected Spark group.`,
   );
   const [desiredState, setDesiredState] = useState<"installed" | "running">("running");
-  const [assignmentName, setAssignmentName] = useState(detail.recipe.slug);
+  const [assignmentName, setAssignmentName] = useState("");
   const [groupIndex, setGroupIndex] = useState(0);
   const [loadingProfiles, setLoadingProfiles] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -85,13 +85,15 @@ export function LibraryProfileComposer({
   if (!topology) return null;
 
   async function save() {
-    if (!group || saving || !assignmentName.trim()) return;
+    if (!group || saving) return;
     setSaving(true);
     setError("");
     const assignment = {
       recipe_selector: recipeSelector,
       spark_ids: group.nodes.map((node) => node.node_id).sort(),
-      assignment_name: assignmentName.trim(),
+      ...(desiredState === "running" && assignmentName.trim()
+        ? { assignment_name: assignmentName.trim() }
+        : {}),
       ...(modelVariant !== undefined ? { model_variant: modelVariant } : {}),
       desired_state: desiredState,
       // Every option is sent explicitly; untouched ones carry the recipe default.
@@ -251,6 +253,7 @@ export function LibraryProfileComposer({
           <input
             value={assignmentName}
             maxLength={128}
+            placeholder="Automatic from role"
             onChange={(event) => setAssignmentName(event.target.value)}
           />
         </label>
@@ -305,9 +308,7 @@ export function LibraryProfileComposer({
         </span>
         <button
           type="button"
-          disabled={
-            !group || saving || !assignmentName.trim() || (target === "new" && !name.trim())
-          }
+          disabled={!group || saving || (target === "new" && !name.trim())}
           onClick={() => void save()}
         >
           {saving ? "Saving profile…" : target === "new" ? "Create Fleet Profile" : "Add workload"}
