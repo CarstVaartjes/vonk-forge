@@ -30,6 +30,10 @@ BASE_KEY_ROUTES: tuple[str, ...] = (
     GatewayInferenceRoute.OPENAI.value,
     GatewayInferenceRoute.MODEL_INFO.value,
 )
+# Native inference routes (LiteLLM ``/vllm`` passthroughs) granted per serving run.
+NATIVE_INFERENCE_ROUTES: tuple[GatewayInferenceRoute, ...] = tuple(
+    route for route in GatewayInferenceRoute if route.value not in BASE_KEY_ROUTES
+)
 
 
 def recipe_key_routes(
