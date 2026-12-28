@@ -125,9 +125,7 @@ export type LibraryViewModel = {
   model_display: ModelDisplay | null;
   model: { kind: "model"; publisher: string; slug: string; content_sha256: string };
   model_document: Pick<ModelDefinition, "identity" | "format">;
-  model_file_count: number;
   model_bytes: number | null;
-  cache_usage?: components["schemas"]["ModelCacheUsage"] | null | undefined;
   local: components["schemas"]["LibraryLocalState"];
   actions: components["schemas"]["LibraryModelProjection"]["actions"];
   // Projected facets, named exactly as the CLI filter flags and the
