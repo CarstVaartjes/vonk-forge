@@ -173,9 +173,15 @@ def bind_compiled_execution_plan(
             "port": placement.port,
             "reserved_memory_bytes": placement.reserved_memory_bytes,
             "memory_floor_bytes": placement.memory_floor_bytes,
-            "working_disk_bytes": placement.working_disk_bytes,
         }
     )
+    # The agent refuses unknown members, including a null member. Leave the
+    # field out entirely for an agent that predates it, and remove it if the
+    # compiled plan carried one.
+    if placement.working_disk_bytes is None:
+        compiled_placement.pop("working_disk_bytes", None)
+    else:
+        compiled_placement["working_disk_bytes"] = placement.working_disk_bytes
     if peer_addresses:
         compiled_placement["peer_addresses"] = list(peer_addresses)
     security = payload.get("security")
