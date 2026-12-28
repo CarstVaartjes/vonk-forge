@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable, Mapping
 
 from cluster_profiles.cli_outcome import operation_state
+from cluster_profiles.cli_states_generated import SUPERSEDED
 from cluster_profiles.control_client.errors import (
     ControlMalformedResponse,
 )
@@ -233,7 +234,7 @@ def _profile(
             )
             successor = current.get("superseded_by")
             if (
-                operation_state(current) != "superseded"
+                operation_state(current) != SUPERSEDED
                 or not isinstance(successor, str)
                 or not successor
                 or successor in {*chain, observed_id}

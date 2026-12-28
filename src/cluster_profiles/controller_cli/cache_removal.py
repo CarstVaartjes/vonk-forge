@@ -12,7 +12,11 @@ from collections.abc import Callable, Mapping
 from contextlib import redirect_stdout
 from typing import Any, cast
 
-from cluster_profiles.cli_outcome import Submission, SubmissionAcceptance
+from cluster_profiles.cli_outcome import (
+    Submission,
+    SubmissionAcceptance,
+    SubmissionAction,
+)
 from cluster_profiles.cli_render.dispatch import render_payload
 from cluster_profiles.control_client.errors import (
     ControlClientError,
@@ -232,8 +236,7 @@ def _existing_cache_removal(
         path,
         lookup,
         3 * timeout,
-        action="remove",
-        acceptance=SubmissionAcceptance.NOT_SUBMITTED,
+        action=SubmissionAction.REMOVE,
     )
     args.submission = submission
     deadline = time.monotonic() + submission.timeout_seconds

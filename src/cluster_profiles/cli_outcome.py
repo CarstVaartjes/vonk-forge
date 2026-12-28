@@ -11,7 +11,12 @@ from enum import StrEnum
 from typing import Literal, cast
 
 from cluster_profiles.cli_states import CANCEL_ACCEPTED_STATES, PARTIAL_FIELD
-from cluster_profiles.cli_states_generated import NEEDS_OPERATOR
+from cluster_profiles.cli_states_generated import (
+    CANCELLED,
+    FAILED,
+    NEEDS_OPERATOR,
+    SUPERSEDED,
+)
 
 OutcomeContext = Literal["read", "preview", "mutation", "await"]
 
@@ -31,6 +36,29 @@ class SubmissionAcceptance(StrEnum):
     REFUSED = "refused"
 
 
+class SubmissionAction(StrEnum):
+    """The CLI mutation action recorded in a submission receipt."""
+
+    DOWNLOAD = "download"
+    UPDATE = "update"
+    REMOVE = "remove"
+    CANCEL = "cancel"
+    RETRY = "retry"
+    RESUME_ACCESS = "resume-access"
+    RESUME = "resume"
+    LOAD = "load"
+    UPGRADE = "upgrade"
+    RECONCILE = "reconcile"
+
+
+class SubmissionStage(StrEnum):
+    """The submission exchange stage that recorded a failure."""
+
+    SUBMIT = "submit"
+    LOOKUP = "lookup"
+    REPLAY = "replay"
+
+
 @dataclass
 class Submission:
     """What this process knows about acceptance, not remote execution state."""
@@ -39,7 +67,7 @@ class Submission:
     path: str
     lookup_path: str
     timeout_seconds: float
-    action: str = "download"
+    action: SubmissionAction = SubmissionAction.DOWNLOAD
     acceptance: SubmissionAcceptance = SubmissionAcceptance.NOT_SUBMITTED
     operation_id: str | None = None
     failures: list[dict[str, object]] = field(default_factory=list)
@@ -165,10 +193,10 @@ class CommandOutcome:
         if self.document.get(PARTIAL_FIELD) is True:
             return 1
         if state in {
-            "failed",
+            FAILED,
             "blocked",
-            "cancelled",
-            "superseded",
+            CANCELLED,
+            SUPERSEDED,
             "rejected",
             NEEDS_OPERATOR,
         }:

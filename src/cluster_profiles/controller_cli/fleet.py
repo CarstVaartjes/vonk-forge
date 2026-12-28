@@ -18,6 +18,8 @@ from cluster_profiles.cli_states_generated import (
     NEEDS_OPERATOR,
     PROFILE_NOT_ISSUED,
     STOP_UNCONFIRMED,
+    SUCCEEDED,
+    TERMINAL_LIFECYCLE_STATES,
 )
 from cluster_profiles.control_client.common import typed
 from cluster_profiles.control_client.errors import (
@@ -40,7 +42,6 @@ from cluster_profiles.controller_cli.common import (
 )
 from cluster_profiles.controller_cli.confirmation import _confirm_action
 from cluster_profiles.controller_cli.observation import (
-    _TERMINAL_STATES,
     _bounded_timeout,
     _follow_loginfo,
     _poll_path,
@@ -642,7 +643,7 @@ def _fleet(
                     "fleet upgrade observation identifies another operation"
                 )
 
-        if not result.get("targets") and _state(result) == "succeeded":
+        if not result.get("targets") and _state(result) == SUCCEEDED:
             # Nothing needed an upgrade: the receipt is the whole outcome and
             # there is no job progress to observe.
             return result
@@ -658,7 +659,7 @@ def _fleet(
                 # The submit receipt is not a job snapshot; always observe the job.
                 observed.get("action") != "upgrade"
                 and (
-                    _state(observed) in _TERMINAL_STATES
+                    _state(observed) in TERMINAL_LIFECYCLE_STATES
                     or _state(observed) == NEEDS_OPERATOR
                 )
             ),

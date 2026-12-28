@@ -52,7 +52,12 @@ from cluster_profiles.cli_json_contract import (
     CliErrorType,
     DocumentKind,
 )
-from cluster_profiles.cli_outcome import ObservationStatus, SubmissionAcceptance
+from cluster_profiles.cli_outcome import (
+    ObservationStatus,
+    SubmissionAcceptance,
+    SubmissionAction,
+    SubmissionStage,
+)
 from cluster_profiles.control_client.transfers import TransferReceipt
 from cluster_profiles.error_reporting import (
     CODE_PATTERN,
@@ -151,7 +156,7 @@ class ErrorContextFields(StrictModel):
 class SubmissionFailure(ErrorContextFields):
     """One failed attempt of a submission: its stage, context and Controller detail."""
 
-    stage: str
+    stage: SubmissionStage
     detail: str | None = None
 
 
@@ -162,7 +167,7 @@ class SubmissionReceipt(StrictModel):
     path: str
     lookup_path: str
     timeout_seconds: float
-    action: str
+    action: SubmissionAction
     acceptance: SubmissionAcceptance
     operation_id: str | None = None
     failures: list[SubmissionFailure]

@@ -10,7 +10,7 @@ import shlex
 import sys
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from typing import Any, NoReturn, cast, overload
@@ -854,180 +854,181 @@ def _main(
         begin_interactive_update_check()
 
     client: object = None
-    try:
-        args.invocation = raw_argv
-        if args.profile_number is not None and args.profile_number < 1:
-            raise ValueError("--profile must be a positive stable profile number")
-        if getattr(args, "requires_profile", False) and args.profile_number is None:
-            return _report_usage_error(
-                raw_argv,
-                _UsageError(
-                    "this command changes a profile, so it needs --profile N",
-                    usage=None,
-                    next_step=(
-                        "add --profile N, for example: "
-                        + (
-                            "vonkctl " + shlex.join(["--profile", "1", *raw_argv])
-                            if not _arguments_may_contain_secrets(raw_argv)
-                            else "vonkctl --profile 1 ..."
-                        )
-                    ),
-                ),
-            )
-        if args.check_connection and args.command is not None:
-            raise ValueError("--check-connection cannot be combined with a command")
-        if args.command == "auth":
-            auth_result = run_auth(
-                args.auth_action,
-                url=getattr(args, "url", None),
-                password_stdin=getattr(args, "password_stdin", False),
-                token_id=getattr(args, "token_id", None),
-                revoke_all=getattr(args, "revoke_all", False),
-            )
-            print(
-                _json_text(auth_result.document())
-                if args.global_json or getattr(args, "json", False)
-                else render_auth(auth_result)
-            )
-            return 2 if getattr(auth_result, "check_error", None) else 0
-        client = (
-            cast(ControllerClient, control_client)
-            if control_client is not None
-            else ControlClient.from_environment()
-        )
-        if args.check_connection:
-            client.request("GET", "/api/fleet")
-            _emit(
-                {
-                    "connected": True,
-                    "client": current_build(),
-                    "authorized_read": "/api/fleet",
-                    "origin": _connected_origin(),
-                },
-                args,
-            )
-            return 0
-        last_progress: str | None = None
-        feed = FollowFeed(
-            sys.stderr,
-            tty=sys.stderr.isatty() and not args.no_input,
-            clean=_sanitize_text,
-        )
-
-        def render_watch(observed: Mapping[str, object]) -> None:
-            nonlocal last_progress
-            loginfo = getattr(args, "fleet_action", None) == "loginfo"
-            if loginfo and not getattr(args, "follow", False):
-                return
-            observation = getattr(args, "observation", None)
-            note = (
-                f"Reconnecting: {observation.error}; last confirmed "
-                if isinstance(observation, Observation) and observation.error
-                else ""
-            )
-            if not (getattr(args, "watch", False) or loginfo):
-                feed.show(observed, note)
-                return
-            buffer = StringIO()
-            with redirect_stderr(buffer):
-                _emit(observed, args, error=True)
-            message = note + buffer.getvalue().rstrip()
-            if message != last_progress:
-                encoding = sys.stderr.encoding or "utf-8"
-                print(
-                    message.encode(encoding, "backslashreplace").decode(encoding),
-                    file=sys.stderr,
-                )
-                last_progress = message
-
-        if not args.global_json and not getattr(args, "json", False):
-            args._watch_callback = render_watch
+    with ExitStack() as resources:
         try:
-            result = run_controller(
-                args,
-                client,
-                request_id_factory or (lambda: str(uuid.uuid4())),
+            args.invocation = raw_argv
+            if args.profile_number is not None and args.profile_number < 1:
+                raise ValueError("--profile must be a positive stable profile number")
+            if getattr(args, "requires_profile", False) and args.profile_number is None:
+                return _report_usage_error(
+                    raw_argv,
+                    _UsageError(
+                        "this command changes a profile, so it needs --profile N",
+                        usage=None,
+                        next_step=(
+                            "add --profile N, for example: "
+                            + (
+                                "vonkctl " + shlex.join(["--profile", "1", *raw_argv])
+                                if not _arguments_may_contain_secrets(raw_argv)
+                                else "vonkctl --profile 1 ..."
+                            )
+                        ),
+                    ),
+                )
+            if args.check_connection and args.command is not None:
+                raise ValueError("--check-connection cannot be combined with a command")
+            if args.command == "auth":
+                auth_result = run_auth(
+                    args.auth_action,
+                    url=getattr(args, "url", None),
+                    password_stdin=getattr(args, "password_stdin", False),
+                    token_id=getattr(args, "token_id", None),
+                    revoke_all=getattr(args, "revoke_all", False),
+                )
+                print(
+                    _json_text(auth_result.document())
+                    if args.global_json or getattr(args, "json", False)
+                    else render_auth(auth_result)
+                )
+                return 2 if getattr(auth_result, "check_error", None) else 0
+            client = (
+                cast(ControllerClient, control_client)
+                if control_client is not None
+                else resources.enter_context(ControlClient.from_environment())
             )
-        finally:
-            feed.close()
-        outcome = CommandOutcome.from_command(args, result)
-        if (
-            outcome.observation
-            and outcome.observation.status == "timed_out"
-            and not (args.global_json or getattr(args, "json", False))
-        ):
-            print(
-                "Observation deadline reached."
-                + _unfinished_job_line(result)
-                + f"\nReconnect: {outcome.observation.reconnect_command}",
-                file=sys.stderr,
+            if args.check_connection:
+                client.request("GET", "/api/fleet")
+                _emit(
+                    {
+                        "connected": True,
+                        "client": current_build(),
+                        "authorized_read": "/api/fleet",
+                        "origin": _connected_origin(),
+                    },
+                    args,
+                )
+                return 0
+            last_progress: str | None = None
+            feed = FollowFeed(
+                sys.stderr,
+                tty=sys.stderr.isatty() and not args.no_input,
+                clean=_sanitize_text,
             )
-            _emit(result, args)
-        else:
-            output = dict(outcome.output)
-            submission = getattr(args, "submission", None)
+
+            def render_watch(observed: Mapping[str, object]) -> None:
+                nonlocal last_progress
+                loginfo = getattr(args, "fleet_action", None) == "loginfo"
+                if loginfo and not getattr(args, "follow", False):
+                    return
+                observation = getattr(args, "observation", None)
+                note = (
+                    f"Reconnecting: {observation.error}; last confirmed "
+                    if isinstance(observation, Observation) and observation.error
+                    else ""
+                )
+                if not (getattr(args, "watch", False) or loginfo):
+                    feed.show(observed, note)
+                    return
+                buffer = StringIO()
+                with redirect_stderr(buffer):
+                    _emit(observed, args, error=True)
+                message = note + buffer.getvalue().rstrip()
+                if message != last_progress:
+                    encoding = sys.stderr.encoding or "utf-8"
+                    print(
+                        message.encode(encoding, "backslashreplace").decode(encoding),
+                        file=sys.stderr,
+                    )
+                    last_progress = message
+
+            if not args.global_json and not getattr(args, "json", False):
+                args._watch_callback = render_watch
+            try:
+                result = run_controller(
+                    args,
+                    client,
+                    request_id_factory or (lambda: str(uuid.uuid4())),
+                )
+            finally:
+                feed.close()
+            outcome = CommandOutcome.from_command(args, result)
             if (
                 outcome.observation
-                and outcome.observation.status in {"timed_out", "interrupted"}
-                and isinstance(submission, Submission)
+                and outcome.observation.status == "timed_out"
+                and not (args.global_json or getattr(args, "json", False))
             ):
-                output["submission"] = submission.document()
-                output["request_key"] = submission.request_key
-            _emit(output, args)
-        if getattr(args, "profile_saved", False) and not (
-            args.global_json or getattr(args, "json", False)
-        ):
-            print("Saved; running fleet unchanged.")
-        if interactive:
-            notice = interactive_notice()
-            if notice:
-                print(notice, file=sys.stderr)
-        return outcome.exit_code
-    except BrokenPipeError:
-        raise
-    except ActionDeclined as error:
-        _emit(
-            failure_document(
-                str(error),
-                CliErrorType.DECLINED,
-                recovery_actions=list(error.next_steps),
-            ),
-            args,
-            error=True,
-        )
-        return 2
-    except NoLoadedProfile as error:
-        return _report_usage_error(
-            raw_argv,
-            _UsageError(str(error), usage=None, next_step="vonkctl profile list"),
-        )
-    except EnrollmentDeliveryError as error:
-        _emit(error.document, args, error=True)
-        return 130 if error.interrupted else 2
-    except (
-        ControlClientError,
-        OSError,
-        TypeError,
-        ValueError,
-        json.JSONDecodeError,
-    ) as error:
-        if isinstance(error, ControlSchemaRejected) and isinstance(
-            client, ControlClient
-        ):
-            # A read outside ``request`` still names a Controller on another
-            # contract, once its own re-reads ended.
-            error = client.contract_mismatch_or(error)
-        _emit(_control_error(error, args), args, error=True)
-        return 2
-    except KeyboardInterrupt:
-        observation = getattr(args, "observation", None)
-        if isinstance(observation, Observation):
-            observation.status = ObservationStatus.INTERRUPTED
-            _emit(observation.document(), args, error=True)
+                print(
+                    "Observation deadline reached."
+                    + _unfinished_job_line(result)
+                    + f"\nReconnect: {outcome.observation.reconnect_command}",
+                    file=sys.stderr,
+                )
+                _emit(result, args)
+            else:
+                output = dict(outcome.output)
+                submission = getattr(args, "submission", None)
+                if (
+                    outcome.observation
+                    and outcome.observation.status in {"timed_out", "interrupted"}
+                    and isinstance(submission, Submission)
+                ):
+                    output["submission"] = submission.document()
+                    output["request_key"] = submission.request_key
+                _emit(output, args)
+            if getattr(args, "profile_saved", False) and not (
+                args.global_json or getattr(args, "json", False)
+            ):
+                print("Saved; running fleet unchanged.")
+            if interactive:
+                notice = interactive_notice()
+                if notice:
+                    print(notice, file=sys.stderr)
+            return outcome.exit_code
+        except BrokenPipeError:
+            raise
+        except ActionDeclined as error:
+            _emit(
+                failure_document(
+                    str(error),
+                    CliErrorType.DECLINED,
+                    recovery_actions=list(error.next_steps),
+                ),
+                args,
+                error=True,
+            )
+            return 2
+        except NoLoadedProfile as error:
+            return _report_usage_error(
+                raw_argv,
+                _UsageError(str(error), usage=None, next_step="vonkctl profile list"),
+            )
+        except EnrollmentDeliveryError as error:
+            _emit(error.document, args, error=True)
+            return 130 if error.interrupted else 2
+        except (
+            ControlClientError,
+            OSError,
+            TypeError,
+            ValueError,
+            json.JSONDecodeError,
+        ) as error:
+            if isinstance(error, ControlSchemaRejected) and isinstance(
+                client, ControlClient
+            ):
+                # A read outside ``request`` still names a Controller on another
+                # contract, once its own re-reads ended.
+                error = client.contract_mismatch_or(error)
+            _emit(_control_error(error, args), args, error=True)
+            return 2
+        except KeyboardInterrupt:
+            observation = getattr(args, "observation", None)
+            if isinstance(observation, Observation):
+                observation.status = ObservationStatus.INTERRUPTED
+                _emit(observation.document(), args, error=True)
+                return 130
+            _emit(
+                _control_error(CommandInterrupted(), args),
+                args,
+                error=True,
+            )
             return 130
-        _emit(
-            _control_error(CommandInterrupted(), args),
-            args,
-            error=True,
-        )
-        return 130

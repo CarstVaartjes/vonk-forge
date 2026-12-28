@@ -412,16 +412,16 @@ def run_update(
     # ingress already verified the exact installed bytes, so no Controller state
     # (absent, unreachable, logged out) can veto or delay the update.
     try:
-        deployed = (
-            compatibility_observation()
-            if compatibility_observation is not None
-            else ControlClient.from_environment().request(
-                "GET",
-                "/api/cli/contract",
-                timeout_seconds=_OBSERVATION_TIMEOUT_SECONDS,
-                retry=False,
-            )
-        )
+        if compatibility_observation is not None:
+            deployed = compatibility_observation()
+        else:
+            with ControlClient.from_environment() as client:
+                deployed = client.request(
+                    "GET",
+                    "/api/cli/contract",
+                    timeout_seconds=_OBSERVATION_TIMEOUT_SECONDS,
+                    retry=False,
+                )
         installed_schema = json.loads(
             files("cluster_profiles")
             .joinpath("schemas/cli-update-contract.schema.json")

@@ -26,8 +26,6 @@ from pathlib import Path
 from typing import Any, Never, Self
 from urllib.parse import quote
 
-from cluster_profiles.cli_states import FAILED_JOB_STATES
-from cluster_profiles.cli_states_generated import NEEDS_OPERATOR, SUCCEEDED
 from cluster_profiles.control_client.common import (
     observation_delay,
     observation_unknown,
@@ -47,11 +45,8 @@ from cluster_profiles.control_client.errors import (
     ControlObservationUnavailable,
     ControlResponseTooLarge,
     ControlSchemaRejected,
-    ControlTimeout,
     ControlTransportError,
     ControlTransportUnsupported,
-    JobFailed,
-    JobWaitingForOperator,
     _OpenedResponse,
     _retry_after_seconds,
     _structured_http_error_fields,
@@ -60,7 +55,7 @@ from cluster_profiles.control_client.transport import (
     _read_control_response,
     _read_token_file,
 )
-from cluster_profiles.control_transport import open_https
+from cluster_profiles.control_transport import HTTPSSession, open_https
 from cluster_profiles.error_reporting import (
     ClientCode,
     protocol_context,
@@ -83,6 +78,9 @@ from cluster_profiles.observation_transfer_reader import (
     receive_observation,
 )
 from cluster_profiles.runtime_identity import stamped_runtime_identity
+
+#: Default transport function, used to detect test monkeypatches on ``open_https``.
+_DEFAULT_OPEN_HTTPS = open_https
 
 #: Expiry warnings already printed by this process: one line per message.
 _WARNED: set[str] = set()
@@ -138,7 +136,14 @@ class ControlClient:
             )
         self._base = base_url.rstrip("/")
         self._token = token
-        self._opener = opener if opener is not None else open_https
+        self._session: HTTPSSession | None = None
+        if opener is not None:
+            self._opener: Callable[..., _OpenedResponse] = opener
+        elif open_https is not _DEFAULT_OPEN_HTTPS:
+            self._opener = open_https
+        else:
+            self._session = HTTPSSession()
+            self._opener = self._session.open
         self._timeout = timeout_seconds
         self._artifact_transfer_timeout = artifact_transfer_timeout_seconds
         #: Whether the Controller serves another control contract: None until
@@ -146,6 +151,17 @@ class ControlClient:
         self._contract_differs: bool | None = None
         self._contract_reads = 0
         self._contract_reading = False
+
+    def close(self) -> None:
+        if self._session is not None:
+            self._session.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, exc_type: object, *_args: object) -> None:
+        if self._session is not None:
+            self._session.__exit__(exc_type, *_args)
 
     @property
     def request_timeout_seconds(self) -> float:
@@ -569,57 +585,6 @@ class ControlClient:
             timeout_seconds=timeout_seconds,
             parse=lambda document: typed(JobDetailResponse.from_dict, document),
         )
-
-    def wait_job(
-        self, job_id: str, timeout: float, interval: float
-    ) -> JobDetailResponse:
-        if not math.isfinite(timeout) or timeout <= 0:
-            raise ControlClientError("wait timeout must be finite and positive")
-        if not math.isfinite(interval) or interval <= 0:
-            raise ControlClientError("wait interval must be finite and positive")
-        deadline = time.monotonic() + timeout
-        result: JobDetailResponse | None = None
-        failures = 0
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise ControlTimeout(job_id, result, sensitive_values=(self._token,))
-            try:
-                candidate = self.job(job_id, timeout_seconds=remaining)
-                if candidate.id != job_id:
-                    raise ControlMalformedResponse(
-                        "job observation identifies another job"
-                    )
-                if time.monotonic() >= deadline:
-                    raise ControlTimeout(
-                        job_id, result, sensitive_values=(self._token,)
-                    )
-                result = candidate
-            except ControlClientError as error:
-                if not observation_unknown(error):
-                    raise
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise ControlTimeout(
-                        job_id, result, sensitive_values=(self._token,)
-                    ) from error
-                time.sleep(observation_delay(error, failures, remaining))
-                failures += 1
-                continue
-            failures = 0
-            if result.state == SUCCEEDED:
-                return result
-            if result.state in FAILED_JOB_STATES:
-                raise JobFailed(result, sensitive_values=(self._token,))
-            if result.state == NEEDS_OPERATOR:
-                raise JobWaitingForOperator(result, sensitive_values=(self._token,))
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise ControlTimeout(job_id, result, sensitive_values=(self._token,))
-            if interval >= remaining:
-                time.sleep(remaining)
-                raise ControlTimeout(job_id, result, sensitive_values=(self._token,))
-            time.sleep(interval)
 
     def profile_endpoints(
         self, number: int, alias: str | None = None
