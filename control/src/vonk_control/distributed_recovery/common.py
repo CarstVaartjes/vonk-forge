@@ -21,6 +21,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
     LifecycleState,
     WaitOwnerKind,
+    WaitReason,
     WaitResumeCondition,
 )
 from vonk_agent_protocol.recipe_operations import RecipeStartPayload, RecipeStopPayload
@@ -200,6 +201,8 @@ class _RecoveryRunStops(Protocol):
 
 class _RecoveryDependencyPending(UnsettledOutcome):
     """A recoverable precondition is not ready yet; keep the run current."""
+
+    code = WaitReason.DEPENDENCY_PENDING.value
 
     #: A live owner or dependency holds the work: a wait, never a spent retry.
     disposition = Disposition.WAIT

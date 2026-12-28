@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 
 from vonk_forge_contracts.recipe import RecipeTopology
 
-from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason
+from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason, WaitReason
 from vonk_agent_protocol.outcome import InvalidRequestError, UnknownOutcomeError
 
 
@@ -26,6 +26,8 @@ class DistributedRecoveryInvalid(InvalidRequestError, DistributedLifecycleError)
 class DistributedRecoveryUnsettled(UnknownOutcomeError, DistributedLifecycleError):
     """Evidence or bookkeeping that cannot settle the recovery here (missing,
     stale or unavailable): an unknown outcome the next observation reconciles."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
 
 # Health-probe budget. Initial start and durable recovery retain the accepted

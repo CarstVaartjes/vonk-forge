@@ -115,9 +115,13 @@ class InstallPlanStale(InvalidRequestError, InstallPlanConflict):
 class InstallEvidenceChanged(UnknownOutcomeError, InstallPlanConflict):
     """Evidence the plan rested on moved or is unavailable: observe and retry."""
 
+    code = InstallAdmissionCode.PLAN_INVALID
+
 
 class StoredInstallIdentityDamaged(UnknownOutcomeError, ValueError, TypeError):
     """A stored installation identity that does not parse: unknown, to rebuild."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
 
 class InstallAdmissionBusy(UnknownOutcomeError, InstallPlanConflict):

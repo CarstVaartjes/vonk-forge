@@ -183,6 +183,8 @@ class ExecutionPlanCompilationError(InvalidRequestError, ValueError):
 class ExecutionPlanEvidenceUnknown(UnknownOutcomeError, ValueError):
     """The preparation owner must re-observe unavailable receipt evidence."""
 
+    code = WaitReason.RECEIPT_MISSING.value
+
     def __init__(self, detail: str) -> None:
         super().__init__(detail, reason=WaitReason.RECEIPT_MISSING)
 

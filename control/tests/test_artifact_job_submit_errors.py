@@ -106,7 +106,11 @@ from .test_operator_acceptance_postgres import _api
             503,
             ControllerErrorCode.UNAVAILABLE,
         ),
-        (RecipeRetryLater("admission busy"), 503, ControllerErrorCode.UNAVAILABLE),
+        (
+            RecipeRetryLater("admission busy"),
+            503,
+            WaitReason.OBSERVATION_UNAVAILABLE,
+        ),
     ],
 )
 def test_submit_maps_every_domain_category_without_builtin_inheritance(

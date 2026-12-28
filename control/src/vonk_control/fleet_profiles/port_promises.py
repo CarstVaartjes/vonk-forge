@@ -19,6 +19,7 @@ from sqlalchemy import or_, select, tuple_
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
+from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.state_machines import ReservationState
 from vonk_control.admission_locking import ConstraintReplan
 from vonk_control.fleet_profiles import states as fleet_profile_states
@@ -35,6 +36,8 @@ class PortPromiseTaken(ConstraintReplan):
 
     The plan's own check of the conflict the promise index decides (REPLAN).
     """
+
+    code = WaitReason.SCOPE_CHANGED.value
 
     def __init__(self, node_id: str, port: int) -> None:
         super().__init__(

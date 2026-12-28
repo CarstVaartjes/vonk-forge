@@ -63,6 +63,8 @@ _RELEASE_PAUSES = (0.5, 2.0)
 class AgentUpgradeUnavailable(UnknownOutcomeError, AgentUpgradeConflict):
     """Release or stored evidence is unavailable or moved: observe and retry."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(
         self,
         detail: str,
@@ -93,6 +95,8 @@ class AgentUpgradeRefused(SecurityRefusalError, AgentUpgradeConflict):
 class AgentUpgradeRetryLater(UnknownOutcomeError, AgentUpgradeConflict):
     """The release channel did not answer consistently (a release is being
     published).  Nothing was persisted; the caller asks again and converges."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     def __init__(
         self,

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 from collections.abc import Callable, Coroutine
 from contextlib import suppress
 from typing import Annotated, Any, cast
@@ -99,6 +98,12 @@ class _LeaseLapsedWait(UnknownOutcomeError):
     """The retry-later answer that names its wait in ``x-vonk-error-code``."""
 
     code = WaitReason.LEASE_LAPSED.value
+
+
+class _GrantEvidenceUnavailable(UnknownOutcomeError):
+    """The observation wait answered when the grant evidence cannot be read."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
 
 def issue_host_runtime_grant(
@@ -208,11 +213,10 @@ def install_authority_routes(
         node_id: str,
         subject: str,
     ) -> SignedHostHelperGrant:
-        # A new read of the exact authority precedes each attempt. No grant is
-        # issued on unreadable evidence, and this request owns no durable slot.
-        for delay in (0.0, 0.05, 0.1, 0.2):
-            if delay:
-                time.sleep(delay)
+        # A new read of the exact authority precedes the first attempt and its
+        # single re-read. No grant is issued on unreadable evidence, and this
+        # request owns no durable slot; the agent's normal retry handles the rest.
+        for _ in range(2):
             try:
                 grant = issue()
             except HostRuntimeGrantUnsatisfiable as refused:
@@ -250,7 +254,7 @@ def install_authority_routes(
                 continue
             note_grant(node_id, subject, denied=None)
             return grant
-        raise UnknownOutcomeError(
+        raise _GrantEvidenceUnavailable(
             "grant authority observation is unavailable",
             reason=WaitReason.OBSERVATION_UNAVAILABLE,
         )

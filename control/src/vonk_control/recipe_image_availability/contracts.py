@@ -205,6 +205,8 @@ class RecipeImageAvailabilityInvalid(InvalidRequestError, RecipeImageAvailabilit
 class RecipeImageAvailabilityUnknown(UnknownOutcomeError, RecipeImageAvailabilityError):
     """Unconfirmed bookkeeping, a busy owner or a transient failure: observed and retried, never a refusal."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(
         self,
         *args: Any,
@@ -248,6 +250,8 @@ class BuildUnsettled:
 
 class _ModelQueueFailed(RecipeImageAvailabilityUnknown):
     """A Model cache call raised: the availability error carries its cause."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     def __init__(self, error: BaseException, action: str) -> None:
         if _is_database_busy(error):
@@ -404,6 +408,8 @@ class _RecipeRemovalSelection:
 
 class _AvailabilityClaimLost(RuntimeImagePreparationUnknown):
     """Stop an executor whose durable attempt can no longer accept writes."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     def __init__(self) -> None:
         # Preserve this control outcome through image preparation's typed

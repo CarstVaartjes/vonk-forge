@@ -78,6 +78,8 @@ class ArtifactBlobInvalid(InvalidRequestError, ArtifactBlobStoreError):
 class ArtifactBlobQuotaExhausted(UnknownOutcomeError, ArtifactBlobStoreError):
     """Storage is temporarily unavailable; this attempt releases its claims."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
 
 class ArtifactBlobDigestMismatch(SecurityRefusalError, ArtifactBlobStoreError):
     """Uploaded bytes do not hash to the digest the request declared."""
@@ -89,6 +91,8 @@ class ArtifactBlobUnsafePath(SecurityRefusalError, ArtifactBlobStoreError):
 
 class ArtifactBlobBusy(UnknownOutcomeError, ArtifactBlobStoreError):
     """The reference fence is held by a reconciliation: the caller retries."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     #: A live owner or dependency holds the work: a wait, never a spent retry.
     disposition = Disposition.WAIT

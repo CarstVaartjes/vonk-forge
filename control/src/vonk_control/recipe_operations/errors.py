@@ -30,6 +30,8 @@ class RecipeRequestInvalid(InvalidRequestError, RecipeOperationConflict):
 class RecipeRetryLater(UnknownOutcomeError, RecipeOperationConflict):
     """Unsettled facts observed by the request's bounded owner retry."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(
         self, message: str, *, reason: WaitReason = WaitReason.OBSERVATION_UNAVAILABLE
     ) -> None:
@@ -46,6 +48,8 @@ class RecipeAdmissionDefect(InvalidRequestError, RecipeOperationConflict):
 
 class RecipeAdmissionPending(RecipeRetryLater):
     """Admission retains whether its cause waits or needs observation."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     def __init__(self, step: str, cause: BaseException) -> None:
         self.disposition = disposition(cause)
@@ -70,12 +74,16 @@ class RecipeBuildOwnershipBusy(RecipeRetryLater):
     met it repeats its transaction, and the requester hears of it only after the
     attempts are spent."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     #: A live owner or dependency holds the work: a wait, never a spent retry.
     disposition = Disposition.WAIT
 
 
 class _RouteNotWithdrawn(UnknownOutcomeError):
     """The run's route is listed again; withdraw it again before dispatching."""
+
+    code = WaitReason.SCOPE_CHANGED.value
 
 
 class _ServiceStopReplay(UnknownOutcomeError):
@@ -85,6 +93,8 @@ class _ServiceStopReplay(UnknownOutcomeError):
     this reconciled outcome never enters the admission retry loop.
     """
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(self, operation: RecipeOperationView) -> None:
         self.operation = operation
         super().__init__()
@@ -92,6 +102,8 @@ class _ServiceStopReplay(UnknownOutcomeError):
 
 class RecipeReconciliationBlocked(UnknownOutcomeError, RecipeOperationConflict):
     """A corrupt installation lacks exact, current cleanup authority."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     def __init__(self, code: str, detail: str) -> None:
         self.code = code

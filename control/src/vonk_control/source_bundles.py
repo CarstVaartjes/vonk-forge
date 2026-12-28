@@ -69,6 +69,8 @@ class SourceBundleIntegrityRefused(SecurityRefusalError, SourceBundleError):
 class SourceBundleUnknown(UnknownOutcomeError, SourceBundleError):
     """The exact source cannot be observed now; keep existing verified data."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(self, code: str, detail: str) -> None:
         SourceBundleError.__init__(self, code, detail)
         self.typed_reason = WaitReason.OBSERVATION_UNAVAILABLE

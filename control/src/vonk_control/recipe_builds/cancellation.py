@@ -14,6 +14,7 @@ from vonk_agent_protocol.agent_words import Disposition, ProfileChildJobKind
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
     LifecycleState,
+    WaitReason,
 )
 from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.recipes import RecipeBuildCode
@@ -73,6 +74,8 @@ class BuildConsumerError(UnknownOutcomeError, RuntimeError):
     observed, never a wait on a live owner.  The one verdict is
     :attr:`disposition`.
     """
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     def __init__(self, code: str, detail: str, *, busy: bool = False):
         self.code = code

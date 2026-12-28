@@ -129,6 +129,8 @@ class ArtifactReferenceUnsettled(UnknownOutcomeError, ArtifactLifecycleError):
     """A gate is busy, reserved for removal, or cannot be read right now: the
     owner observes and retries, nothing is refused."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     disposition = Disposition.WAIT
 
     def __init__(
@@ -150,6 +152,8 @@ class ArtifactReferenceUnverified(UnknownOutcomeError, ArtifactLifecycleError):
     inventory never authorizes unlinking and never implies no references.
     """
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(
         self,
         code: ArtifactLifecycleCode,
@@ -164,6 +168,8 @@ class ArtifactReferenceUnverified(UnknownOutcomeError, ArtifactLifecycleError):
 
 class ArtifactReferenceIdentityStale(UnknownOutcomeError, ArtifactLifecycleError):
     """Stored membership differs from accepted content; re-observe without effects."""
+
+    code = WaitReason.SCOPE_CHANGED.value
 
     def __init__(
         self,

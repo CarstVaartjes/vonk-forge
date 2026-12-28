@@ -23,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.compiled_execution_plan import MemoryKind
+from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.state_machines import ReservationState
 from vonk_control.admission_locking import (
     AdmissionRowLock,
@@ -54,6 +55,8 @@ CAPACITY_SHORT_CONSTRAINT = "profile_claim_capacity"
 
 class ProfileClaimCapacityShort(ConstraintReplan):
     """Other work took the capacity a released claim held: plan again."""
+
+    code = WaitReason.SCOPE_CHANGED.value
 
     def __init__(self, node_id: str, kind: str) -> None:
         super().__init__(

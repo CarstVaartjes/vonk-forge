@@ -51,12 +51,16 @@ class StepCAError(RuntimeError):
 class StepCAUnavailable(UnknownOutcomeError, StepCAError):
     """Transport or provider health is unknown, never authentication denial."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(self, message: str) -> None:
         super().__init__(message, reason=WaitReason.OBSERVATION_UNAVAILABLE)
 
 
 class StepCAIssuancePending(StepCAUnavailable):
     """The exact CA journal request is still owned by an issuer epoch."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     #: A live owner or dependency holds the work: a wait, never a spent retry.
     disposition = Disposition.WAIT
