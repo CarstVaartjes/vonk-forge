@@ -2882,7 +2882,10 @@
         "vllm",
         "sglang",
         "tensorfold",
-        "llama-cpp"
+        "llama-cpp",
+        "ds41-fast",
+        "tessera",
+        "rexl3"
       ],
       "title": "EngineFormat",
       "type": "string"

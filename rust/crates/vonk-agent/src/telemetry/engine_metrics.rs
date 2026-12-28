@@ -159,6 +159,8 @@ enum Field {
     Running,
     Waiting,
     KvRatio,
+    KvUsedTokens,
+    KvPoolTokens,
     TtftSum,
     TtftCount,
     TpotSum,
@@ -326,12 +328,86 @@ const LLAMA_CPP: Format = Format {
     by_label: &[],
 };
 
+/// `ds41-fast` (`knapcio/ds41-fast`, `front/src/main.rs`). KV usage is derived
+/// from `ds41_kv_used_tokens / ds41_kv_pool_tokens` when both are present.
+const DS41_FAST: Format = Format {
+    format: EngineFormat::Ds41Fast,
+    prefix: "ds41_",
+    names: &[
+        ("prompt_tokens_total", Field::PromptTokens),
+        ("emitted_tokens_total", Field::GenerationTokens),
+        ("prefix_reused_tokens_total", Field::CachedPromptTokens),
+        ("draft_tokens_total", Field::DraftTokens),
+        ("accepted_tokens_total", Field::AcceptedTokens),
+        ("active_slots", Field::Running),
+        ("queue_depth", Field::Waiting),
+        ("kv_used_tokens", Field::KvUsedTokens),
+        ("kv_pool_tokens", Field::KvPoolTokens),
+        ("time_to_first_token_seconds_sum", Field::TtftSum),
+        ("time_to_first_token_seconds_count", Field::TtftCount),
+        ("request_duration_seconds_sum", Field::E2eSum),
+        ("request_duration_seconds_count", Field::E2eCount),
+    ],
+    by_label: &[],
+};
+
+/// `tessera` (`kindlingai/tessera`, `engine/settings/src/metrics.rs` and
+/// `engine/speculate/core/src/spec_len.rs`). Checked before `VLLM` because
+/// `tessera` also exports two `vllm:kv_*` gauges alongside its `tessera:` set.
+const TESSERA: Format = Format {
+    format: EngineFormat::Tessera,
+    prefix: "tessera:",
+    names: &[
+        ("prompt_tokens_total", Field::PromptTokens),
+        ("generation_tokens_total", Field::GenerationTokens),
+        ("prompt_tokens_cached_total", Field::CachedPromptTokens),
+        ("preemptions_total", Field::Preemptions),
+        ("spec_draft_tokens_total", Field::DraftTokens),
+        ("spec_accepted_tokens_total", Field::AcceptedTokens),
+        ("requests_running", Field::Running),
+        ("requests_waiting", Field::Waiting),
+    ],
+    by_label: &[],
+};
+
+/// `rexl3` (`REXL3/REXL3`, `crates/server/src/observability.rs` and
+/// `crates/server/src/http.rs`). Prefers `rexl3_kv_cache_usage_ratio` and
+/// falls back to `rexl3_kv_pool_tokens_used / rexl3_kv_pool_tokens` when the
+/// ratio is absent.
+const REXL3: Format = Format {
+    format: EngineFormat::Rexl3,
+    prefix: "rexl3_",
+    names: &[
+        ("prompt_tokens_total", Field::PromptTokens),
+        ("completion_tokens_total", Field::GenerationTokens),
+        ("prefill_tokens_cached_total", Field::CachedPromptTokens),
+        ("spec_drafted_total", Field::DraftTokens),
+        ("spec_accepted_total", Field::AcceptedTokens),
+        ("active_sequences", Field::Running),
+        ("prefilling_sequences", Field::Running),
+        ("queue_depth", Field::Waiting),
+        ("kv_cache_usage_ratio", Field::KvRatio),
+        ("kv_pool_tokens_used", Field::KvUsedTokens),
+        ("kv_pool_tokens", Field::KvPoolTokens),
+        ("request_ttft_seconds_sum", Field::TtftSum),
+        ("request_ttft_seconds_count", Field::TtftCount),
+        ("request_e2e_seconds_sum", Field::E2eSum),
+        ("request_e2e_seconds_count", Field::E2eCount),
+    ],
+    by_label: &[],
+};
+
 /// Recognise the format by the metric-name prefix and read the families its
 /// table names. Other prefixes have no reading.
 pub fn parse_engine(body: &str, run_id: Uuid) -> Option<EngineReading> {
-    let format = [TENSORFOLD, VLLM, SGLANG, LLAMA_CPP]
-        .into_iter()
-        .find(|format| body.lines().any(|line| line.starts_with(format.prefix)))?;
+    // TESSERA must precede VLLM because tessera also emits two vllm:kv_* lines.
+    let format = [
+        TENSORFOLD, TESSERA, VLLM, SGLANG, LLAMA_CPP, DS41_FAST, REXL3,
+    ]
+    .into_iter()
+    .find(|format| body.lines().any(|line| line.starts_with(format.prefix)))?;
+    let mut kv_used_tokens: Option<f64> = None;
+    let mut kv_pool_tokens: Option<f64> = None;
     let mut reading = EngineReading {
         run_id,
         format: format.format,
@@ -363,12 +439,35 @@ pub fn parse_engine(body: &str, run_id: Uuid) -> Option<EngineReading> {
             continue;
         };
         for (_, field) in format.names.iter().filter(|(known, _)| *known == name) {
-            add(&mut reading, *field, value);
+            add(
+                &mut reading,
+                &mut kv_used_tokens,
+                &mut kv_pool_tokens,
+                *field,
+                value,
+            );
         }
         for (_, _, _, field) in format.by_label.iter().filter(|(known, label, wanted, _)| {
             *known == name && label_value(labels, label) == Some(*wanted)
         }) {
-            add(&mut reading, *field, value);
+            add(
+                &mut reading,
+                &mut kv_used_tokens,
+                &mut kv_pool_tokens,
+                *field,
+                value,
+            );
+        }
+    }
+    if reading.kv_cache_usage_ratio.is_none()
+        && let (Some(used), Some(pool)) = (kv_used_tokens, kv_pool_tokens)
+        && used.is_finite()
+        && pool.is_finite()
+        && pool > 0.0
+    {
+        let ratio = used / pool;
+        if (0.0..=1.0).contains(&ratio) {
+            reading.kv_cache_usage_ratio = Some(ratio);
         }
     }
     // Finite samples can still sum past f64::MAX; such a sum is unusable, like a
@@ -415,7 +514,13 @@ fn label_value<'a>(labels: &'a str, key: &str) -> Option<&'a str> {
     clippy::cast_sign_loss,
     reason = "the range check bounds the float to a non-negative value that fits u64"
 )]
-fn add(reading: &mut EngineReading, field: Field, value: f64) {
+fn add(
+    reading: &mut EngineReading,
+    kv_used_tokens: &mut Option<f64>,
+    kv_pool_tokens: &mut Option<f64>,
+    field: Field,
+    value: f64,
+) {
     fn add_seconds(slot: &mut Option<f64>, value: f64) {
         *slot = Some(slot.unwrap_or(0.0) + value);
     }
@@ -440,7 +545,13 @@ fn add(reading: &mut EngineReading, field: Field, value: f64) {
             reading.kv_cache_usage_ratio =
                 Some(reading.kv_cache_usage_ratio.unwrap_or(0.0).max(value));
         }
-        Field::KvRatio => {}
+        Field::KvUsedTokens if value >= 0.0 => {
+            *kv_used_tokens = Some(kv_used_tokens.unwrap_or(0.0) + value);
+        }
+        Field::KvPoolTokens if value >= 0.0 => {
+            *kv_pool_tokens = Some(kv_pool_tokens.unwrap_or(0.0) + value);
+        }
+        Field::KvRatio | Field::KvUsedTokens | Field::KvPoolTokens => {}
         Field::TtftSum => add_seconds(&mut reading.ttft_seconds_sum, value),
         Field::TtftCount => add_count(&mut reading.ttft_seconds_count, count),
         Field::TpotSum => add_seconds(&mut reading.time_per_output_token_seconds_sum, value),

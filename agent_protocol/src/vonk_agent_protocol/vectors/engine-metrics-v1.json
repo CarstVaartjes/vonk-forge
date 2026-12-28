@@ -89,6 +89,95 @@
         "requests_running": 1,
         "requests_waiting": 2
       }
+    },
+    {
+      "name": "ds41-fast",
+      "source": "source-derived: names verbatim from https://github.com/knapcio/ds41-fast/blob/main/front/src/main.rs (format_prometheus_with_limits, format_prefix_prometheus, format_frontend_prometheus, read 2026-12-28); values invented.",
+      "run_id": "77777777-7777-4777-8777-777777777777",
+      "metrics": "# TYPE ds41_steps_total counter\nds41_steps_total 120\n# TYPE ds41_draft_tokens_total counter\nds41_draft_tokens_total 300\n# TYPE ds41_accepted_tokens_total counter\nds41_accepted_tokens_total 180\n# TYPE ds41_emitted_tokens_total counter\nds41_emitted_tokens_total 500\n# TYPE ds41_active_slots gauge\nds41_active_slots 2\n# TYPE ds41_slots_total gauge\nds41_slots_total 8\n# TYPE ds41_queue_depth gauge\nds41_queue_depth 1\n# TYPE ds41_kv_used_tokens gauge\nds41_kv_used_tokens 2048\n# TYPE ds41_kv_pool_tokens gauge\nds41_kv_pool_tokens 8192\n# TYPE ds41_prefix_reused_tokens_total counter\nds41_prefix_reused_tokens_total 4000\n# TYPE ds41_prompt_tokens_total counter\nds41_prompt_tokens_total 10000\n# TYPE ds41_time_to_first_token_seconds histogram\nds41_time_to_first_token_seconds_sum 12.5\nds41_time_to_first_token_seconds_count 5\n# TYPE ds41_request_duration_seconds histogram\nds41_request_duration_seconds_sum 40.0\nds41_request_duration_seconds_count 5\n",
+      "expected": {
+        "run_id": "77777777-7777-4777-8777-777777777777",
+        "format": "ds41-fast",
+        "prompt_tokens": 10000,
+        "generation_tokens": 500,
+        "cached_prompt_tokens": 4000,
+        "spec_decode_draft_tokens": 300,
+        "spec_decode_accepted_tokens": 180,
+        "requests_running": 2,
+        "requests_waiting": 1,
+        "kv_cache_usage_ratio": 0.25,
+        "ttft_seconds_sum": 12.5,
+        "ttft_seconds_count": 5,
+        "e2e_seconds_sum": 40.0,
+        "e2e_seconds_count": 5
+      }
+    },
+    {
+      "name": "tessera",
+      "source": "source-derived: names verbatim from https://github.com/kindlingai/tessera/blob/main/engine/settings/src/metrics.rs, engine/speculate/core/src/spec_len.rs, and engine/hooks/src/kept.rs (read 2026-12-28); values invented. Includes vllm:kv_* gauges to prove tessera detection takes precedence over vllm.",
+      "run_id": "88888888-8888-4888-8888-888888888888",
+      "metrics": "# TYPE vllm:kv_cache_size_tokens gauge\nvllm:kv_cache_size_tokens 65536\n# TYPE vllm:kv_active_tokens gauge\nvllm:kv_active_tokens 16384\n# TYPE tessera:requests_running gauge\ntessera:requests_running 2\n# TYPE tessera:requests_waiting gauge\ntessera:requests_waiting 1\n# TYPE tessera:prompt_tokens_total counter\ntessera:prompt_tokens_total 10000\n# TYPE tessera:generation_tokens_total counter\ntessera:generation_tokens_total 500\n# TYPE tessera:prompt_tokens_cached_total counter\ntessera:prompt_tokens_cached_total 4000\n# TYPE tessera:preemptions_total counter\ntessera:preemptions_total 2\n# TYPE tessera:spec_draft_tokens_total counter\ntessera:spec_draft_tokens_total 300\n# TYPE tessera:spec_accepted_tokens_total counter\ntessera:spec_accepted_tokens_total 180\n",
+      "expected": {
+        "run_id": "88888888-8888-4888-8888-888888888888",
+        "format": "tessera",
+        "prompt_tokens": 10000,
+        "generation_tokens": 500,
+        "cached_prompt_tokens": 4000,
+        "preemptions": 2,
+        "spec_decode_draft_tokens": 300,
+        "spec_decode_accepted_tokens": 180,
+        "requests_running": 2,
+        "requests_waiting": 1
+      }
+    },
+    {
+      "name": "rexl3",
+      "source": "source-derived: names verbatim from https://github.com/REXL3/REXL3/blob/main/crates/server/src/observability.rs, crates/server/src/http.rs, and crates/server/tests/metrics_http.rs (read 2026-12-28); values invented.",
+      "run_id": "99999999-9999-4999-8999-999999999999",
+      "metrics": "# TYPE rexl3_prompt_tokens_total counter\nrexl3_prompt_tokens_total 1400\n# TYPE rexl3_prefill_tokens_cached_total counter\nrexl3_prefill_tokens_cached_total 692\n# TYPE rexl3_completion_tokens_total counter\nrexl3_completion_tokens_total 250\n# TYPE rexl3_spec_drafted_total counter\nrexl3_spec_drafted_total 120\n# TYPE rexl3_spec_accepted_total counter\nrexl3_spec_accepted_total 84\n# TYPE rexl3_active_sequences gauge\nrexl3_active_sequences 2\n# TYPE rexl3_prefilling_sequences gauge\nrexl3_prefilling_sequences 1\n# TYPE rexl3_queue_depth gauge\nrexl3_queue_depth 4\n# TYPE rexl3_kv_pool_tokens gauge\nrexl3_kv_pool_tokens 4096\n# TYPE rexl3_kv_pool_tokens_used gauge\nrexl3_kv_pool_tokens_used 1024\n# TYPE rexl3_kv_cache_usage_ratio gauge\nrexl3_kv_cache_usage_ratio 0.250000\n# TYPE rexl3_request_ttft_seconds histogram\nrexl3_request_ttft_seconds_sum 3.5\nrexl3_request_ttft_seconds_count 2\n# TYPE rexl3_request_e2e_seconds histogram\nrexl3_request_e2e_seconds_sum 15.0\nrexl3_request_e2e_seconds_count 2\n",
+      "expected": {
+        "run_id": "99999999-9999-4999-8999-999999999999",
+        "format": "rexl3",
+        "prompt_tokens": 1400,
+        "generation_tokens": 250,
+        "cached_prompt_tokens": 692,
+        "spec_decode_draft_tokens": 120,
+        "spec_decode_accepted_tokens": 84,
+        "requests_running": 3,
+        "requests_waiting": 4,
+        "kv_cache_usage_ratio": 0.25,
+        "ttft_seconds_sum": 3.5,
+        "ttft_seconds_count": 2,
+        "e2e_seconds_sum": 15.0,
+        "e2e_seconds_count": 2
+      }
+    },
+    {
+      "name": "spark-engine",
+      "source": "source-derived: names verbatim from https://github.com/fly9i/spark-engine/blob/main/engine-rs/src/ds41/http/metrics.rs (vllm:* names, read 2026-12-28); values invented.",
+      "run_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "metrics": "# TYPE vllm:num_requests_running gauge\nvllm:num_requests_running{model_name=\"m\"} 1\n# TYPE vllm:num_requests_waiting gauge\nvllm:num_requests_waiting{model_name=\"m\"} 0\n# TYPE vllm:kv_cache_usage_perc gauge\nvllm:kv_cache_usage_perc{model_name=\"m\"} 0.5\n# TYPE vllm:prompt_tokens_total counter\nvllm:prompt_tokens_total{model_name=\"m\"} 8000\n# TYPE vllm:generation_tokens_total counter\nvllm:generation_tokens_total{model_name=\"m\"} 400\n# TYPE vllm:prompt_tokens_cached_total counter\nvllm:prompt_tokens_cached_total{model_name=\"m\"} 2000\n# TYPE vllm:num_preemptions_total counter\nvllm:num_preemptions_total{model_name=\"m\"} 1\n# TYPE vllm:spec_decode_num_draft_tokens_total counter\nvllm:spec_decode_num_draft_tokens_total{model_name=\"m\"} 200\n# TYPE vllm:spec_decode_num_accepted_tokens_total counter\nvllm:spec_decode_num_accepted_tokens_total{model_name=\"m\"} 120\n# TYPE vllm:time_to_first_token_seconds histogram\nvllm:time_to_first_token_seconds_sum{model_name=\"m\"} 4.0\nvllm:time_to_first_token_seconds_count{model_name=\"m\"} 2\n# TYPE vllm:e2e_request_latency_seconds histogram\nvllm:e2e_request_latency_seconds_sum{model_name=\"m\"} 18.0\nvllm:e2e_request_latency_seconds_count{model_name=\"m\"} 2\n# TYPE vllm:request_prefill_time_seconds histogram\nvllm:request_prefill_time_seconds_sum{model_name=\"m\"} 3.0\nvllm:request_prefill_time_seconds_count{model_name=\"m\"} 2\n# TYPE vllm:request_decode_time_seconds histogram\nvllm:request_decode_time_seconds_sum{model_name=\"m\"} 14.0\nvllm:request_decode_time_seconds_count{model_name=\"m\"} 2\n",
+      "expected": {
+        "run_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "format": "vllm",
+        "prompt_tokens": 8000,
+        "generation_tokens": 400,
+        "cached_prompt_tokens": 2000,
+        "preemptions": 1,
+        "spec_decode_draft_tokens": 200,
+        "spec_decode_accepted_tokens": 120,
+        "requests_running": 1,
+        "requests_waiting": 0,
+        "kv_cache_usage_ratio": 0.5,
+        "ttft_seconds_sum": 4.0,
+        "ttft_seconds_count": 2,
+        "prefill_seconds_sum": 3.0,
+        "prefill_seconds_count": 2,
+        "decode_seconds_sum": 14.0,
+        "decode_seconds_count": 2,
+        "e2e_seconds_sum": 18.0,
+        "e2e_seconds_count": 2
+      }
     }
   ]
 }

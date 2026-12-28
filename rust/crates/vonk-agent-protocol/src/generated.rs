@@ -3656,6 +3656,12 @@ pub enum EngineFormat {
     Tensorfold,
     #[serde(rename = "llama-cpp")]
     LlamaCpp,
+    #[serde(rename = "ds41-fast")]
+    Ds41Fast,
+    #[serde(rename = "tessera")]
+    Tessera,
+    #[serde(rename = "rexl3")]
+    Rexl3,
 }
 impl ::std::fmt::Display for EngineFormat {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -3664,6 +3670,9 @@ impl ::std::fmt::Display for EngineFormat {
             Self::Sglang => f.write_str("sglang"),
             Self::Tensorfold => f.write_str("tensorfold"),
             Self::LlamaCpp => f.write_str("llama-cpp"),
+            Self::Ds41Fast => f.write_str("ds41-fast"),
+            Self::Tessera => f.write_str("tessera"),
+            Self::Rexl3 => f.write_str("rexl3"),
         }
     }
 }
@@ -3675,6 +3684,9 @@ impl ::std::str::FromStr for EngineFormat {
             "sglang" => Ok(Self::Sglang),
             "tensorfold" => Ok(Self::Tensorfold),
             "llama-cpp" => Ok(Self::LlamaCpp),
+            "ds41-fast" => Ok(Self::Ds41Fast),
+            "tessera" => Ok(Self::Tessera),
+            "rexl3" => Ok(Self::Rexl3),
             _ => Err("invalid value".into()),
         }
     }
@@ -24265,6 +24277,9 @@ impl EngineFormat {
             Self::Sglang => "sglang",
             Self::Tensorfold => "tensorfold",
             Self::LlamaCpp => "llama-cpp",
+            Self::Ds41Fast => "ds41-fast",
+            Self::Tessera => "tessera",
+            Self::Rexl3 => "rexl3",
         }
     }
 }
@@ -24296,6 +24311,12 @@ impl<'de> ::serde::Deserialize<'de> for EngineFormat {
             Tensorfold,
             #[serde(rename = "llama-cpp")]
             LlamaCpp,
+            #[serde(rename = "ds41-fast")]
+            Ds41Fast,
+            #[serde(rename = "tessera")]
+            Tessera,
+            #[serde(rename = "rexl3")]
+            Rexl3,
         }
         let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
@@ -24303,6 +24324,9 @@ impl<'de> ::serde::Deserialize<'de> for EngineFormat {
             Raw::Sglang => Self::Sglang,
             Raw::Tensorfold => Self::Tensorfold,
             Raw::LlamaCpp => Self::LlamaCpp,
+            Raw::Ds41Fast => Self::Ds41Fast,
+            Raw::Tessera => Self::Tessera,
+            Raw::Rexl3 => Self::Rexl3,
         })
     }
 }

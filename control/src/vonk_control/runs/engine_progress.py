@@ -63,6 +63,9 @@ ENGINE_STALL_COVERAGE_SLACK = timedelta(seconds=60)
 #: - llama.cpp: none. Its token counters move when a slot finishes or a prompt
 #:   batch is flushed; only ``n_decode_total`` moves per step, and no reading
 #:   field carries it.
+#: - ds41-fast, tessera, rexl3: none yet; their mapped counters are not yet
+#:   proven to advance on every prefill step, so windows are not judged for
+#:   stalls.
 STEP_FIELDS: Mapping[str, frozenset[str]] = {
     EngineFormat.VLLM: frozenset({NodeEngineSample.kv_cache_usage_ratio.key}),
     EngineFormat.SGLANG: frozenset(
@@ -70,6 +73,9 @@ STEP_FIELDS: Mapping[str, frozenset[str]] = {
     ),
     EngineFormat.TENSORFOLD: frozenset(),
     EngineFormat.LLAMA_CPP: frozenset(),
+    EngineFormat.DS41_FAST: frozenset(),
+    EngineFormat.TESSERA: frozenset(),
+    EngineFormat.REXL3: frozenset(),
 }
 
 
