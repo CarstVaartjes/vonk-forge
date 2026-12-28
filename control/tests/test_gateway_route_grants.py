@@ -45,7 +45,6 @@ def test_native_grants_follow_published_accepted_recipe_and_public_alias(
     assert recipe_key_routes(sessions, []) == [
         GatewayInferenceRoute.OPENAI,
         GatewayInferenceRoute.MODEL_INFO,
-        GatewayInferenceRoute.AUDIO_VOICES,
     ]
     with sessions.begin() as session:
         run = _recipe_run(session, run_id)
@@ -53,7 +52,6 @@ def test_native_grants_follow_published_accepted_recipe_and_public_alias(
     assert recipe_key_routes(sessions, ["public-d3"]) == [
         GatewayInferenceRoute.OPENAI,
         GatewayInferenceRoute.MODEL_INFO,
-        GatewayInferenceRoute.AUDIO_VOICES,
         GatewayInferenceRoute.SYSTEMONE,
     ]
     with sessions.begin() as session:
@@ -61,26 +59,22 @@ def test_native_grants_follow_published_accepted_recipe_and_public_alias(
     assert recipe_key_routes(sessions, []) == [
         GatewayInferenceRoute.OPENAI,
         GatewayInferenceRoute.MODEL_INFO,
-        GatewayInferenceRoute.AUDIO_VOICES,
         GatewayInferenceRoute.SYSTEMONE,
     ]
     assert recipe_key_routes(sessions, ["public-d3"]) == [
         GatewayInferenceRoute.OPENAI,
         GatewayInferenceRoute.MODEL_INFO,
-        GatewayInferenceRoute.AUDIO_VOICES,
         GatewayInferenceRoute.SYSTEMONE,
     ]
     assert recipe_key_routes(sessions, ["qwen"]) == [
         GatewayInferenceRoute.OPENAI,
         GatewayInferenceRoute.MODEL_INFO,
-        GatewayInferenceRoute.AUDIO_VOICES,
     ]
     with sessions.begin() as session:
         _recipe_run(session, run_id).route_state = RouteState.WITHDRAWN
     assert recipe_key_routes(sessions, []) == [
         GatewayInferenceRoute.OPENAI,
         GatewayInferenceRoute.MODEL_INFO,
-        GatewayInferenceRoute.AUDIO_VOICES,
     ]
 
 
@@ -180,7 +174,6 @@ def test_route_publication_waits_for_key_grants_then_heals(
         assert upstream.keys["sweep"]["allowed_routes"] == [
             GatewayInferenceRoute.OPENAI,
             GatewayInferenceRoute.MODEL_INFO,
-            GatewayInferenceRoute.AUDIO_VOICES,
             GatewayInferenceRoute.SYSTEMONE,
         ]
         return True
@@ -249,13 +242,11 @@ def test_route_publication_waits_for_key_grants_then_heals(
     upstream.keys["sweep"]["allowed_routes"] = [
         GatewayInferenceRoute.OPENAI,
         GatewayInferenceRoute.MODEL_INFO,
-        GatewayInferenceRoute.AUDIO_VOICES,
     ]
     asyncio.run(api_restart())
     assert upstream.keys["sweep"]["allowed_routes"] == [
         GatewayInferenceRoute.OPENAI,
         GatewayInferenceRoute.MODEL_INFO,
-        GatewayInferenceRoute.AUDIO_VOICES,
         GatewayInferenceRoute.SYSTEMONE,
     ]
     assert upstream.keys["sweep"]["key"] == original

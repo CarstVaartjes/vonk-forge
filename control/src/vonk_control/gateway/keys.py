@@ -89,14 +89,6 @@ class JobKeyForbiddenError(Exception):
     """The bearer key is valid in LiteLLM but does not hold the jobs right."""
 
 
-class InferenceKeyUnauthorizedError(Exception):
-    """The client key is unknown, revoked, deleted, malformed or expired."""
-
-
-class InferenceKeyForbiddenError(Exception):
-    """The client key is valid in LiteLLM but its route grant excludes the route."""
-
-
 @dataclass(frozen=True, slots=True)
 class VerifiedJobKey:
     """A verified client key authorized to submit and follow its own jobs."""
@@ -135,6 +127,8 @@ class GatewayKeyError(UnknownOutcomeError, RuntimeError):
     shared typed uncertainty result. Default maintenance observes its durable
     secret again on the next bounded-rate pass.
     """
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
 
 def _observe_gateway[T](
@@ -583,44 +577,6 @@ class GatewayKeyService:
                     verified=verified, cached_at=store_mono
                 )
         return verified
-
-    def verify_inference_key(self, secret: str, route: str) -> tuple[str, ...]:
-        """Verify a client key may call one inference route; return its model scope.
-
-        The key is observed by its SHA-256 hash through LiteLLM's key relay, so
-        the plaintext secret never reaches a URL or log. A key without an
-        explicit route list (or with an empty one) is unrestricted, as LiteLLM
-        itself reads it; otherwise the route must be granted exactly. The
-        master key authorizes every route, as LiteLLM's own check does.
-        """
-        try:
-            master = self._master_key()
-        except OSError:
-            master = None
-        if master and secret and secrets.compare_digest(secret, master):
-            return ()
-        if not secret or _KEY_PATTERN.fullmatch(secret) is None:
-            raise InferenceKeyUnauthorizedError("invalid client key")
-        key_hash = hashlib.sha256(secret.encode("utf-8")).hexdigest()
-        info = self._gateway_key_info(key_hash)
-        if info is None:
-            raise InferenceKeyUnauthorizedError("client key not found")
-        if "expires" not in info.model_fields_set:
-            raise GatewayKeyError("gateway key expiry observation is unavailable")
-        try:
-            expires_at = _stamp(info.expires)
-        except ValueError as error:
-            raise GatewayKeyError(
-                "gateway key expiry observation is unavailable"
-            ) from error
-        if expires_at is not None and self._now_utc() >= expires_at:
-            raise InferenceKeyUnauthorizedError("client key expired")
-        allowed = info.allowed_routes
-        if allowed and route not in allowed:
-            raise InferenceKeyForbiddenError(
-                f"client key is not allowed to call {route}"
-            )
-        return tuple(info.models)
 
     def list_keys(self) -> GatewayKeyList | UnknownError:
         return _observe_gateway(self._gateway_list_keys, attempts=3)

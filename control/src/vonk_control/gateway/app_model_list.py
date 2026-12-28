@@ -29,14 +29,11 @@ from vonk_control.gateway.keys import (
     LITELLM_KEY_ADMIN_URL,
     GatewayKeyError,
     GatewayKeyService,
-    InferenceKeyForbiddenError,
-    InferenceKeyUnauthorizedError,
     JobKeyForbiddenError,
     JobKeyUnauthorizedError,
     VerifiedJobKey,
 )
 from vonk_control.gateway.litellm import LiteLlmModelInfo
-from vonk_control.gateway.route_grants import GatewayInferenceRoute
 from vonk_control.gateway.route_model_info import ModelInfoError, build_model_info
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import RecipeInstallation, RecipeRun
@@ -283,26 +280,6 @@ def _merge_listing(
     return listing
 
 
-def _client_secret(request: Request) -> str | None:
-    """The one credential the caller sent, in LiteLLM's accepted header forms."""
-    for header in (
-        "authorization",
-        "api-key",
-        "x-api-key",
-        "x-goog-api-key",
-        "x-litellm-api-key",
-        "ocp-apim-subscription-key",
-    ):
-        value = request.headers.get(header)
-        if value:
-            if header == "authorization":
-                scheme, _, credential = value.partition(" ")
-                if scheme.lower() == "bearer":
-                    return credential.strip()
-            return value.strip()
-    return None
-
-
 def _response_headers(upstream: httpx.Response) -> dict[str, str]:
     headers = {
         name: value
@@ -396,22 +373,6 @@ def install_app_model_list_routes(
 
     @app.get(_AUDIO_VOICES, tags=["app-models"])
     def list_audio_voices(request: Request) -> Response:
-        if gateway_keys is not None:
-            secret = _client_secret(request)
-            if secret is None:
-                return JSONResponse(
-                    {"error": {"message": "missing client key"}}, status_code=401
-                )
-            try:
-                gateway_keys.verify_inference_key(
-                    secret, GatewayInferenceRoute.AUDIO_VOICES.value
-                )
-            except InferenceKeyUnauthorizedError as error:
-                return JSONResponse({"error": {"message": str(error)}}, status_code=401)
-            except InferenceKeyForbiddenError as error:
-                return JSONResponse({"error": {"message": str(error)}}, status_code=403)
-            except GatewayKeyError as error:
-                return JSONResponse({"error": {"message": str(error)}}, status_code=503)
         headers = [(k, v) for k, v in request.headers.items() if k in _REQUEST_HEADERS]
         try:
             with httpx.Client(
@@ -434,6 +395,12 @@ def install_app_model_list_routes(
         try:
             listing: object = upstream.json()
         except ValueError:
+            return JSONResponse(
+                {"error": {"message": "Inference gateway answer is unreadable"}},
+                status_code=502,
+                headers=response_headers,
+            )
+        if not isinstance(listing, dict) or not isinstance(listing.get("data"), list):
             return JSONResponse(
                 {"error": {"message": "Inference gateway answer is unreadable"}},
                 status_code=502,
