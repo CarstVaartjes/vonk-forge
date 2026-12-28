@@ -275,7 +275,12 @@ class FleetProfileService:
             )
             return None
         if not fresh.allowed:
-            self._wait_for_conditions(application_id, fresh, actor)
+            # This is already the fresh review against current inventory; if
+            # its storage wait stalls, start a new window rather than asking
+            # for another review in the same call.
+            self._wait_for_conditions(
+                application_id, fresh, actor, replan_on_stall=False
+            )
             return None
         with self._sessions.begin() as session:
             row = session.get(

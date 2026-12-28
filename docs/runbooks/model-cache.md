@@ -318,7 +318,10 @@ needed and bytes that can be freed) while the Controller frees room, or
 `storage.insufficient_after_eviction` when all unused installations together
 would not be enough. The agent checks unused model objects and images against
 the demand while the load waits for fresh inventory. It resumes by
-itself on its next retry once the Spark reports enough free space.
+itself on its next retry once the Spark reports enough free space. A wait
+without measured progress for the profile stall window is re-planned against
+current inventory; only a fresh collector answer that it cannot free the
+shortfall ends the load, with that typed evidence and the bytes that must stay.
 
 Before an install, start or job claim writes anything, the agent itself removes
 unused model objects, least recently used first and never one the claim's plan

@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 
 from vonk_agent_protocol.reason_codes.resources import StorageDemandCode
+from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_control.settings import STORAGE_DEMAND_TTL_SECONDS
 from vonk_control.worker.memory_contract import WorkerMemoryComponent
 
@@ -81,6 +82,18 @@ class SparkSpaceRequest(Protocol):
 STORAGE_EVICTING = StorageDemandCode.EVICTING
 STORAGE_INSUFFICIENT = StorageDemandCode.INSUFFICIENT_AFTER_EVICTION
 STORAGE_EVICTION_TIMED_OUT = StorageDemandCode.EVICTION_TIMED_OUT
+
+#: Every blocker code a disk/storage wait can carry: the plan's own disk
+#: refusals and the collector's answers.
+STORAGE_WAIT_CODES = frozenset(
+    {
+        RunSwitchCode.INSUFFICIENT_DISK,
+        RunSwitchCode.DISK_EVICTION_PLANNED,
+        STORAGE_EVICTING,
+        STORAGE_EVICTION_TIMED_OUT,
+        STORAGE_INSUFFICIENT,
+    }
+)
 
 
 class StorageDemands:
@@ -178,6 +191,7 @@ __all__ = [
     "STORAGE_EVICTING",
     "STORAGE_EVICTION_TIMED_OUT",
     "STORAGE_INSUFFICIENT",
+    "STORAGE_WAIT_CODES",
     "SparkSpaceRequest",
     "StorageDemand",
     "StorageDemands",
