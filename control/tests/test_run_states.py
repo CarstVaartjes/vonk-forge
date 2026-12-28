@@ -278,3 +278,94 @@ def test_stopped_at_check_is_enforced_by_the_schema() -> None:
                 }
             )
         )
+
+
+def test_stop_plan_accepts_planned_run_without_not_stoppable_blocker() -> None:
+    """stop_plan must accept RunState.PLANNED (fails on main where PLANNED was rejected)."""
+    from vonk_agent_protocol.reason_codes.runs import StopPlanCode  # noqa: PLC0415
+    from vonk_control.recipe_operations.impact_plans import (  # noqa: PLC0415
+        StopNodeImpact,
+        stop_plan,
+    )
+
+    plan = stop_plan(
+        run_id="00000000-0000-4000-8000-000000000010",
+        installation_id="00000000-0000-4000-8000-000000000011",
+        recipe_revision_id="00000000-0000-4000-8000-000000000012",
+        alias="lane",
+        run_state=RunState.PLANNED.value,
+        route_state=RouteState.WITHDRAWN.value,
+        route_generation=None,
+        route_digest=None,
+        authority_digest="a" * 64,
+        nodes=(
+            StopNodeImpact(
+                node_id="spk_" + "a" * 32,
+                rank=0,
+                role="entrypoint",
+                state=RunState.PLANNED.value,
+                reserved_memory_bytes=0,
+                active_memory_reservation_bytes=0,
+            ),
+        ),
+        immutable_membership_exact=True,
+        reservation_facts=(),
+    )
+    blocker_codes = {reason.code for reason in plan.blockers}
+    assert StopPlanCode.RUN_NOT_STOPPABLE not in blocker_codes
+
+
+@pytest.mark.parametrize("state", [RunState.LOST, RunState.FAILED])
+def test_runtime_image_reference_findings_retains_unproven_ended_runs(
+    state: RunState,
+) -> None:
+    """LOST and FAILED runs may still hold a process and must retain runtime images."""
+    from sqlalchemy.orm import Session  # noqa: PLC0415
+
+    from vonk_control.artifact_reference_scan.image_references import (  # noqa: PLC0415
+        runtime_image_reference_findings,
+    )
+    from vonk_control.model_primitives import Base  # noqa: PLC0415
+    from vonk_control.models.execution import RecipeInstallation  # noqa: PLC0415
+
+    archive_digest = "b" * 64
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        installation = RecipeInstallation(
+            id="00000000-0000-4000-8000-000000000021",
+            recipe_revision_id="00000000-0000-4000-8000-000000000022",
+            mapping_id="00000000-0000-4000-8000-000000000023",
+            mapping_generation=1,
+            state="uninstalled",
+            image_digest="sha256:" + "d" * 64,
+            plan_digest="c" * 64,
+            plan={},
+            actor="test",
+            created_at=NOW,
+            updated_at=NOW,
+        )
+        run = RecipeRun(
+            id="00000000-0000-4000-8000-000000000024",
+            installation_id=installation.id,
+            mapping_id=installation.mapping_id,
+            mapping_generation=1,
+            run_generation=1,
+            alias="lane",
+            state=state.value,
+            plan_digest="c" * 64,
+            plan={},
+            route_state=RouteState.WITHDRAWN.value,
+            actor="test",
+            created_at=NOW,
+            updated_at=NOW,
+        )
+        session.add_all([installation, run])
+        session.flush()
+
+        findings = runtime_image_reference_findings(session, [archive_digest])
+        owners = {
+            (item.owner_kind, item.owner_id, item.state)
+            for item in findings[archive_digest]
+        }
+        assert ("recipe-run", run.id, state.value) in owners

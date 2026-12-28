@@ -17,9 +17,27 @@ _MODELS = {"RecipeRun", "RunNode"}
 _OWNED = {"state", "stopped_at"}
 
 
-def _annotation_model(annotation: ast.expr | None) -> str | None:
-    if isinstance(annotation, ast.Name) and annotation.id in _MODELS:
-        return annotation.id
+def _annotation_models(annotation: ast.expr | None) -> set[str]:
+    if annotation is None:
+        return set()
+    return {
+        node.id
+        for node in ast.walk(annotation)
+        if isinstance(node, ast.Name) and node.id in _MODELS
+    }
+
+
+def _select_tuple_models(expression: ast.AST) -> list[str] | None:
+    """Ordered model names from ``select(ModelA, ModelB, ...)`` if present."""
+
+    for node in ast.walk(expression):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "select"
+            and len(node.args) >= 2
+        ):
+            return [arg.id if isinstance(arg, ast.Name) else "" for arg in node.args]
     return None
 
 
@@ -66,14 +84,25 @@ def _infer(expression: ast.AST, env: dict[str, set[str]]) -> set[str]:
     return _models_in_expression(expression)
 
 
+def _references_run_state(expression: ast.AST) -> bool:
+    return any(
+        isinstance(node, ast.Name) and node.id == "RunState"
+        for node in ast.walk(expression)
+    )
+
+
+def _is_owned_model(name: str, env: dict[str, set[str]]) -> bool:
+    return bool(env.get(name)) and env[name] <= _MODELS
+
+
 def _function_writes(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[int]:
     env: dict[str, set[str]] = {}
     for argument in (
         function.args.posonlyargs + function.args.args + function.args.kwonlyargs
     ):
-        model = _annotation_model(argument.annotation)
-        if model is not None:
-            env[argument.arg] = {model}
+        models = _annotation_models(argument.annotation)
+        if models:
+            env[argument.arg] = models
 
     statements = list(ast.walk(function))
     for _ in range(4):
@@ -90,50 +119,66 @@ def _function_writes(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[i
                 value = node.iter
             else:
                 continue
+            tuple_models = _select_tuple_models(value)
             inferred = _infer(value, env)
-            if not inferred:
-                continue
             for target in targets:
-                if isinstance(target, ast.Name):
+                if isinstance(target, ast.Name) and inferred:
                     previous = env.setdefault(target.id, set())
                     if not inferred <= previous:
                         previous.update(inferred)
                         changed = True
+                elif isinstance(target, ast.Tuple) and tuple_models is not None:
+                    for elt, model in zip(target.elts, tuple_models, strict=False):
+                        if isinstance(elt, ast.Name) and model:
+                            previous = env.setdefault(elt.id, set())
+                            if model not in previous:
+                                previous.add(model)
+                                changed = True
         if not changed:
             break
 
     lines: set[int] = set()
-    for node in ast.walk(function):
+    for node in statements:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            assign_targets = (
+                node.targets if isinstance(node, ast.Assign) else [node.target]
+            )
+            rhs_is_run_state = node.value is not None and _references_run_state(
+                node.value
+            )
+            for target in assign_targets:
+                if (
+                    isinstance(target, ast.Attribute)
+                    and target.attr in _OWNED
+                    and isinstance(target.ctx, ast.Store)
+                    and (
+                        target.attr == "stopped_at"
+                        or rhs_is_run_state
+                        or (
+                            isinstance(target.value, ast.Name)
+                            and _is_owned_model(target.value.id, env)
+                        )
+                    )
+                ):
+                    lines.add(target.lineno)
         if (
-            isinstance(node, ast.Attribute)
-            and node.attr in _OWNED
-            and isinstance(node.ctx, ast.Store)
-            and isinstance(node.value, ast.Name)
-            and env.get(node.value.id)
-            and env[node.value.id] <= _MODELS
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in {"setattr", "set_committed_value"}
+            and len(node.args) >= 2
         ):
-            lines.add(node.lineno)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            if node.func.id == "setattr" and len(node.args) >= 2:
-                target, name = node.args[0], node.args[1]
-                if (
-                    isinstance(target, ast.Name)
-                    and env.get(target.id)
-                    and env[target.id] <= _MODELS
-                    and isinstance(name, ast.Constant)
-                    and name.value in _OWNED
-                ):
-                    lines.add(node.lineno)
-            if node.func.id == "set_committed_value" and len(node.args) >= 2:
-                target, name = node.args[0], node.args[1]
-                if (
-                    isinstance(target, ast.Name)
-                    and env.get(target.id)
-                    and env[target.id] <= _MODELS
-                    and isinstance(name, ast.Constant)
-                    and name.value in _OWNED
-                ):
-                    lines.add(node.lineno)
+            target, name = node.args[0], node.args[1]
+            if (
+                isinstance(name, ast.Constant)
+                and name.value in _OWNED
+                and (
+                    name.value == "stopped_at"
+                    or (
+                        isinstance(target, ast.Name) and _is_owned_model(target.id, env)
+                    )
+                )
+            ):
+                lines.add(node.lineno)
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
@@ -181,14 +226,19 @@ def test_only_runs_states_writes_run_and_rank_transitions() -> None:
 
 def test_direct_run_state_and_stopped_at_writes_are_found() -> None:
     source = (
-        "def f(session, run: RecipeRun, rank: RunNode, now):\n"
+        "def f(session, run: RecipeRun | None, ranks: Sequence[RunNode], now):\n"
         "    run.state = RunState.STOPPED\n"
-        "    rank.stopped_at = now\n"
-        "    node = session.get(RunNode, rank.id)\n"
-        "    node.state = RunState.FAILED\n"
+        "    ranks[0].stopped_at = now\n"
+        "    for rank in ranks:\n"
+        "        rank.state = 'failed'\n"
+        "    for r, n in session.execute(select(RecipeRun, RunNode)):\n"
+        "        n.state = 'stopped'\n"
+        "    mixed = session.get(InstallationNode, '1')\n"
+        "    mixed = session.get(RunNode, '2')\n"
+        "    mixed.state = RunState.FAILED\n"
         "    session.execute(update(RecipeRun).where(RecipeRun.id == run.id)\n"
         "        .values(state=RunState.RUNNING))\n"
         "    other = session.scalar(select(RunNode.id))\n"
         "    other.state = 'ignored: not a row model'\n"
     )
-    assert run_transition_writes(source) == [2, 3, 5, 6]
+    assert run_transition_writes(source) == [2, 3, 5, 7, 10, 11]

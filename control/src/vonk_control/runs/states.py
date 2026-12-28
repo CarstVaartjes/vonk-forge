@@ -35,8 +35,6 @@ ENDED_RUN_STATES = frozenset({RunState.FAILED, RunState.STOPPED})
 
 #: A failure or lost run nothing wants whose process only its Spark's Stop proves gone.
 UNPROVEN_ENDED_RUN_STATES = frozenset({RunState.FAILED, RunState.LOST})
-#: The existing name for the unproven-ended set, kept where readers use it.
-ENDED_UNPROVEN_RUN_STATES = UNPROVEN_ENDED_RUN_STATES
 
 #: A run within its start: planned or starting, owned by its Start operation.
 STARTING_RUN_STATES = frozenset({RunState.PLANNED, RunState.STARTING})
@@ -145,10 +143,6 @@ def may_have_process(state: object) -> object:
     """Whether ``state`` may still have a process on a Spark."""
 
     return _member(state, MAY_HAVE_PROCESS_RUN_STATES)
-
-
-#: The same predicate under its longer spelling.
-may_have_a_process = may_have_process
 
 
 @overload
@@ -379,7 +373,6 @@ __all__ = [
     "ALL_RUN_STATES",
     "CLOSED_RUN_STATES",
     "ENDED_RUN_STATES",
-    "ENDED_UNPROVEN_RUN_STATES",
     "HOLDING_RUN_STATES",
     "IN_FLIGHT_RUN_STATES",
     "MAY_HAVE_PROCESS_RUN_STATES",
@@ -401,7 +394,6 @@ __all__ = [
     "UNPROVEN_ENDED_RUN_STATES",
     "ended",
     "holds_capacity",
-    "may_have_a_process",
     "may_have_process",
     "stop_accepts",
     "transition_rank",
