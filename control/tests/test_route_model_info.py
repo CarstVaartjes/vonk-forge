@@ -22,9 +22,15 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import select, update
-from vonk_forge_contracts import read_recipe, read_recipe_api
+from vonk_forge_contracts import (
+    RecipeApi,
+    UnrecognisedApiBlock,
+    read_recipe,
+    read_recipe_api,
+)
 from vonk_forge_contracts.api import ApiBlock
 from vonk_forge_contracts.recipe import Scalar
+from vonk_forge_contracts.unrecognised import read_context
 
 from tests.token_support import TokenCodec
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
@@ -501,6 +507,28 @@ def test_unusable_facts_are_reported_and_the_route_still_publishes(
     [entry] = json.loads(applied[-1])["model_list"]
     assert "model_info" not in entry
     assert "RecipeOptionError" in service._degraded[run_id]
+
+
+def test_an_unrecognised_api_block_publishes_no_model_info(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, _publisher, applied, run_id = setup(tmp_path, ranks=1)
+    _store_api(service, _source_build_api())
+    future = _source_build_api()
+    future["api"] = {"mode": "from-the-future"}
+    api = RecipeApi.model_validate(future, extra="ignore", context=read_context())
+    assert isinstance(api.api, UnrecognisedApiBlock)
+    real = module.read_recipe_projection
+
+    def future_api(revision: CatalogDocumentRevision):
+        return real(revision).model_copy(update={"api": api})
+
+    monkeypatch.setattr(module, "read_recipe_projection", future_api)
+    service.publish_run(run_id)
+
+    [entry] = json.loads(applied[-1])["model_list"]
+    assert "model_info" not in entry
+    assert "newer than this release" in service._degraded[run_id]
 
 
 def test_a_bug_in_the_builder_is_not_swallowed_as_missing_facts(

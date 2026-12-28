@@ -27,6 +27,7 @@ from vonk_forge_contracts import (
     RealtimeApi,
     RecipeApi,
     RecipeDefinition,
+    UnrecognisedApiBlock,
     UnrecognisedWord,
     VideoGenerationApi,
 )
@@ -206,6 +207,12 @@ def build_model_info(
 ) -> LiteLlmModelInfo:
     """Apply the mapping's option choices and setting values to the facts."""
 
+    # A block whose mode a newer contract minor added has no usable facts; its
+    # route publishes no model_info and stays up (for_choices would raise).
+    if isinstance(api.api, UnrecognisedApiBlock):
+        raise ModelInfoError(
+            f"the API mode {api.api.mode!r} is newer than this release"
+        )
     # One branch per contract mode: pyright refuses a mode without one
     # (assert_never), and test_every_contract_mode_is_published_and_builds_model_info
     # builds every mode of the pinned contracts.
