@@ -3,9 +3,15 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, vi } from "vitest";
 import { ApiError } from "../api/errors";
 import type { ControlApi, OperationDetail } from "../api/types";
+import {
+  LIFECYCLE_STATES,
+  LIVE_LIFECYCLE_STATES,
+  LifecycleState,
+  TERMINAL_LIFECYCLE_STATES,
+} from "../api/vocabulary.generated";
 import { ActivityPage } from "./activity";
 import { unsuccessfulCount } from "./activity-records";
-import { activityStatus, operationEnded } from "./activity-status";
+import { activityStatus, operationEnded, stateUpdatesItself } from "./activity-status";
 
 const NOW = new Date("2026-08-15T12:00:00Z");
 const REQUEST_ID = "f6e73ce3-3329-4ff4-b086-d8f87c879ce9";
@@ -178,6 +184,12 @@ test("uses honest status labels for active and operator-blocked operations", () 
   // An operator's own cancel is neither a failure nor a reason to look: it is counted apart.
   expect(activityStatus({ ...base, action: "operation.reconcile.cancelled" })).toBe("called_off");
   expect(operationEnded("cancelled")).toBe(true);
+  for (const state of LIVE_LIFECYCLE_STATES) {
+    expect(stateUpdatesItself(state)).toBe(state !== LifecycleState.NEEDS_OPERATOR);
+  }
+  for (const state of TERMINAL_LIFECYCLE_STATES) {
+    expect(stateUpdatesItself(state)).toBe(false);
+  }
   const at = "2026-08-15T11:58:00Z";
   expect(
     unsuccessfulCount(
@@ -970,7 +982,12 @@ test("server-side filters are sent to the operations API and kept in the URL", a
   const client = api();
   render(<ActivityPage api={client} now={NOW} />);
   await screen.findByRole("heading", { name: /Recipe start finished$/ });
-  await user.selectOptions(screen.getByLabelText("Operation state"), "failed");
+  const stateSelect = screen.getByLabelText("Operation state");
+  const stateOptions = Array.from(stateSelect.querySelectorAll("option"))
+    .map((option) => option.value)
+    .filter(Boolean);
+  expect(stateOptions).toEqual([...LIFECYCLE_STATES]);
+  await user.selectOptions(stateSelect, "failed");
   await user.selectOptions(screen.getByLabelText("Spark"), TARGET_ID);
   await waitFor(() =>
     expect(client.operations).toHaveBeenLastCalledWith(undefined, expect.anything(), {

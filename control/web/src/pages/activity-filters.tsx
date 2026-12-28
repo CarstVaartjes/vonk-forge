@@ -1,4 +1,3 @@
-import { LifecycleState } from "../api/vocabulary.generated";
 import type { ActivityFilters } from "../api/types";
 import type { ActivityStatus } from "./activity-status";
 
@@ -14,20 +13,6 @@ const LINKABLE_STATUSES: readonly ActivityStatus[] = [
   "called_off",
 ];
 
-export const OPERATION_STATES = [
-  "queued",
-  "running",
-  LifecycleState.BACKOFF,
-  LifecycleState.OBSERVING,
-  "waiting",
-  LifecycleState.NEEDS_OPERATOR,
-  "compensating",
-  "uncertain",
-  "failed",
-  "cancelled",
-  "superseded",
-  "succeeded",
-];
 export const REQUEST_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 

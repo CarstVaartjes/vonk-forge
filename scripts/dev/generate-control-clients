@@ -204,6 +204,10 @@ def typescript_vocabulary() -> str:
             f"(typeof {words.__name__})[keyof typeof {words.__name__}];"
         )
         lines.append("")
+    all_lifecycle = ", ".join(json.dumps(state.value) for state in LifecycleState)
+    lines.append(
+        f"export const LIFECYCLE_STATES: readonly LifecycleState[] = [{all_lifecycle}];"
+    )
     # The one grouping of operation states every client reads: it ended, it
     # has not, or it ended as a failure (a cancel or a replacement is neither).
     for name, states in (
