@@ -440,8 +440,12 @@ def _maintenance_step_in_session(
         session.scalars(
             select(RecipeRun)
             .where(
-                RecipeRun.route_state.in_(
-                    [RunRouteState.PUBLISHED, RunRouteState.FAILED]
+                or_(
+                    RecipeRun.route_state == RunRouteState.PUBLISHED,
+                    # Only a route that was published before has accepted
+                    # service to retain; a never-published failure has none.
+                    (RecipeRun.route_state == RunRouteState.FAILED)
+                    & RecipeRun.route_generation.is_not(None),
                 )
             )
             .order_by(RecipeRun.created_at, RecipeRun.id)
