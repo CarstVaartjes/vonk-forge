@@ -13,6 +13,7 @@ from vonk_forge_contracts import (
     read_model,
     read_recipe,
 )
+from vonk_forge_contracts.model import ModelSource
 
 from vonk_control.harnesses.canonical import (
     _distributed_args,
@@ -25,6 +26,7 @@ from vonk_control.recipe_operations.runtime_specs import (
     compile_runtime_spec,
 )
 from vonk_control.runtime.writable_paths import (
+    MODEL_REVISION_ENVIRONMENT_NAME,
     effective_environment,
     environment,
     telemetry_contract,
@@ -491,6 +493,11 @@ def test_canonical_harness_preserves_value_bearing_arguments(
     assert projection.command[start : start + len(expected)] == expected
 
 
+def _source_revision(model: ModelDefinition) -> str:
+    assert isinstance(model.source, ModelSource)
+    return model.source.revision
+
+
 @pytest.mark.parametrize("slug", BUILTINS)
 def test_builtin_harness_preserves_unknown_environment(
     slug: str, model: ModelDefinition
@@ -502,8 +509,12 @@ def test_builtin_harness_preserves_unknown_environment(
     projection = _projection(slug, recipe=raw, model=model)
 
     assert ("FUTURE_ENGINE_SETTING", "preserve-me") in projection.environment
-    assert projection.environment == effective_environment(
-        slug, (("FUTURE_ENGINE_SETTING", "preserve-me"),)
+    assert projection.environment == (
+        *effective_environment(slug, (("FUTURE_ENGINE_SETTING", "preserve-me"),)),
+        (
+            MODEL_REVISION_ENVIRONMENT_NAME,
+            _source_revision(model),
+        ),
     )
 
 
@@ -522,9 +533,96 @@ def test_builtin_harness_rejects_unsafe_environment(
 def test_vllm_injects_platform_owned_environment(model: ModelDefinition) -> None:
     projection = _projection("vllm", model=model)
 
-    assert projection.environment == environment("vllm", ())
+    assert projection.environment == (
+        *environment("vllm", ()),
+        (MODEL_REVISION_ENVIRONMENT_NAME, _source_revision(model)),
+    )
     assert ("XDG_CACHE_HOME", "/outputs/cache") in projection.environment
     assert ("VLLM_CACHE_ROOT", "/outputs/cache/vllm") in projection.environment
+
+
+@pytest.mark.parametrize("slug", BUILTINS)
+def test_builtin_harness_exports_the_primary_model_revision(
+    slug: str, model: ModelDefinition
+) -> None:
+    rendered = dict(_projection(slug, model=model).environment)
+
+    assert rendered[MODEL_REVISION_ENVIRONMENT_NAME] == _source_revision(model)
+
+
+def test_recipe_explicit_model_revision_literal_stays_as_authored(
+    model: ModelDefinition,
+) -> None:
+    for value in (_source_revision(model), "f" * 40):
+        raw = _recipe("vllm")
+        raw["runtime"]["environment"] = [
+            {"name": MODEL_REVISION_ENVIRONMENT_NAME, "value": value}
+        ]
+        projection = _projection("vllm", recipe=raw, model=model)
+
+        assert projection.environment == environment(
+            "vllm", ((MODEL_REVISION_ENVIRONMENT_NAME, value),)
+        )
+
+
+def test_primary_model_revision_comes_from_the_first_selected_model(
+    model: ModelDefinition,
+) -> None:
+    raw = _recipe("vllm")
+    draft_raw = _example("model-definition.json")
+    draft_raw["identity"]["slug"] = "synthetic-draft"
+    draft_raw["source"]["revision"] = "f" * 40
+    draft_digest = document_sha256(draft_raw)
+    selection = copy.deepcopy(raw["models"][0])
+    selection["id"] = "draft"
+    selection["model"]["slug"] = "synthetic-draft"
+    selection["model"]["content_sha256"] = draft_digest
+    for item in selection["files"]:
+        item["id"] = f"draft-{item['id']}"
+        item["mount"]["target"] = "/models/draft"
+    raw["models"].append(selection)
+    models = {
+        document_sha256(_example("model-definition.json")): model,
+        draft_digest: read_model(draft_raw),
+    }
+    spec = compile_runtime_spec(
+        read_recipe(raw),
+        models=models,
+        recipe_digest=document_sha256(raw),
+        package_handle=_BUILT_IMAGE,
+        role="entrypoint",
+        rank=0,
+    ).document()
+
+    runtime = cast(dict[str, Any], spec["runtime"])
+    rendered = {item["name"]: item["value"] for item in runtime["environment"]}
+    assert rendered[MODEL_REVISION_ENVIRONMENT_NAME] == _source_revision(model)
+    assert rendered[MODEL_REVISION_ENVIRONMENT_NAME] != "f" * 40
+
+
+def test_release_sourced_primary_model_exports_its_content_identity() -> None:
+    raw_model = _example("model-definition.json")
+    raw_model["source"] = {
+        "provider": "github-release",
+        "repository": "https://github.com/vonk-forge/synthetic-tiny",
+        "release_id": 42,
+        "assets": [{"file_id": "weights", "asset_id": 99}],
+    }
+    model_digest = document_sha256(raw_model)
+    raw = _recipe("vllm")
+    raw["models"][0]["model"]["content_sha256"] = model_digest
+    spec = compile_runtime_spec(
+        read_recipe(raw),
+        models={model_digest: read_model(raw_model)},
+        recipe_digest=document_sha256(raw),
+        package_handle=_BUILT_IMAGE,
+        role="entrypoint",
+        rank=0,
+    ).document()
+
+    runtime = cast(dict[str, Any], spec["runtime"])
+    rendered = {item["name"]: item["value"] for item in runtime["environment"]}
+    assert rendered[MODEL_REVISION_ENVIRONMENT_NAME] == model_digest
 
 
 def test_vllm_renders_the_platform_media_download_maximum(

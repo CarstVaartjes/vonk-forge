@@ -60,6 +60,11 @@ class RuntimeRequirement:
 # serialized; it is never forwarded to the engine.
 RUNTIME_REQUIREMENT_DECLARATION = "VONK_RUNTIME_REQUIREMENTS"
 
+# The primary Model's revision is injected by the compiler under this name
+# when the recipe does not carry it. A published recipe's explicit value stays
+# as authored until its recipe drops the literal.
+MODEL_REVISION_ENVIRONMENT_NAME = "VONK_MODEL_REVISION"
+
 _RUNTIME_REQUIREMENTS: dict[str, RuntimeRequirement] = {
     "tilelang-cache": RuntimeRequirement(
         name="tilelang-cache",

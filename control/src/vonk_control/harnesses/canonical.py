@@ -17,6 +17,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 from vonk_forge_contracts import ModelDefinition, RecipeDefinition
+from vonk_forge_contracts.model import GitHubReleaseSource
 from vonk_forge_contracts.recipe import MAX_RUNTIME_ARGV_TOKEN_BYTES
 from vonk_forge_contracts.resolver import (
     ContractResolutionError,
@@ -47,6 +48,7 @@ from vonk_control.runtime.spec_contract import (
     SpecModelMount,
 )
 from vonk_control.runtime.writable_paths import (
+    MODEL_REVISION_ENVIRONMENT_NAME,
     PLATFORM_OWNED_ENVIRONMENT_NAMES,
     RUNTIME_REQUIREMENT_DECLARATION,
     RuntimeWritablePath,
@@ -273,6 +275,41 @@ def _merge_environment(
                 f"runtime requirement environment collides with the recipe: {name}"
             )
     return (*environment, *requirement_environment)
+
+
+def _primary_model_revision(
+    recipe: RecipeDefinition, models: Mapping[str, ModelDefinition]
+) -> str:
+    selection = recipe.models[0]
+    primary = next(
+        (
+            model
+            for model in models.values()
+            if model.identity.publisher == selection.model.publisher
+            and model.identity.slug == selection.model.slug
+        ),
+        None,
+    )
+    if primary is None:
+        raise HarnessCompileError("recipe primary model is missing")
+    if isinstance(primary.source, GitHubReleaseSource):
+        # A release asset source pins a release id rather than a commit.
+        return selection.model.content_sha256
+    return primary.source.revision
+
+
+def _with_primary_model_revision(
+    recipe: RecipeDefinition,
+    models: Mapping[str, ModelDefinition],
+    environment: tuple[tuple[str, str], ...],
+) -> tuple[tuple[str, str], ...]:
+    # A published recipe may still author the literal it is migrating away
+    # from; keep it exactly as written (value and order) so its launch identity
+    # does not move before the recipe itself drops it.
+    if any(name == MODEL_REVISION_ENVIRONMENT_NAME for name, _value in environment):
+        return environment
+    revision = _primary_model_revision(recipe, models)
+    return (*environment, (MODEL_REVISION_ENVIRONMENT_NAME, revision))
 
 
 def _model_mounts(
@@ -505,6 +542,7 @@ def compile_canonical_harness(
     image, image_digest = _image(package)
     environment, runtime_paths = _environment(recipe)
     mounts = _model_mounts(recipe, models, role)
+    environment = _with_primary_model_revision(recipe, models, environment)
     command = list(_argv(recipe, _settings(recipe, settings)))
     entry = tuple(recipe.runtime.entrypoint)
     # The recipe entrypoint is the sole launch authority.  Short names remain

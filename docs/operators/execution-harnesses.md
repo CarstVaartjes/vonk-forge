@@ -41,6 +41,15 @@ execution behavior, not separate catalog entities or a promise that every
 model supports every engine or topology. The selected Model, Recipe, package,
 compiler, structural qualification, and Fleet admission must agree.
 
+## Primary Model revision
+
+Every compiled runtime receives `VONK_MODEL_REVISION`: the source revision of
+the recipe's first selected (primary) Model. When that Model's source has no
+commit revision, as with a GitHub release asset source, the platform exports
+the Model's exact content identity instead. A recipe that still carries an
+explicit literal is kept unchanged until it drops the literal, so a published
+recipe's launch identity does not move before it migrates.
+
 ## Placement environment
 
 A distributed rank receives its placement as environment variables: `VONK_RANK`,
