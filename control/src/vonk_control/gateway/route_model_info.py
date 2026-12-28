@@ -10,7 +10,7 @@ no usable facts publishes no ``model_info`` and stays up.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import assert_never
 
 from pydantic import ValidationError
@@ -32,6 +32,7 @@ from vonk_forge_contracts import (
     VideoGenerationApi,
 )
 from vonk_forge_contracts.api import (
+    ApiBlock,
     ApiReasoningAlwaysOn,
     ApiReasoningEffort,
     ApiReasoningEffortLevels,
@@ -199,6 +200,18 @@ class RouteModelInfoReader:
             return ModelInfoError(f"{type(error).__name__}: {str(error)[:160]}")
 
 
+def known_api_for_choices(
+    api: RecipeApi | None,
+    recipe: RecipeDefinition,
+    choices: Mapping[str, str],
+) -> ApiBlock | None:
+    """Resolve the API block for ``choices``, or ``None`` for an unrecognised mode."""
+
+    if api is None or isinstance(api.api, UnrecognisedApiBlock):
+        return None
+    return api.for_choices(recipe, choices)
+
+
 def build_model_info(
     recipe: RecipeDefinition,
     api: RecipeApi,
@@ -207,16 +220,13 @@ def build_model_info(
 ) -> LiteLlmModelInfo:
     """Apply the mapping's option choices and setting values to the facts."""
 
-    # A block whose mode a newer contract minor added has no usable facts; its
-    # route publishes no model_info and stays up (for_choices would raise).
-    if isinstance(api.api, UnrecognisedApiBlock):
-        raise ModelInfoError(
-            f"the API mode {api.api.mode!r} is newer than this release"
-        )
     # One branch per contract mode: pyright refuses a mode without one
     # (assert_never), and test_every_contract_mode_is_published_and_builds_model_info
     # builds every mode of the pinned contracts.
-    block = api.for_choices(recipe, choices)
+    block = known_api_for_choices(api, recipe, choices)
+    if block is None:
+        mode = api.api.mode if isinstance(api.api, UnrecognisedApiBlock) else "unknown"
+        raise ModelInfoError(f"the API mode {mode!r} is newer than this release")
     match block:
         case AudioTranscriptionApi():
             return _transcription_model_info(block)

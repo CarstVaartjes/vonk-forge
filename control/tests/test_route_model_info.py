@@ -531,6 +531,21 @@ def test_an_unrecognised_api_block_publishes_no_model_info(
     assert "newer than this release" in service._degraded[run_id]
 
 
+def test_controller_calls_for_choices_only_through_known_api_for_choices() -> None:
+    """Every Controller caller of RecipeApi.for_choices must go through the guarded helper."""
+    src_root = Path(__file__).resolve().parents[1] / "src" / "vonk_control"
+    hits: list[str] = []
+    for path in sorted(src_root.rglob("*.py")):
+        rel = path.relative_to(src_root).as_posix()
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            code = line.split("#", 1)[0]
+            if ".for_choices(" in code:
+                hits.append(f"{rel}:{lineno}")
+    assert hits == ["gateway/route_model_info.py:216"] or (
+        len(hits) == 1 and hits[0].startswith("gateway/route_model_info.py:")
+    ), f"raw .for_choices( calls bypass UnrecognisedApiBlock guard: {hits}"
+
+
 def test_a_bug_in_the_builder_is_not_swallowed_as_missing_facts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
