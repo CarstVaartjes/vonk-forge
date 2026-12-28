@@ -166,9 +166,7 @@ export type LibraryRecipeRecord = {
   modelCapabilities?: LibraryViewModel["usage"];
   modelKey: string;
   modelTitle: string;
-  modelFileCount: number;
   modelBytes: number | null;
-  cacheUsage?: LibraryViewModel["cache_usage"];
   modelCached: boolean;
   capabilities: string[];
 };
@@ -326,7 +324,6 @@ export function buildLibraryRecipeRecords(snapshot: LibraryViewSnapshot): Librar
   return snapshot.models.flatMap((model) => {
     const key = modelKey(model.model);
     const title = modelTitle(model);
-    const fileCount = model.model_file_count;
     const bytes = model.model_bytes;
     const capabilities = model.usage;
     const modelCached = isModelCached(model);
@@ -341,9 +338,7 @@ export function buildLibraryRecipeRecords(snapshot: LibraryViewSnapshot): Librar
           modelCapabilities: model.usage,
           modelKey: key,
           modelTitle: title,
-          modelFileCount: fileCount,
           modelBytes: bytes,
-          cacheUsage: model.cache_usage,
           modelCached,
           capabilities,
         },
@@ -358,9 +353,7 @@ export function buildLibraryRecipeRecords(snapshot: LibraryViewSnapshot): Librar
       modelCapabilities: model.usage,
       modelKey: key,
       modelTitle: title,
-      modelFileCount: fileCount,
       modelBytes: bytes,
-      cacheUsage: model.cache_usage,
       modelCached,
       // The recipe's own capabilities: the ones its launch serves, as the catalog publishes them.
       capabilities: recipe.capabilities,
@@ -654,28 +647,11 @@ export function LibraryWorkcell({
               <div className="library-selected-model-context">
                 <strong>{selectedModel.modelTitle}</strong>
                 <span>
-                  {selectedVariants <= 1 && (
-                    <>
-                      {selectedModel.modelFileCount} files · {formatBytes(selectedModel.modelBytes)}{" "}
-                      ·{" "}
-                    </>
-                  )}
+                  {selectedVariants <= 1 && <>{formatBytes(selectedModel.modelBytes)} · </>}
                   {(selectedModel.modelCapabilities ?? selectedModel.capabilities)
                     .map(words.label)
                     .join(" · ") || <NoReading />}
                 </span>
-                {selectedVariants <= 1 && selectedModel.cacheUsage && (
-                  <span>
-                    {formatBytes(selectedModel.cacheUsage.unique_bytes)} unique ·{" "}
-                    {formatBytes(selectedModel.cacheUsage.shared_bytes)} shared
-                    {(selectedModel.cacheUsage.retained_revisions ?? []).map((revision) => (
-                      <span key={revision.content_sha256}>
-                        Previous revision retained because {revision.owners.join(", ")};{" "}
-                        {formatBytes(revision.unique_bytes)} unique
-                      </span>
-                    ))}
-                  </span>
-                )}
               </div>
             )}
             <ul>

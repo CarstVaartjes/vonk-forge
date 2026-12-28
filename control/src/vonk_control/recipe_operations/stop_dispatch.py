@@ -79,7 +79,7 @@ from vonk_control.recipe_operations.stop_payloads import (
 )
 from vonk_control.recipe_routes.shared import route_publication_transaction
 from vonk_control.runs.admission import RunAdmissionBusy
-from vonk_control.runs.route_transitions import withdraw_route
+from vonk_control.runs.states import transition_run
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import read_stored_model, serialize_json_value
 
@@ -632,9 +632,7 @@ class StopDispatchMixin:
         )
         if stop_phases is None:
             stop_phases = (stop_payloads,)
-        run.state = RunState.STOPPING
-        withdraw_route(run)
-        run.updated_at = now
+        transition_run(run, RunState.STOPPING, now=now)
         job = service._queue_in_session(
             session,
             kind=WireAgentOperation.RECIPE_STOP.value,

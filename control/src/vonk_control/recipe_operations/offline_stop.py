@@ -54,6 +54,7 @@ from vonk_control.recipe_operations.lifecycle_contract import (
 from vonk_control.recipe_operations.observation_helpers import _aware
 from vonk_control.recipe_operations.progress import _parent_identity, _recorded_parent
 from vonk_control.recipe_operations.results import _recorded_result
+from vonk_control.runs.states import transition_rank, transition_run
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import serialize_json_value
 from vonk_control.waits.persisted import schedule_wait
@@ -353,7 +354,7 @@ class OfflineStopMixin:
         }
         for node in nodes:
             if node.node_id in pending_nodes and node.state == RunState.STOPPED:
-                node.state = RunState.STOPPING
+                transition_rank(node, RunState.STOPPING, now=now)
         stopped = sorted(
             node.node_id
             for node in nodes
@@ -361,9 +362,9 @@ class OfflineStopMixin:
         )
         service._release_node_reservations(session, run.id, stopped, now)
         complete = bool(nodes) and len(stopped) == len(nodes)
-        run.state = RunState.STOPPED if complete else RunState.STOPPING
-        run.stopped_at = now if complete else None
-        run.updated_at = now
+        transition_run(
+            run, RunState.STOPPED if complete else RunState.STOPPING, now=now
+        )
         run.route_error = (
             None
             if complete

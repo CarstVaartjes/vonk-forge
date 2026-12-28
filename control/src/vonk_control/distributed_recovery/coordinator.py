@@ -54,7 +54,7 @@ from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import DistributedRecoveryMarker
 from vonk_control.lifecycle.evidence import BookkeepingReason, Residue
 from vonk_control.logging import log_event
-from vonk_control.models.execution import STOPPABLE_RUN_STATES, RecipeRun, RunNode
+from vonk_control.models.execution import RecipeRun, RunNode
 from vonk_control.models.jobs import Job
 from vonk_control.recipe_operations.execution_contract import (
     RecipeExecutionContractError,
@@ -66,6 +66,7 @@ from vonk_control.recipe_operations.start_payloads import (
 )
 from vonk_control.recovery_policy import DISTRIBUTED_RECOVERY
 from vonk_control.runs.route_transitions import withdraw_route
+from vonk_control.runs.states import STOPPABLE_RUN_STATES
 from vonk_control.stored.states import RouteHold
 from vonk_control.waits.persisted import read_wait, schedule_wait
 

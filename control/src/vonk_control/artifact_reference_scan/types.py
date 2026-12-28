@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from vonk_agent_protocol.state_machines import RunState
 from vonk_control.artifact_jobs.lifecycle import ArtifactIdentity
 from vonk_control.fleet_profiles import states as fleet_profile_states
 from vonk_control.jobs import states as job_states
@@ -19,9 +18,6 @@ _ACTIVE_RUN_SWITCH_JOBS = job_states.LIVE
 
 
 _ACTIVE_INSTALLATIONS = INSTALLATION_ACTIVE
-
-
-_ACTIVE_RUNS = (RunState.STARTING, RunState.RUNNING, RunState.STOPPING)
 
 
 _ACTIVE_ARTIFACT_JOBS = job_states.LIVE

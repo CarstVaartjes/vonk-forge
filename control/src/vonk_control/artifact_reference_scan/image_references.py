@@ -27,7 +27,6 @@ from vonk_control.artifact_reference_scan.types import (
     _ACTIVE_INSTALLATIONS,
     _ACTIVE_PROFILE_APPLICATIONS,
     _ACTIVE_RUN_SWITCH_JOBS,
-    _ACTIVE_RUNS,
     ArtifactReferenceFinding,
     _finding,
     _reason_projection,
@@ -42,6 +41,7 @@ from vonk_control.models.operations import ArtifactDistributionAssignment
 from vonk_control.recipe_image_availability.contracts import OPERATION_KIND
 from vonk_control.reference_facts import profiles_naming
 from vonk_control.revision_images import revision_archives, revision_images
+from vonk_control.runs.states import may_have_process
 from vonk_control.runtime_image_preparation.contracts import (
     read_runtime_image_reference_intent,
 )
@@ -239,7 +239,7 @@ def runtime_image_reference_findings(
 
     for run in session.scalars(
         select(RecipeRun)
-        .where(RecipeRun.state.in_(_ACTIVE_RUNS))
+        .where(may_have_process(RecipeRun.state))
         .order_by(RecipeRun.id)
         .execution_options(yield_per=64)
     ):

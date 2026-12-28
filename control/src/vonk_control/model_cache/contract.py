@@ -633,7 +633,6 @@ class CacheEntryResponse(StrippedStrictModel):
     protected: bool
     protected_reasons: list[str] = Field(max_length=32)
     update_available: bool
-    recipe_update_available: bool
     created_at: str
     updated_at: str
     verified_at: str | None
@@ -793,9 +792,7 @@ class ModelCacheUpdateResponse(StrippedStrictModel):
         default_factory=list, max_length=16
     )
     recipe_revision_sha256: Digest | None
-    latest_recipe_revision_sha256: Digest | None
     model_update_available: bool
-    recipe_update_available: bool
     updated_at: str | None = None
 
 

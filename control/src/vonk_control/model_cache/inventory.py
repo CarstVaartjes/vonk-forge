@@ -11,7 +11,7 @@ from vonk_agent_protocol.reason_codes.model_cache import (
     CacheReferenceReason,
     ModelCacheCode,
 )
-from vonk_agent_protocol.state_machines import ModelFileState, RunState
+from vonk_agent_protocol.state_machines import ModelFileState
 from vonk_control.bounded_retry import bounded_attempts
 from vonk_control.catalog.queries import active_head_revision
 from vonk_control.categorized_errors import InvalidValue
@@ -25,6 +25,7 @@ from vonk_control.models.cache import ModelCacheSet, ModelCacheSetArtifact
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import RecipeInstallation, RecipeRun
 from vonk_control.reference_facts import profiles_naming
+from vonk_control.runs.states import HOLDING_RUN_STATES
 from vonk_control.stored.rows import read_row_column
 from vonk_control.stored.states import CatalogRevisionState
 
@@ -129,10 +130,10 @@ class InventoryMixin:
                         "source": spec.source,
                     }
                 )
-            update = (
-                cache._update_flags(session, row, manifest)
+            model_update = (
+                cache._model_update_candidate(session, manifest) is not None
                 if manifest is not None
-                else (False, False)
+                else False
             )
             return {
                 "schema_version": SCHEMA_VERSION,
@@ -147,8 +148,7 @@ class InventoryMixin:
                 "artifacts": artifacts,
                 "protected": bool(row.protected),
                 "protected_reasons": list(row.protected_reasons or ()),
-                "update_available": update[0],
-                "recipe_update_available": update[1],
+                "update_available": model_update,
                 "created_at": _iso(row.created_at) or "",
                 "updated_at": _iso(row.updated_at) or "",
                 "verified_at": _iso(row.verified_at),
@@ -214,11 +214,7 @@ class InventoryMixin:
             running_revision_ids = session.scalars(
                 select(RecipeInstallation.recipe_revision_id)
                 .join(RecipeRun, RecipeRun.installation_id == RecipeInstallation.id)
-                .where(
-                    RecipeRun.state.in_(
-                        [RunState.PLANNED, RunState.STARTING, RunState.RUNNING]
-                    )
-                )
+                .where(RecipeRun.state.in_(HOLDING_RUN_STATES))
             )
             if any(
                 cache._recipe_references_cache(
@@ -317,19 +313,3 @@ class InventoryMixin:
         return cache._recipe_references_cache(
             session, revision.id, cache._cache_model_content_digests(row)
         )
-
-    def _update_flags(
-        self, session: Session, row: ModelCacheSet, manifest: ArtifactSetManifest
-    ) -> tuple[bool, bool]:
-        cache = cast("ModelCacheService", self)
-        model_update = cache._model_update_candidate(session, manifest) is not None
-        recipe_update = False
-        if row.recipe_revision_sha256 is not None:
-            latest_recipe = cache._latest_recipe_digest(
-                session, row.recipe_revision_sha256
-            )
-            recipe_update = (
-                latest_recipe is not None
-                and latest_recipe != row.recipe_revision_sha256
-            )
-        return model_update, recipe_update

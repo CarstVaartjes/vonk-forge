@@ -66,7 +66,6 @@ from vonk_control.models.cache import (
     RecipeLibrarySyncRun,
 )
 from vonk_control.models.execution import (
-    STOPPABLE_RUN_STATES,
     InstallationNode,
     RecipeInstallation,
     RecipeRun,
@@ -81,6 +80,7 @@ from vonk_control.models.fleet import (
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
 from vonk_control.models.operations import AgentOperation as StoredOperation
+from vonk_control.runs.states import holds_capacity
 from vonk_control.stored.rows import read_row_column
 from vonk_control.stored.states import LibrarySyncRunState, RecipeBuildState
 from vonk_control.strict_json import read_stored_model
@@ -262,7 +262,7 @@ def _run(session: Session, ref: OwnerRef, _now: datetime | None) -> Owner:
     run = session.get(RecipeRun, ref.id)
     if run is None:
         return Owner(ref, False, "run is missing", state="missing")
-    live = run.state in STOPPABLE_RUN_STATES
+    live = holds_capacity(run.state)
     return Owner(ref, live, f"run is {run.state}", state=run.state)
 
 

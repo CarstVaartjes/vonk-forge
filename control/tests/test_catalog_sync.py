@@ -58,6 +58,7 @@ from vonk_control.recipe_packages.library_types import (
     RecipeLibraryItem,
     RecipeLibrarySnapshot,
 )
+from vonk_control.recipe_update_batches.notice import newest_active_revisions
 from vonk_control.source_bundles import (
     SourceBundleStore,
     generate_source_bundle,
@@ -490,7 +491,9 @@ def test_sync_reactivates_retained_recipe_without_replacing_history_or_model_hea
         assert recipe_active is not None
         assert recipe_active.id == first.identity.recipe_revision_id
         assert (
-            ModelCacheService._latest_recipe_digest(session, second.content_sha256)
+            newest_active_revisions(session, {first.identity.recipe_id})[
+                first.identity.recipe_id
+            ].content_digest
             == first.identity.content_sha256
         )
         revisions = list(

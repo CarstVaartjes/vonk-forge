@@ -10,7 +10,6 @@ from vonk_forge_contracts import ModelDefinition
 from vonk_forge_contracts.model import ModelReference
 
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
-from vonk_control.catalog.queries import active_head_revision
 from vonk_control.catalog.revision_contract import (
     CatalogRevisionContractError,
     read_catalog_document,
@@ -48,27 +47,6 @@ class UpdatesMixin:
         if current is None or len(candidates) != 1:
             return None
         return current, candidates[0]
-
-    @staticmethod
-    def _latest_recipe_digest(session: Session, digest: str) -> str | None:
-        current = session.scalar(
-            select(CatalogDocumentRevision).where(
-                CatalogDocumentRevision.kind == "recipe",
-                CatalogDocumentRevision.content_digest == digest,
-                CatalogDocumentRevision.state == CatalogRevisionState.ACTIVE,
-            )
-        )
-        if current is None:
-            return None
-        latest = session.scalar(
-            select(CatalogDocumentRevision).where(
-                CatalogDocumentRevision.kind == "recipe",
-                CatalogDocumentRevision.document_id == current.document_id,
-                CatalogDocumentRevision.state == CatalogRevisionState.ACTIVE,
-                active_head_revision(),
-            )
-        )
-        return None if latest is None else latest.content_digest
 
     def discover_updates(
         self,
@@ -119,16 +97,13 @@ class UpdatesMixin:
                 manifest = cache._stored_manifest(row)
                 if manifest is None:
                     continue  # unknown set: not listed until it is re-derived
-                model_update, recipe_update = cache._update_flags(
-                    session, row, manifest
-                )
                 latest_model = None
                 model_update_from = None
                 model_update_to = None
                 model_update_candidates: list[ModelReference] = []
                 model_update_ambiguous = False
-                latest_recipe = None
                 current_model, candidates = _model_update_candidates(session, manifest)
+                model_update = current_model is not None and len(candidates) == 1
                 if current_model is not None and len(candidates) == 1:
                     latest = candidates[0]
                     latest_model = latest.content_digest
@@ -141,10 +116,6 @@ class UpdatesMixin:
                         for candidate in candidates
                         if (identity := _revision_identity(candidate)) is not None
                     ]
-                if recipe_update and row.recipe_revision_sha256 is not None:
-                    latest_recipe = cache._latest_recipe_digest(
-                        session, row.recipe_revision_sha256
-                    )
                 result.append(
                     {
                         "schema_version": SCHEMA_VERSION,
@@ -163,9 +134,7 @@ class UpdatesMixin:
                             for item in model_update_candidates
                         ],
                         "recipe_revision_sha256": row.recipe_revision_sha256,
-                        "latest_recipe_revision_sha256": latest_recipe,
                         "model_update_available": model_update,
-                        "recipe_update_available": recipe_update,
                         "updated_at": _iso(row.updated_at),
                     }
                 )

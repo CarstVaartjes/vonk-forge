@@ -48,8 +48,6 @@ from vonk_control.lifecycle.evidence import (
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import (
-    STOPPABLE_NOT_RUNNING_RUN_STATES,
-    STOPPABLE_RUN_STATES,
     RecipeInstallation,
     RecipeRun,
     RunNode,
@@ -65,7 +63,11 @@ from vonk_control.recipe_operations.execution_contract import (
     parse_stored_run_plan,
 )
 from vonk_control.recipe_operations.lifecycle_contract import JOB_ACTIVATION
-from vonk_control.recipe_operations.results import _RANK_FAILED
+from vonk_control.runs.states import (
+    STOPPABLE_NOT_RUNNING_RUN_STATES,
+    STOPPABLE_RUN_STATES,
+    transition_rank,
+)
 from vonk_control.stored.rows import read_row_column
 from vonk_control.stored.states import CatalogRevisionState, RecipeBuildState
 from vonk_control.strict_json import read_stored_model
@@ -353,13 +355,12 @@ def prepare_exact_recipe_run_observation_nodes(
             if run.state not in STOPPABLE_NOT_RUNNING_RUN_STATES:
                 if _run_is_one_shot(session, run):
                     continue
-                node.state = _RANK_FAILED
+                transition_rank(node, RunState.FAILED, now=observed_at)
                 node.observed_run_generation = None
                 node.observation_process_running = None
                 node.observation_failure_diagnostics = None
                 node.observation_observed_at = None
                 node.observation_endpoint_ready = None
-                node.updated_at = observed_at
             elif _aware(run.updated_at) < observed_at and not run_has_live_operation(
                 session, run.id
             ):

@@ -17,11 +17,7 @@ from vonk_control.categorized_errors import MissingRecord
 from vonk_control.cluster_mappings import mapping_option_choices
 from vonk_control.lifecycle.evidence import Residue, read_or_rebuild
 from vonk_control.models.cache import RecipeBuild
-from vonk_control.models.execution import (
-    STOPPABLE_RUN_STATES,
-    RecipeInstallation,
-    RecipeRun,
-)
+from vonk_control.models.execution import RecipeInstallation, RecipeRun
 from vonk_control.models.mapping import ClusterMapping, ClusterMappingNode
 from vonk_control.recipe_operations.execution_contract import parse_stored_run_plan
 from vonk_control.run_switch_contract.evidence import RunSwitchReason, StopImpact
@@ -41,6 +37,7 @@ from vonk_control.run_switch_operations.planning_helpers import (
     _as_reason,
     _now,
 )
+from vonk_control.runs.states import STOPPABLE_RUN_STATES
 from vonk_control.strict_json import read_stored_model
 
 if TYPE_CHECKING:

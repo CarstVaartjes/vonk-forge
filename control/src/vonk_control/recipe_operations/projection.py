@@ -98,6 +98,7 @@ from vonk_control.recipe_operations.results import (
     _recorded_result,
     _validated_result,
 )
+from vonk_control.runs.states import transition_rank
 from vonk_control.stored.rows import read_row_column
 from vonk_control.stored.states import RecipeBuildState
 from vonk_control.strict_json import read_stored_model, serialize_json_value
@@ -286,18 +287,17 @@ class ProjectionMixin:
                 succeeded = False
             if start_phase == "rank-launch":
                 if not succeeded:
-                    node.state = _RANK_FAILED
-                elif node.state != LifecycleState.FAILED.value:
-                    node.state = RunState.STARTING
+                    transition_rank(node, RunState.FAILED, now=now)
+                elif node.state != RunState.FAILED:
+                    transition_rank(node, RunState.STARTING, now=now)
                 if succeeded:
                     launch_endpoint = _start_endpoint(operation, evidence)
                     if isinstance(launch_endpoint, Residue):
-                        node.state = _RANK_FAILED
+                        transition_rank(node, RunState.FAILED, now=now)
                         unproven[node_id] = launch_endpoint.note
-                node.updated_at = now
             elif start_phase == "collective-readiness":
                 if not succeeded:
-                    node.state = _RANK_FAILED
+                    transition_rank(node, RunState.FAILED, now=now)
                 if succeeded:
                     endpoint = _start_endpoint(operation, evidence)
                     recorded = _recorded_result(
@@ -321,7 +321,7 @@ class ProjectionMixin:
                         )
                     )
                     if isinstance(endpoint, Residue):
-                        node.state = _RANK_FAILED
+                        transition_rank(node, RunState.FAILED, now=now)
                         unproven[node_id] = endpoint.note
                     elif launches is None or any(
                         not isinstance(launches.get(started.node_id), RecipeStartResult)
@@ -330,45 +330,44 @@ class ProjectionMixin:
                         # Readiness cannot be proven without every rank's launch
                         # evidence: no rank is marked running and the start ends
                         # through its recovery error.
-                        node.state = _RANK_FAILED
+                        transition_rank(node, RunState.FAILED, now=now)
                         unproven[node_id] = "collective readiness preceded rank launch"
                     else:
                         for started_node in run_nodes:
-                            started_node.state = RunState.RUNNING
-                            started_node.updated_at = now
+                            transition_rank(started_node, RunState.RUNNING, now=now)
                         try:
                             node.endpoint = run_endpoint_document({"url": endpoint})
                         except RecipeExecutionContractError:
-                            node.state = _RANK_FAILED
+                            transition_rank(node, RunState.FAILED, now=now)
                             unproven[node_id] = (
                                 "recipe start endpoint evidence is invalid"
                             )
-                node.updated_at = now
             else:
                 # A rank whose Start or Stop did not succeed may still run:
                 # its effect is unknown (lost) until its Spark reports it.
-                node.state = (
+                transition_rank(
+                    node,
                     RunState.RUNNING
                     if job.kind == WireAgentOperation.RECIPE_START.value and succeeded
                     else RunState.STOPPED
                     if succeeded
-                    else RunState.LOST
+                    else RunState.LOST,
+                    now=now,
                 )
                 if job.kind == WireAgentOperation.RECIPE_START.value and succeeded:
                     endpoint = _start_endpoint(operation, evidence)
                     if isinstance(endpoint, Residue):
-                        node.state = _RANK_FAILED
+                        transition_rank(node, RunState.FAILED, now=now)
                         unproven[node_id] = endpoint.note
                     else:
                         try:
                             if endpoint is not None:
                                 node.endpoint = run_endpoint_document({"url": endpoint})
                         except RecipeExecutionContractError:
-                            node.state = _RANK_FAILED
+                            transition_rank(node, RunState.FAILED, now=now)
                             unproven[node_id] = (
                                 "recipe start endpoint evidence is invalid"
                             )
-                node.updated_at = now
             if (
                 job.kind == WireAgentOperation.RECIPE_START.value
                 and succeeded

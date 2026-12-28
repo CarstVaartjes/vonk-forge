@@ -75,7 +75,7 @@ from vonk_control.recipe_operations.rank_authority import _profile_jobrun_parent
 from vonk_control.recipe_operations.results import _validated_result
 from vonk_control.recipe_operations.stop_payloads import stop_payload_from_job_run
 from vonk_control.runs.admission import RunAdmissionBusy
-from vonk_control.runs.route_transitions import withdraw_route
+from vonk_control.runs.states import transition_rank, transition_run
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import read_stored_model, serialize_json_value
 from vonk_control.workload_intent import allocate_workload_intent
@@ -348,18 +348,16 @@ class JobRunStopMixin:
                     return pending
                 for node in nodes:
                     if node.node_id in targets:
-                        node.state = RunState.STOPPED
-                        node.updated_at = now
-                run.state = (
-                    RunState.LOST if admitted.missing_node_ids else RunState.STOPPED
+                        transition_rank(node, RunState.STOPPED, now=now)
+                transition_run(
+                    run,
+                    RunState.LOST if admitted.missing_node_ids else RunState.STOPPED,
+                    now=now,
                 )
-                withdraw_route(run)
-                run.stopped_at = None if admitted.missing_node_ids else now
                 if admitted.missing_node_ids:
                     run.route_error = (
                         "incomplete multi-Spark model; missing ranks were not stopped"
                     )
-                run.updated_at = now
                 if admitted.missing_node_ids:
                     service._release_node_reservations(session, run_id, targets, now)
                 else:
@@ -565,8 +563,7 @@ class JobRunStopMixin:
             ((target.node_id, json.loads(canonical_message(payload))),)
             for target, payload in rows
         )
-        run.state = RunState.STOPPING
-        run.updated_at = now
+        transition_run(run, RunState.STOPPING, now=now)
         return service._queue_in_session(
             session,
             kind=WireAgentOperation.RECIPE_STOP.value,

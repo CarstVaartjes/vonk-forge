@@ -18,7 +18,6 @@ from vonk_agent_protocol.state_machines import RouteState, RunState
 from vonk_control.failures.classification import error_code, is_security_failure
 from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import RunSwitchIntent
-from vonk_control.models.execution import ACTIVE_RUN_STATES
 from vonk_control.models.jobs import Job
 from vonk_control.recipe_operations.interfaces import (
     RecipeOperationView,
@@ -28,6 +27,7 @@ from vonk_control.run_switch_contract.evidence import RunSwitchPhase
 from vonk_control.run_switch_contract.plans import RunSwitchPlan
 from vonk_control.run_switch_operations.errors import RunSwitchRequestInvalid
 from vonk_control.run_switch_operations.planning_helpers import _run_switch_payload
+from vonk_control.runs.states import ACTIVE_RUN_STATES, HOLDING_RUN_STATES
 
 
 def _established_effect(child: RecipeOperationView, run_id: str) -> RecipeOperationView:
@@ -97,9 +97,7 @@ def _start_still_progressing(
     except KeyError, RuntimeError, TypeError, ValueError:
         return False
     return status.state in ACTIVE_RUN_STATES and any(
-        rank.fresh
-        and rank.state in {RunState.PLANNED, RunState.STARTING, RunState.RUNNING}
-        for rank in status.ranks
+        rank.fresh and rank.state in HOLDING_RUN_STATES for rank in status.ranks
     )
 
 

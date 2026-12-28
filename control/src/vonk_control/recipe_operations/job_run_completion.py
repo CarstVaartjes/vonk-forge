@@ -40,6 +40,7 @@ from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
 from vonk_control.offline_stops import deferred_stop_nodes
 from vonk_control.recipe_operations.progress import _parent_execution_mode
 from vonk_control.recipe_operations.rank_authority import _profile_jobrun_parent
+from vonk_control.runs.states import transition_rank
 from vonk_control.stored.rows import read_row_column
 
 
@@ -204,6 +205,5 @@ class JobRunCompletionMixin:
             )
             .with_for_update(of=RunNode)
         ):
-            node.state = RunState.STOPPED
-            node.updated_at = now
+            transition_rank(node, RunState.STOPPED, now=now)
         return None

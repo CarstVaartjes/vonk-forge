@@ -37,9 +37,10 @@ from vonk_control.fleet_profiles import control_effects
 from vonk_control.fleet_profiles.continuing_effects import _continuing_effects
 from vonk_control.fleet_profiles.persistence import _persisted_profile_progress
 from vonk_control.models.catalog import CatalogDocumentRevision
-from vonk_control.models.execution import ACTIVE_RUN_STATES, InstallationNode, RecipeRun
+from vonk_control.models.execution import InstallationNode, RecipeRun
 from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.models.operations import AgentOperation
+from vonk_control.runs.states import ACTIVE_RUN_STATES
 
 from .lifecycle_simulation import invariants
 from .lifecycle_simulation.invariants import ENDED

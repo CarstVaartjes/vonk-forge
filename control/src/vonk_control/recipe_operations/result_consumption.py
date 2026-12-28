@@ -72,7 +72,7 @@ from vonk_control.recipe_operations.results import (
     _node_result,
     _unproven_evidence,
 )
-from vonk_control.runs.route_transitions import withdraw_route
+from vonk_control.runs.states import transition_rank, transition_run
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import read_stored_model, serialize_json_value
 
@@ -340,12 +340,9 @@ class ResultConsumptionMixin:
                                 session, owner_id, (sibling.node_id,), now
                             )
                 if node is not None:
-                    node.state = RunState.STOPPED
-                    node.updated_at = now
+                    transition_rank(node, RunState.STOPPED, now=now)
                 if run is not None and current_intent:
-                    run.state = RunState.LOST
-                    withdraw_route(run)
-                    run.updated_at = now
+                    transition_run(run, RunState.LOST, now=now)
             return
         if operation.state in agent_operation_states.LIVE:
             # The queue's accepted lifecycle decision owns recovery. A missing

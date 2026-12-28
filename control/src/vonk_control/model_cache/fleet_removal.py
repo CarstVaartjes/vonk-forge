@@ -51,7 +51,6 @@ from vonk_control.lifecycle.evidence import (
     read_or_rebuild,
     retire_as_unknown,
 )
-from vonk_control.machine_states import ENDED_UNPROVEN, RUN_LIVE
 from vonk_control.model_cache.contract import CacheManifest, CacheOperationKind
 from vonk_control.model_cache.errors import ModelCacheConflictInvalid
 from vonk_control.model_cache.fleet_removal_contract import (
@@ -103,6 +102,10 @@ from vonk_control.recipe_operations.failed_run_stops import (
     stop_failed_runs,
 )
 from vonk_control.recipe_operations.impact_plans import UninstallPlan
+from vonk_control.runs.states import (
+    ACTIVE_RUN_STATES,
+    UNPROVEN_ENDED_RUN_STATES,
+)
 from vonk_control.strict_json import read_stored_model
 from vonk_control.unused_storage_collection.evidence import _Evidence
 from vonk_control.unused_storage_collection.references import (
@@ -280,7 +283,7 @@ def model_reference(
         select(RecipeRun.id)
         .where(
             RecipeRun.installation_id.in_(sorted(installations)),
-            RecipeRun.state.in_(RUN_LIVE),
+            RecipeRun.state.in_(ACTIVE_RUN_STATES),
         )
         .limit(1)
     )
@@ -341,7 +344,7 @@ def _stops_first(plan: UninstallPlan) -> bool:
         bool(plan.active_runs)
         and not plan.active_runs_truncated
         and all(item.code == UninstallPlanCode.ACTIVE_RUN for item in plan.blockers)
-        and all(run.state in ENDED_UNPROVEN for run in plan.active_runs)
+        and all(run.state in UNPROVEN_ENDED_RUN_STATES for run in plan.active_runs)
     )
 
 
