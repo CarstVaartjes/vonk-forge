@@ -187,12 +187,14 @@ def _matches_selected_model_file(
 
 def _validate_v2_package(
     package_bytes: bytes,
-    recipe_document: Mapping[str, object],
+    expected_recipe: Any,
+    expected_digest: str,
     models: Mapping[tuple[str, str], tuple[str, Any]],
     package_label: str,
 ) -> None:
     """Validate one self-contained v2 package without hydrating remote files."""
     from vonk_forge_contracts import (  # noqa: PLC0415 - the candidate's contracts, on sys.path from _validate_v2
+        PACKAGE_SCHEMA_VERSION,
         document_sha256,
         read_model,
         read_recipe,
@@ -202,7 +204,6 @@ def _validate_v2_package(
         dockerfile_build_inputs,
     )
 
-    expected_recipe = read_recipe(recipe_document)
     try:
         archive = tarfile.open(  # noqa: SIM115 - the archive is closed by the context below
             fileobj=io.BytesIO(package_bytes), mode="r:gz"
@@ -254,7 +255,7 @@ def _validate_v2_package(
             ) from error
         if (
             not isinstance(manifest, Mapping)
-            or manifest.get("schema_version") != 2
+            or manifest.get("schema_version") != PACKAGE_SCHEMA_VERSION
             or manifest.get("kind") != "recipe-package"
             or manifest.get("package_type") != "recipe"
         ):
@@ -317,7 +318,7 @@ def _validate_v2_package(
                 f"{package_label}: recipe entrypoint is invalid"
             ) from error
         recipe_digest = document_sha256(actual_document)
-        if actual_document != recipe_document:
+        if recipe_digest != expected_digest:
             raise LibraryValidationError(
                 f"{package_label}: recipe entrypoint does not match the index"
             )
@@ -583,9 +584,12 @@ def _validate_v2(library_root: Path, platform_root: Path) -> dict[str, Any]:
     import vonk_forge_contracts  # noqa: PLC0415 - the candidate's own contracts, put on sys.path above
     from vonk_forge_contracts import (  # noqa: PLC0415 - the candidate's own contracts, put on sys.path above
         CONTRACT_VERSION,
+        PACKAGE_MEDIA_TYPE,
+        PACKAGE_SCHEMA_VERSION,
+        CatalogIndexRefused,
         document_sha256,
+        read_catalog,
         read_model,
-        read_recipe,
     )
     from vonk_forge_contracts.resolver import (  # noqa: PLC0415 - the candidate's own contracts, put on sys.path above
         ContractResolutionError,
@@ -632,63 +636,46 @@ def _validate_v2(library_root: Path, platform_root: Path) -> dict[str, Any]:
     canonical_harness = _canonical_harness_from(platform_root)
     digests: list[str] = []
     try:
-        index = json.loads((library_root / "catalog-index.json").read_bytes())
+        index_document = json.loads((library_root / "catalog-index.json").read_bytes())
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise LibraryValidationError(
             "schema-2 catalog-index.json is unreadable"
         ) from error
-    if (
-        not isinstance(index, Mapping)
-        or index.get("schema_version") != 2
-        or index.get("kind") != "recipe-library-index"
-    ):
+    try:
+        catalog_read = read_catalog(index_document)
+    except CatalogIndexRefused as error:
+        raise LibraryValidationError(f"catalog index is refused: {error}") from error
+    if catalog_read.problems:
         raise LibraryValidationError(
-            "catalog index must be a schema-2 recipe-library index"
+            "catalog index has unreadable entries: "
+            + "; ".join(str(problem) for problem in catalog_read.problems)
         )
-    if index.get("contract_version") != CONTRACT_VERSION or not isinstance(
-        index.get("updated_at"), str
-    ):
+    index = catalog_read.index
+    if index.contract_version != CONTRACT_VERSION:
         raise LibraryValidationError(
-            "catalog index does not name its contract version and update time"
+            f"catalog index contract_version {index.contract_version!r} does not match "
+            f"candidate contracts {CONTRACT_VERSION!r}"
         )
-    entity_rows = index.get("catalog_entities")
-    if not isinstance(entity_rows, list):
-        raise LibraryValidationError("catalog index catalog entities are invalid")
     indexed_models: dict[tuple[str, str], Any] = {}
-    for row in entity_rows:
-        if not isinstance(row, Mapping) or not isinstance(row.get("document"), Mapping):
-            raise LibraryValidationError("catalog index Model row is invalid")
-        try:
-            indexed_model = read_model(row["document"])
-        except ValueError as error:
-            raise LibraryValidationError(
-                "catalog index Model document is invalid"
-            ) from error
+    for row in index.catalog_entities:
+        indexed_model = row.document
         key = (indexed_model.identity.publisher, indexed_model.identity.slug)
-        if key in indexed_models or row.get("content_sha256") != document_sha256(
-            row["document"]
-        ):
+        if key in indexed_models:
             raise LibraryValidationError(
                 "catalog index Model identity is stale or duplicated"
             )
-        if row.get("source_path") != f"models/{indexed_model.identity.slug}.json":
+        if row.source_path != f"models/{indexed_model.identity.slug}.json":
             raise LibraryValidationError("catalog index Model source path is invalid")
         indexed_models[key] = indexed_model
     if set(indexed_models) != set(models):
         raise LibraryValidationError(
             "catalog index and Model directory identities differ"
         )
-    rows = index.get("recipes")
-    if not isinstance(rows, list):
-        raise LibraryValidationError("catalog index recipes are invalid")
-    indexed: dict[tuple[str, str], Mapping[str, object]] = {}
+    rows = index.recipes
+    indexed: dict[tuple[str, str], Any] = {}
     for row in rows:
-        if not isinstance(row, Mapping) or not isinstance(row.get("document"), Mapping):
-            raise LibraryValidationError("catalog index recipe row is invalid")
-        identity = row["document"].get("identity")
-        if not isinstance(identity, Mapping):
-            raise LibraryValidationError("catalog index recipe identity is missing")
-        key = (str(identity.get("publisher")), str(identity.get("slug")))
+        identity = row.document.identity
+        key = (identity.publisher, identity.slug)
         if key in indexed:
             raise LibraryValidationError(
                 f"catalog index duplicates recipe {key[0]}/{key[1]}"
@@ -697,15 +684,9 @@ def _validate_v2(library_root: Path, platform_root: Path) -> dict[str, Any]:
     # The index row is the published, signed Recipe; the authored file under
     # recipes/ is only the build's input, so only its name binds to the row.
     for row in rows:
-        recipe_document = row["document"]
-        source_path = row.get("source_path")
-        path = library_root / str(source_path)
-        try:
-            recipe = read_recipe(recipe_document)
-        except ValueError as error:
-            raise LibraryValidationError(
-                f"{path}: RecipeDefinition is invalid"
-            ) from error
+        recipe = row.document
+        source_path = row.source_path
+        path = library_root / source_path
         if source_path != f"recipes/{recipe.identity.slug}.json":
             raise LibraryValidationError(f"{path}: Recipe source path is invalid")
         try:
@@ -748,19 +729,10 @@ def _validate_v2(library_root: Path, platform_root: Path) -> dict[str, Any]:
         if role_files is not None:
             raise LibraryValidationError(f"{path}: {role_files}")
         _validate_recipe_runtime(recipe, path, platform_root)
-        digest = document_sha256(recipe_document)
-        if row.get("content_sha256") != digest:
-            raise LibraryValidationError(
-                f"{path}: catalog index digest does not match RecipeDefinition"
-            )
-        package = row.get("package")
-        package_path = package.get("path") if isinstance(package, Mapping) else None
-        if (
-            not isinstance(package, Mapping)
-            or package.get("recipe_content_sha256") != digest
-            or not isinstance(package_path, str)
-            or not package_path.startswith("packages/")
-        ):
+        digest = row.content_sha256
+        package = row.package
+        package_path = package.path
+        if package.recipe_content_sha256 != digest:
             raise LibraryValidationError(
                 f"{path}: package metadata does not bind the Recipe digest"
             )
@@ -775,9 +747,8 @@ def _validate_v2(library_root: Path, platform_root: Path) -> dict[str, Any]:
                 f"{path}: package path escapes the package root"
             )
         if (
-            package.get("media_type")
-            != "application/vnd.vonk-forge.recipe-package.v2+tar+gzip"
-            or package.get("minimum_consumer_schema") != 2
+            package.media_type != PACKAGE_MEDIA_TYPE
+            or package.minimum_consumer_schema != PACKAGE_SCHEMA_VERSION
         ):
             raise LibraryValidationError(
                 f"{path}: package metadata contract is invalid"
@@ -791,17 +762,17 @@ def _validate_v2(library_root: Path, platform_root: Path) -> dict[str, Any]:
             raise LibraryValidationError(
                 f"{path}: immutable recipe package is missing"
             ) from error
-        if package.get("sha256") != hashlib.sha256(
+        if package.sha256 != hashlib.sha256(
             package_bytes
-        ).hexdigest() or package.get("expected_bytes") != len(package_bytes):
+        ).hexdigest() or package.expected_bytes != len(package_bytes):
             raise LibraryValidationError(
                 f"{path}: immutable recipe package identity is stale"
             )
-        _validate_v2_package(package_bytes, recipe_document, models, package_path)
+        _validate_v2_package(package_bytes, recipe, digest, models, package_path)
         digests.append(digest)
     # Sorted lists, not sets: two rows naming one authored file also differ.
     if sorted(f"recipes/{path.name}" for path in recipe_root.glob("*.json")) != sorted(
-        str(row.get("source_path")) for row in indexed.values()
+        row.source_path for row in indexed.values()
     ):
         raise LibraryValidationError(
             "catalog index and recipe directory identities differ"
