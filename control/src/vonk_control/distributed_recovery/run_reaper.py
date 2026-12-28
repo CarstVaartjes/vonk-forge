@@ -35,10 +35,11 @@ from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOper
 from vonk_agent_protocol.state_machines import RouteState, RunState
 from vonk_control.distributed_recovery.common import settle_absent_run_in_session
 from vonk_control.logging import log_event
-from vonk_control.models.execution import IN_FLIGHT_RUN_STATES, RecipeRun, RunNode
+from vonk_control.models.execution import RecipeRun, RunNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
 from vonk_control.owner_liveness import OWNER_SETTLE_GRACE, runs_named_by_live_work
+from vonk_control.runs.states import IN_FLIGHT_RUN_STATES
 from vonk_control.stored.states import RouteHold
 
 _LOGGER = logging.getLogger(__name__)

@@ -92,6 +92,7 @@ from vonk_control.resource_planning.memory import (
 from vonk_control.resource_planning.memory_kinds import memory_reservation_kind
 from vonk_control.resource_planning.role_memory import launch_role_memory
 from vonk_control.runs.observed_memory import observed_role_peaks
+from vonk_control.runs.states import STOPPING_OR_LOST_RUN_STATES
 from vonk_control.stored.states import CatalogRevisionState, ClusterMappingState
 from vonk_control.topology import Placement, TopologyError, validate_topology
 
@@ -631,7 +632,7 @@ class RunAdmissionService:
                         Job.kind == "recipe.stop",
                         Job.owner_id.in_(
                             select(RecipeRun.id).where(
-                                RecipeRun.state.in_([RunState.LOST, RunState.STOPPING])
+                                RecipeRun.state.in_(STOPPING_OR_LOST_RUN_STATES)
                             )
                         ),
                     )
@@ -647,7 +648,7 @@ class RunAdmissionService:
                         [mapping_node.node_id for mapping_node in mapping_nodes]
                     ),
                     RunNode.state != RunState.STOPPED,
-                    RecipeRun.state.in_([RunState.LOST, RunState.STOPPING]),
+                    RecipeRun.state.in_(STOPPING_OR_LOST_RUN_STATES),
                 )
                 .order_by(RunNode.node_id, RecipeRun.id)
             ):

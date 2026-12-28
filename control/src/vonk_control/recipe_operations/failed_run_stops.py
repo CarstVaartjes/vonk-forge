@@ -14,10 +14,10 @@ from typing import Protocol
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from vonk_control.machine_states import ENDED_UNPROVEN
 from vonk_control.models.execution import RecipeRun
 from vonk_control.models.fleet import AgentNode
 from vonk_control.recipe_operations.impact_plans import StopPlan
+from vonk_control.runs.states import UNPROVEN_ENDED_RUN_STATES
 
 
 class RunStopper(Protocol):
@@ -61,7 +61,7 @@ def stop_failed_runs(
             session.scalars(
                 select(RecipeRun.id).where(
                     RecipeRun.installation_id == installation_id,
-                    RecipeRun.state.in_(ENDED_UNPROVEN),
+                    RecipeRun.state.in_(UNPROVEN_ENDED_RUN_STATES),
                 )
             )
         )

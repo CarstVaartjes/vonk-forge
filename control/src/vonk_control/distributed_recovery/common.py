@@ -45,8 +45,6 @@ from vonk_control.lifecycle.evidence import (
 )
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import (
-    STOPPABLE_NOT_RUNNING_RUN_STATES,
-    STOPPABLE_RUN_STATES,
     RecipeRun,
     ResourceReservation,
     RunNode,
@@ -65,7 +63,12 @@ from vonk_control.recipe_operations.lifecycle_contract import (
     RecipeOperationCancellationResult,
 )
 from vonk_control.recovery_policy import DISTRIBUTED_RECOVERY, schedule
-from vonk_control.runs.route_transitions import withdraw_route
+from vonk_control.runs.states import (
+    STOPPABLE_NOT_RUNNING_RUN_STATES,
+    STOPPABLE_RUN_STATES,
+    transition_rank,
+    transition_run,
+)
 from vonk_control.stored.rows import read_row_column
 from vonk_control.stored.states import CatalogRevisionState, RouteHold
 from vonk_control.waits.persisted import read_wait, schedule_wait, write_wait
@@ -487,11 +490,9 @@ def _settle_unrecoverable(
     held until the Stop lands or every Spark reports it gone.
     """
 
-    run.state = ended_run_state(run, run_nodes, now)
-    withdraw_route(run)
+    transition_run(run, ended_run_state(run, run_nodes, now), now=now)
     run.route_error = reason[:512]
     schedule_wait(run, None)
-    run.updated_at = now
 
 
 def release_inactive_run_claims_in_session(session: Session, now: datetime) -> bool:
@@ -571,14 +572,10 @@ def settle_absent_run_in_session(
     """Record a run its Sparks report gone as stopped and release its claims."""
 
     for node in run_nodes:
-        node.state = RunState.STOPPED
-        node.updated_at = now
-    run.state = RunState.STOPPED
-    withdraw_route(run)
+        transition_rank(node, RunState.STOPPED, now=now)
+    transition_run(run, RunState.STOPPED, now=now)
     run.route_error = None
     schedule_wait(run, None)
-    run.stopped_at = now
-    run.updated_at = now
     release_owned_reservations_in_session(session, "run", run.id, now)
 
 

@@ -101,10 +101,11 @@ from vonk_control.lifecycle.types import (
     State,
     StopResult,
 )
-from vonk_control.models.execution import STOPPABLE_RUN_STATES, ArtifactJob, RecipeRun
+from vonk_control.models.execution import ArtifactJob, RecipeRun
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation as StoredOperation
 from vonk_control.models.operations import AgentOperationAttempt
+from vonk_control.runs.states import STOPPABLE_RUN_STATES
 from vonk_control.settings import DATABASE_WAIT_BUDGETS
 from vonk_control.stored.rows import read_row_column
 from vonk_control.waits.persisted import lifecycle_wait

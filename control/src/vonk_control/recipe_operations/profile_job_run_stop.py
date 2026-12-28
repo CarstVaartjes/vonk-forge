@@ -68,7 +68,7 @@ from vonk_control.recipe_operations.errors import (
 from vonk_control.recipe_operations.progress import _parent_identity
 from vonk_control.recipe_operations.stop_payloads import stop_payload_from_job_run
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
-from vonk_control.runs.route_transitions import withdraw_route
+from vonk_control.runs.states import transition_run
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import read_stored_model
 
@@ -501,10 +501,8 @@ class ProfileJobRunStopMixin:
         node_payloads = tuple(
             (node_id, grouped[node_id][0][0]) for node_id in sorted(grouped)
         )
-        run.state = RunState.STOPPING
-        withdraw_route(run)
+        transition_run(run, RunState.STOPPING, now=now)
         run.route_error = "profile Stop is confirming every exact JobRun runtime"
-        run.updated_at = now
         job = service._queue_in_session(
             session,
             kind=WireAgentOperation.RECIPE_STOP.value,

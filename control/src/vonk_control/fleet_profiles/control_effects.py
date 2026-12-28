@@ -49,11 +49,7 @@ from vonk_control.fleet_profiles.persistence import (
 from vonk_control.gpu.clock import profile_gpu_clock_effects
 from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.evidence import Residue
-from vonk_control.models.execution import (
-    STOPPABLE_RUN_STATES,
-    RecipeInstallation,
-    RecipeRun,
-)
+from vonk_control.models.execution import RecipeInstallation, RecipeRun
 from vonk_control.models.fleet import AgentNode, FleetProfileApplication
 from vonk_control.models.jobs import Job
 from vonk_control.models.mapping import ClusterMappingNode
@@ -64,6 +60,7 @@ from vonk_control.run_switch_contract.requests import (
     SparkGroupNode,
 )
 from vonk_control.runs.route_name import carries_alias
+from vonk_control.runs.states import STOPPABLE_RUN_STATES
 from vonk_control.strict_json import warn_unreadable_once
 
 

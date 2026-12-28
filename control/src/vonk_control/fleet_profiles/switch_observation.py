@@ -51,10 +51,11 @@ from vonk_control.lifecycle.fleet_profile import (
     cancellation_state,
     doc_state,
 )
-from vonk_control.models.execution import STOPPABLE_RUN_STATES, RecipeRun
+from vonk_control.models.execution import RecipeRun
 from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.operations.blockers import BlockingOperation, make_blocker
 from vonk_control.run_switch_contract.operations import RunSwitchOperation
+from vonk_control.runs.states import STOPPABLE_RUN_STATES
 from vonk_control.waits.persisted import schedule_wait, write_wait
 
 if TYPE_CHECKING:

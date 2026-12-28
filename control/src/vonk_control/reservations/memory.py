@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.inventory import MemoryPool
-from vonk_agent_protocol.state_machines import ReservationState, RunState
+from vonk_agent_protocol.state_machines import ReservationState
 from vonk_control.fleet_profiles.capacity import (
     profile_build_memory_claims,
     profile_memory_floor,
@@ -26,6 +26,7 @@ from vonk_control.resource_planning.types import (
     UnknownRunMemoryResidual,
 )
 from vonk_control.run_switch_contract.evidence import StopImpact
+from vonk_control.runs.states import STOPPING_OR_STOPPED_RUN_STATES
 from vonk_control.stored.states import RecipeBuildState
 
 MEMORY_RESERVATION_KINDS = ("host-memory", "gpu-memory", "unified-memory")
@@ -340,7 +341,7 @@ def _released_since_observation(
             ResourceReservation.released_at.is_not(None),
             # A run that failed or was retired without a Stop receipt may still
             # hold its memory; only a stopped (or stopping) run is credited.
-            RecipeRun.state.in_((RunState.STOPPED, RunState.STOPPING)),
+            RecipeRun.state.in_(STOPPING_OR_STOPPED_RUN_STATES),
         )
     ):
         released_at = claim.released_at

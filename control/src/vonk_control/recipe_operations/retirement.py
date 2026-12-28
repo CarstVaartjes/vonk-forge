@@ -41,16 +41,13 @@ from vonk_control.recipe_operations.results import (
     _validated_result,
 )
 from vonk_control.recipe_routes.shared import RecipeRouteError
+from vonk_control.runs.states import STOP_CLEANUP_RUN_STATES
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import serialize_json_value
 from vonk_control.waits.persisted import schedule_wait
 
 if TYPE_CHECKING:
     from vonk_control.recipe_operations.service import RecipeOperationService
-
-#: A run no newer load can take over: its Stop is cleanup whatever intent now
-#: owns its Sparks.
-_ENDED_RUN_STATES = frozenset({RunState.STOPPING, RunState.FAILED, RunState.LOST})
 
 
 class RetirementMixin:
@@ -253,7 +250,7 @@ class RetirementMixin:
             joins = (
                 kind == WireAgentOperation.RECIPE_STOP.value
                 and isinstance(owner, RecipeRun)
-                and owner.state in _ENDED_RUN_STATES
+                and owner.state in STOP_CLEANUP_RUN_STATES
             )
             # Sparks that share no intent refuse the admission below, which
             # waits for the next pass.

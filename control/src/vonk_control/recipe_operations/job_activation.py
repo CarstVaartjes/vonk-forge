@@ -18,7 +18,7 @@ from vonk_agent_protocol.outcome import (
     SecurityRefusalError,
     UnknownOutcomeError,
 )
-from vonk_agent_protocol.state_machines import RunState
+from vonk_agent_protocol.state_machines import RouteState, RunState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.admission_locking import (
     ConstraintReplay,
@@ -53,7 +53,7 @@ from vonk_control.runs.admission import require_admissible as require_run_admiss
 from vonk_control.runs.admission import (
     require_same_execution as require_same_run_execution,
 )
-from vonk_control.runs.route_transitions import withdraw_route
+from vonk_control.runs.states import transition_rank, transition_run
 from vonk_control.stored.rows import read_row_column
 from vonk_control.stored.states import RouteHold
 from vonk_control.strict_json import serialize_json_value
@@ -157,8 +157,13 @@ class JobActivationMixin:
             run = session.get(RecipeRun, run_id)
             assert run is not None
             assert revision is not None
-            run.state = RunState.RUNNING
-            withdraw_route(run, RouteHold.JOB_RUN)
+            transition_run(
+                run,
+                RunState.RUNNING,
+                now=now,
+                route=RouteState.WITHDRAWN,
+                route_hold=RouteHold.JOB_RUN,
+            )
             # The run row was written by this very transaction: its plan must
             # accept the one-shot mode before anything can commit it.
             try:
@@ -168,7 +173,6 @@ class JobActivationMixin:
                 run.plan = run_plan_document(updated_plan)
             except RecipeExecutionContractError as error:
                 raise RecipeRetryLater("stored run plan is invalid") from error
-            run.updated_at = now
             nodes = tuple(
                 session.scalars(
                     select(RunNode)
@@ -177,8 +181,7 @@ class JobActivationMixin:
                 )
             )
             for node in nodes:
-                node.state = RunState.RUNNING
-                node.updated_at = now
+                transition_rank(node, RunState.RUNNING, now=now)
             targets = sorted(node.node_id for node in nodes)
             # A standalone activation takes the next intent and fences older
             # work; a run-switch child carries its parent's exact ordinal.

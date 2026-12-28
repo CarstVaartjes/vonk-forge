@@ -29,7 +29,6 @@ from vonk_control.catalog.revision_contract import (
 from vonk_control.machine_states import rank_installed
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import (
-    STOPPABLE_RUN_STATES,
     InstallationNode,
     RecipeInstallation,
     RecipeRun,
@@ -45,6 +44,7 @@ from vonk_control.run_switch_operations.planning_helpers import _latest_inventor
 from vonk_control.run_switch_operations.result_helpers import _phase_result
 from vonk_control.runs.admission import run_port_demand
 from vonk_control.runs.readiness import run_not_ready_for_profile
+from vonk_control.runs.states import STOPPABLE_RUN_STATES
 
 if TYPE_CHECKING:
     from vonk_control.run_switch_operations.executor import RecipeLifecyclePhaseExecutor

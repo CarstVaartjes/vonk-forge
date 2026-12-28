@@ -25,7 +25,6 @@ from vonk_control.install_admission.contracts import (
 )
 from vonk_control.logging import redact_text
 from vonk_control.models.execution import (
-    STOPPABLE_RUN_STATES,
     RecipeInstallation,
     RecipeRun,
 )
@@ -78,6 +77,11 @@ from vonk_control.run_switch_operations.result_helpers import (
     _phase_result,
 )
 from vonk_control.runs.admission import RunAdmissionBusy
+from vonk_control.runs.states import (
+    STARTING_OR_STOPPING_RUN_STATES,
+    STOPPABLE_RUN_STATES,
+    TERMINAL_RUN_STATES,
+)
 
 if TYPE_CHECKING:
     from vonk_control.run_switch_operations.executor import RecipeLifecyclePhaseExecutor
@@ -195,7 +199,7 @@ class ExecutorPhasesMixin:
                         ordinal,
                         profile_target_node_ids=profile_target_node_ids,
                     )
-            if target.state in {RunState.STARTING, RunState.STOPPING}:
+            if target.state in STARTING_OR_STOPPING_RUN_STATES:
                 # A newer explicit Stop can cancel an older same-run command
                 # under the current node ordinal.  Re-preview this exact run
                 # because its prior Start/Stop may have changed state after
@@ -771,11 +775,7 @@ class ExecutorPhasesMixin:
                 # stays withdrawn and no process runs between submissions.
                 job_member = True
                 not_ready = service._job_run_not_ready(status)
-                if not_ready is not None and status.state in {
-                    RunState.FAILED,
-                    RunState.LOST,
-                    RunState.STOPPED,
-                }:
+                if not_ready is not None and status.state in TERMINAL_RUN_STATES:
                     raise RunSwitchRetryLater(
                         f"{RunSwitchCode.RUN_OWNER_TERMINAL}: {status.state}; job run ended"
                     )
@@ -796,11 +796,7 @@ class ExecutorPhasesMixin:
                     else None
                 )
                 if not verified:
-                    if status.state in {
-                        RunState.FAILED,
-                        RunState.LOST,
-                        RunState.STOPPED,
-                    }:
+                    if status.state in TERMINAL_RUN_STATES:
                         detail = route_error or "run owner reached a terminal state"
                         raise RunSwitchRetryLater(
                             f"{RunSwitchCode.RUN_OWNER_TERMINAL}: {status.state}; {detail}"
@@ -848,7 +844,7 @@ class ExecutorPhasesMixin:
                             f"reconciling run {run_id} generation {status.run_generation}; "
                             f"{route_cause}"
                         )
-                    elif status.state in {RunState.STARTING, RunState.STOPPING}:
+                    elif status.state in STARTING_OR_STOPPING_RUN_STATES:
                         status_reason = (
                             f"{RunSwitchCode.RUN_OWNER_ACTIVE}: run {run_id} generation "
                             f"{status.run_generation} is {status.state}; {route_cause}"

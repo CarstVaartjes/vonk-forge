@@ -41,7 +41,7 @@ from vonk_control.fleet_profiles.persistence import (
 from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import RunSwitchJobPayload
 from vonk_control.lifecycle.evidence import Residue
-from vonk_control.models.execution import STOPPABLE_RUN_STATES, RecipeRun
+from vonk_control.models.execution import RecipeRun
 from vonk_control.models.fleet import (
     AgentNode,
     FleetProfileApplication,
@@ -49,6 +49,7 @@ from vonk_control.models.fleet import (
 )
 from vonk_control.models.jobs import Job
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
+from vonk_control.runs.states import STOPPABLE_RUN_STATES
 from vonk_control.settings import DATABASE_WAIT_BUDGETS
 from vonk_control.stored.rows import read_row_column
 

@@ -62,7 +62,7 @@ from vonk_control.recipe_operations.run_transitions import (
     withdraw_for_cleanup,
 )
 from vonk_control.recipe_operations.start_cleanup import StartCleanup, stage
-from vonk_control.runs.route_transitions import advance_route, withdraw_route
+from vonk_control.runs.states import transition_run
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import serialize_json_value
 from vonk_control.waits.persisted import schedule_wait
@@ -300,10 +300,8 @@ class TerminalProjectionMixin:
                         ),
                     )
             else:
-                run.state = RunState.RUNNING
-                advance_route(run, RouteState.PENDING)
+                transition_run(run, RunState.RUNNING, now=now, route=RouteState.PENDING)
                 run.route_error = None
-            run.updated_at = now
         elif job.kind == WireAgentOperation.RECIPE_STOP.value and deferred_nodes:
             service._finish_offline_stop(session, job, now, failed=bool(failed))
         elif job.kind == WireAgentOperation.RECIPE_STOP.value:
@@ -425,10 +423,8 @@ class TerminalProjectionMixin:
                         "start_deadline": marker.deadline,
                     },
                 )
-                run.state = RunState.STARTING
-                withdraw_route(run)
+                transition_run(run, RunState.STARTING, now=now)
                 run.route_error = "distributed recovery restarting"
-                run.updated_at = now
                 cleanup_queued = True
             else:
                 partial_targets = (
@@ -492,7 +488,8 @@ class TerminalProjectionMixin:
                 # A Stop that did not confirm every rank leaves the effect
                 # unknown: the run is lost (stoppable, claims held, observed)
                 # unless every rank is proven gone.
-                run.state = (
+                transition_run(
+                    run,
                     RunState.LOST
                     if partial_success
                     else ended_run_state(run, full_run_nodes, now)
@@ -500,14 +497,9 @@ class TerminalProjectionMixin:
                     or recovery_error
                     or partial_scope is not None
                     or parent_damage is not None
-                    else RunState.STOPPED
+                    else RunState.STOPPED,
+                    now=now,
                 )
-                run.stopped_at = (
-                    now
-                    if not failed and not partial_scope and parent_damage is None
-                    else None
-                )
-                withdraw_route(run)
                 if parent_damage is not None:
                     run.route_error = parent_damage[:512]
                 elif partial_success:

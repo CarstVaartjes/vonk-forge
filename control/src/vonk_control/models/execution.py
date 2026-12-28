@@ -181,23 +181,6 @@ class MeasuredRolePeak(Base):
     peak_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
 
-#: Stoppable runs that no running-run path (observation, recovery) advances.
-STOPPABLE_NOT_RUNNING_RUN_STATES = frozenset(
-    {RunState.PLANNED, RunState.STARTING, RunState.STOPPING, RunState.LOST}
-)
-ACTIVE_RUN_STATES = (STOPPABLE_NOT_RUNNING_RUN_STATES - {RunState.LOST}) | {
-    RunState.RUNNING
-}
-#: A run in one of these is waiting on an owning operation (a Start, a Stop):
-#: ``running`` has live observation and ``lost`` has no owner by design.
-IN_FLIGHT_RUN_STATES = STOPPABLE_NOT_RUNNING_RUN_STATES - {RunState.LOST}
-#: The run states that own capacity and a Spark lifecycle: any load that needs
-#: such a run's Sparks plans its exact Stop, which releases the claims. A run in
-#: any other state can never be stopped by a plan, so it holds no ports or
-#: memory and is not wanted on any Spark.
-STOPPABLE_RUN_STATES = ACTIVE_RUN_STATES | {RunState.LOST}
-
-
 class RecipeRun(Base):
     __tablename__ = "recipe_runs"
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -211,6 +194,10 @@ class RecipeRun(Base):
         CheckConstraint(
             machine_check(RunState),
             name="ck_recipe_runs_state",
+        ),
+        CheckConstraint(
+            f"({machine_check(RunState, members=(RunState.STOPPED,))}) OR stopped_at IS NULL",
+            name="ck_recipe_runs_stopped_at",
         ),
         CheckConstraint(
             machine_check(RouteState, "route_state"),

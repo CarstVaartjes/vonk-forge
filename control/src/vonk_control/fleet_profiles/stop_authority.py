@@ -72,6 +72,7 @@ from vonk_control.run_switch_operations.observation_helpers import (
     _phase_request_key,
     _stop_child_request_key,
 )
+from vonk_control.runs.states import SERVING_RUN_STATES
 from vonk_control.strict_json import read_stored_model
 
 _PLACEMENT_ACTIONS = frozenset(get_args(RunSwitchPlacementAction))
@@ -122,7 +123,7 @@ def validate_profile_stop_owner(
         application.state != LifecycleState.RUNNING
         or profile_operation.state not in job_states.LIVE
         or (
-            run.state not in {RunState.RUNNING, RunState.STARTING, RunState.STOPPING}
+            run.state not in SERVING_RUN_STATES
             and not (switch_stop and run.state == RunState.LOST)
         )
     ):

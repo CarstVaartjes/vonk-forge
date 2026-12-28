@@ -45,6 +45,10 @@ from vonk_control.recipe_operations.execution_contract import (
     RecipeExecutionContractError,
     parse_stored_run_plan,
 )
+from vonk_control.runs.states import (
+    CLOSED_RUN_STATES,
+    START_ATTACHABLE_RUN_STATES,
+)
 from vonk_control.stored.rows import read_row_column
 from vonk_control.stored.states import ClusterMappingState
 from vonk_control.strict_json import read_stored_model, serialize_json_value
@@ -178,13 +182,6 @@ def derive_runtime_plan_binding(
 
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 
-#: A run its Start or JobRun can never be current for again in this
-#: generation: every writer of these states ends the run, and a restart is a
-#: new generation (``distributed_recovery/coordinator.py``).
-_RUN_ENDED = frozenset(
-    {RunState.STOPPING, RunState.STOPPED, RunState.FAILED, RunState.LOST}
-)
-
 
 def _own_stop_binding(
     parent: Job, operation: AgentOperation, stop_plan_sha256: str | None
@@ -261,12 +258,12 @@ def _service_run_authority(
             "service Start identity is stale",
             reason=InvalidRequestReason.SUPERSEDED,
         )
-    if run.state in _RUN_ENDED:
+    if run.state in CLOSED_RUN_STATES:
         raise RuntimePlanUnsatisfiable(
             "service Start's run has ended", reason=InvalidRequestReason.SUPERSEDED
         )
     if (
-        run.state not in {RunState.STARTING, RunState.RUNNING}
+        run.state not in START_ATTACHABLE_RUN_STATES
         or authority.installation.state != InstallationState.INSTALLED
         or authority.mapping.state != ClusterMappingState.READY
         or authority.revision.state != "active"
@@ -318,7 +315,7 @@ def _job_run_authority(
             "artifact JobRun identity is stale",
             reason=InvalidRequestReason.SUPERSEDED,
         )
-    if run.state in _RUN_ENDED:
+    if run.state in CLOSED_RUN_STATES:
         raise RuntimePlanUnsatisfiable(
             "artifact JobRun's run has ended", reason=InvalidRequestReason.SUPERSEDED
         )

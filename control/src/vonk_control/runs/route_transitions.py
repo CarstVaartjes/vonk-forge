@@ -7,9 +7,13 @@ it on. ``route_error`` only says it to a person: nothing decides on its text.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from vonk_agent_protocol.state_machines import RouteState, RunState
-from vonk_control.models.execution import RecipeRun
 from vonk_control.stored.states import RouteHold
+
+if TYPE_CHECKING:
+    from vonk_control.models.execution import RecipeRun
 
 
 def withdraw_route(run: RecipeRun, hold: RouteHold = RouteHold.HEALTH_RECOVERY) -> None:

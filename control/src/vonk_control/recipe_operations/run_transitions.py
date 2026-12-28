@@ -36,7 +36,7 @@ from vonk_control.recipe_operations.stop_payloads import (
     RecipeStopAuthorityError,
     durable_run_stop_payloads,
 )
-from vonk_control.runs.route_transitions import withdraw_route
+from vonk_control.runs.states import transition_run
 from vonk_control.stored.rows import read_row_column
 
 if TYPE_CHECKING:
@@ -51,10 +51,8 @@ def withdraw_for_cleanup(run: RecipeRun, now: datetime, *, note: str) -> None:
     which only ``end_unfinished_run`` does once it finds or queues one.
     """
 
-    run.state = RunState.STOPPING
-    withdraw_route(run)
+    transition_run(run, RunState.STOPPING, now=now)
     run.route_error = note
-    run.updated_at = now
 
 
 def end_unfinished_run(
@@ -82,7 +80,7 @@ def end_unfinished_run(
 
     withdraw_for_cleanup(run, now, note=note)
     if ordinal is None:
-        run.state = RunState.LOST
+        transition_run(run, RunState.LOST, now=now)
         run.route_error = f"{note}; cleanup awaits the owning intent"
         return False
     if session.scalar(select(Job.id).where(Job.request_id == request_id)):
@@ -127,7 +125,7 @@ def end_unfinished_run(
             BookkeepingReason.ROW_INCOMPLETE,
             "failed Start lacks exact cleanup authority",
         )
-        run.state = ended_run_state(run, stop_nodes, now)
+        transition_run(run, ended_run_state(run, stop_nodes, now), now=now)
         run.route_error = (
             "failed recipe Start lacks exact cleanup authority; "
             "claims held until its Sparks report it gone"
@@ -136,7 +134,7 @@ def end_unfinished_run(
     enrolled = _enrolled_targets(session, tuple(exact_stop_payloads))
     missing = sorted(set(exact_stop_payloads).difference(enrolled))
     if not enrolled:
-        run.state = ended_run_state(run, stop_nodes, now)
+        transition_run(run, ended_run_state(run, stop_nodes, now), now=now)
         run.route_error = f"{note}; no Spark of the run is enrolled"
         return False
     stop_node_payloads = tuple(

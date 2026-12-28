@@ -16,8 +16,11 @@ from vonk_control.logging import log_event
 from vonk_control.models.execution import RecipeRun, RunNode
 from vonk_control.owner_liveness import run_has_live_operation
 from vonk_control.recipe_operations.stop_payloads import durable_run_stop_payloads
-from vonk_control.runs.route_transitions import withdraw_route
-from vonk_control.runs.states import ENDED_RUN_STATES
+from vonk_control.runs.states import (
+    ENDED_RUN_STATES,
+    transition_rank,
+    transition_run,
+)
 from vonk_control.waits.persisted import schedule_wait
 
 
@@ -76,20 +79,16 @@ def reopen_ended_runs_still_running(
         ):
             continue
         ended = RunState(run.state)
-        run.state = RunState.LOST
-        withdraw_route(run)
+        transition_run(run, RunState.LOST, now=now)
         run.route_error = (
             f"Spark {node_id} reports the process still running after the run "
             f"was {ended.value}; exact Stop pending"
         )[:512]
         schedule_wait(run, None)
-        run.stopped_at = None
-        run.updated_at = now
-        node.state = RunState.RUNNING
+        transition_rank(node, RunState.RUNNING, now=observed_at)
         node.observed_run_generation = run.run_generation
         node.observation_process_running = True
         node.observation_observed_at = observed_at
-        node.updated_at = observed_at
         log_event(
             _LOGGER,
             "recipe.run.ended_process_running",
