@@ -65,19 +65,17 @@ _SECRET_NAMES = (
 )
 _QUOTED = r"(?:\\*'(?:[^'\\]|\\.)*\\*'|\\*\"(?:[^\"\\]|\\.)*\\*\")"
 _QUOTED_VALUE = rf"(?:[bBrRuU]{{0,2}}{_QUOTED})"
-_ATOM = rf"(?:[^()\[\]{{}}'\"\\]+|\\.|{_QUOTED_VALUE})"
-_INNER = rf"(?:{_ATOM}|\[{_ATOM}*\]|\{{{_ATOM}*\}}|\({_ATOM}*\))*"
-_CONTAINER = rf"(?:\[{_INNER}\]|\{{{_INNER}\}}|\({_INNER}\))"
+_CONTAINER = r"(?:\[[^\[\]]*\]|\{[^{}]*\}|\([^()]*\))"
 _CALL = r"[A-Za-z_][A-Za-z0-9_]*\([^()]*\)"
 _VALUE = (
     r"(?!(?:\\*''|\\*\"\")(?=[\s,;}\]\)]|$))"
-    r"(?!(?:None|null)(?![\w]))"
+    r"(?!(?:None|null)(?=[\s,;}\]\)]|$))"
     rf"(?:{_CONTAINER}|{_CALL}|{_QUOTED_VALUE}[^\s,;}}\]\)]*|[^\s,;}}\]\)]+)"
 )
 # After a name: its separator. A quoted name may close before ``:``, ``=`` or a
-# pair comma; an unquoted name may be a pair too. The value may be a quoted,
-# prefixed (``b'X'``), wrapped (``SecretStr('X')``), container or scalar form.
-_SEPARATOR = r"(?:\s*[:=]\s*|\\*['\"]\s*(?:[:=]|,)\s*|\s*,\s*)"
+# pair comma; an unquoted name requires ``:`` or ``=`` so prose like
+# ``missing token, please login`` is preserved.
+_SEPARATOR = r"(?:\s*[:=]\s*|\\*['\"]\s*(?:[:=]|,)\s*)"
 # A secret's name behind a scheme ("bearer token: X"): X is the value, not "token:".
 _NAME_AFTER_SCHEME = (
     rf"[\\'\"]*(?:\w{{1,32}}[_-])?(?:{_SECRET_NAMES}){_SEPARATOR}(?=[^\s,;])"

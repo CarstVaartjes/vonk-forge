@@ -69,12 +69,10 @@ const SECRET_NAMES =
   "authorization|api[ _-]?key|cookie|credential(?:s)?|passw(?:or)?d|private[ _-]?key|secret[_-]?key|secret|token";
 const QUOTED = String.raw`(?:\\*'(?:[^'\\]|\\.)*\\*'|\\*"(?:[^"\\]|\\.)*\\*")`;
 const QUOTED_VALUE = `(?:[bBrRuU]{0,2}${QUOTED})`;
-const ATOM = String.raw`(?:[^()\[\]{}'"\\]+|\\.|${QUOTED_VALUE})`;
-const INNER = String.raw`(?:${ATOM}|\[${ATOM}*\]|\{${ATOM}*\}|\(${ATOM}*\))*`;
-const CONTAINER = String.raw`(?:\[${INNER}\]|\{${INNER}\}|\(${INNER}\))`;
+const CONTAINER = String.raw`(?:\[[^\[\]]*\]|\{[^{}]*\}|\([^()]*\))`;
 const CALL = String.raw`[A-Za-z_][A-Za-z0-9_]*\([^()]*\)`;
-const NAMED_VALUE = String.raw`(?!(?:\\*''|\\*"")(?=[\s,;}\]\)]|$))(?!(?:None|null)(?![\w]))(?:${CONTAINER}|${CALL}|${QUOTED_VALUE}[^\s,;}}\]\)]*|[^\s,;}}\]\)]+)`;
-const NAMED_SEPARATOR = String.raw`(?:\s*[:=]\s*|\\*['"]\s*(?:[:=]|,)\s*|\s*,\s*)`;
+const NAMED_VALUE = String.raw`(?!(?:\\*''|\\*"")(?=[\s,;}\]\)]|$))(?!(?:None|null)(?=[\s,;}\]\)]|$))(?:${CONTAINER}|${CALL}|${QUOTED_VALUE}[^\s,;}\]\)]*|[^\s,;}\]\)]+)`;
+const NAMED_SEPARATOR = String.raw`(?:\s*[:=]\s*|\\*['"]\s*(?:[:=]|,)\s*)`;
 const NAME_AFTER_SCHEME = String.raw`[\\'"]*(?:\w{1,32}[_-])?(?:${SECRET_NAMES})${NAMED_SEPARATOR}(?=[^\s,;])`;
 const NAMED_SECRET = new RegExp(
   `(?<![a-z0-9])((?:${SECRET_NAMES})${NAMED_SEPARATOR})${NAMED_VALUE}`,

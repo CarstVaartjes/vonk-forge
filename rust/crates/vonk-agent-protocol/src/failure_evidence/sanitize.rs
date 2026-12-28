@@ -71,7 +71,7 @@ fn has_value(value: &str) -> bool {
     if let Some(rest) = value
         .strip_prefix("none")
         .or_else(|| value.strip_prefix("null"))
-        && (rest.is_empty() || !rest.as_bytes()[0].is_ascii_alphanumeric())
+        && ends_value(rest)
     {
         return false;
     }
@@ -93,11 +93,16 @@ fn has_value(value: &str) -> bool {
 
 /// True when `rest` begins with a separator that carries a value. A quoted
 /// name (`'hf_token': 'value'`, a dict or JSON dump) also counts with an
-/// unquoted value, and a tuple or flag pair (`('token', 'value')`) separates
-/// name and value with a comma. `'hf_token': None` stays configuration.
+/// unquoted value, and a quoted tuple or flag pair (`('token', 'value')`)
+/// separates name and value with a comma. Unquoted names require `:` or `=`
+/// so diagnostic prose like `missing token, please login` is preserved.
 fn carries_value(rest: &str) -> bool {
-    let rest = after_quote(rest).unwrap_or(rest).trim_start();
-    let Some(value) = rest.strip_prefix([':', '=', ',']) else {
+    let value = if let Some(after) = after_quote(rest) {
+        after.trim_start().strip_prefix([':', '=', ','])
+    } else {
+        rest.trim_start().strip_prefix([':', '='])
+    };
+    let Some(value) = value else {
         return false;
     };
     has_value(value)

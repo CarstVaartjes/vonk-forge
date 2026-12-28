@@ -32,16 +32,14 @@ _SECRET_NAMES = (
 )
 _QUOTED = r"(?:\\*'(?:[^'\\]|\\.)*\\*'|\\*\"(?:[^\"\\]|\\.)*\\*\")"
 _QUOTED_VALUE = rf"(?:[bBrRuU]{{0,2}}{_QUOTED})"
-_ATOM = rf"(?:[^()\[\]{{}}'\"\\]+|\\.|{_QUOTED_VALUE})"
-_INNER = rf"(?:{_ATOM}|\[{_ATOM}*\]|\{{{_ATOM}*\}}|\({_ATOM}*\))*"
-_CONTAINER = rf"(?:\[{_INNER}\]|\{{{_INNER}\}}|\({_INNER}\))"
+_CONTAINER = r"(?:\[[^\[\]]*\]|\{[^{}]*\}|\([^()]*\))"
 _CALL = r"[A-Za-z_][A-Za-z0-9_]*\([^()]*\)"
 _VALUE = (
     r"(?!(?:\\*''|\\*\"\")(?=[\s,;}\]\)]|$))"
-    r"(?!(?:None|null)(?![\w]))"
+    r"(?!(?:None|null)(?=[\s,;}\]\)]|$))"
     rf"(?:{_CONTAINER}|{_CALL}|{_QUOTED_VALUE}[^\s,;}}\]\)]*|[^\s,;}}\]\)]+)"
 )
-_SEPARATOR = r"(?:\s*[:=]\s*|\\*['\"]\s*(?:[:=]|,)\s*|\s*,\s*)"
+_SEPARATOR = r"(?:\s*[:=]\s*|\\*['\"]\s*(?:[:=]|,)\s*)"
 _NAMED = rf"(?:{_SECRET_NAMES}){_SEPARATOR}"
 _ASSIGNMENT = re.compile(rf"(?i)(?<![a-z0-9])({_NAMED}){_VALUE}")
 _UNBOUNDED_ASSIGNMENT = re.compile(rf"(?i)(?:{_NAMED}){_VALUE}")

@@ -116,6 +116,14 @@
   {
    "text": "{'secret_key': 'hunter2'}",
    "redacted": "[redacted diagnostic line]"
+  },
+  {
+   "text": "token=null-hunter2",
+   "redacted": "[redacted diagnostic line]"
+  },
+  {
+   "text": "token=null_hunter2",
+   "redacted": "[redacted diagnostic line]"
   }
  ],
  "must_not_contain": [
@@ -328,12 +336,25 @@
   {
    "text": "{'secret_key': 'hunter2'}",
    "secret": "hunter2"
+  },
+  {
+   "text": "token=null-hunter2",
+   "secret": "hunter2"
+  },
+  {
+   "text": "token=null_hunter2",
+   "secret": "hunter2"
+  },
+  {
+   "text": "token=[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "secret": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   }
  ],
  "named_configuration": [
   "max_tokens=4096, num_speculative_tokens: 7",
   "{'hf_token': None, 'num_speculative_tokens': 7}",
-  "{\"hf_token\": \"\", \"tokenizer\": \"/models/m\"}"
+  "{\"hf_token\": \"\", \"tokenizer\": \"/models/m\"}",
+  "missing token, please run vonkctl auth login"
  ],
  "note": "cases bind both sides to the exact output; must_not_contain binds both sides to redacting the secret where the line rules differ (Python blanks a PGPASSWORD= line, the agent redacts its value). The opaque rule covers 40+ character runs that touch no '.': a value ending a sentence ('saw key=<uuid>.') is out of its scope on both sides, as on main. named_secrets and named_configuration hold every redactor of a named secret, also the Controller's logs, vonkctl and the web UI, which leave opaque values alone. named_secrets and cases also bind quoted, prefixed and pair names with list, bytes, SecretStr, dict, unquoted and comma-separated values, and the credentials and secret_key names."
 }
