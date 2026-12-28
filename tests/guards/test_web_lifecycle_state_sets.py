@@ -22,14 +22,22 @@ _LIFECYCLE_LITERALS = frozenset(
         *(f"LifecycleState.{state.name}" for state in LifecycleState),
     }
 )
-_COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
+_TOKEN = re.compile(
+    r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//[^\n]*|/\*.*?\*/',
+    re.DOTALL,
+)
 
 
 def _strip_comments(source: str) -> str:
-    return _COMMENT.sub(
-        lambda match: "".join("\n" if ch == "\n" else " " for ch in match.group(0)),
-        source,
-    )
+    """Replace // and /* */ comments with spaces while preserving string literals."""
+
+    def _replace(match: re.Match[str]) -> str:
+        text = match.group(0)
+        if text[0] in {'"', "'"}:
+            return text
+        return "".join("\n" if ch == "\n" else " " for ch in text)
+
+    return _TOKEN.sub(_replace, source)
 
 
 def _split_top_level(body: str) -> list[str]:
@@ -45,10 +53,10 @@ def _split_top_level(body: str) -> list[str]:
                 escaped = False
             elif ch == "\\":
                 escaped = True
-            elif ch == quote:
+            elif ch in {quote, "\n"}:
                 quote = None
             continue
-        if ch in {'"', "'", "`"}:
+        if ch in {'"', "'"}:
             quote = ch
         elif ch in {"[", "(", "{"}:
             depth += 1
@@ -76,10 +84,10 @@ def literal_lifecycle_state_sets(source: str) -> list[int]:
                 escaped = False
             elif ch == "\\":
                 escaped = True
-            elif ch == quote:
+            elif ch in {quote, "\n"}:
                 quote = None
             continue
-        if ch in {'"', "'", "`"}:
+        if ch in {'"', "'"}:
             quote = ch
         elif ch == "[":
             stack.append(index)
@@ -117,10 +125,12 @@ def test_web_has_no_hand_copied_lifecycle_state_sets() -> None:
 
 def test_literal_lifecycle_state_set_guard_catches_sets_and_arrays() -> None:
     source = (
+        'const URL = "https://vonkforge.ai";\n'
+        "const ESC = `'${text.replace(/'/g, `'\\\\''`)}'`;\n"
         'const LIVE = new Set<string>(["queued", "running", LifecycleState.BACKOFF]);\n'
         'const OPS = [LifecycleState.FAILED, "succeeded"];\n'
         'const DESIRED = ["installed", "running"];\n'
         "const SINGLE = [LifecycleState.FAILED];\n"
         '// ["queued", "running"]\n'
     )
-    assert literal_lifecycle_state_sets(source) == [1, 2]
+    assert literal_lifecycle_state_sets(source) == [3, 4]
