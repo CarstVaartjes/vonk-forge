@@ -233,6 +233,10 @@ class RecipeRun(Base):
             name="ck_recipe_runs_route_digest",
         ),
         CheckConstraint(
+            _nullable_lower_hex("route_failure_input_digest", 64),
+            name="ck_recipe_runs_route_failure_input_digest",
+        ),
+        CheckConstraint(
             "route_attempts>=0",
             name="ck_recipe_runs_route_attempts",
         ),
@@ -279,6 +283,9 @@ class RecipeRun(Base):
     route_hold: Mapped[str | None] = mapped_column(String(24))
     route_generation: Mapped[int | None] = mapped_column(BigInteger)
     route_digest: Mapped[str | None] = mapped_column(String(64))
+    #: Fingerprint of the inputs a deterministic first publication failed on;
+    #: changing it is the one condition that retries the same failed route.
+    route_failure_input_digest: Mapped[str | None] = mapped_column(String(64))
     route_error: Mapped[str | None] = mapped_column(String(512))
     #: Publication attempts already spent on this run and the durable time the
     #: next one becomes eligible.  A temporary publication failure keeps

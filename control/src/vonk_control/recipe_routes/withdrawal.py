@@ -24,6 +24,7 @@ from vonk_control.models.execution import RecipeRun, RunNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.routes import RoutePublication, RoutePublicationOwner
 from vonk_control.recipe_operations.observation_helpers import _run_is_one_shot
+from vonk_control.recipe_routes import failure_recovery
 from vonk_control.recipe_routes.shared import (
     _LOGGER,
     _WITHDRAWAL_ATTEMPTS,
@@ -426,6 +427,8 @@ def _hold_is_over(session: Session, run: RecipeRun, now: datetime) -> bool:
 def _maintenance_step_in_session(
     self: RecipeRouteService, session: Session, served: ServedModelInfo
 ) -> bool | _Publication:
+    if failure_recovery.bring_back_failed_routes(session, _aware(self._clock())):
+        return True
     if self._bring_back_held_routes(session):
         return True
     pending = session.get(RoutePublication, RECIPE_ROUTE_AUTHORITY_ID)
@@ -440,8 +443,12 @@ def _maintenance_step_in_session(
         session.scalars(
             select(RecipeRun)
             .where(
-                RecipeRun.route_state.in_(
-                    [RunRouteState.PUBLISHED, RunRouteState.FAILED]
+                or_(
+                    RecipeRun.route_state == RunRouteState.PUBLISHED,
+                    # Only a route that was published before has accepted
+                    # service to retain; a never-published failure has none.
+                    (RecipeRun.route_state == RunRouteState.FAILED)
+                    & RecipeRun.route_generation.is_not(None),
                 )
             )
             .order_by(RecipeRun.created_at, RecipeRun.id)

@@ -39,6 +39,9 @@ from vonk_control.models.execution import IN_FLIGHT_RUN_STATES, RecipeRun, RunNo
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
 from vonk_control.owner_liveness import OWNER_SETTLE_GRACE, runs_named_by_live_work
+from vonk_control.recipe_routes.failure_recovery import (
+    failed_publication_input_changed,
+)
 from vonk_control.stored.states import RouteHold
 
 _LOGGER = logging.getLogger(__name__)
@@ -106,6 +109,11 @@ def end_orphaned_runs_in_session(
         (RecipeRun.state == RunState.RUNNING)
         & (RecipeRun.route_state == RouteState.WITHDRAWN)
         & (RecipeRun.route_hold == RouteHold.PUBLICATION_ENDED),
+        # A first publication that failed for good leaves the run serving
+        # nothing until its inputs change or its settle grace ends.
+        (RecipeRun.state == RunState.RUNNING)
+        & (RecipeRun.route_state == RouteState.FAILED)
+        & (RecipeRun.route_generation.is_(None)),
     )
     rows = {
         run_id: (version, updated_at)
@@ -123,6 +131,12 @@ def end_orphaned_runs_in_session(
         run = session.get(RecipeRun, run_id, populate_existing=True)
         if run is None or run.version != seen:
             continue  # taken over since it was read
+        if (
+            run.state == RunState.RUNNING
+            and run.route_state == RouteState.FAILED
+            and failed_publication_input_changed(session, run)
+        ):
+            continue  # route maintenance publishes again under changed inputs
         if run.state in IN_FLIGHT_RUN_STATES and never_launched(session, run_id):
             nodes = tuple(
                 session.scalars(

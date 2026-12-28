@@ -417,6 +417,48 @@ def test_naming_a_run_reads_live_work_only_whatever_history_there_is(
     assert "NOT IN" not in jobs[0]
 
 
+def test_a_run_whose_first_publication_failed_is_stopped_after_settle(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Wrong implementation: an unchanged deterministic failure keeps the run and
+    its Sparks forever because nothing retries it and nothing stops it."""
+
+    run_id = started_recipe(
+        world.sessions,
+        world.service,
+        world.installation.owner_id,
+        world.nodes,
+        request_id="s" * 36,
+    ).owner_id
+    with world.sessions.begin() as session:
+        run = session.get(RecipeRun, run_id)
+        assert run is not None
+        run.route_state = "pending"
+
+    def refuse(_run_id: str) -> object:
+        raise RuntimeError("recipe route document is invalid")
+
+    monkeypatch.setattr(world.routes, "publish_run", refuse)
+    RecipeOperationWorker(world.sessions, world.routes, clock=lambda: NOW).tick()
+    failed = world.run(run_id)
+    assert (failed.state, failed.route_state, failed.route_generation) == (
+        "running",
+        "failed",
+        None,
+    )
+    assert "recipe route document is invalid" in (failed.route_error or "")
+
+    assert not world.tick(NOW + timedelta(minutes=1))  # inside settle grace
+    assert world.run(run_id).state == "running"
+    assert world.tick()
+    stopping = world.run(run_id)
+    assert stopping.state == "stopping"
+    assert "recipe route document is invalid" in (stopping.route_error or "")
+    (stop,) = world.stops(run_id)
+    assert stop.state in {"queued", "running"}
+    assert world.tick() is False  # its Stop owns it now
+
+
 @pytest.mark.parametrize("revoked_rank", [0, 1])
 @pytest.mark.parametrize(
     "database", ["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)]

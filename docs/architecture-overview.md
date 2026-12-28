@@ -394,6 +394,15 @@ run on:
 `route_error` is what a person reads; no rule decides on its text. A row without
 a hold (written by a Controller that lacks the column) follows the health rule.
 
+A first route publication that fails for good (a deterministic failure or a
+security refusal other than the run's own endpoint) becomes `failed` with a
+durable digest of the inputs it depends on (the run, plan, nodes, authority,
+catalog facts and Controller version). The maintenance pass puts it back to
+`pending` with a fresh budget only when that digest changes; the same inputs are
+not tried again on a timer. If it stays unchanged, the run reaper queues the
+exact Stop after its settle grace and shows the publication error, freeing its
+Sparks.
+
 Rank health comes from one transition (`runs/rank_liveness.py`)
 applied to every run observation: a process that exited, a readiness probe that
 failed for two minutes, or a request stall (requests pending and the engine's
