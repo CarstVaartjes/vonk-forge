@@ -336,14 +336,16 @@ and fails in CI. `scripts/dev/test-local --with-image-build` builds the two imag
 first and includes the checks; by default they are skipped. Prefer a static
 check of the Dockerfile or build inputs where that proves the property.
 
-The whole-corpus catalog acceptance
+The corpus catalog acceptance
 (`test_fresh_postgres_imports_typed_canonical_model_recipe_api`) carries
-`@pytest.mark.corpus_acceptance`. It takes 96-105 s beside the shards' `-n 4`
-workers and about 71 s alone on a CI runner, against its 60 s budget, so the
-control shards deselect it (`-m "not corpus_acceptance"`) and the
+`@pytest.mark.corpus_acceptance`. It imports a representative slice of the real
+published corpus (every serving engine word, single- and multi-Model Recipes,
+and Model dependencies) into fresh PostgreSQL; its sibling
+`test_frozen_corpus_closure_is_dynamic` still hashes every canonical package.
+The control shards deselect it (`-m "not corpus_acceptance"`) and the
 `python-integration` CI job runs only marked tests, in a step of their own, with PostgreSQL and the built
-recipe library (`scripts/test acceptance`). The budget is unchanged and the
-step reports it without enforcing it (no `--test-budget-enforce`). The CI gate
+recipe library (`scripts/test acceptance`). The step reports the budget
+without enforcing it (no `--test-budget-enforce`). The CI gate
 requires the job on every full run.
 
 The protocol is an editable workspace member, so no test or
