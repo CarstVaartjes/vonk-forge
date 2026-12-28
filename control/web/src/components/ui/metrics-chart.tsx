@@ -4,7 +4,7 @@ import { useMetricCatalogue } from "../../hooks/use-metric-catalogue";
 import { AreaChart, type ChartSeries } from "../chart/area-chart";
 import { sparkColor } from "../chart/series";
 import { EstimateTag, RangeSwitch } from "./primitives";
-import { UNITS, formatValue } from "../../lib/metric-units";
+import { formatValue, totalUnit, UNITS } from "../../lib/metric-units";
 
 import type {
   ControlApi,
@@ -48,8 +48,11 @@ function summaryText(
   const { symbol, scale } = UNITS[spec.unit];
   const part = (label: string, value: number | null) =>
     value === null ? [] : [`${label} ${formatValue(Number(value) / scale, symbol)}`];
+  const totalDisplay = UNITS[totalUnit(spec)];
   const total =
-    summary.total === null ? [] : [`total ${Number(Number(summary.total).toPrecision(3))}`];
+    summary.total === null
+      ? []
+      : [`total ${formatValue(Number(summary.total) / totalDisplay.scale, totalDisplay.symbol)}`];
   const parts = [
     ...part("now", summary.latest),
     ...part("average", summary.average),

@@ -1,6 +1,11 @@
 """`vonkctl metrics`: the series request, the Spark names it adds, and sparklines."""
 
-from cluster_profiles.cli_render.metrics import sparkline
+from cluster_profiles.cli_render.metrics import (
+    metric_value_text,
+    sparkline,
+    total_unit_for,
+)
+from cluster_profiles.generated_control.models.metric_spec import MetricSpec
 
 NODE = "spk_" + "1" * 32
 
@@ -40,6 +45,7 @@ def _spec(**fields):
         "basis": "measured",
         "source": "spark",
         "summary_total": False,
+        "total_unit": None,
         "fleet_sum": False,
         "hint": "GPU die temperature.",
         **fields,
@@ -118,3 +124,31 @@ def test_show_of_an_empty_series_reads_no_roster_and_is_no_contract_document(
     ]
     assert document["names"] == {}
     assert "schema_version" not in document
+
+
+def test_summary_totals_use_the_integrated_count_unit_not_the_rate_suffix():
+    def spec(metric, unit, total_unit=None):
+        return MetricSpec.from_dict(
+            _spec(metric=metric, unit=unit, total_unit=total_unit)
+        )
+
+    assert (
+        total_unit_for(spec("output_token_rate", "tokens_per_second", "tokens"))
+        == "tokens"
+    )
+    assert (
+        total_unit_for(spec("network_lan_rx", "bytes_per_second", "bytes")) == "bytes"
+    )
+    assert total_unit_for(spec("request_rate", "per_second", "requests")) == "requests"
+    assert (
+        total_unit_for(spec("preemption_rate", "per_second", "preemptions"))
+        == "preemptions"
+    )
+    assert total_unit_for(spec("oom_kills", "count", "count")) == "count"
+    # A controller that predates the catalogue's total unit still formats its total.
+    assert total_unit_for(spec("output_token_rate", "tokens_per_second")) == "tokens"
+    assert metric_value_text("tokens", 133374) == "133374 tokens"
+    assert metric_value_text("bytes", 1536) == "1.5 KiB"
+    assert metric_value_text("requests", 42) == "42 requests"
+    assert metric_value_text("preemptions", 3) == "3 preemptions"
+    assert metric_value_text("tokens_per_second", 34) == "34.0 tok/s"

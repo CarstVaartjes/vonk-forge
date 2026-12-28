@@ -26,6 +26,12 @@ _RANGE_WORDS = {
 _BINARY = (("TiB", 1 << 40), ("GiB", 1 << 30), ("MiB", 1 << 20), ("KiB", 1 << 10))
 _BLOCKS = "▁▂▃▄▅▆▇█"
 _TREND_CELLS = 8
+_RATE_TOTAL_UNITS = {
+    "tokens_per_second": "tokens",
+    "bytes_per_second": "bytes",
+    "per_second": "requests",
+}
+_METRIC_TOTAL_UNITS = {"preemption_rate": "preemptions", "oom_kills": "count"}
 
 
 def _size(value: float) -> str:
@@ -55,6 +61,12 @@ def metric_value_text(unit: str, value: float | None) -> str:
     match unit:
         case "tokens_per_second":
             return f"{value:.1f} tok/s" if abs(value) < 100 else f"{value:.0f} tok/s"
+        case "tokens":
+            return f"{_short(value)} tokens"
+        case "requests":
+            return f"{_short(value)} requests"
+        case "preemptions":
+            return f"{_short(value)} preemptions"
         case "seconds":
             return f"{value * 1000:.0f} ms" if abs(value) < 1 else f"{value:.2f} s"
         case "watts":
@@ -83,6 +95,16 @@ def metric_value_text(unit: str, value: float | None) -> str:
             return _short(value)
         case _:
             return f"{value:g} {unit}"
+
+
+def total_unit_for(spec: MetricSpec) -> str:
+    """The unit of a summary total: the catalogue's when set, else a rate's integrated count."""
+    explicit = getattr(spec, "total_unit", None)
+    if isinstance(explicit, str):
+        return explicit
+    if spec.metric in _METRIC_TOTAL_UNITS:
+        return _METRIC_TOTAL_UNITS[spec.metric]
+    return _RATE_TOTAL_UNITS.get(spec.unit, spec.unit)
 
 
 def sparkline(values: Sequence[float | None]) -> str:
@@ -143,9 +165,12 @@ def _metric_series(response: MetricsSeriesResponse, names: Mapping[str, str]) ->
         if all(value is None for value in found):
             rows.append((label, NO_DATA, "", "", "", ""))
             continue
+        total_unit = total_unit_for(spec)
         cells = [
-            "-" if value is None else metric_value_text(spec.unit, value)
-            for value in found
+            "-"
+            if value is None
+            else metric_value_text(total_unit if index == 3 else spec.unit, value)
+            for index, value in enumerate(found)
         ]
         trend = sparkline([point.value for point in item.points])
         rows.append((label, *cells, f"{trend}{estimate}"))

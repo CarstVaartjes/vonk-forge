@@ -127,7 +127,7 @@ test("shows generated tokens per model, counted, with the Controller's summary",
   const tile = await screen.findByRole("region", { name: "Generated tokens per model" });
   await within(tile).findByText("glm · tok/s");
   expect(tile).toHaveTextContent(
-    "glm: now 42.5 tok/s · average 40.0 tok/s · peak 61.2 tok/s · total 12400",
+    "glm: now 42.5 tok/s · average 40.0 tok/s · peak 61.2 tok/s · total 12400 tokens",
   );
   rerender(<Ranged api={fakeApi(metricsSeries)} node="spk_abc" />);
   await waitFor(() =>
