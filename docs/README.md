@@ -22,6 +22,7 @@ does not require routine SSH.
 | Contribute or verify changes | [Testing and CI](testing-and-ci.md) |
 | Cut a stable release or switch a deployment between channels | [Stable release and channel switch](runbooks/stable-release.md) |
 | Keep main current, integrate agent work, and land PRs | [Development workflow](runbooks/development-workflow.md) |
+| Connect OpenChatCut or Open WebUI as a client | [Connecting external apps](operators/external-apps.md) |
 | Understand shared Python, Rust, and API contracts | [Contract ownership and handoffs](api-contracts.md) |
 | Read `vonkctl --json` from another tool | [`--json` client contract](vonkctl-json-contract.md) |
 
@@ -82,6 +83,7 @@ flowchart LR
 - [Telemetry and troubleshooting](runbooks/control-plane-telemetry.md)
 - [Recipe and model switching](runbooks/model-switching.md)
 - [Model and recipe identities](operators/model-catalog.md)
+- [Connecting external apps (OpenChatCut and Open WebUI)](operators/external-apps.md)
 - [Standard recipe library](operators/recipe-library.md)
 - [Execution harnesses](operators/execution-harnesses.md)
 - [Quickstart](QUICKSTART.md)
