@@ -32,8 +32,8 @@ SUITE is one of:
                   when given (unmeasured files get the measured average)
 --durations FILE  schema-1 per-file durations (scripts/ci/pytest-durations collect)
 
-PATH (a test file, directory or node ID, before --) runs instead of the whole
-suite, in this suite's environment and with its markers.
+PATH (a test file, directory or node ID, before or after --) runs instead of
+the whole suite, in this suite's environment and with its markers.
 Arguments after -- go to pytest unchanged (for example -x or --junitxml=...).
 USAGE
 }
@@ -65,6 +65,66 @@ if ((${#named[@]})) && [[ -n "$files_from$shard" ]]; then
     echo "a PATH cannot be combined with --files-from or --shard" >&2
     exit 2
 fi
+
+# Look for positional paths among the arguments passed through to pytest so a
+# named path replaces the suite's default paths instead of running beside them.
+# Options that consume a following value must not turn that value into a path.
+pytest_args=("$@")
+pytest_paths=()
+after_options=0
+index=0
+while ((index < ${#pytest_args[@]})); do
+    argument=${pytest_args[index]}
+    index=$((index + 1))
+    if ((after_options)); then
+        pytest_paths+=("$argument")
+        continue
+    fi
+    case "$argument" in
+        --)
+            after_options=1
+            ;;
+        --*=*)
+            ;;
+        --*)
+            case "$argument" in
+                --assert|--anyio-mode|--basetemp|--capture|--code-highlight|--color|\
+                --confcutdir|--config-file|--deselect|--dist|--doctest-glob|\
+                --doctest-report|--durations|--durations-min|--hypothesis-profile|\
+                --hypothesis-seed|--hypothesis-verbosity|--ignore|--ignore-glob|\
+                --import-mode|--junit-prefix|--junit-xml|--junitprefix|--junitxml|\
+                --last-failed-no-failures|--lfnf|--log-auto-indent|\
+                --log-cli-date-format|--log-cli-format|--log-cli-level|\
+                --log-date-format|--log-disable|--log-file|\
+                --log-file-date-format|--log-file-format|--log-file-level|\
+                --log-file-mode|--log-format|--log-level|--max-worker-restart|\
+                --max-warnings|--maxfail|--maxprocesses|--maxschedchunk|\
+                --override-ini|--pastebin|--pdbcls|--px|--rootdir|--rsyncdir|\
+                --rsyncignore|--session-timeout|--show-capture|--tb|\
+                --test-budget-enforce|--test-budget-scale|--testrunuid|--timeout|\
+                --timeout-method|--timeout_method|--tx|--verbosity)
+                    index=$((index + 1))
+                    ;;
+            esac
+            ;;
+        -?*)
+            flags=${argument#-}
+            while [[ -n "$flags" ]]; do
+                flag=${flags:0:1}
+                flags=${flags:1}
+                case "$flag" in
+                    k|m|c|p|o|r|W|n)
+                        [[ -n "$flags" ]] || index=$((index + 1))
+                        break
+                        ;;
+                esac
+            done
+            ;;
+        *)
+            pytest_paths+=("$argument")
+            ;;
+    esac
+done
 
 case "$suite" in
     # selection: which tests; parallel: how they run. prefix: pytest reports
@@ -162,9 +222,11 @@ elif [[ -n "$shard" ]]; then
         echo "shard $shard selected no files" >&2
         exit 1
     fi
+elif ((${#pytest_paths[@]})); then
+    paths=()
 fi
 
-run "${selection[@]}" "${parallel[@]}" "$@" "${paths[@]}"
+run "${selection[@]}" "${parallel[@]}" "${pytest_args[@]}" "${paths[@]}"
 
 # The added-line guards read the diff against a base: VONK_GUARD_BASE (CI sets
 # it only for a pull request or merge group), else a local origin/main.
