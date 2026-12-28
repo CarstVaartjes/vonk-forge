@@ -16,6 +16,7 @@ from itertools import pairwise
 from pathlib import Path
 from uuid import uuid4
 
+import httpx2
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -620,6 +621,31 @@ def test_a_link_off_the_object_storage_host_is_refused_before_any_request(
     assert view.failure["code"] == ModelCacheCode.SOURCE_UNTRUSTED
     assert nas.github.batch_calls == 1  # a refusal, not a retry
     assert nas.github.requests_to("evil.example") == []
+    assert nas.placed() is None
+
+
+@pytest.mark.parametrize("status", [301, 302, 307, 308])
+def test_a_batch_redirect_is_refused_as_terminal_redirect_forbidden(
+    nas: _Nas, status: int
+) -> None:
+    """A renamed repository's LFS batch 3xx fails closed, never retried forever."""
+
+    nas.github.batch_answer = lambda: httpx2.Response(
+        status,
+        headers={
+            "location": f"https://github.com/{OWNER}/renamed.git/info/lfs/objects/batch"
+        },
+    )
+    operation = nas.start().id
+    nas.run()
+    view = nas.run_until_settled(operation)
+    assert view.state == LifecycleState.FAILED
+    assert view.failure is not None
+    assert view.failure["code"] == ModelCacheCode.REDIRECT_FORBIDDEN
+    assert str(status) in str(view.failure["detail"])
+    assert view.failure["recovery_actions"] == [AvailabilityRecoveryAction.INSPECT]
+    assert nas.github.batch_calls == 1
+    assert nas.github.link_requests == []
     assert nas.placed() is None
 
 

@@ -18,7 +18,8 @@ What each answer means (tests assert the behaviour, not these codes):
 | batch 429, or 403 with no remaining calls | rate limit: the provider's wait, on its hint |
 | batch 403 otherwise, or 509 (bandwidth quota) | the provider's wait, on the provider-wait cadence |
 | batch 400/406/413/415/422 | our request is wrong: fails with evidence |
-| batch 3xx/5xx, transport error, unreadable reply | unavailable: observed again |
+| batch 3xx | refused (security edge): redirects are not followed |
+| batch 5xx, transport error, unreadable reply | unavailable: observed again |
 | link on a host outside the allowlist | refused before any request (security edge) |
 | link 3xx | refused (security edge) |
 | link 403/404/410 (expired, revoked) | the link is dropped and resolved again, once |
@@ -215,6 +216,12 @@ def _batch_answer_error(
 ) -> ModelCacheError:
     """The behaviour of a batch call that did not answer 200."""
 
+    if 300 <= status < 400:
+        return ModelCacheStorageRefused(
+            ModelCacheCode.REDIRECT_FORBIDDEN,
+            f"GitHub LFS batch request redirected (status {status}); redirects are not followed",
+            recovery=AvailabilityRecoveryAction.INSPECT,
+        )
     if status == 401:
         # Anonymous GitHub answers 401 for a repository that is missing or no
         # longer public; the contract promises public access, so this is the
