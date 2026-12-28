@@ -648,6 +648,14 @@ def test_a_batch_redirect_is_refused_as_terminal_redirect_forbidden(
     assert nas.github.link_requests == []
     assert nas.placed() is None
 
+    # After the redirect is resolved, a fresh operation is admitted and succeeds.
+    nas.github.batch_answer = None
+    fresh = nas.start()
+    assert fresh.id != operation
+    nas.service.run_pending()
+    assert nas.view(fresh.id).state == LifecycleState.SUCCEEDED
+    assert nas.placed() == DATA
+
 
 def test_a_link_that_redirects_is_refused(nas: _Nas) -> None:
     nas.github.link_status = 302
