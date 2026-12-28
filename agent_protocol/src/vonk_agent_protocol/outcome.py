@@ -332,6 +332,11 @@ class InvalidRequestError(CategorizedError):
         )
 
 
+_WAIT_OR_GENERIC_CODES = frozenset(
+    {ControllerErrorCode.UNAVAILABLE.value, *(r.value for r in WaitReason)}
+)
+
+
 class UnknownOutcomeError(CategorizedError):
     """Anything else (bookkeeping, a busy owner, unavailable evidence): observed
     and reconciled by the lifecycle core, never parked and never a refusal."""
@@ -345,7 +350,11 @@ class UnknownOutcomeError(CategorizedError):
     def __init__(self, *args: object, reason: WaitReason | None = None) -> None:
         super().__init__(*args)
         self.typed_reason = reason
-        if reason is not None:
+        if (
+            reason is not None
+            and "code" not in self.__dict__
+            and type(self).code in _WAIT_OR_GENERIC_CODES
+        ):
             self.code = reason.value
 
     def typed_error(self) -> UnknownError | None:

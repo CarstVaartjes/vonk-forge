@@ -81,3 +81,36 @@ def test_agent_api_handlers_do_not_call_time_sleep() -> None:
     assert offenders == [], (
         f"agent_api request handlers must not call sleep(): {offenders}"
     )
+
+
+def test_wait_reason_propagation_preserves_domain_subclass_codes() -> None:
+    """Passing a default WaitReason to super().__init__ must not clobber domain codes."""
+    from vonk_agent_protocol.lifecycle_vocabulary import WaitReason  # noqa: PLC0415
+    from vonk_agent_protocol.reason_codes.admission import (  # noqa: PLC0415
+        InstallAdmissionCode,
+    )
+    from vonk_agent_protocol.reason_codes.profiles import (  # noqa: PLC0415
+        ProfileReasonCode,
+    )
+    from vonk_agent_protocol.reason_codes.runtime import (  # noqa: PLC0415
+        RuntimePreflightCode,
+    )
+    from vonk_control.fleet_profiles.contracts import (  # noqa: PLC0415
+        FleetProfileAdmissionEffectBusy,
+    )
+    from vonk_control.install_admission.contracts import (  # noqa: PLC0415
+        InstallAdmissionBusy,
+        InstallPreflightExpired,
+    )
+
+    preflight = InstallPreflightExpired(RuntimePreflightCode.HOST_CHANGED, "host moved")
+    assert preflight.code == RuntimePreflightCode.HOST_CHANGED
+    assert InstallAdmissionBusy("busy").code == InstallAdmissionCode.CAPACITY_BUSY
+    assert (
+        FleetProfileAdmissionEffectBusy("busy").code
+        == ProfileReasonCode.ADMISSION_EFFECT_BUSY
+    )
+    direct = UnknownOutcomeError(
+        "unreadable", reason=WaitReason.OBSERVATION_UNAVAILABLE
+    )
+    assert direct.code == WaitReason.OBSERVATION_UNAVAILABLE.value
