@@ -71,24 +71,9 @@ export function formatValue(value: number, unit: string): string {
   }
 }
 
-/**
- * The unit of a summary total: the catalogue's when set, otherwise a rate's
- * integrated count so a total never carries its per-second suffix.
- */
+/** The unit of a summary total: the catalogue's `total_unit` when set, else `spec.unit`. */
 export function totalUnit(spec: MetricSpec): MetricSpec["unit"] {
-  if (spec.total_unit) return spec.total_unit;
-  if (spec.metric === "preemption_rate") return "preemptions";
-  if (spec.metric === "oom_kills") return "count";
-  switch (spec.unit) {
-    case "tokens_per_second":
-      return "tokens";
-    case "bytes_per_second":
-      return "bytes";
-    case "per_second":
-      return "requests";
-    default:
-      return spec.unit;
-  }
+  return spec.total_unit ?? spec.unit;
 }
 
 /** A count as a short figure and its unit: 1840000 is "1.84" and "M". */

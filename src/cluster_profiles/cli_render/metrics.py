@@ -26,12 +26,6 @@ _RANGE_WORDS = {
 _BINARY = (("TiB", 1 << 40), ("GiB", 1 << 30), ("MiB", 1 << 20), ("KiB", 1 << 10))
 _BLOCKS = "▁▂▃▄▅▆▇█"
 _TREND_CELLS = 8
-_RATE_TOTAL_UNITS = {
-    "tokens_per_second": "tokens",
-    "bytes_per_second": "bytes",
-    "per_second": "requests",
-}
-_METRIC_TOTAL_UNITS = {"preemption_rate": "preemptions", "oom_kills": "count"}
 
 
 def _size(value: float) -> str:
@@ -97,16 +91,6 @@ def metric_value_text(unit: str, value: float | None) -> str:
             return f"{value:g} {unit}"
 
 
-def total_unit_for(spec: MetricSpec) -> str:
-    """The unit of a summary total: the catalogue's when set, else a rate's integrated count."""
-    explicit = getattr(spec, "total_unit", None)
-    if isinstance(explicit, str):
-        return explicit
-    if spec.metric in _METRIC_TOTAL_UNITS:
-        return _METRIC_TOTAL_UNITS[spec.metric]
-    return _RATE_TOTAL_UNITS.get(spec.unit, spec.unit)
-
-
 def sparkline(values: Sequence[float | None]) -> str:
     """Eight block cells over the range; a stretch with no data is a blank cell."""
     count = len(values)
@@ -165,7 +149,7 @@ def _metric_series(response: MetricsSeriesResponse, names: Mapping[str, str]) ->
         if all(value is None for value in found):
             rows.append((label, NO_DATA, "", "", "", ""))
             continue
-        total_unit = total_unit_for(spec)
+        total_unit = spec.total_unit if isinstance(spec.total_unit, str) else spec.unit
         cells = [
             "-"
             if value is None
