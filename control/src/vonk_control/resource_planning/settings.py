@@ -65,10 +65,54 @@ def resolve_effective_settings(
             )
         )
     full_recipe = value if isinstance(value, RecipeDefinition) else None
+    raw: Mapping[str, object] | None = None
     if full_recipe is not None:
-        raw = full_recipe.model_dump(mode="json")
+        settings = full_recipe.settings
+        topology = full_recipe.topology
     elif isinstance(value, Mapping):
         raw = value
+        try:
+            projection = ResourceRecipeProjection.model_validate_json(
+                json.dumps(raw, allow_nan=False), strict=True
+            )
+        except ValidationError as error:
+            reasons = []
+            for detail in error.errors():
+                location = detail["loc"]
+                if "parallelism" in location and "settings" in location:
+                    code = ResourcePlanningCode.PARALLELISM_DUPLICATE
+                elif "topology" in location:
+                    code = (
+                        ResourcePlanningCode.PARALLELISM_UNKNOWN
+                        if detail["type"] == "missing"
+                        else ResourcePlanningCode.PARALLELISM_TYPE
+                    )
+                elif "knobs" in location:
+                    code = ResourcePlanningCode.KNOBS_INVALID
+                elif detail["type"] in {"union_tag_invalid", "union_tag_not_found"}:
+                    code = ResourcePlanningCode.SETTINGS_KIND_UNKNOWN
+                else:
+                    code = ResourcePlanningCode.SETTINGS_TYPE
+                reasons.append(
+                    _reason(
+                        code,
+                        "Canonical resource settings are invalid: "
+                        + ".".join(str(part) for part in location),
+                    )
+                )
+            return SettingsResolution(None, tuple(dict.fromkeys(reasons)))
+        except TypeError, ValueError:
+            return SettingsResolution(
+                None,
+                (
+                    _reason(
+                        ResourcePlanningCode.SETTINGS_UNKNOWN,
+                        "Canonical effective settings cannot be read.",
+                    ),
+                ),
+            )
+        settings = projection.settings
+        topology = projection.topology
     else:
         return SettingsResolution(
             None,
@@ -79,52 +123,8 @@ def resolve_effective_settings(
                 ),
             ),
         )
-    try:
-        projection = ResourceRecipeProjection.model_validate_json(
-            json.dumps(raw, allow_nan=False), strict=True
-        )
-    except ValidationError as error:
-        reasons = []
-        for detail in error.errors():
-            location = detail["loc"]
-            if "parallelism" in location and "settings" in location:
-                code = ResourcePlanningCode.PARALLELISM_DUPLICATE
-            elif "topology" in location:
-                code = (
-                    ResourcePlanningCode.PARALLELISM_UNKNOWN
-                    if detail["type"] == "missing"
-                    else ResourcePlanningCode.PARALLELISM_TYPE
-                )
-            elif "knobs" in location:
-                code = ResourcePlanningCode.KNOBS_INVALID
-            elif detail["type"] in {"union_tag_invalid", "union_tag_not_found"}:
-                code = ResourcePlanningCode.SETTINGS_KIND_UNKNOWN
-            else:
-                code = ResourcePlanningCode.SETTINGS_TYPE
-            reasons.append(
-                _reason(
-                    code,
-                    "Canonical resource settings are invalid: "
-                    + ".".join(str(part) for part in location),
-                )
-            )
-        return SettingsResolution(None, tuple(dict.fromkeys(reasons)))
-    except TypeError, ValueError:
-        return SettingsResolution(
-            None,
-            (
-                _reason(
-                    ResourcePlanningCode.SETTINGS_UNKNOWN,
-                    "Canonical effective settings cannot be read.",
-                ),
-            ),
-        )
-    settings = projection.settings
-    parallel = projection.topology.parallelism
-    if (
-        parallel.tensor * parallel.pipeline * parallel.data
-        != projection.topology.node_count
-    ):
+    parallel = topology.parallelism
+    if parallel.tensor * parallel.pipeline * parallel.data != topology.node_count:
         return SettingsResolution(
             None,
             (
@@ -140,7 +140,12 @@ def resolve_effective_settings(
         else None
     )
     if context is not None:
-        if full_recipe is None and "runtime" in raw:
+        if (
+            full_recipe is None
+            and raw is not None
+            and "runtime" in raw
+            and raw.get("options")
+        ):
             try:
                 full_recipe = read_recipe(raw)
             except TypeError, ValueError:
@@ -148,8 +153,11 @@ def resolve_effective_settings(
         if full_recipe is not None:
             try:
                 launched = launched_context_tokens(full_recipe, option_choices)
-            except KeyError, RecipeOptionError:
-                launched = None
+            except (KeyError, RecipeOptionError) as error:
+                return SettingsResolution(
+                    None,
+                    (_reason(ResourcePlanningCode.SETTINGS_TYPE, str(error)),),
+                )
             if launched is not None:
                 context = launched
     concurrency = (
@@ -177,7 +185,7 @@ def resolve_effective_settings(
         "concurrency": concurrency,
         "max_batch_tokens": batch,
         "parallelism": {
-            "world_size": projection.topology.node_count,
+            "world_size": topology.node_count,
             "tensor": parallel.tensor,
             "pipeline": parallel.pipeline,
             "data": parallel.data,
@@ -192,7 +200,7 @@ def resolve_effective_settings(
             concurrency,
             batch,
             ParallelismSettings(
-                projection.topology.node_count,
+                topology.node_count,
                 parallel.tensor,
                 parallel.pipeline,
                 parallel.data,

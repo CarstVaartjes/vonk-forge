@@ -742,6 +742,38 @@ def test_option_choice_context_window_is_the_effective_context() -> None:
         assert chosen.settings.identity_digest != default.settings.identity_digest
 
 
+def test_non_positive_option_window_keeps_default_context() -> None:
+    """A zero/negative runtime argument (e.g. --ctx-size 0) must not yield context_tokens=0."""
+    document = json.loads(
+        resources.files("vonk_forge_contracts")
+        .joinpath("examples", "recipe-options.json")
+        .read_text()
+    )
+    document["options"][0]["choices"][1]["args"].append(
+        {"name": "max-model-len", "value": 0}
+    )
+    recipe = RecipeDefinition.model_validate(document)
+    chosen = resolve_effective_settings(recipe, option_choices={"vision": "images"})
+    assert chosen.allowed
+    assert chosen.settings is not None
+    assert chosen.settings.context_tokens == 1024
+
+
+def test_invalid_option_choice_returns_typed_settings_reason() -> None:
+    """An undeclared option choice must fail closed instead of silently falling back."""
+    document = json.loads(
+        resources.files("vonk_forge_contracts")
+        .joinpath("examples", "recipe-options.json")
+        .read_text()
+    )
+    recipe = RecipeDefinition.model_validate(document)
+    bad = resolve_effective_settings(recipe, option_choices={"vision": "bogus"})
+    assert not bad.allowed
+    assert bad.settings is None
+    assert bad.reasons
+    assert bad.reasons[0].code == ResourcePlanningCode.SETTINGS_TYPE
+
+
 def test_deepseek_deferral_uses_observed_host_not_recipe_reserve() -> None:
     # Wrong implementation: checking only peak+floor against total, or adding
     # recipe reserve, misses the real reason this empty-host load was refused.

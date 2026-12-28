@@ -410,6 +410,7 @@ def launched_context_tokens(
         if argument.name in window_arguments
         and isinstance(argument.value, int)
         and not isinstance(argument.value, bool)
+        and argument.value > 0
     ]
     return min(launched) if launched else None
 

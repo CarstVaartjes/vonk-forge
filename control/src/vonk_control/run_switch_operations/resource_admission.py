@@ -13,6 +13,10 @@ from sqlalchemy.orm import Session
 from vonk_forge_contracts import ModelDefinition
 
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
+from vonk_control.catalog.revision_contract import (
+    CatalogRevisionContractError,
+    read_shared_recipe,
+)
 from vonk_control.fleet_profiles.capacity import kept_runs
 from vonk_control.model_cache.errors import ModelCacheError
 from vonk_control.model_cache.resolution import resolve_recipe_set
@@ -118,8 +122,12 @@ class ResourceAdmissionMixin:
             request.model_content_sha256,
             requested_recipe_digest=revision.content_digest,
         )
+        try:
+            settings_source = read_shared_recipe(revision)
+        except CatalogRevisionContractError:
+            settings_source = revision.document
         resolution = resolve_effective_settings(
-            revision.document, option_choices=request.option_choices
+            settings_source, option_choices=request.option_choices
         )
         blockers.extend(
             _resource_reason(
