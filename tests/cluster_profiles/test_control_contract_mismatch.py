@@ -390,7 +390,7 @@ def test_a_refusal_with_an_unknown_reason_keeps_waiting_and_heals(
         },
     )
 
-    result = client.wait_job(job_id, timeout=30, interval=1)
+    result = client.job(job_id)
 
     assert result.state == SUCCEEDED
     assert requested == [job, job]

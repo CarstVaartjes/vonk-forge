@@ -128,8 +128,8 @@ DOCUMENT_VERSIONS: Mapping[DocumentKind, int] = {
     DocumentKind.RECIPE_DETAIL: 5,
     DocumentKind.ARTIFACT_JOB: 1,
     DocumentKind.ARTIFACT_DOWNLOAD: 1,
-    DocumentKind.OBSERVATION: 4,
-    DocumentKind.ERROR: 4,
+    DocumentKind.OBSERVATION: 5,
+    DocumentKind.ERROR: 5,
 }
 
 _PROFILE_APPLICATION_ACTIONS = frozenset({Word.LOAD, Word.PROGRESS, Word.CANCEL})

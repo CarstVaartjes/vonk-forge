@@ -42,8 +42,8 @@ number belongs to the document kind, not to the vonkctl release.
 | `recipe-detail` | `recipe detail` | `RecipeDetailResponse` | 5 | `recipe-detail-v5.schema.json` |
 | `artifact-job` | `job create`, `detail`, `submit`, `cancel`, `run --no-wait` (and `run` when the job did not succeed) | `ArtifactJobResponse` | 1 | `artifact-job-v1.schema.json` |
 | `artifact-download` | `job download`, `job run` (finished) | `ArtifactDownloadDocument` | 1 | `artifact-download-v1.schema.json` |
-| `observation` | any followed command that timed out or was interrupted | `ObservationDocument` | 4 | `observation-v4.schema.json` |
-| `error` | any failure | `ErrorDocument` | 4 | `error-v4.schema.json` |
+| `observation` | any followed command that timed out or was interrupted | `ObservationDocument` | 5 | `observation-v5.schema.json` |
+| `error` | any failure | `ErrorDocument` | 5 | `error-v5.schema.json` |
 
 `schema_version` is required in every published schema. A document the
 Controller already answers is that Controller response plus `schema_version`;

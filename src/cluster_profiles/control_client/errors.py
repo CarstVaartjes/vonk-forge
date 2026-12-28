@@ -24,9 +24,6 @@ from cluster_profiles.generated_control.models.bounded_error_response import (
 from cluster_profiles.generated_control.models.error_context_response import (
     ErrorContextResponse,
 )
-from cluster_profiles.generated_control.models.job_detail_response import (
-    JobDetailResponse,
-)
 
 _MAX_ARTIFACT_OUTPUT = 1024**3
 
@@ -267,45 +264,6 @@ class ControlTransportError(ControlClientError):
         super().__init__(message, context=context)
 
 
-class ControlTimeout(ControlClientError):
-    def __init__(
-        self,
-        job_id: str,
-        job: JobDetailResponse | None,
-        *,
-        sensitive_values: tuple[str, ...] = (),
-    ) -> None:
-        self.job_id = job_id
-        self.job = _safe_job_observation(job, sensitive_values=sensitive_values)
-        super().__init__(f"timed out waiting for control job {job_id}")
-
-
-class JobTerminalError(ControlClientError):
-    def __init__(
-        self, job: JobDetailResponse, *, sensitive_values: tuple[str, ...] = ()
-    ) -> None:
-        if job.status_reason is not None:
-            job.status_reason = _sanitize_remote_text(
-                job.status_reason,
-                "job failed without a safe reason",
-                sensitive_values=sensitive_values,
-            )
-        self.job = job
-        self.reason = job.status_reason
-        super().__init__(
-            f"control job {job.id} entered {job.state}: "
-            f"{job.status_reason or 'no reason provided'}"
-        )
-
-
-class JobFailed(JobTerminalError):
-    pass
-
-
-class JobWaitingForOperator(JobTerminalError):
-    pass
-
-
 class ControlHTTPError(ControlClientError):
     def __init__(
         self,
@@ -503,24 +461,6 @@ def _structured_http_error_fields(
         else (),
     }
     return fields, retry_after_seconds
-
-
-def _safe_job_observation(
-    job: JobDetailResponse | None,
-    *,
-    sensitive_values: tuple[str, ...] = (),
-) -> JobDetailResponse | None:
-    if job is None:
-        return None
-
-    safe_job = JobDetailResponse.from_dict(job.to_dict())
-    if safe_job.status_reason is not None:
-        safe_job.status_reason = _sanitize_remote_text(
-            safe_job.status_reason,
-            "job observation has no safe reason",
-            sensitive_values=sensitive_values,
-        )
-    return safe_job
 
 
 __all__ = ["_OpenedResponse"]
