@@ -144,11 +144,7 @@ def library_source_policy_failures(library_root: Path) -> dict[str, str]:
     index = catalog_read.index
     failures: dict[str, str] = {}
     for idx, problem in enumerate(catalog_read.problems):
-        key = (
-            getattr(problem, "path", None)
-            or getattr(problem, "slug", None)
-            or f"catalog-problem-{idx}"
-        )
+        key = getattr(problem, "entry", None) or f"catalog-problem-{idx}"
         failures[str(key)] = str(problem)[:600]
     for entry in index.recipes:
         slug = entry.document.identity.slug

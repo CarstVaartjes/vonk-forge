@@ -279,7 +279,9 @@ def _read_package(path: Path, document: object, contracts: ModuleType) -> Packag
     return PackageSnapshot(path, dict(manifest), files)
 
 
-def _catalog_recipe(library_root: Path, source: Path) -> tuple[object, Path]:
+def _catalog_recipe(
+    library_root: Path, source: Path, contracts: ModuleType
+) -> tuple[object, Path]:
     """The published Recipe document and package path of the catalog row built from ``source``.
 
     The authored file is only the build's input; its library-relative path
@@ -292,15 +294,10 @@ def _catalog_recipe(library_root: Path, source: Path) -> tuple[object, Path]:
         source_path = source.relative_to(library_root).as_posix()
     except ValueError as error:
         raise QualificationError(f"recipe is outside the library: {source}") from error
-    from vonk_forge_contracts import (  # noqa: PLC0415 -- imported after ensure_catalog prepares the contracts environment
-        CatalogIndexRefused,
-        read_catalog,
-    )
-
     raw_index = _load_json(library_root / "catalog-index.json")
     try:
-        catalog_read = read_catalog(raw_index)
-    except CatalogIndexRefused as error:
+        catalog_read = contracts.read_catalog(raw_index)
+    except contracts.CatalogIndexRefused as error:
         raise QualificationError(f"canonical catalog index is refused: {error}") from error
     for entry in catalog_read.index.recipes:
         if entry.source_path != source_path:
@@ -319,7 +316,7 @@ def _catalog_recipe(library_root: Path, source: Path) -> tuple[object, Path]:
         if (entry.package.expected_bytes != len(payload)
                 or entry.package.sha256 != hashlib.sha256(payload).hexdigest()):
             raise QualificationError("catalog recipe package identity is stale")
-        return entry.document.model_dump(mode="json"), path
+        return entry.document.model_dump(mode="json", exclude_unset=True), path
     raise QualificationError("recipe is not present in the canonical catalog index")
 
 
@@ -516,7 +513,7 @@ def _independent_validator(library_root: Path, platform_root: Path) -> dict[str,
 
 def _structural(path: Path, *, library_root: Path, platform_root: Path) -> QualificationInputs:
     contracts = _contracts(library_root)
-    document, package_path = _catalog_recipe(library_root, path)
+    document, package_path = _catalog_recipe(library_root, path, contracts)
     try:
         recipe = contracts.read_recipe(document)
     except (TypeError, ValueError) as error:
