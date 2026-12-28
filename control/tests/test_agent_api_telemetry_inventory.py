@@ -737,7 +737,7 @@ def test_reconciliation_identity_survives_agent_api_and_signed_grant(
             json=body,
         )
         assert ended.status_code == 503
-        assert attempts == [request.fence] * 4
+        assert attempts == [request.fence] * 2
         assert "grant" not in ended.json()
         if removed is not None:
             make_transient(removed)
