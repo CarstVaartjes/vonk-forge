@@ -207,6 +207,19 @@ def test_the_limits_follow_the_window_an_option_choice_launches(window: int) -> 
     assert (default.max_input_tokens, default.max_output_tokens) == (1024, 1024)
 
 
+def test_a_run_that_lowers_context_tokens_still_caps_the_chosen_window() -> None:
+    """A lower run setting caps even when the choice's argument raises the window."""
+    document = _document("recipe-options.json")
+    images = document["options"][0]["choices"][1]
+    images["args"].append({"name": "max-model-len", "value": 4096})
+    recipe = read_recipe(document)
+    api = read_recipe_api(_document("recipe-api-options.json"))
+
+    info = build_model_info(recipe, api, {"vision": "images"}, {"context_tokens": 512})
+
+    assert (info.max_input_tokens, info.max_output_tokens) == (512, 512)
+
+
 def test_the_reasoning_effort_name_is_standard_only_at_top_level() -> None:
     rich = next(vector for vector in VECTORS if vector["name"] == "options-rich")
     assert (

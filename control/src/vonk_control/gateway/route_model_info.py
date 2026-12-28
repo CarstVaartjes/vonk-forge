@@ -242,7 +242,9 @@ def _context_tokens(
 
     An option choice may give the argument the recipe binds to
     ``context_tokens`` its own value, larger or smaller; the launched argument is
-    then the window. A recipe that binds no argument has only the setting.
+    then the window. A run that lowers ``context_tokens`` below the recipe's
+    default still caps that window. A recipe with no bound argument has only the
+    setting.
     """
 
     recipe_settings = recipe.settings
@@ -262,10 +264,14 @@ def _context_tokens(
         and isinstance(argument.value, int)
         and not isinstance(argument.value, bool)
     ]
-    if launched:
-        return min(launched)
+    default_context = recipe_settings.context_tokens.value
     context = _integer_setting(settings, "context_tokens")
-    return recipe_settings.context_tokens.value if context is None else context
+    if launched:
+        window = min(launched)
+        if context is not None and context < default_context:
+            return min(window, context)
+        return window
+    return default_context if context is None else context
 
 
 def _launched_arguments(
