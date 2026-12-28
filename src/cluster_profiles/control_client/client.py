@@ -60,7 +60,7 @@ from cluster_profiles.control_client.transport import (
     _read_control_response,
     _read_token_file,
 )
-from cluster_profiles.control_transport import open_https
+from cluster_profiles.control_transport import HTTPSSession, open_https
 from cluster_profiles.error_reporting import (
     ClientCode,
     protocol_context,
@@ -83,6 +83,9 @@ from cluster_profiles.observation_transfer_reader import (
     receive_observation,
 )
 from cluster_profiles.runtime_identity import stamped_runtime_identity
+
+#: Default transport function, used to detect test monkeypatches on ``open_https``.
+_DEFAULT_OPEN_HTTPS = open_https
 
 #: Expiry warnings already printed by this process: one line per message.
 _WARNED: set[str] = set()
@@ -138,7 +141,14 @@ class ControlClient:
             )
         self._base = base_url.rstrip("/")
         self._token = token
-        self._opener = opener if opener is not None else open_https
+        self._session: HTTPSSession | None = None
+        if opener is not None:
+            self._opener: Callable[..., _OpenedResponse] = opener
+        elif open_https is not _DEFAULT_OPEN_HTTPS:
+            self._opener = open_https
+        else:
+            self._session = HTTPSSession()
+            self._opener = self._session.open
         self._timeout = timeout_seconds
         self._artifact_transfer_timeout = artifact_transfer_timeout_seconds
         #: Whether the Controller serves another control contract: None until
@@ -146,6 +156,17 @@ class ControlClient:
         self._contract_differs: bool | None = None
         self._contract_reads = 0
         self._contract_reading = False
+
+    def close(self) -> None:
+        if self._session is not None:
+            self._session.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, exc_type: object, *_args: object) -> None:
+        if self._session is not None:
+            self._session.__exit__(exc_type, *_args)
 
     @property
     def request_timeout_seconds(self) -> float:

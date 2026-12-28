@@ -9,12 +9,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import io
+import os
 import signal
 import socket
 import threading
 import urllib.error
 import urllib.request
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine
 from concurrent.futures import Future
 from email.message import Message
 from typing import IO, Any, Self, cast
@@ -65,11 +66,203 @@ class _HTTPSLoop(asyncio.SelectorEventLoop):
         return await asyncio.shield(asyncio.wrap_future(result))
 
 
+def _defer_sigint(action: Callable[[], None]) -> None:
+    """Defer default SIGINT on the main thread while ``action`` releases resources."""
+
+    # Runner.close drives shutdown coroutines without Runner.run's SIGINT
+    # handling. Defer Ctrl-C across that boundary so it cannot abandon an
+    # unawaited coroutine; deliver it after resources have been released.
+    if threading.current_thread() is not threading.main_thread():
+        action()
+        return
+    handler = signal.getsignal(signal.SIGINT)
+    if handler != signal.default_int_handler:
+        action()
+        return
+    interrupted = False
+
+    def defer(_signum: int, _frame: object) -> None:
+        nonlocal interrupted
+        interrupted = True
+
+    signal.signal(signal.SIGINT, defer)
+    try:
+        action()
+    finally:
+        signal.signal(signal.SIGINT, handler)
+        if interrupted:
+            raise KeyboardInterrupt
+
+
+def _finalize_response(
+    request: urllib.request.Request, response: HTTPSResponse
+) -> HTTPSResponse:
+    if response.status >= 300:
+        # Preserve the existing injected opener boundary for all consumers,
+        # including streaming artifact transfers, without following redirects.
+        raise urllib.error.HTTPError(
+            request.full_url,
+            response.status,
+            "control HTTP response",
+            response.headers,
+            # urllib consumes only read/close/closed, provided by this stream.
+            cast(IO[bytes], response),
+        )
+    return response
+
+
+_TRUST_ENV_KEYS = (
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+)
+
+
+def _transport_env_key() -> tuple[str | None, ...]:
+    return tuple(os.environ.get(name) for name in _TRUST_ENV_KEYS)
+
+
+class HTTPSSession:
+    """One reusable asyncio runner and httpx2 client for sequential HTTPS calls."""
+
+    def __init__(self, *, trust_env: bool = True) -> None:
+        self._trust_env = trust_env
+        self._runner: asyncio.Runner | None = None
+        self._client: httpx2.AsyncClient | None = None
+        self._env_key: tuple[str | None, ...] | None = None
+        self._closed = False
+        self._interrupted = False
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def _acquire_runner(self) -> asyncio.Runner:
+        if self._closed:
+            raise ValueError("HTTPS session is closed")
+        if self._interrupted and self._runner is not None:
+            self._reset_interrupted()
+        if self._runner is None:
+            self._runner = asyncio.Runner(loop_factory=_HTTPSLoop)
+        return self._runner
+
+    async def _acquire_client(self) -> httpx2.AsyncClient:
+        env_key = _transport_env_key() if self._trust_env else None
+        if self._client is not None and env_key != self._env_key:
+            previous = self._client
+            self._client = None
+            await previous.aclose()
+        if self._client is None:
+            try:
+                self._client = httpx2.AsyncClient(
+                    timeout=None,
+                    follow_redirects=False,
+                    verify=True,
+                    trust_env=self._trust_env,
+                    limits=httpx2.Limits(keepalive_expiry=30.0),
+                )
+            except ImportError:
+                # A proxy scheme whose package is missing: a typed error, not a
+                # traceback.
+                raise ControlTransportUnsupported from None
+            self._env_key = env_key
+        return self._client
+
+    def _mark_interrupted(self) -> None:
+        self._interrupted = True
+
+    def open(self, request: urllib.request.Request, *, timeout: float) -> HTTPSResponse:
+        response = HTTPSResponse(
+            request,
+            timeout,
+            trust_env=self._trust_env,
+            _session=self,
+        )
+        return _finalize_response(request, response)
+
+    async def _close_client(self) -> None:
+        if self._client is not None:
+            await self._client.aclose()
+
+    def _reset_interrupted(self) -> None:
+        runner, client = self._runner, self._client
+        self._runner = None
+        self._client = None
+        self._env_key = None
+        self._interrupted = False
+        if runner is None:
+            return
+
+        def teardown() -> None:
+            if client is not None:
+                with contextlib.suppress(Exception):
+                    runner.run(client.aclose())
+            with contextlib.suppress(Exception):
+                runner.close()
+
+        _defer_sigint(teardown)
+
+    def _close_runner(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        runner = self._runner
+        if runner is None:
+            self._client = None
+            return
+        try:
+            runner.run(self._close_client())
+        except Exception:
+            # An interrupted loop may refuse to run its own cleanup. The
+            # interrupt is the real outcome; the sockets die with the process.
+            if not self._interrupted:
+                raise
+        finally:
+            self._client = None
+            self._runner = None
+            runner.close()
+
+    def close(self) -> None:
+        _defer_sigint(self._close_runner)
+
+    def _close_after_failure(self) -> None:
+        with contextlib.suppress(Exception):
+            self.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, exc_type: object, *_args: object) -> None:
+        if exc_type is None:
+            self.close()
+        else:
+            self._close_after_failure()
+
+
 class HTTPSResponse(io.BufferedIOBase):
+    _session: HTTPSSession | None = None
+
     def __init__(
-        self, request: urllib.request.Request, timeout: float, *, trust_env: bool = True
+        self,
+        request: urllib.request.Request,
+        timeout: float,
+        *,
+        trust_env: bool = True,
+        _session: HTTPSSession | None = None,
     ) -> None:
-        self._runner = asyncio.Runner(loop_factory=_HTTPSLoop)
+        self._session = _session
+        self._runner = (
+            _session._acquire_runner()
+            if _session is not None
+            else asyncio.Runner(loop_factory=_HTTPSLoop)
+        )
         self._deadline = self._runner.get_loop().time() + timeout
         self._client: httpx2.AsyncClient | None = None
         self._response: httpx2.Response | None = None
@@ -110,6 +303,8 @@ class HTTPSResponse(io.BufferedIOBase):
             # The runner's SIGINT handler can raise inside the loop's own
             # bookkeeping, leaving the loop unfit to drive more work.
             self._interrupted = True
+            if self._session is not None:
+                self._session._mark_interrupted()
             raise
         except asyncio.CancelledError:
             # Only the runner's SIGINT handler cancels this task (the deadline
@@ -122,6 +317,8 @@ class HTTPSResponse(io.BufferedIOBase):
             if not armed:
                 raise
             self._interrupted = True
+            if self._session is not None:
+                self._session._mark_interrupted()
             raise KeyboardInterrupt from None
         except (httpx2.HTTPError, OSError) as error:
             # Keep the typed cause for safe classification, never its raw text.
@@ -139,18 +336,22 @@ class HTTPSResponse(io.BufferedIOBase):
         *,
         trust_env: bool,
     ) -> httpx2.Response:
-        try:
-            self._client = httpx2.AsyncClient(
-                timeout=timeout,
-                follow_redirects=False,
-                verify=True,
-                trust_env=trust_env,
-            )
-        except ImportError:
-            # A proxy scheme whose package is missing: a typed error, not a
-            # traceback.
+        if self._session is not None:
+            client = await self._session._acquire_client()
+        else:
+            try:
+                self._client = httpx2.AsyncClient(
+                    timeout=timeout,
+                    follow_redirects=False,
+                    verify=True,
+                    trust_env=trust_env,
+                )
+            except ImportError:
+                # A proxy scheme whose package is missing: a typed error, not a
+                # traceback.
 
-            raise ControlTransportUnsupported from None
+                raise ControlTransportUnsupported from None
+            client = self._client
         data = request.data
         content: bytes | AsyncIterator[bytes] | None
         if data is None or isinstance(data, bytes):
@@ -166,13 +367,14 @@ class HTTPSResponse(io.BufferedIOBase):
             content = chunks()
         else:
             raise TypeError("HTTPS request body must be bytes or an open binary file")
-        outgoing = self._client.build_request(
+        outgoing = client.build_request(
             request.get_method(),
             request.full_url,
             headers={"Accept-Encoding": "identity", **dict(request.header_items())},
             content=content,
+            timeout=timeout,
         )
-        self._response = await self._client.send(outgoing, stream=True)
+        self._response = await client.send(outgoing, stream=True)
         self._body = self._response.aiter_raw()
         return self._response
 
@@ -211,36 +413,16 @@ class HTTPSResponse(io.BufferedIOBase):
             await self._client.aclose()
 
     def close(self) -> None:
-        # Runner.close drives shutdown coroutines without Runner.run's SIGINT
-        # handling. Defer Ctrl-C across that boundary so it cannot abandon an
-        # unawaited coroutine; deliver it after resources have been released.
-        if threading.current_thread() is not threading.main_thread():
-            self._close_runner()
-            return
-        handler = signal.getsignal(signal.SIGINT)
-        if handler != signal.default_int_handler:
-            self._close_runner()
-            return
-        interrupted = False
-
-        def defer(_signum, _frame) -> None:
-            nonlocal interrupted
-            interrupted = True
-
-        signal.signal(signal.SIGINT, defer)
-        try:
-            self._close_runner()
-        finally:
-            signal.signal(signal.SIGINT, handler)
-            if interrupted:
-                raise KeyboardInterrupt
+        _defer_sigint(self._close_runner)
 
     def _close_runner(self) -> None:
         if self._closed:
             return
         self._closed = True
+        owns_runner = self._session is None
         try:
-            self._runner.run(self._close())
+            if owns_runner or self._response is not None:
+                self._runner.run(self._close())
         except Exception:
             # An interrupted loop may refuse to run its own cleanup. The
             # interrupt is the real outcome; the sockets die with the process.
@@ -253,7 +435,8 @@ class HTTPSResponse(io.BufferedIOBase):
             self._body = None
             self._response = None
             self._client = None
-            self._runner.close()
+            if owns_runner:
+                self._runner.close()
 
     def _close_after_failure(self) -> None:
         """Close while an exception is in flight, without replacing it."""
@@ -275,15 +458,4 @@ def open_https(
     request: urllib.request.Request, *, timeout: float, trust_env: bool = True
 ) -> HTTPSResponse:
     response = HTTPSResponse(request, timeout, trust_env=trust_env)
-    if response.status >= 300:
-        # Preserve the existing injected opener boundary for all consumers,
-        # including streaming artifact transfers, without following redirects.
-        raise urllib.error.HTTPError(
-            request.full_url,
-            response.status,
-            "control HTTP response",
-            response.headers,
-            # urllib consumes only read/close/closed, provided by this stream.
-            cast(IO[bytes], response),
-        )
-    return response
+    return _finalize_response(request, response)

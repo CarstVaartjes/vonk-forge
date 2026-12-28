@@ -297,7 +297,8 @@ def _login(url_argument: str | None, *, password_stdin: bool) -> LoginResult:
     write_private(connection_path(), StoredConnection(url, expires_at).document())
     # Prove the stored credential the way every other command will use it.
     try:
-        ControlClient(url, login_token_path()).request("GET", "/api/fleet")
+        with ControlClient(url, login_token_path()) as client:
+            client.request("GET", "/api/fleet")
     except ControlClientError as error:
         # Keep the Controller's own code and retry fields; only say what is stored.
         print("the login was stored, but the Fleet check failed", file=sys.stderr)
@@ -319,9 +320,8 @@ def _status() -> StatusResult:
     credential = resolve_credential()
     expires = credential.expires_at
     try:
-        ControlClient(credential.url, credential.token_file).request(
-            "GET", "/api/fleet"
-        )
+        with ControlClient(credential.url, credential.token_file) as client:
+            client.request("GET", "/api/fleet")
         check_error = None
     except (ControlClientError, LocalInputError, OSError) as error:
         check_error = str(error)
@@ -382,13 +382,14 @@ def _revoke_own_token() -> TokenRevocation:
         # The environment's token file is not this login; leave it alone.
         return TokenRevocation.NONE
     try:
-        client = ControlClient(credential.url, credential.token_file)
-        own = next(
-            (entry for entry in _list_tokens(client).tokens if entry.presented), None
-        )
-        if own is None:
-            return TokenRevocation.UNCONFIRMED
-        _revoke(client, own.id)
+        with ControlClient(credential.url, credential.token_file) as client:
+            own = next(
+                (entry for entry in _list_tokens(client).tokens if entry.presented),
+                None,
+            )
+            if own is None:
+                return TokenRevocation.UNCONFIRMED
+            _revoke(client, own.id)
     except ControlUnauthorized:
         return TokenRevocation.NOT_ACCEPTED
     except LocalInputError, ControlClientError, OSError:
@@ -420,10 +421,10 @@ def run_auth(
     if action == AuthAction.LOGOUT:
         return _logout()
     if action == AuthAction.TOKENS:
-        client = _stored_login_client()
-        if token_id is None and not revoke_all:
-            return _list_tokens(client)
-        return _revoke(client, None if revoke_all else token_id)
+        with _stored_login_client() as client:
+            if token_id is None and not revoke_all:
+                return _list_tokens(client)
+            return _revoke(client, None if revoke_all else token_id)
     raise ValueError(f"unknown auth action {action!r}")
 
 
