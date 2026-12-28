@@ -56,7 +56,7 @@ def test_production_worker_leaves_unregistered_work_queued(
     job = jobs.enqueue("probe", "operator", "a" * 40, [], {})
 
     assert (
-        Worker(jobs, "worker", {}, coordinator_failures=_failures(tmp_path)).run_once()
+        Worker(jobs, "worker", coordinator_failures=_failures(tmp_path)).run_once()
         is False
     )
     persisted = jobs.get(job.id)
@@ -72,7 +72,7 @@ def test_production_worker_does_not_claim_agent_owned_upgrade_parent(
     job = jobs.enqueue("agent-upgrade", "operator", "a" * 40, [], {})
 
     assert (
-        Worker(jobs, "worker", {}, coordinator_failures=_failures(tmp_path)).run_once()
+        Worker(jobs, "worker", coordinator_failures=_failures(tmp_path)).run_once()
         is False
     )
     persisted = jobs.get(job.id)
@@ -351,18 +351,6 @@ def test_recipe_coordinator_fault_is_local_rate_limited_and_recovers(tmp_path, o
     now += timedelta(seconds=5)
     assert worker.tick()
     assert calls == [owner, "routes", "routes", owner, "routes"]
-    fresh = jobs.enqueue("probe", "admin", "abc", [], {})
-    # Fair scheduling gives an active recipe source its own first turn.
-    generic_worker = Worker(
-        jobs,
-        "fresh",
-        {"probe": lambda _: {"done": True}},
-        recipes=worker,
-        coordinator_failures=_failures(tmp_path),
-    )
-    assert generic_worker.run_once()
-    assert generic_worker.run_once()
-    assert jobs.get(fresh.id).result == {"done": True}
 
 
 def test_unusable_image_cache_root_leaves_the_other_lanes_running_and_heals(
@@ -389,6 +377,12 @@ def test_unusable_image_cache_root_leaves_the_other_lanes_running_and_heals(
         initialize(self, *args, **kwargs)
 
     monkeypatch.setattr(FilesystemRuntimeImageStorage, "__init__", unusable)
+    healthy_calls: list[str] = []
+
+    def healthy_lane() -> bool:
+        healthy_calls.append("healthy")
+        return False
+
     worker = assemble_production_worker(
         jobs=jobs,
         sessions=sessions,
@@ -404,8 +398,8 @@ def test_unusable_image_cache_root_leaves_the_other_lanes_running_and_heals(
         artifact_job_reconcile_interval_seconds=3600,
         artifact_job_reconcile_batch_limit=1000,
         agent_artifact_root=tmp_path / "agent-artifacts",
+        background_services=(healthy_lane,),
     )
-    worker._handlers["healthy"] = lambda _request: {"done": True}
 
     receipt = tmp_path / "agent-artifacts" / "image-cache" / f"{'a' * 64}.receipt.json"
     receipt.parent.mkdir(parents=True)
@@ -413,9 +407,18 @@ def test_unusable_image_cache_root_leaves_the_other_lanes_running_and_heals(
     stamp = (now[0] - timedelta(days=3)).timestamp()
     os.utime(receipt, (stamp, stamp))
 
-    def statuses():
+    def drain():
         # Observation only: the worker's own ticks drive recovery.
-        worker.run_once()
+        before = len(healthy_calls)
+        for _ in range(32):
+            before = len(healthy_calls)
+            worker.run_once()
+            if len(healthy_calls) > before:
+                break
+        assert len(healthy_calls) > before
+
+    def statuses():
+        drain()
         return {
             status.capability: status
             for status in registry.statuses()
@@ -426,9 +429,6 @@ def test_unusable_image_cache_root_leaves_the_other_lanes_running_and_heals(
             }
         }
 
-    first = jobs.enqueue("healthy", "admin", "abc", [], {})
-    worker.run_once()
-    assert jobs.get(first.id).result == {"done": True}
     unavailable = statuses()
     assert set(unavailable) == {
         ControllerCapability.RUNTIME_IMAGE_STORAGE,
@@ -443,9 +443,6 @@ def test_unusable_image_cache_root_leaves_the_other_lanes_running_and_heals(
     assert {status.availability for status in statuses().values()} == {
         CapabilityAvailability.AVAILABLE
     }
-    fresh = jobs.enqueue("healthy", "admin", "abc", [], {})
-    worker.run_once()
-    assert jobs.get(fresh.id).result == {"done": True}
     worker.close()
 
 

@@ -457,22 +457,14 @@ def test_provider_retry_after_and_rate_limit_reset_are_bounded_hints() -> None:
 def test_worker_prefers_nonblocking_cache_tick_when_available(cache) -> None:
     calls: list[str] = []
 
-    class Jobs(JobService):
-        def __init__(self) -> None:
-            pass
-
-        def claim(self, *_args, **_kwargs):
-            raise AssertionError("generic jobs should not run before cache tick")
-
     class Cache:
         def tick(self):
             calls.append("tick")
             return True
 
     worker = Worker(
-        Jobs(),
+        JobService(cache[1], clock=lambda: NOW),
         "worker",
-        {},
         model_cache=Cache(),
         coordinator_failures=CoordinatorFailures(cache[1], lambda: NOW, "a" * 64),
     )
@@ -736,22 +728,14 @@ def test_controller_worker_drains_queued_cache_operations_without_inline_api_tra
 ) -> None:
     calls: list[int] = []
 
-    class Jobs(JobService):
-        def __init__(self) -> None:
-            pass
-
-        def claim(self, *_args, **_kwargs):
-            raise AssertionError("cache work should be selected before generic jobs")
-
     class CacheWorker:
         def run_pending(self, *, limit: int) -> int:
             calls.append(limit)
             return 1
 
     worker = Worker(
-        Jobs(),
+        JobService(cache[1], clock=lambda: NOW),
         "worker",
-        {},
         model_cache=CacheWorker(),
         coordinator_failures=CoordinatorFailures(cache[1], lambda: NOW, "a" * 64),
     )

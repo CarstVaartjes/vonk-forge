@@ -12,7 +12,6 @@ from sqlalchemy.orm import sessionmaker
 
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.lifecycle_vocabulary import (
-    LifecycleState,
     WaitOwnerKind,
     WaitReason,
     WaitResumeCondition,
@@ -23,7 +22,6 @@ from vonk_control.failures.classification import disposition
 from vonk_control.failures.coordinator import CoordinatorFailures
 from vonk_control.failures.coordinator_contract import CoordinatorFailureEvidence
 from vonk_control.gateway.route_runtime import AtomicRouteBundlePublisher
-from vonk_control.jobs import states as job_states
 from vonk_control.jobs.queue import JobService
 from vonk_control.model_cache.service import FleetUninstaller, ModelCacheService
 from vonk_control.model_primitives import Base
@@ -44,7 +42,6 @@ from vonk_control.worker.liveness import (
 )
 from vonk_control.worker.loop import (
     _STEP_BUDGET_SECONDS,
-    HandlerRequest,
     Worker,
     _background_source_name,
 )
@@ -93,7 +90,6 @@ def test_shutdown_retries_unknown_closer_and_continues_other_services(
     worker = Worker(
         _service(tmp_path),
         "worker",
-        {},
         background_closers=(busy, lambda: calls.append("closed")),
         coordinator_failures=_failures(tmp_path),
     )
@@ -102,110 +98,13 @@ def test_shutdown_retries_unknown_closer_and_continues_other_services(
     assert calls == ["busy", "busy", "busy", "closed"]
 
 
-def test_worker_dispatches_registered_handler_and_persists_result(tmp_path) -> None:
-    jobs = _service(tmp_path)
-    job = jobs.enqueue("probe", "admin", "abc", ["node"], {"value": 4})
-
-    def probe(payload: HandlerRequest) -> dict[str, object]:
-        value = payload["value"]
-        assert isinstance(value, int)
-        return {"result": value + 1}
-
-    worker = Worker(
-        jobs, "worker-1", {"probe": probe}, coordinator_failures=_failures(tmp_path)
-    )
-    assert worker.run_once()
-    assert jobs.get(job.id).state == "succeeded"
-    assert jobs.get(job.id).result == {"result": 5}
-
-
-def test_worker_handler_receives_pinned_job_metadata(tmp_path) -> None:
-    jobs = _service(tmp_path)
-    job = jobs.enqueue("probe", "admin", "a" * 64, ["spk_a"], {"value": 4})
-    received = []
-
-    def handle(request: HandlerRequest):
-        received.append(request)
-        return {"ok": True}
-
-    Worker(
-        jobs, "worker-a", {"probe": handle}, coordinator_failures=_failures(tmp_path)
-    ).run_once()
-
-    assert received[0]["value"] == 4
-    assert received[0].authority_revision == "a" * 64
-    assert received[0].targets == ("spk_a",)
-    assert jobs.get(job.id).state == "succeeded"
-
-
-@pytest.mark.parametrize("kind", ["recipe.image.availability.v2", "future-coordinator"])
-@pytest.mark.usefixtures("damaged_json_rows")
-def test_generic_worker_leaves_unregistered_jobs_for_their_owner(
-    tmp_path, kind
-) -> None:
-    jobs = _service(tmp_path)
-    pending = jobs.enqueue(kind, "admin", "abc", [], {"retry_after_at": "later"})
-    assert (
-        Worker(
-            jobs, "worker-1", {}, coordinator_failures=_failures(tmp_path)
-        ).run_once()
-        is False
-    )
-    generic = jobs.enqueue("probe", "admin", "abc", [], {})
-    worker = Worker(
-        jobs,
-        "worker-1",
-        {"probe": lambda _: {"done": True}},
-        coordinator_failures=_failures(tmp_path),
-    )
-    assert worker.run_once()
-    assert jobs.get(generic.id).state == "succeeded"
-    assert worker.run_once() is False
-    stored = jobs.get(pending.id)
-    assert stored.state == "queued"
-    assert stored.current_attempt == 0
-    assert stored.payload == {"retry_after_at": "later"}
-
-
-def test_worker_handler_fault_ends_locally_and_a_fresh_job_is_admitted(
-    tmp_path,
-) -> None:
-    """Catches a programming fault abandoning its claim and the whole turn."""
-    jobs = _service(tmp_path)
-    damaged = jobs.enqueue("probe", "admin", "abc", [], {})
-    worker = Worker(
-        jobs,
-        "worker-1",
-        {
-            "probe": lambda _request: (_ for _ in ()).throw(
-                AssertionError("programming defect")
-            )
-        },
-        coordinator_failures=_failures(tmp_path),
-    )
-    assert worker.run_once()
-    assert jobs.get(damaged.id).state in job_states.words(
-        LifecycleState.SUCCEEDED, LifecycleState.FAILED, LifecycleState.CANCELLED
-    )
-    fresh = jobs.enqueue("healthy", "admin", "abc", [], {})
-    worker = Worker(
-        jobs,
-        "worker-1",
-        {"healthy": lambda _: {"done": True}},
-        coordinator_failures=_failures(tmp_path),
-    )
-    assert worker.run_once()
-    assert jobs.get(fresh.id).result == {"done": True}
-
-
-def test_worker_runs_route_housekeeping_even_when_queue_is_idle(tmp_path) -> None:
+def test_worker_runs_route_housekeeping_even_when_idle(tmp_path) -> None:
     jobs = _service(tmp_path)
     calls = []
 
     worker = Worker(
         jobs,
         "worker-1",
-        {},
         housekeeping=lambda: calls.append("refresh"),
         coordinator_failures=_failures(tmp_path),
     )
@@ -220,7 +119,6 @@ def test_worker_heartbeat_runs_after_idle_housekeeping(tmp_path) -> None:
     worker = Worker(
         jobs,
         "worker-1",
-        {},
         housekeeping=lambda: calls.append("housekeeping"),
         loop_heartbeat=lambda: calls.append("heartbeat"),
         coordinator_failures=_failures(tmp_path),
@@ -242,7 +140,6 @@ def test_worker_contains_a_database_wait_timeout_and_still_heartbeats(
     worker = Worker(
         jobs,
         "worker-1",
-        {},
         loop_heartbeat=lambda: calls.append("heartbeat"),
         background_services=(contended,),
         coordinator_failures=_failures(tmp_path),
@@ -263,7 +160,6 @@ def test_worker_source_failure_logs_redacted_message_and_traceback(
     worker = Worker(
         _service(tmp_path),
         "worker-1",
-        {},
         background_services=(
             lambda: (_ for _ in ()).throw(RuntimeError("Bearer secret-value")),
         ),
@@ -288,10 +184,7 @@ def test_worker_watchdog_detects_stall_and_resets_after_loop() -> None:
     assert not watchdog.stalled()
 
 
-def test_worker_ticks_recipe_operations_before_generic_jobs(tmp_path) -> None:
-    jobs = _service(tmp_path)
-    jobs.enqueue("probe", "operator", "a" * 40, ["node"], {})
-
+def test_worker_ticks_recipe_operations_before_background_services(tmp_path) -> None:
     class RecipeOperations:
         def __init__(self) -> None:
             self.calls = 0
@@ -303,10 +196,10 @@ def test_worker_ticks_recipe_operations_before_generic_jobs(tmp_path) -> None:
     recipes = RecipeOperations()
     handled = []
     worker = Worker(
-        jobs,
+        _service(tmp_path),
         "worker-1",
-        {"probe": lambda request: handled.append(request) or {}},
         recipes=recipes,
+        background_services=(lambda: handled.append("background") or True,),
         coordinator_failures=_failures(tmp_path),
     )
 
@@ -316,32 +209,24 @@ def test_worker_ticks_recipe_operations_before_generic_jobs(tmp_path) -> None:
 
 
 def test_worker_falls_through_when_recipe_operations_are_idle(tmp_path) -> None:
-    jobs = _service(tmp_path)
-    jobs.enqueue("probe", "operator", "a" * 40, ["node"], {})
-
     class RecipeOperations:
         def tick(self) -> bool:
             return False
 
     handled = []
     worker = Worker(
-        jobs,
+        _service(tmp_path),
         "worker-1",
-        {"probe": lambda request: handled.append(request.kind) or {}},
         recipes=RecipeOperations(),
+        background_services=(lambda: handled.append("background") or True,),
         coordinator_failures=_failures(tmp_path),
     )
 
     assert worker.run_once() is True
-    assert handled == ["probe"]
+    assert handled == ["background"]
 
 
-def test_worker_alternates_busy_recipe_and_generic_job_queues(
-    tmp_path,
-) -> None:
-    jobs = _service(tmp_path)
-    jobs.enqueue("probe", "operator", "a" * 40, ["node"], {})
-
+def test_worker_alternates_busy_recipe_and_background_services(tmp_path) -> None:
     class RecipeOperations:
         def __init__(self) -> None:
             self.calls = 0
@@ -353,25 +238,22 @@ def test_worker_alternates_busy_recipe_and_generic_job_queues(
     recipes = RecipeOperations()
     handled = []
     worker = Worker(
-        jobs,
+        _service(tmp_path),
         "worker-1",
-        {"probe": lambda request: handled.append(request.kind) or {}},
         recipes=recipes,
+        background_services=(lambda: handled.append("background") or True,),
         coordinator_failures=_failures(tmp_path),
     )
 
     assert worker.run_once() is True
     assert worker.run_once() is True
     assert recipes.calls == 1
-    assert handled == ["probe"]
+    assert handled == ["background"]
 
 
-def test_worker_alternates_recipe_and_generic_without_starvation(
+def test_worker_alternates_recipe_and_background_without_starvation(
     tmp_path,
 ) -> None:
-    jobs = _service(tmp_path)
-    jobs.enqueue("probe", "operator", "a" * 40, ["node"], {"index": 1})
-    jobs.enqueue("probe", "operator", "a" * 40, ["node"], {"index": 2})
     events: list[str] = []
 
     class Source:
@@ -383,19 +265,19 @@ def test_worker_alternates_recipe_and_generic_without_starvation(
             return True
 
     worker = Worker(
-        jobs,
+        _service(tmp_path),
         "worker-1",
-        {"probe": lambda _request: events.append("generic") or {}},
         recipes=Source("recipe"),
+        background_services=(lambda: events.append("background") or True,),
         coordinator_failures=_failures(tmp_path),
     )
 
     assert [worker.run_once() for _ in range(4)] == [True] * 4
     assert events == [
         "recipe",
-        "generic",
+        "background",
         "recipe",
-        "generic",
+        "background",
     ]
 
 
@@ -441,9 +323,6 @@ def test_telemetry_maintenance_cadence_is_fixed_aware_and_does_not_burst() -> No
 def test_due_telemetry_housekeeping_does_not_consume_worker_source_turn(
     tmp_path,
 ) -> None:
-    jobs = _service(tmp_path)
-    jobs.enqueue("probe", "operator", "a" * 40, ["node"], {})
-    jobs.enqueue("probe", "operator", "a" * 40, ["node"], {})
     current = datetime(2026, 8, 15, 12, tzinfo=UTC)
     events: list[str] = []
 
@@ -463,13 +342,13 @@ def test_due_telemetry_housekeeping_does_not_consume_worker_source_turn(
             return True
 
     worker = Worker(
-        jobs,
+        _service(tmp_path),
         "worker-1",
-        {"probe": lambda _request: events.append("generic") or {}},
         housekeeping=telemetry_maintenance.TelemetryMaintenanceCadence(
             Maintenance(), clock=lambda: current
         ),
         recipes=Source("recipe"),
+        background_services=(lambda: events.append("background") or True,),
         coordinator_failures=_failures(tmp_path),
     )
 
@@ -481,23 +360,21 @@ def test_due_telemetry_housekeeping_does_not_consume_worker_source_turn(
         "maintenance",
         "recipe",
         "maintenance",
-        "generic",
+        "background",
         "maintenance",
         "recipe",
     ]
 
 
-def test_failing_source_does_not_starve_a_healthy_durable_job(
+def test_failing_source_does_not_starve_a_healthy_source(
     tmp_path, caplog, monkeypatch
 ) -> None:
-    """A source that keeps failing must not deny unrelated jobs their turn."""
+    """A source that keeps failing must not deny unrelated work its turn."""
 
     now = [0.0]
     monkeypatch.setattr("vonk_control.worker.loop.time.monotonic", lambda: now[0])
     epoch = datetime(2026, 8, 3, tzinfo=UTC)
     jobs = _service(tmp_path, clock=lambda: epoch + timedelta(seconds=now[0]))
-    for index in range(3):
-        jobs.enqueue("probe", "admin", "a" * 64, ["node"], {"index": index})
 
     class RecoveringSource:
         def __init__(self) -> None:
@@ -511,19 +388,20 @@ def test_failing_source_does_not_starve_a_healthy_durable_job(
             return True
 
     recipes = RecoveringSource()
+    pending = [0, 1, 2]
     handled: list[int] = []
 
-    def handle(request: HandlerRequest) -> dict[str, object]:
-        index = request["index"]
-        assert isinstance(index, int)
-        handled.append(index)
-        return {}
+    def healthy() -> bool:
+        if not pending:
+            return False
+        handled.append(pending.pop(0))
+        return True
 
     worker = Worker(
         jobs,
         "worker-1",
-        {"probe": handle},
         recipes=recipes,
+        background_services=(healthy,),
         coordinator_failures=_failures(
             tmp_path, clock=lambda: epoch + timedelta(seconds=now[0])
         ),
@@ -531,10 +409,10 @@ def test_failing_source_does_not_starve_a_healthy_durable_job(
 
     with caplog.at_level(logging.INFO, logger="vonk-control-worker"):
         # The failing source is first in rotation every pass because the
-        # durable job source advances the cursor back to it.  The job must
+        # healthy source advances the cursor back to it.  The work must
         # still complete on each pass.
         assert [worker.run_once() for _ in range(3)] == [True, True, True]
-        assert sorted(handled) == [0, 1, 2]
+        assert handled == [0, 1, 2]
         assert recipes.calls == 1
         assert "worker.source_failed" in caplog.text
         # Once the dependency recovers, the previously failing source resumes.
@@ -544,10 +422,10 @@ def test_failing_source_does_not_starve_a_healthy_durable_job(
         now[0] += 5
         assert worker.run_once() is True
         assert recipes.calls == 2
-        assert sorted(handled) == [0, 1, 2]
-        jobs.enqueue("probe", "admin", "a" * 64, ["node"], {"index": 3})
+        assert handled == [0, 1, 2]
+        pending.append(3)
         assert worker.run_once() is True
-        assert sorted(handled) == [0, 1, 2, 3]
+        assert handled == [0, 1, 2, 3]
 
 
 def test_failing_housekeeping_task_does_not_stop_sources_or_heartbeat(
@@ -555,8 +433,6 @@ def test_failing_housekeeping_task_does_not_stop_sources_or_heartbeat(
 ) -> None:
     """One failing maintenance task must not take the whole pass down."""
 
-    jobs = _service(tmp_path)
-    jobs.enqueue("probe", "admin", "a" * 64, ["node"], {})
     events: list[str] = []
 
     def failing_housekeeping() -> None:
@@ -564,10 +440,10 @@ def test_failing_housekeeping_task_does_not_stop_sources_or_heartbeat(
         raise RuntimeError("maintenance dependency unavailable")
 
     worker = Worker(
-        jobs,
+        _service(tmp_path),
         "worker-1",
-        {"probe": lambda _request: events.append("job") or {}},
         housekeeping=failing_housekeeping,
+        background_services=(lambda: events.append("background") or True,),
         loop_heartbeat=lambda: events.append("heartbeat"),
         coordinator_failures=_failures(tmp_path),
     )
@@ -575,7 +451,7 @@ def test_failing_housekeeping_task_does_not_stop_sources_or_heartbeat(
     with caplog.at_level(logging.INFO, logger="vonk-control-worker"):
         assert worker.run_once() is True
 
-    assert events == ["housekeeping", "job", "heartbeat"]
+    assert events == ["housekeeping", "background", "heartbeat"]
     assert "worker.housekeeping_failed" in caplog.text
 
 
@@ -585,6 +461,7 @@ def test_unexpected_owner_fault_does_not_suppress_other_work(
 ):
     """Catches a deterministic fault switching its lane off until a code deploy."""
     calls = []
+    healthy_calls = []
     broken = True
     now = [10.0]
     monkeypatch.setattr("vonk_control.worker.loop.time.monotonic", lambda: now[0])
@@ -595,32 +472,32 @@ def test_unexpected_owner_fault_does_not_suppress_other_work(
             raise AssertionError("owner defect")
         return False
 
+    def healthy() -> bool:
+        healthy_calls.append("healthy")
+        return False
+
     class Recipes:
         tick = staticmethod(task)
 
-    jobs = _service(tmp_path)
-    first = jobs.enqueue("healthy", "admin", "abc", [], {})
     worker = Worker(
-        jobs,
+        _service(tmp_path),
         "worker",
-        {"healthy": lambda _: {"done": True}},
         recipes=Recipes() if owner == "recipe" else None,
         housekeeping=task if owner == "housekeeping" else None,
-        background_services=(task,) if owner == "background" else (),
+        background_services=((task, healthy) if owner == "background" else (healthy,)),
         coordinator_failures=_failures(
             tmp_path,
             clock=lambda: datetime(2026, 8, 3, tzinfo=UTC) + timedelta(seconds=now[0]),
         ),
     )
-    assert worker.run_once()
-    assert jobs.get(first.id).result == {"done": True}
+    assert worker.run_once() is False
+    assert calls == [owner]
+    assert healthy_calls == ["healthy"]
     broken = False
     now[0] += 5
-    fresh = jobs.enqueue("healthy", "admin", "abc", [], {})
-    assert worker.run_once()
-    assert jobs.get(fresh.id).result == {"done": True}
-    # Same source digest: the cleared fault heals the lane once the backoff passes.
+    assert worker.run_once() is False
     assert calls == [owner, owner]
+    assert healthy_calls == ["healthy", "healthy"]
 
 
 def test_every_registered_source_recovers_after_its_fault_clears(tmp_path, monkeypatch):
@@ -652,19 +529,10 @@ def test_every_registered_source_recovers_after_its_fault_clears(tmp_path, monke
     class Cache:
         tick = staticmethod(probe("model-cache"))
 
-    jobs = _service(tmp_path)
-    claim = jobs.claim
-
-    def claim_probe(*args, **kwargs):
-        probe("jobs")()
-        return claim(*args, **kwargs)
-
     failures = _failures(tmp_path, clock=lambda: now[0])
-    monkeypatch.setattr(jobs, "claim", claim_probe)
     worker = Worker(
-        jobs,
+        _service(tmp_path),
         "worker",
-        {"healthy": lambda _: {"done": True}},
         recipes=Recipes(),
         model_cache=Cache(),
         background_services=(probe("background"),),
@@ -684,13 +552,11 @@ def test_every_registered_source_recovers_after_its_fault_clears(tmp_path, monke
     broken = False
     calls.clear()
     now[0] += timedelta(seconds=300)
-    fresh = jobs.enqueue("healthy", "admin", "abc", [], {})
     worker.run_once()
     assert set(calls) == labels
 
     with failures._sessions() as session:
         assert session.scalar(select(CoordinatorFailure)) is None
-    assert jobs.get(fresh.id).result == {"done": True}
 
 
 def _persisting_fault(tmp_path, now, verdict_error):
@@ -755,11 +621,9 @@ def test_a_security_refusal_stays_refused_until_its_cause_clears(tmp_path, monke
             raise SecurityRefusalError("untrusted input")
         return False
 
-    jobs = _service(tmp_path)
     worker = Worker(
-        jobs,
+        _service(tmp_path),
         "worker",
-        {"healthy": lambda _: {"done": True}},
         background_services=(check,),
         coordinator_failures=_failures(tmp_path, clock=lambda: now[0]),
     )
@@ -769,10 +633,8 @@ def test_a_security_refusal_stays_refused_until_its_cause_clears(tmp_path, monke
     assert len(calls) == 2  # re-decided by the real check, and still refused
     refused = False
     now[0] += timedelta(seconds=10)
-    fresh = jobs.enqueue("healthy", "admin", "abc", [], {})
     worker.run_once()
     assert len(calls) == 3
-    assert jobs.get(fresh.id).result == {"done": True}
     now[0] += timedelta(seconds=1)
     worker.run_once()
     assert len(calls) == 4  # admitted again: no backoff is left
@@ -781,35 +643,38 @@ def test_a_security_refusal_stays_refused_until_its_cause_clears(tmp_path, monke
 def test_unavailable_model_cache_surface_is_local_and_fresh_work_observes_repair(
     tmp_path, monkeypatch
 ):
-    """Catches missing adapter bookkeeping preventing unrelated/new dispatch."""
+    """Catches missing adapter bookkeeping preventing unrelated dispatch."""
 
     class Cache:
         pass
 
     now = [datetime(2026, 8, 3, tzinfo=UTC)]
-    calls = []
-    jobs = _service(tmp_path)
-    first = jobs.enqueue("healthy", "admin", "abc", [], {})
+    cache_calls = []
+    healthy_calls = []
+
+    def healthy() -> bool:
+        healthy_calls.append("healthy")
+        return True
+
     worker = Worker(
-        jobs,
+        _service(tmp_path),
         "worker",
-        {"healthy": lambda _: {"done": True}},
         model_cache=Cache(),
+        background_services=(healthy,),
         coordinator_failures=_failures(tmp_path, clock=lambda: now[0]),
     )
-    assert worker.run_once()
-    assert jobs.get(first.id).result == {"done": True}
+    assert worker.run_once() is True
+    assert healthy_calls == ["healthy"]
 
     def tick(_self):
-        calls.append("cache")
+        cache_calls.append("cache")
         return False
 
     monkeypatch.setattr(Cache, "tick", tick, raising=False)
     now[0] += timedelta(seconds=5)
-    fresh = jobs.enqueue("healthy", "admin", "abc", [], {})
-    assert worker.run_once()
-    assert jobs.get(fresh.id).result == {"done": True}
-    assert calls == ["cache"]
+    assert worker.run_once() is True
+    assert cache_calls == ["cache"]
+    assert healthy_calls == ["healthy", "healthy"]
 
 
 def test_stalled_clock_sample_does_not_block_watchdog_observation():
@@ -861,19 +726,18 @@ def test_shutdown_fault_is_bounded_and_other_owners_and_fresh_work_continue(
     Worker(
         jobs,
         "old",
-        {},
         background_closers=(broken, lambda: calls.append("closed")),
         coordinator_failures=_failures(tmp_path),
     ).close()
     assert calls == ["broken", "broken", "broken", "closed"]
-    fresh = jobs.enqueue("healthy", "admin", "abc", [], {})
+    served = []
     assert Worker(
         jobs,
         "new",
-        {"healthy": lambda _: {"done": True}},
+        background_services=(lambda: served.append("healthy") or True,),
         coordinator_failures=_failures(tmp_path),
     ).run_once()
-    assert jobs.get(fresh.id).result == {"done": True}
+    assert served == ["healthy"]
 
 
 @pytest.mark.parametrize(
@@ -910,7 +774,6 @@ def test_coordinator_fault_has_durable_api_custody_and_restart_resume(
     worker = Worker(
         jobs,
         "old",
-        {},
         background_services=(source,),
         coordinator_failures=CoordinatorFailures(sessions, lambda: now[0], "a" * 64),
     )
@@ -936,7 +799,6 @@ def test_coordinator_fault_has_durable_api_custody_and_restart_resume(
     restarted = Worker(
         jobs,
         "new",
-        {},
         background_services=(source,),
         coordinator_failures=CoordinatorFailures(sessions, lambda: now[0], "a" * 64),
     )
@@ -959,29 +821,26 @@ def test_coordinator_fault_has_durable_api_custody_and_restart_resume(
         assert session.scalar(select(CoordinatorFailure)) is None
 
 
-def test_jobs_lane_resumes_in_a_restarted_worker_process_with_the_same_digest(
+def test_source_lane_resumes_in_a_restarted_worker_process_with_the_same_digest(
     postgres_engine,
 ):
-    """Catches a deterministic jobs-lane fault outliving its cause until a deploy."""
+    """Catches a deterministic source fault outliving its cause until a deploy."""
     Base.metadata.create_all(postgres_engine)
     sessions = sessionmaker(postgres_engine, expire_on_commit=False)
     now = [datetime(2026, 10, 20, tzinfo=UTC)]
     jobs = JobService(sessions, clock=lambda: now[0])
-    claim = jobs.claim
     broken = True
 
-    def faulty_claim(*args, **kwargs):
+    def source():
         if broken:
             raise ValueError("malformed persisted row")
-        return claim(*args, **kwargs)
-
-    jobs.claim = faulty_claim
+        return True
 
     def worker(name: str) -> Worker:
         return Worker(
             jobs,
             name,
-            {"healthy": lambda _: {"done": True}},
+            background_services=(source,),
             coordinator_failures=CoordinatorFailures(
                 sessions, lambda: now[0], "a" * 64
             ),
@@ -989,12 +848,10 @@ def test_jobs_lane_resumes_in_a_restarted_worker_process_with_the_same_digest(
 
     assert not worker("old").run_once()
     broken = False
-    fresh = jobs.enqueue("healthy", "admin", "abc", [], {})
     restarted = worker("new")
     assert not restarted.run_once()  # still inside the first backoff
     now[0] += timedelta(seconds=5)
     assert restarted.run_once()
-    assert jobs.get(fresh.id).result == {"done": True}
 
 
 def test_durable_fault_stays_with_its_source_when_optional_services_reorder(tmp_path):
@@ -1013,14 +870,12 @@ def test_durable_fault_stays_with_its_source_when_optional_services_reorder(tmp_
     assert not Worker(
         jobs,
         "first",
-        {},
         background_services=(broken, healthy),
         coordinator_failures=_failures(tmp_path),
     ).run_once()
     assert not Worker(
         jobs,
         "restarted",
-        {},
         background_services=(healthy, broken),
         coordinator_failures=_failures(tmp_path),
     ).run_once()
@@ -1043,7 +898,6 @@ def test_a_long_pass_of_short_steps_never_trips_the_watchdog(tmp_path) -> None:
     worker = Worker(
         _service(tmp_path),
         "worker-1",
-        {},
         background_services=(step, lambda: step(), lambda: step()),  # noqa: PLW0108 -- reads the replaceable clock or attribute late
         coordinator_failures=_failures(tmp_path),
         step_heartbeat=watchdog.beat,
@@ -1073,7 +927,6 @@ def test_hung_step_restarts_the_worker_and_a_fresh_request_is_served(
     worker = Worker(
         jobs,
         "worker-1",
-        {},
         background_services=(hung,),
         coordinator_failures=_failures(tmp_path),
         step_heartbeat=watchdog.beat,
@@ -1100,16 +953,16 @@ def test_hung_step_restarts_the_worker_and_a_fresh_request_is_served(
     assert "worker.step_hung" in caplog.text
     assert _background_source_name(hung) in caplog.text
 
-    # The restarted process serves a fresh request.
-    job = jobs.enqueue("probe", "admin", "a" * 64, [], {})
+    # The restarted process serves fresh work.
+    served = []
     restarted = Worker(
         jobs,
         "worker-2",
-        {"probe": lambda _request: {"done": True}},
+        background_services=(lambda: served.append("work") or True,),
         coordinator_failures=_failures(tmp_path),
     )
     assert restarted.run_once() is True
-    assert jobs.get(job.id).result == {"done": True}
+    assert served == ["work"]
 
 
 def test_a_hang_after_a_readiness_write_is_named_by_its_own_step(
@@ -1135,7 +988,6 @@ def test_a_hang_after_a_readiness_write_is_named_by_its_own_step(
     worker = Worker(
         _service(tmp_path),
         "worker-1",
-        {},
         background_services=(slow, hung),
         coordinator_failures=_failures(tmp_path),
         loop_heartbeat=lambda: None,
@@ -1169,7 +1021,6 @@ def test_watchdog_names_the_outer_step_again_after_a_nested_redrive(tmp_path) ->
     worker = Worker(
         _service(tmp_path),
         "worker-1",
-        {},
         housekeeping=lambda: names.append("telemetry-ran"),
         coordinator_failures=_failures(tmp_path),
         step_heartbeat=names.append,
@@ -1208,7 +1059,6 @@ def test_slow_step_is_named_but_scheduled_like_any_other(
     worker = Worker(
         _service(tmp_path),
         "worker-1",
-        {},
         background_services=(step,),
         coordinator_failures=failures,
     )
@@ -1247,8 +1097,7 @@ def test_a_long_pass_writes_readiness_between_its_steps(tmp_path, monkeypatch) -
     worker = Worker(
         _service(tmp_path),
         "worker-1",
-        {},
-        background_services=(step, lambda: step(), lambda: step(), lambda: step()),  # noqa: PLW0108 -- reads the replaceable clock or attribute late
+        background_services=(step,) * 5,
         coordinator_failures=_failures(tmp_path),
         loop_heartbeat=lambda: events.append(("readiness", now[0])),
     )
@@ -1256,7 +1105,7 @@ def test_a_long_pass_writes_readiness_between_its_steps(tmp_path, monkeypatch) -
     worker.run_once()
 
     written = [at for kind, at in events if kind == "readiness"]
-    assert written == [12.0, 24.0, 24.0]  # two between steps, one at the end
+    assert written == [12.0, 24.0, 30.0]  # two between steps, one at the end
     gaps = [
         later - earlier
         for earlier, later in zip([0.0, *written], written, strict=False)
@@ -1419,7 +1268,6 @@ def test_due_run_switch_wait_is_redriven_within_one_step_of_any_number_of_slow_s
     worker = Worker(
         _service(tmp_path),
         "worker-1",
-        {},
         background_services=tuple((lambda: slow_source()) for _ in range(sources)),  # noqa: PLW0108 -- reads the replaceable clock or attribute late
         coordinator_failures=_failures(tmp_path),
         due_waits=due_waits,
@@ -1466,7 +1314,6 @@ def test_slow_recipe_subtask_is_named_in_the_over_budget_alarm(
     worker = Worker(
         _service(tmp_path),
         "worker-1",
-        {},
         recipes=recipes,
         coordinator_failures=_failures(tmp_path),
     )
