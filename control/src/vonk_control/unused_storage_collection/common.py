@@ -21,13 +21,10 @@ from vonk_control.jobs import states as job_states
 from vonk_control.model_cache.contract import CacheManifest
 from vonk_control.models.cache import ModelCacheSet
 from vonk_control.recipe_operations.impact_plans import StopPlan
-from vonk_control.storage_demands import STORAGE_WAIT_CODES
 from vonk_control.stored.rows import read_row_column
 
 if TYPE_CHECKING:
     from vonk_control.unused_storage_collection.evidence import _Item
-
-__all__ = ["STORAGE_WAIT_CODES"]
 
 """Unused storage collection: common concerns."""
 

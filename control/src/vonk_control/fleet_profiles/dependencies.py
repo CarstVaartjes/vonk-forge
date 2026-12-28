@@ -32,9 +32,6 @@ from vonk_control.fleet_profile_contract.vocabulary import (
 from vonk_control.fleet_profiles import states as fleet_profile_states
 from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.types import State as _LifecycleState
-from vonk_control.storage_demands import STORAGE_WAIT_CODES
-
-__all__ = ["STORAGE_WAIT_CODES"]
 
 _NODE_ID = re.compile(r"spk_[0-9a-f]{32}\Z")
 
