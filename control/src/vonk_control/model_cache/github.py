@@ -27,7 +27,10 @@ from vonk_control.model_cache.errors import (
 )
 from vonk_control.model_cache.provider_contracts import _GitHubErrorMetadata
 from vonk_control.model_cache.providers import _github_release_asset_binding
-from vonk_control.model_cache.source_helpers import _is_allowed_github_release_redirect
+from vonk_control.model_cache.source_helpers import (
+    _is_allowed_github_release_api_redirect,
+    _is_allowed_github_release_redirect,
+)
 
 if TYPE_CHECKING:
     from vonk_control.model_cache.service import ModelCacheService
@@ -162,7 +165,7 @@ class GithubMixin:
         headers: Mapping[str, str],
     ) -> httpx2.Response:
         cache = cast("ModelCacheService", self)
-        _github_release_asset_binding(spec)
+        _release_id, asset_id, _owner, _name = _github_release_asset_binding(spec)
         cache._validate_http_download(spec)
         request_headers = {
             "Accept": "application/octet-stream",
@@ -180,45 +183,76 @@ class GithubMixin:
                 recovery=OperatorActionName.RESUME,
             ) from error
         cache._raise_github_http_status(response, allow_binary=True)
-        if response.status_code not in {301, 302, 303, 307, 308}:
-            return response
-        location = response.headers.get("location")
-        response.close()
-        if not location:
-            raise ModelCacheStorageUnknown(
-                ModelCacheCode.SOURCE_UNAVAILABLE,
-                "GitHub asset redirect did not provide a destination",
-                recovery=OperatorActionName.RESUME,
-            )
-        redirected_url = urljoin(spec.source, location)
-        if not _is_allowed_github_release_redirect(redirected_url):
-            raise ModelCacheStorageRefused(
-                ModelCacheCode.REDIRECT_FORBIDDEN,
-                "GitHub asset redirected outside the trusted release CDN",
-                recovery="inspect",
-            )
-        try:
-            response = cache._send_anonymous_github_request(
-                client,
-                redirected_url,
-                {
-                    key: value
-                    for key, value in request_headers.items()
-                    if key in {"Range", "Accept-Encoding"}
-                },
-            )
-        except httpx2.HTTPError as error:
-            raise ModelCacheStorageUnknown(
-                ModelCacheCode.SOURCE_UNAVAILABLE,
-                "GitHub release asset transfer failed",
-                recovery=OperatorActionName.RESUME,
-            ) from error
-        cache._raise_github_http_status(response, allow_binary=True)
-        if 300 <= response.status_code < 400:
+        current_url = spec.source
+        followed_rename_redirect = False
+        while response.status_code in {301, 302, 303, 307, 308}:
+            status = response.status_code
+            if followed_rename_redirect and status == 301:
+                response.close()
+                raise ModelCacheStorageRefused(
+                    ModelCacheCode.REDIRECT_FORBIDDEN,
+                    "GitHub release asset redirected more than once",
+                    recovery="inspect",
+                )
+            location = response.headers.get("location")
             response.close()
-            raise ModelCacheStorageUnknown(
-                ModelCacheCode.SOURCE_UNAVAILABLE,
-                "GitHub release CDN returned an incomplete transfer response",
-                recovery=OperatorActionName.RESUME,
-            )
+            if not location:
+                raise ModelCacheStorageUnknown(
+                    ModelCacheCode.SOURCE_UNAVAILABLE,
+                    "GitHub asset redirect did not provide a destination",
+                    recovery=OperatorActionName.RESUME,
+                )
+            redirected_url = urljoin(current_url, location)
+            if (
+                status == 301
+                and not followed_rename_redirect
+                and _is_allowed_github_release_api_redirect(
+                    redirected_url, asset_id=asset_id
+                )
+            ):
+                followed_rename_redirect = True
+                current_url = redirected_url
+                try:
+                    response = cache._send_anonymous_github_request(
+                        client, current_url, request_headers
+                    )
+                except httpx2.HTTPError as error:
+                    raise ModelCacheStorageUnknown(
+                        ModelCacheCode.SOURCE_UNAVAILABLE,
+                        "GitHub renamed release asset request failed",
+                        recovery=OperatorActionName.RESUME,
+                    ) from error
+                cache._raise_github_http_status(response, allow_binary=True)
+                continue
+            if not _is_allowed_github_release_redirect(redirected_url):
+                raise ModelCacheStorageRefused(
+                    ModelCacheCode.REDIRECT_FORBIDDEN,
+                    "GitHub asset redirected outside the trusted release CDN",
+                    recovery="inspect",
+                )
+            try:
+                response = cache._send_anonymous_github_request(
+                    client,
+                    redirected_url,
+                    {
+                        key: value
+                        for key, value in request_headers.items()
+                        if key in {"Range", "Accept-Encoding"}
+                    },
+                )
+            except httpx2.HTTPError as error:
+                raise ModelCacheStorageUnknown(
+                    ModelCacheCode.SOURCE_UNAVAILABLE,
+                    "GitHub release asset transfer failed",
+                    recovery=OperatorActionName.RESUME,
+                ) from error
+            cache._raise_github_http_status(response, allow_binary=True)
+            if 300 <= response.status_code < 400:
+                response.close()
+                raise ModelCacheStorageUnknown(
+                    ModelCacheCode.SOURCE_UNAVAILABLE,
+                    "GitHub release CDN returned an incomplete transfer response",
+                    recovery=OperatorActionName.RESUME,
+                )
+            return response
         return response

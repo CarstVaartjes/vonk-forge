@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
 from vonk_control.model_cache.constants import (
+    _GITHUB_API_HOST,
     _GITHUB_RELEASE_ASSET_HOST,
     _HF_CANONICAL_HOST,
 )
@@ -109,6 +111,49 @@ def _is_allowed_github_release_redirect(value: str) -> bool:
         and parsed.password is None
         and parsed.path.startswith("/")
         and not parsed.fragment
+    )
+
+
+def _is_allowed_github_release_api_redirect(value: str, *, asset_id: int) -> bool:
+    """One renamed-repository 301 may stay on the GitHub API for the same asset."""
+
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except TypeError, ValueError:
+        return False
+    if not (
+        parsed.scheme == "https"
+        and parsed.hostname == _GITHUB_API_HOST
+        and parsed.netloc == _GITHUB_API_HOST
+        and port is None
+        and parsed.username is None
+        and parsed.password is None
+        and not parsed.query
+        and not parsed.fragment
+    ):
+        return False
+    parts = parsed.path.split("/")
+    if (
+        len(parts) == 7
+        and parts[0] == ""
+        and parts[1] == "repos"
+        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", parts[2]) is not None
+        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", parts[3]) is not None
+    ):
+        return (
+            parts[4] == "releases"
+            and parts[5] == "assets"
+            and parts[6] == str(asset_id)
+        )
+    return bool(
+        len(parts) == 6
+        and parts[0] == ""
+        and parts[1] == "repositories"
+        and re.fullmatch(r"[1-9][0-9]*", parts[2]) is not None
+        and parts[3] == "releases"
+        and parts[4] == "assets"
+        and parts[5] == str(asset_id)
     )
 
 
