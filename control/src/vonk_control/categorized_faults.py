@@ -33,6 +33,8 @@ def security_reason(code: object) -> SecurityRefusalReason | None:
 class StoredStateTypeDamaged(UnknownOutcomeError, TypeError):
     """A persisted document has the wrong shape; the reader rebuilds or retires it."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(
         self,
         *args: object,
@@ -44,6 +46,8 @@ class StoredStateTypeDamaged(UnknownOutcomeError, TypeError):
 class StoredStateKeyMissing(UnknownOutcomeError, KeyError):
     """A persisted document or index lacks a key; the reader rebuilds or retires it."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(
         self,
         *args: object,
@@ -54,6 +58,8 @@ class StoredStateKeyMissing(UnknownOutcomeError, KeyError):
 
 class OperationInterrupted(UnknownOutcomeError, InterruptedError):
     """A running transfer was stopped cooperatively; its owner observes and resumes."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     def __init__(self, *args: object, reason: WaitReason | None = None) -> None:
         super().__init__(*args, reason=reason)

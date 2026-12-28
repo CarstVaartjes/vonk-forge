@@ -153,9 +153,7 @@ def _retry_later_response(error: UnknownOutcomeError) -> Response:
         headers={"Retry-After": str(delay)},
         media_type="application/json",
     )
-    code = getattr(error, "code", None)
-    if isinstance(code, str) and code:
-        response.headers["x-vonk-error-code"] = code
+    response.headers["x-vonk-error-code"] = error.code
     return response
 
 

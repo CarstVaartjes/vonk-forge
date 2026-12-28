@@ -50,6 +50,8 @@ class StopPayloadInvalid(InvalidRequestError, RecipeStopAuthorityError):
 class StopPayloadUnknown(UnknownOutcomeError, RecipeStopAuthorityError):
     """Durable Start evidence that cannot be read or is incomplete: unknown until the owner re-derives it."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(
         self,
         *args: Any,

@@ -24,6 +24,8 @@ class DistributionError(ValueError):
 class DistributionUnknown(UnknownOutcomeError, DistributionError):
     """Unavailable managed storage; the owner observes the same identity again."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(self, code: str, detail: str) -> None:
         DistributionError.__init__(self, code, detail)
         self.typed_reason = WaitReason.OBSERVATION_UNAVAILABLE

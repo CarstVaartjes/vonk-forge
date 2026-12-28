@@ -61,6 +61,8 @@ class RuntimePlanAuthorityRefused(SecurityRefusalError, RuntimePlanAuthorityErro
 class RuntimePlanEvidenceUnavailable(UnknownOutcomeError, RuntimePlanAuthorityError):
     """The durable evidence that would authorize the plan is missing or unreadable."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
 
 class RuntimePlanUnsatisfiable(InvalidRequestError, RuntimePlanAuthorityError):
     """The durable record can never bind this attempt's plan; no wait changes it."""

@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
+from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_control.jobs import states as job_states
 from vonk_control.models.jobs import Job
 from vonk_control.models.telemetry import NodeInventorySnapshot
@@ -38,6 +39,8 @@ class RunSwitchPostStopInventoryPending(RunSwitchPostStopEvidencePending):
     ``observed_after`` is the newest collection already judged, never earlier
     than ``collected_after``: only a newer one from ``node_id`` can settle it.
     """
+
+    code = RunSwitchCode.POST_STOP_INVENTORY_PENDING.value
 
     def __init__(
         self,

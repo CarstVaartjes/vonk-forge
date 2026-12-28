@@ -101,6 +101,8 @@ class CatalogSyncUnsettled(UnknownOutcomeError, CatalogSyncError):
     ``AutomaticCatalogSync`` retries on its bounded backoff; nothing was applied.
     """
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
     def __init__(
         self, code: str, detail: str, *, retry_after_seconds: float | None = None
     ) -> None:

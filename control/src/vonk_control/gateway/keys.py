@@ -128,6 +128,8 @@ class GatewayKeyError(UnknownOutcomeError, RuntimeError):
     secret again on the next bounded-rate pass.
     """
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
 
 def _observe_gateway[T](
     action: Callable[[], T], *, attempts: int = 1

@@ -59,9 +59,13 @@ class _RunSwitchIncompleteProfileGroupConflict(_RunSwitchDefiniteConflict):
 class _RunSwitchBuildParentChanged(UnknownOutcomeError, RunSwitchOperationConflict):
     """This out-of-transaction executor no longer owns the build checkpoint."""
 
+    code = RunSwitchCode.CONTAINER_BUILD_PARENT_CHANGED.value
+
 
 class RunSwitchIssuedWorkloadPending(UnknownOutcomeError, RunSwitchOperationConflict):
     """An older issued lifecycle effect needs observation, never blind replay."""
+
+    code = RunSwitchCode.PHASE_RETRY.value
 
     #: A live owner or dependency holds the work: a wait, never a spent retry.
     disposition = Disposition.WAIT
@@ -77,6 +81,7 @@ class RunSwitchIssuedWorkloadPending(UnknownOutcomeError, RunSwitchOperationConf
     ) -> None:
         code = run_switch_code(f"{kind}-issued-pending")
         super().__init__(f"{code}: {owner_id} ({job_id})")
+        self.code = code.value
         self.kind = kind
         self.job_id = job_id
         self.observe_due_at = observe_due_at
@@ -107,6 +112,8 @@ class RunSwitchInstallPreflightExpired(UnknownOutcomeError, RunSwitchOperationCo
     not know this subclass keeps failing the phase, which is the safe reading.
     """
 
+    code = RunSwitchCode.INSTALL_PREFLIGHT_EXPIRED.value
+
 
 class RunSwitchRefused(SecurityRefusalError, RunSwitchOperationConflict):
     """A refusal at a security boundary: an artifact digest, a reclaim not planned
@@ -132,6 +139,8 @@ class RunSwitchRetryLater(UnknownOutcomeError, RunSwitchOperationConflict):
     """Evidence, capacity or an owner that is not settled yet: the phase observes
     it again on the next tick; nothing is refused and nothing waits for a person."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
 
 def retry_later_unless_deterministic(
     message: str, cause: BaseException, *, reason: WaitReason | None = None
@@ -155,6 +164,8 @@ class RunSwitchRuntimeSpecInvalid(InvalidRequestError, RecipeRuntimeSpecError):
 class _RuntimeImageOwnerChanged(RuntimeImagePreparationUnknown):
     """The phase, claim or progress that owned an image publication moved on."""
 
+    code = WaitReason.SCOPE_CHANGED.value
+
     def __init__(self, detail: str) -> None:
         super().__init__(
             _RUNTIME_IMAGE_OWNER_CHANGED,
@@ -172,6 +183,8 @@ class _RuntimeImageIdentityMismatch(RuntimeImagePreparationRefused):
 
 class _RuntimeImageIdentityUnknown(RuntimeImagePreparationUnknown):
     """An image reference whose stored identity cannot be settled here."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
     def __init__(self, detail: str) -> None:
         super().__init__(

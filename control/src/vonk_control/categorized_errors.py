@@ -12,7 +12,7 @@ category as a keyword.
 
 from __future__ import annotations
 
-from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason
+from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason, WaitReason
 from vonk_agent_protocol.outcome import (
     InvalidRequestError,
     SecurityRefusalError,
@@ -44,9 +44,13 @@ class UnsettledOutcome(UnknownOutcomeError, RuntimeError):
     """Bookkeeping or evidence that cannot settle the outcome here: the caller
     observes and reconciles instead of refusing."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
 
 class BookkeepingUnknown(UnknownOutcomeError, ValueError):
     """Stored or derived state that does not parse or agree: unknown, to rebuild."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
 
 class SecurityRefused(SecurityRefusalError, RuntimeError):

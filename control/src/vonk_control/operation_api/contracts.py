@@ -45,6 +45,8 @@ from vonk_control.waits.contract import QueueWait
 class OperationProjectionError(UnknownOutcomeError):
     """Durable operation state cannot be safely projected."""
 
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
+
 
 class EmptyBody(StrictModel):
     """A body type used only where an explicit empty JSON object is allowed."""

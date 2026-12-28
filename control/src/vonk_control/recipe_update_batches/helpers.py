@@ -7,6 +7,7 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_control.recipe_image_availability.contracts import (
     RecipeImageAvailabilityUnknown,
 )
@@ -30,6 +31,8 @@ class RecipeUpdateClaim:
 
 class RecipeUpdateClaimLost(RecipeImageAvailabilityUnknown):
     """This invocation ended; a newer owner or cancellation now controls the batch."""
+
+    code = WaitReason.SCOPE_CHANGED.value
 
 
 def _encoded(document: object) -> bytes:

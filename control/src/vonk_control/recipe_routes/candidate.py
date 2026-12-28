@@ -16,6 +16,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 from vonk_forge_contracts import ENDPOINT_ALIAS_PATTERN, read_recipe
 
+from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.state_machines import RouteState as RunRouteState
 from vonk_agent_protocol.state_machines import RunState
 from vonk_control.gateway.litellm import LiteLlmPolicy, RouteState, ServedModelInfo
@@ -366,6 +367,8 @@ def _candidate_once(
 
 class _InvalidRouteAlias(RecipeRouteNotReady):
     """One route's model alias fails the gateway pattern; others are unaffected."""
+
+    code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
 
 def _checked_upstream_model(model: str, run_id: str) -> str:

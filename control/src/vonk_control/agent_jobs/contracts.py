@@ -15,6 +15,7 @@ from vonk_agent_protocol.contracts import AgentClaim, AgentProgress, AgentResult
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
     LifecycleState,
+    WaitReason,
 )
 from vonk_agent_protocol.outcome import (
     InvalidRequestError,
@@ -250,6 +251,8 @@ class StaleAgentFence(SecurityRefusalError, StaleAgentAttempt):
 
 class StaleAgentLease(UnknownOutcomeError, StaleAgentAttempt):
     """The attempt's lease or authority lapsed or its bookkeeping is damaged."""
+
+    code = WaitReason.LEASE_LAPSED.value
 
 
 class StaleAgentRequest(InvalidRequestError, StaleAgentAttempt):
