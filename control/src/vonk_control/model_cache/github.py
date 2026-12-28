@@ -31,6 +31,7 @@ from vonk_control.model_cache.source_helpers import (
     _is_allowed_github_release_api_redirect,
     _is_allowed_github_release_redirect,
 )
+from vonk_control.operations.contract import AvailabilityRecoveryAction
 
 if TYPE_CHECKING:
     from vonk_control.model_cache.service import ModelCacheService
@@ -103,7 +104,7 @@ class GithubMixin:
             raise ModelCacheStorageRefused(
                 SecurityRefusalReason.MODEL_CACHE_SOURCE_ACCESS_DENIED.value,
                 "GitHub denied anonymous access to the public release source",
-                recovery="inspect",
+                recovery=AvailabilityRecoveryAction.INSPECT,
             )
         raise ModelCacheStorageUnknown(
             ModelCacheCode.SOURCE_UNAVAILABLE,
@@ -192,7 +193,7 @@ class GithubMixin:
                 raise ModelCacheStorageRefused(
                     ModelCacheCode.REDIRECT_FORBIDDEN,
                     "GitHub release asset redirected more than once",
-                    recovery="inspect",
+                    recovery=AvailabilityRecoveryAction.INSPECT,
                 )
             location = response.headers.get("location")
             response.close()
@@ -228,7 +229,7 @@ class GithubMixin:
                 raise ModelCacheStorageRefused(
                     ModelCacheCode.REDIRECT_FORBIDDEN,
                     "GitHub asset redirected outside the trusted release CDN",
-                    recovery="inspect",
+                    recovery=AvailabilityRecoveryAction.INSPECT,
                 )
             try:
                 response = cache._send_anonymous_github_request(
