@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from vonk_agent_protocol.failure_evidence import FailureDiagnostics
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, ObservationCause
 from vonk_control import agent_operation_states
+from vonk_control.agent_operation_facts import start_deadline as _start_deadline
 from vonk_control.catalog.revision_collection import GRACE
 from vonk_control.failures.evidence import (
     AttemptPhase,
@@ -72,17 +73,18 @@ def _agent_log_source(kind: str) -> LogSource:
     return "job" if kind == "recipe.job.run.v1" else "runtime"
 
 
-def _phase_start_deadline(operation: AgentOperation) -> str | None:
-    """Return the immutable start deadline a two-phase start bound, if any.
+def _phase_start_deadline(
+    operation: AgentOperation, attempt: AgentOperationAttempt, now: datetime
+) -> str | None:
+    """Return the start deadline the Controller rules by, if the start bound one.
 
-    Only a distributed start persists one, and it is the immutable budget the
-    start may not outlive.  It is reported verbatim: the repository preserves a
-    formatted timestamp's spelling rather than rewriting it.
+    Only a distributed start persists one; its accepted deadline is extended by
+    the current attempt's reported progress, exactly as the Controller ends the
+    start.
     """
 
-    payload = operation.payload if isinstance(operation.payload, Mapping) else {}  # pyright: ignore[reportUnnecessaryIsInstance]  # stored JSON may not have the shape its column type names
-    value = payload.get("start_deadline")
-    return value if isinstance(value, str) and value else None
+    deadline = _start_deadline(operation, attempt, now)
+    return deadline.isoformat() if deadline is not None else None
 
 
 def _attempt_is_parked(
@@ -102,7 +104,7 @@ def _attempt_is_parked(
 
 
 def _lease_clock(
-    operation: AgentOperation, attempt: AgentOperationAttempt
+    operation: AgentOperation, attempt: AgentOperationAttempt, now: datetime
 ) -> str | None:
     """Name the clock that lapsed and the numbers that bound it.
 
@@ -131,7 +133,7 @@ def _lease_clock(
             "elapsed_seconds="
             f"{int((expired_at - _aware(operation.created_at)).total_seconds())}"
         )
-    start_deadline = _phase_start_deadline(operation)
+    start_deadline = _phase_start_deadline(operation, attempt, now)
     if start_deadline is not None:
         parts.append(f"start_deadline={start_deadline}")
     return " ".join(parts)
@@ -429,7 +431,7 @@ class AgentFailureLogProvider:
                 "reason": operation.status_reason or "Operation failed"
             }
             parked = _attempt_is_parked(operation, attempt)
-            clock = _lease_clock(operation, attempt)
+            clock = _lease_clock(operation, attempt, now)
             observed_at = _aware(operation.updated_at)
             source_name = _agent_log_source(operation.kind)
             try:

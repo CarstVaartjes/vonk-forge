@@ -21,18 +21,28 @@ _SENSITIVE_KEY = re.compile(
     r"(?i)(authorization|api.?key|password|secret|token|private.?key|credential)"
 )
 # A name counts with any prefix (``hf_token``), but not inside a longer word
-# (``max_tokens``). A quoted name, as in a dict or JSON dump, carries a value only
-# when that is quoted too. The shared vector ``opaque-value-redaction-v1.json``
-# holds this, the evidence sanitizers, vonkctl and the web UI to the same names.
-_NAMED = (
-    r"(?:password|secret|token|api[_-]?key)"
-    r"(?:\s*[:=]\s*|\\?['\"]\s*:\s*(?=\\?['\"][^'\"\\]))"
+# (``max_tokens``). A quoted name, as in a dict or JSON dump, carries a value when
+# that is quoted, wrapped (list, dict, SecretStr), or unquoted except an empty
+# string or ``None``/``null`` configuration sentinel. The shared vector
+# ``opaque-value-redaction-v1.json`` holds this, the evidence sanitizers, vonkctl
+# and the web UI to the same names and value forms.
+_SECRET_NAMES = (
+    r"authorization|api[ _-]?key|cookie|credential(?:s)?|passw(?:or)?d"
+    r"|private[ _-]?key|secret[_-]?key|secret|token"
 )
-_ASSIGNMENT = re.compile(
-    rf"(?i)(?<![a-z0-9])({_NAMED})"
-    r"(?:(?:\\\".*?\\\"|\\'.*?\\'|'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\""
-    r"|'[^']*'|\"[^\"]*\")[^\s,;]*|[^\s,;]+)"
+_QUOTED = r"(?:\\*'(?:[^'\\]|\\.)*\\*'|\\*\"(?:[^\"\\]|\\.)*\\*\")"
+_QUOTED_VALUE = rf"(?:[bBrRuU]{{0,2}}{_QUOTED})"
+_CONTAINER = r"(?:\[[^\[\]]*\]|\{[^{}]*\}|\([^()]*\))"
+_CALL = r"[A-Za-z_][A-Za-z0-9_]*\([^()]*\)"
+_VALUE = (
+    r"(?!(?:\\*''|\\*\"\")(?=[\s,;}\]\)]|$))"
+    r"(?!(?:None|null)(?=[\s,;}\]\)]|$))"
+    rf"(?:{_CONTAINER}|{_CALL}|{_QUOTED_VALUE}[^\s,;}}\]\)]*|[^\s,;}}\]\)]+)"
 )
+_SEPARATOR = r"(?:\s*[:=]\s*|\\*['\"]\s*(?:[:=]|,)\s*)"
+_NAMED = rf"(?:{_SECRET_NAMES}){_SEPARATOR}"
+_ASSIGNMENT = re.compile(rf"(?i)(?<![a-z0-9])({_NAMED}){_VALUE}")
+_UNBOUNDED_ASSIGNMENT = re.compile(rf"(?i)(?:{_NAMED}){_VALUE}")
 # A secret's name behind the scheme ("bearer token: X") is not the value: the rule
 # above hides X.
 _BEARER = re.compile(
@@ -44,6 +54,19 @@ _PRIVATE_BLOCK = re.compile(
 )
 _HTTP_URL = re.compile(r"[a-z][a-z0-9+.-]{0,31}://[^\s<>\"']+", re.IGNORECASE)
 _MAX_FIELD = 4096
+
+
+def names_credential_value(value: str, *, whole_word: bool = True) -> bool:
+    """Whether *value* assigns or presents a credential value, not merely its topic.
+
+    The structured log redactors bound a credential name as a word so a
+    configuration key like ``max_tokens`` stays readable; the failure evidence
+    filter is broader and also redacts a name embedded in a longer word
+    (``mytoken=5``).
+    """
+
+    assignment = _ASSIGNMENT if whole_word else _UNBOUNDED_ASSIGNMENT
+    return assignment.search(value) is not None or _BEARER.search(value) is not None
 
 
 class _CurrentStderrHandler(stdlib_logging.StreamHandler[TextIO]):
