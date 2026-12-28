@@ -226,7 +226,7 @@ def _withdrawal_effect(
     # the API's grant loop narrows the grants afterwards.
     return (
         self._publisher.publish_recipe(candidate, required=SupervisorPhase.DRAINED)
-        if candidate.state.aliases
+        if candidate.state.aliases or candidate.state.switching
         else self._publish_empty(candidate.state.digest)
     )
 
@@ -269,7 +269,7 @@ def _record_withdrawal_in_session(
         generation,
         state=(
             RoutePublicationState.COMPLETED
-            if candidate.state.aliases
+            if candidate.state.aliases or candidate.state.switching
             else RoutePublicationState.ROUTES_WITHDRAWN
         ),
     )
@@ -556,6 +556,32 @@ def _maintain_empty_routes(
         return False
     owner = session.get(RoutePublicationOwner, 1)
     publication = session.get(RoutePublication, RECIPE_ROUTE_AUTHORITY_ID)
+    current_digest = publication.plan_digest if publication is not None else None
+    if candidate.state.switching:
+        durable_current = (
+            owner is not None
+            and owner.authority_id == RECIPE_ROUTE_AUTHORITY_ID
+            and publication is not None
+            and publication.state == RoutePublicationState.COMPLETED
+            and publication.generation == owner.owner_generation
+            and not served.unreadable
+            and self._publisher.active_marker_digest()
+            == publication.activation_marker_digest
+        )
+        if durable_current and current_digest == candidate.state.digest:
+            return False
+        claim = self._claim_in_session(session, candidate.state.digest)
+
+        def complete(session: Session, generation: LiteLlmGeneration) -> None:
+            self.projection_in_session(
+                session, generation, state=RoutePublicationState.COMPLETED
+            )
+
+        return _Publication(
+            claim=claim,
+            effect=lambda: self._publish(candidate),
+            complete=complete,
+        )
     if (
         owner is not None
         and owner.authority_id == RECIPE_ROUTE_AUTHORITY_ID
