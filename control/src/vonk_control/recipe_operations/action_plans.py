@@ -15,7 +15,6 @@ from vonk_agent_protocol.state_machines import (
     InstallationNodeState,
     InstallationState,
     ReservationState,
-    RunState,
 )
 from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.evidence import (
@@ -58,6 +57,7 @@ from vonk_control.recipe_operations.rank_authority import (
     _installation_accepted_ranks,
     _uninstall_recipe,
 )
+from vonk_control.runs.states import stop_accepts
 from vonk_control.stored.rows import read_row_column
 
 if TYPE_CHECKING:
@@ -278,7 +278,7 @@ class ActionPlansMixin:
             session.scalar(
                 select(func.count(RecipeRun.id)).where(
                     RecipeRun.installation_id == installation_id,
-                    RecipeRun.state != RunState.STOPPED,
+                    stop_accepts(RecipeRun.state),
                 )
             )
             or 0
@@ -287,7 +287,7 @@ class ActionPlansMixin:
             select(RecipeRun)
             .where(
                 RecipeRun.installation_id == installation_id,
-                RecipeRun.state != RunState.STOPPED,
+                stop_accepts(RecipeRun.state),
             )
             .order_by(RecipeRun.id)
             .limit(_MAX_ACTIVE_RUNS)

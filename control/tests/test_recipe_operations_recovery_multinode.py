@@ -32,7 +32,6 @@ from vonk_control.gateway.route_runtime import (
 from vonk_control.jobs.documents import RecipeStopParent
 from vonk_control.model_primitives import Base
 from vonk_control.models.execution import (
-    STOPPABLE_RUN_STATES,
     RecipeRun,
     RunNode,
 )
@@ -45,6 +44,7 @@ from vonk_control.recipe_operations.lifecycle_contract import (
     RecipeOperationResult,
 )
 from vonk_control.recipe_routes.publisher import AtomicRecipeRoutePublisher
+from vonk_control.runs.states import STOPPABLE_RUN_STATES
 
 from .agent_fences import fenced_operation
 from .insert_collision_support import Rendezvous

@@ -20,6 +20,12 @@ linter or behaviour test covers:
   to active or promised (`runs/admission.py`, `fleet_profiles/claim_restore.py`,
   `fleet_profiles/capacity_repair.py`). Everything else takes a fresh claim
   under the node's admission key.
+- `test_run_state_sets.py`: only `runs/states.py` lists run-state sets; every
+  reader imports the one definition there instead of hand-copying `RunState`
+  values.
+- `test_run_transition_owner.py`: only `runs/states.py` writes a run or rank
+  state or `stopped_at`; every writer moves through `transition_run` or
+  `transition_rank` so edges, route withdrawal and `stopped_at` stay together.
 
 - `tools/added_line_guards.py` (run by `scripts/test guards` over the diff against
   the pull request's base; main and Release do not run it): a newly added

@@ -16,7 +16,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
-from vonk_control.models.execution import STOPPABLE_RUN_STATES, RecipeRun, RunNode
+from vonk_control.models.execution import RecipeRun, RunNode
 from vonk_control.preparation_contract import (
     ControllerAssetState,
     ModelArtifactPreparation,
@@ -43,6 +43,7 @@ from vonk_control.run_switch_operations.identity_helpers import (
 )
 from vonk_control.run_switch_operations.interfaces import ArtifactInspection
 from vonk_control.run_switch_operations.planning_helpers import _as_reason
+from vonk_control.runs.states import STOPPABLE_RUN_STATES
 
 if TYPE_CHECKING:
     from vonk_control.run_switch_operations.service import RunSwitchOperationService

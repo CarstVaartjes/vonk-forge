@@ -14,14 +14,13 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 )
 from vonk_agent_protocol.state_machines import InstallationState
 from vonk_control.models.execution import (
-    STOPPABLE_RUN_STATES,
     ArtifactJob,
     InstallationNode,
     RecipeInstallation,
     RecipeRun,
     RunNode,
 )
-from vonk_control.runs.states import ENDED_RUN_STATES
+from vonk_control.runs.states import ENDED_RUN_STATES, STOPPABLE_RUN_STATES
 
 
 def node_run_ids(node_id: str) -> Select[str]:

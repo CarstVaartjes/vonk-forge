@@ -19,7 +19,7 @@ from vonk_forge_contracts import (
 
 from vonk_agent_protocol.error_response import RequestValidationProblem
 from vonk_agent_protocol.outcome import UnknownOutcomeError
-from vonk_agent_protocol.state_machines import AssetAvailability, RunState
+from vonk_agent_protocol.state_machines import AssetAvailability
 from vonk_control.catalog.revision_contract import (
     ModelRevisionProjection,
     read_catalog_document,
@@ -34,7 +34,6 @@ from vonk_control.library.contract import (
     ModelLibraryResponse,
     RecipeLibraryResponse,
 )
-from vonk_control.machine_states import RUN_LIVE
 from vonk_control.models.catalog import CatalogDocument, CatalogDocumentRevision
 from vonk_control.operator_acceptance.receipt_contract import ReceiptOwner
 from vonk_control.request_fault import RequestFault
@@ -58,12 +57,6 @@ class LibrarySelectorAmbiguous(ValueError):
 
 
 _LIBRARY_ORDER = "catalog"
-
-
-_ACTIVE_RUN_STATES = RUN_LIVE
-
-
-_RUN_STATES = tuple(RunState)
 
 
 # Which evidence wins when facts about one digest are merged (highest wins):

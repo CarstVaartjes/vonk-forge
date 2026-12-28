@@ -29,7 +29,6 @@ from vonk_control.machine_states import rank_installed
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import (
-    STOPPABLE_RUN_STATES,
     InstallationNode,
     RecipeInstallation,
     RecipeRun,
@@ -46,6 +45,7 @@ from vonk_control.recipe_operations.execution_contract import (
 from vonk_control.recipe_operations.observation_helpers import _run_is_one_shot
 from vonk_control.revision_images import revision_source_bundle
 from vonk_control.runs.readiness import run_not_ready_for_profile
+from vonk_control.runs.states import STOPPABLE_RUN_STATES
 from vonk_control.stored.states import ClusterMappingState, RecipeBuildState
 
 

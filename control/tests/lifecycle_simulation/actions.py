@@ -21,12 +21,12 @@ from unittest.mock import patch
 from sqlalchemy import select
 
 from vonk_control.models.execution import (
-    STOPPABLE_RUN_STATES,
     RecipeInstallation,
     RecipeRun,
 )
 from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
+from vonk_control.runs.states import STOPPABLE_RUN_STATES
 
 from .world import PAIR, SOLO, SOLO_B
 

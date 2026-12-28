@@ -42,7 +42,6 @@ from vonk_control.inventory.repository import (
     InventoryRepository,
     NodeInventoryReport,
 )
-from vonk_control.machine_states import ENDED_UNPROVEN
 from vonk_control.model_cache.contract import ModelCacheRemovalPayload
 from vonk_control.model_cache.errors import ModelCacheConflictInvalid
 from vonk_control.model_cache.fleet_removal_contract import (
@@ -62,6 +61,7 @@ from vonk_control.models.execution import RecipeInstallation, RecipeRun, RunNode
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.operations.contract import AvailabilityOperationFailure
+from vonk_control.runs.states import UNPROVEN_ENDED_RUN_STATES
 from vonk_control.spark_store_retention import store_retention_request
 from vonk_control.strict_json import read_stored_model
 
@@ -659,7 +659,7 @@ def test_idle_installation_goes_with_its_cached_model(
                 with sessions() as session:
                     unproven = session.get(RecipeRun, run_id)
                     assert unproven is not None
-                    assert unproven.state in ENDED_UNPROVEN, unproven.state
+                    assert unproven.state in UNPROVEN_ENDED_RUN_STATES, unproven.state
                 now[0] += timedelta(seconds=60)
                 cache.advance_removals()
                 with sessions() as session:

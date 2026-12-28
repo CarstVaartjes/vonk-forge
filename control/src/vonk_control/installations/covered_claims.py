@@ -14,7 +14,6 @@ from vonk_control.inventory.repository import (
 )
 from vonk_control.machine_states import rank_installed
 from vonk_control.models.execution import (
-    STOPPABLE_RUN_STATES,
     InstallationNode,
     RecipeInstallation,
     RecipeRun,
@@ -22,6 +21,7 @@ from vonk_control.models.execution import (
 )
 from vonk_control.models.telemetry import NodeInventorySnapshot
 from vonk_control.reservations.owners import ReservationOwner
+from vonk_control.runs.states import STOPPABLE_RUN_STATES
 
 
 def release_covered_installation_claims(

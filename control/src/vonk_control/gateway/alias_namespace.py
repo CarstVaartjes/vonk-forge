@@ -28,9 +28,10 @@ from vonk_control.fleet_profile_contract.applications import (
     FleetProfileApplicationProgress,
 )
 from vonk_control.gateway.external_contract import ExternalEntryCode
-from vonk_control.models.execution import ACTIVE_RUN_STATES, RecipeRun
+from vonk_control.models.execution import RecipeRun
 from vonk_control.models.fleet import FleetProfileApplication, FleetProfileSelection
 from vonk_control.models.gateway import GatewayExternalDeployment
+from vonk_control.runs.states import ACTIVE_RUN_STATES
 from vonk_control.stored.rows import read_row_column
 
 

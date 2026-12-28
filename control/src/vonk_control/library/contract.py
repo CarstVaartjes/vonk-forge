@@ -61,6 +61,7 @@ from vonk_control.model_cache.contract import (
 from vonk_control.operations.blockers import MAX_BLOCKERS, OperationBlocker
 from vonk_control.run_switch_contract.evidence import RunSwitchReason, SparkFit
 from vonk_control.run_switch_contract.requests import SparkGroup
+from vonk_control.runs.states import ACTIVE_RUN_STATE_TYPES
 from vonk_control.strict_json import StrictModel
 
 _MAX_PAGE_RECIPES = 512
@@ -135,13 +136,8 @@ _ActiveInstallationState = Annotated[
     ],
     BeforeValidator(machine_adopter(InstallationState)),
 ]
-_LiveRunState = Annotated[
-    Literal[
-        RunState.PLANNED,
-        RunState.STARTING,
-        RunState.RUNNING,
-        RunState.STOPPING,
-    ],
+_ActiveRunState = Annotated[
+    ACTIVE_RUN_STATE_TYPES,
     BeforeValidator(machine_adopter(RunState)),
 ]
 
@@ -159,7 +155,7 @@ class LibraryRunSummary(StrictModel):
     run_id: UuidId
     installation_id: UuidId
     recipe_revision_id: UuidId
-    state: _LiveRunState
+    state: _ActiveRunState
     route_state: RouteStateField
     healthy_rank_count: int = Field(ge=0, le=_MAX_SIGNED_BIGINT)
     expected_rank_count: int = Field(ge=0, le=_MAX_SIGNED_BIGINT)

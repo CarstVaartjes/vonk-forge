@@ -29,7 +29,7 @@ from vonk_control.artifact_reference_scan.types import (
     _reason_projection,
 )
 from vonk_control.content_identity import recipe_model_digests, recipes_bound_to
-from vonk_control.machine_states import DISTRIBUTION_HELD, RUN_LIVE
+from vonk_control.machine_states import DISTRIBUTION_HELD
 from vonk_control.model_cache import states as model_cache_states
 from vonk_control.model_cache.contract import ModelCacheSetState
 from vonk_control.model_cache.errors import ModelCacheError
@@ -45,6 +45,7 @@ from vonk_control.models.fleet import FleetProfile, FleetProfileApplication
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import ArtifactDistributionAssignment
 from vonk_control.reference_facts import profiles_naming
+from vonk_control.runs.states import holds_capacity
 
 
 def model_set_reference_findings(
@@ -223,7 +224,7 @@ def model_set_reference_findings(
                 select(RecipeRun.id)
                 .where(
                     RecipeRun.installation_id == RecipeInstallation.id,
-                    RecipeRun.state.in_(RUN_LIVE),
+                    holds_capacity(RecipeRun.state),
                 )
                 .exists(),
             ),

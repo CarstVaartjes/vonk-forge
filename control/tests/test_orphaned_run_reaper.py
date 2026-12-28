@@ -25,7 +25,6 @@ from vonk_control.distributed_recovery import run_reaper
 from vonk_control.distributed_recovery.coordinator import DistributedRecoveryCoordinator
 from vonk_control.lifecycle.agent_operation import AgentOperationAdapter
 from vonk_control.models.execution import (
-    IN_FLIGHT_RUN_STATES,
     RecipeRun,
     ResourceReservation,
 )
@@ -34,6 +33,7 @@ from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
 from vonk_control.owner_liveness import OWNER_SETTLE_GRACE, runs_named_by_live_work
 from vonk_control.recipe_operations.operation_worker import RecipeOperationWorker
+from vonk_control.runs.states import IN_FLIGHT_RUN_STATES
 
 from .recipe_operations_support import (
     NOW,

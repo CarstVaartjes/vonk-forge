@@ -11,7 +11,7 @@ from vonk_agent_protocol.reason_codes.model_cache import (
     CacheReferenceReason,
     ModelCacheCode,
 )
-from vonk_agent_protocol.state_machines import ModelFileState, RunState
+from vonk_agent_protocol.state_machines import ModelFileState
 from vonk_control.bounded_retry import bounded_attempts
 from vonk_control.catalog.queries import active_head_revision
 from vonk_control.categorized_errors import InvalidValue
@@ -25,6 +25,7 @@ from vonk_control.models.cache import ModelCacheSet, ModelCacheSetArtifact
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import RecipeInstallation, RecipeRun
 from vonk_control.reference_facts import profiles_naming
+from vonk_control.runs.states import HOLDING_RUN_STATES
 from vonk_control.stored.rows import read_row_column
 from vonk_control.stored.states import CatalogRevisionState
 
@@ -214,11 +215,7 @@ class InventoryMixin:
             running_revision_ids = session.scalars(
                 select(RecipeInstallation.recipe_revision_id)
                 .join(RecipeRun, RecipeRun.installation_id == RecipeInstallation.id)
-                .where(
-                    RecipeRun.state.in_(
-                        [RunState.PLANNED, RunState.STARTING, RunState.RUNNING]
-                    )
-                )
+                .where(RecipeRun.state.in_(HOLDING_RUN_STATES))
             )
             if any(
                 cache._recipe_references_cache(

@@ -13,10 +13,10 @@ from vonk_agent_protocol.reason_codes.runs import StopPlanCode
 from vonk_agent_protocol.state_machines import (
     InstallationNodeState,
     InstallationState,
-    RunState,
 )
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.machine_states import rank_installed
+from vonk_control.runs.states import stop_accepts
 
 SharedCachePolicy = Literal["retain-shared-download-cache"]
 
@@ -187,13 +187,7 @@ def stop_plan(
         and bool(target_ids)
     )
     blockers: list[ActionReason] = []
-    if run_state not in {
-        RunState.STARTING,
-        RunState.RUNNING,
-        RunState.STOPPING,
-        RunState.FAILED,
-        RunState.LOST,
-    }:
+    if not stop_accepts(run_state):
         blockers.append(
             ActionReason(
                 StopPlanCode.RUN_NOT_STOPPABLE,

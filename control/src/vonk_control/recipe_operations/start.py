@@ -65,6 +65,7 @@ from vonk_control.runs.admission import require_admissible as require_run_admiss
 from vonk_control.runs.admission import (
     require_same_execution as require_same_run_execution,
 )
+from vonk_control.runs.states import transition_run
 from vonk_control.stored.rows import read_row_column
 
 if TYPE_CHECKING:
@@ -217,8 +218,7 @@ class StartMixin:
                 if two_phase_start
                 else None
             )
-            run.state = RunState.STARTING
-            run.updated_at = now
+            transition_run(run, RunState.STARTING, now=now)
             recipe_digest = revision.content_digest
             assert recipe_digest is not None
             fabric_by_rank = {item.rank: item.fabric_address for item in plan.nodes}

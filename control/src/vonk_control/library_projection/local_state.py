@@ -40,8 +40,6 @@ from vonk_control.library.contract import (
 )
 from vonk_control.library.image_presence import ImageKey, ImagePresence
 from vonk_control.library_projection.common import (
-    _ACTIVE_RUN_STATES,
-    _RUN_STATES,
     LibraryControllerState,
     _controller_state,
     _note_unreadable,
@@ -64,6 +62,7 @@ from vonk_control.models.execution import RecipeInstallation, RecipeRun, RunNode
 from vonk_control.operations.progress import project_progress_for_state
 from vonk_control.operator_acceptance.receipt_contract import ReceiptOwner
 from vonk_control.revision_images import revision_images
+from vonk_control.runs.states import ALL_RUN_STATES, holds_capacity
 from vonk_control.stored.rows import read_row_column
 from vonk_control.stored.states import CatalogRevisionState, RecipeBuildState
 from vonk_control.waits.persisted import read_wait
@@ -433,7 +432,7 @@ def _database_local_state(
             select(RecipeRun.id)
             .where(
                 RecipeRun.installation_id.in_([row[0] for row in installations]),
-                RecipeRun.state.not_in(_RUN_STATES),
+                RecipeRun.state.not_in(ALL_RUN_STATES),
             )
             .limit(1)
         )
@@ -443,7 +442,7 @@ def _database_local_state(
                 RecipeRun.installation_id,
                 RecipeRun.plan["model_content_sha256"].as_json(),
             ).where(
-                RecipeRun.state.in_(_ACTIVE_RUN_STATES),
+                holds_capacity(RecipeRun.state),
                 or_(
                     RecipeRun.installation_id.in_([row[0] for row in installations]),
                     RecipeRun.plan["model_content_sha256"].as_string().in_(digests),

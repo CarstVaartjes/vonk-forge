@@ -21,7 +21,6 @@ from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.state_machines import (
     InstallationState,
     ObservedAssignmentState,
-    RunState,
 )
 from vonk_control.fleet_profile_contract.child_phases import FleetProfileChildPhase
 from vonk_control.fleet_profile_contract.vocabulary import (
@@ -32,6 +31,7 @@ from vonk_control.fleet_profile_contract.vocabulary import (
 from vonk_control.fleet_profiles import states as fleet_profile_states
 from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.types import State as _LifecycleState
+from vonk_control.runs.states import SERVING_RUN_STATES
 from vonk_control.storage_demands import (
     STORAGE_EVICTING,
     STORAGE_EVICTION_TIMED_OUT,
@@ -54,9 +54,7 @@ _CHILD_PENDING_STATES = frozenset(
     {
         LifecycleState.QUEUED.value,
         ProfileEffectState.PENDING.value,
-        RunState.RUNNING,
-        RunState.STARTING,
-        RunState.STOPPING,
+        *SERVING_RUN_STATES,
         InstallationState.INSTALLING,
         *job_states.words(LifecycleState.NEEDS_OPERATOR),
     }

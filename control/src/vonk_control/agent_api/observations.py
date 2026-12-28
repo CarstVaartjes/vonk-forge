@@ -64,11 +64,7 @@ from vonk_control.inventory.repository import (
 )
 from vonk_control.logging import log_event
 from vonk_control.models.cache import RecipeBuild
-from vonk_control.models.execution import (
-    STOPPABLE_NOT_RUNNING_RUN_STATES,
-    RecipeRun,
-    RunNode,
-)
+from vonk_control.models.execution import RecipeRun, RunNode
 from vonk_control.models.mapping import ClusterMapping
 from vonk_control.operator_acceptance.agent import (
     InventoryAcceptance,
@@ -88,6 +84,12 @@ from vonk_control.runs.engine_progress import (
     requests_not_progressing,
 )
 from vonk_control.runs.rank_liveness import RankLiveness, observe_rank
+from vonk_control.runs.states import (
+    OBSERVED_RANK_RUN_STATES,
+    RUNNING_OR_LOST_RUN_STATES,
+    STOPPABLE_NOT_RUNNING_RUN_STATES,
+    transition_rank,
+)
 from vonk_control.source_bundles import SourceBundleError
 from vonk_control.spark_store_retention import store_retention_request
 from vonk_control.telemetry.samples import (
@@ -412,7 +414,7 @@ def install_observations_routes(
                                 canonical_message(evidence.failure_diagnostics)
                             )
                         continue
-                    if node.state not in {RunState.RUNNING, RunState.FAILED} or (
+                    if node.state not in OBSERVED_RANK_RUN_STATES or (
                         node.state == RunState.FAILED
                         and run.route_state != RouteState.WITHDRAWN
                     ):
@@ -507,7 +509,7 @@ def install_observations_routes(
                                 else "workload process is not running"
                             ),
                         )
-                    node.state = verdict.state
+                    transition_rank(node, verdict.state, now=observed_at)
                     node.observation_unready_since = verdict.unready_since
                     node.requests_stalled_generation = (
                         verdict.requests_stalled_generation
@@ -634,7 +636,7 @@ def install_observations_routes(
                 session.scalar(
                     select(RecipeRun.run_generation).where(
                         RecipeRun.id == run_id,
-                        RecipeRun.state.in_({RunState.RUNNING, RunState.LOST}),
+                        RecipeRun.state.in_(RUNNING_OR_LOST_RUN_STATES),
                     )
                 )
                 if wanted
