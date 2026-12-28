@@ -4,8 +4,7 @@ import hashlib
 import logging
 import time
 import traceback
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleEventKind, WaitReason
 from vonk_agent_protocol.outcome import UnknownOutcomeError
@@ -37,33 +36,11 @@ def _background_source_name(service: Callable[[], object]) -> str:
     )
 
 
-@dataclass(frozen=True)
-class HandlerRequest(Mapping[str, object]):
-    job_id: str
-    kind: str
-    payload: Mapping[str, object]
-    authority_revision: str
-    targets: tuple[str, ...]
-
-    def __getitem__(self, key: str) -> object:
-        return self.payload[key]
-
-    def __iter__(self) -> Iterator[str]:
-        return iter(self.payload)
-
-    def __len__(self) -> int:
-        return len(self.payload)
-
-
-Handler = Callable[[HandlerRequest], Mapping[str, object]]
-
-
 class Worker:
     def __init__(
         self,
         jobs: JobService,
         worker_id: str,
-        handlers: Mapping[str, Handler],
         *,
         coordinator_failures: CoordinatorFailures,
         housekeeping: Callable[[], object] | None = None,
@@ -79,7 +56,6 @@ class Worker:
     ) -> None:
         self._jobs = jobs
         self._worker_id = worker_id
-        self._handlers = dict(handlers)
         self._due_waits = due_waits
         self._housekeeping = housekeeping
         self._artifact_housekeeping = artifact_housekeeping
@@ -277,7 +253,6 @@ class Worker:
             )
             for service in self._background_services
         )
-        sources.append(("jobs", self._run_generic))
         return sources
 
     def _housekeeping_table(self) -> list[tuple[str, Callable[[], object] | None]]:
@@ -325,26 +300,3 @@ class Worker:
             "model cache observation entry point is unavailable",
             reason=WaitReason.OBSERVATION_UNAVAILABLE,
         )
-
-    def _run_generic(self, job_id: str | None = None) -> bool:
-        attempt = self._jobs.claim(
-            self._worker_id, 30, kinds=tuple(self._handlers), job_id=job_id
-        )
-        if attempt is None:
-            return False
-        handler = self._handlers[attempt.kind]
-        try:
-            result = handler(
-                HandlerRequest(
-                    attempt.job_id,
-                    attempt.kind,
-                    attempt.payload,
-                    attempt.authority_revision,
-                    attempt.targets,
-                )
-            )
-        except Exception as error:  # noqa: BLE001 - isolate one owner, report its fault
-            self._jobs.fail(attempt, f"{type(error).__name__}: {error}")
-        else:
-            self._jobs.succeed(attempt, result)
-        return True

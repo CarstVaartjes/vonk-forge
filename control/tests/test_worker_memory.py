@@ -219,7 +219,6 @@ def test_worker_collects_footprints_and_skips_a_failing_source(tmp_path) -> None
         coordinator_failures=_failures(tmp_path),
         jobs=_service(tmp_path),
         worker_id="w",
-        handlers={},
         memory_sources=[Broken(), demands, object()],
     )
 

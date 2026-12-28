@@ -230,7 +230,6 @@ def test_revocation_confirmation_recovers_through_worker_callback(service):
     worker = Worker(
         JobService(sessions, clock=enrollment._clock),
         "enrollment-worker",
-        {},
         background_services=(enrollment.reconcile_revocations,),
         coordinator_failures=CoordinatorFailures(sessions, enrollment._clock, "a" * 64),
     )

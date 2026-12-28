@@ -76,7 +76,6 @@ def test_due_queued_load_is_attempted_after_worker_restart(
         return Worker(
             JobService(sessions, clock=lambda: now),
             "queued-profile-test",
-            {},
             recipes=RecipeOperationWorker(
                 sessions, _NoopRoutes(), clock=lambda: now, fleet_profiles=recovered
             ),
