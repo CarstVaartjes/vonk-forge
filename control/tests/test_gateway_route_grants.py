@@ -14,6 +14,8 @@ from vonk_control.api.production import _keep_recipe_routes
 from vonk_control.gateway.keys import GatewayKeyService
 from vonk_control.gateway.keys_contract import GatewayKeyCreated
 from vonk_control.gateway.route_grants import (
+    BASE_KEY_ROUTES,
+    NATIVE_INFERENCE_ROUTES,
     GatewayInferenceRoute,
     recipe_key_routes,
     require_existing_recipe_routes,
@@ -90,48 +92,59 @@ def _clone(session, row, **changes):
 
 
 def test_a_key_gets_every_native_route_its_running_models_serve(tmp_path):
-    service, _, _, run_id = setup(
-        tmp_path,
-        run_alias="public-d3",
-        settings={
+    native_settings: dict[GatewayInferenceRoute, dict[str, object]] = {
+        GatewayInferenceRoute.SYSTEMONE: {
             "kind": "decision",
             "context_tokens": {"value": 1024, "change_effect": "restart"},
         },
+        GatewayInferenceRoute.DETECT: {"kind": "detection"},
+    }
+    assert set(native_settings) == set(NATIVE_INFERENCE_ROUTES)
+    ordered_natives = list(NATIVE_INFERENCE_ROUTES)
+    first_native = ordered_natives[0]
+    service, _, _, run_id = setup(
+        tmp_path,
+        run_alias=f"public-{first_native.name.lower()}",
+        settings=native_settings[first_native],
     )
+    aliases: dict[GatewayInferenceRoute, str] = {
+        first_native: f"public-{first_native.name.lower()}"
+    }
     with service.sessions.begin() as session:
-        decision = _recipe_run(session, run_id)
-        decision.route_state = RouteState.PUBLISHED
-        installation = session.get(RecipeInstallation, decision.installation_id)
+        first_run = _recipe_run(session, run_id)
+        first_run.route_state = RouteState.PUBLISHED
+        installation = session.get(RecipeInstallation, first_run.installation_id)
         assert installation is not None
         revision = session.get(CatalogDocumentRevision, installation.recipe_revision_id)
         assert revision is not None
-        document = {**revision.document, "settings": {"kind": "detection"}}
-        detection_revision = _clone(
-            session,
-            revision,
-            revision_number=2,
-            document=document,
-            content_digest=document_sha256(document),
-        )
-        detection_installation = _clone(
-            session, installation, recipe_revision_id=detection_revision.id
-        )
-        _clone(
-            session,
-            decision,
-            installation_id=detection_installation.id,
-            alias="public-yolo",
-        )
-    base = [GatewayInferenceRoute.OPENAI, GatewayInferenceRoute.MODEL_INFO]
-    assert recipe_key_routes(service.sessions, ["public-yolo"]) == [
-        *base,
-        GatewayInferenceRoute.DETECT,
-    ]
-    assert recipe_key_routes(service.sessions, ["public-d3", "public-yolo"]) == [
-        *base,
-        GatewayInferenceRoute.SYSTEMONE,
-        GatewayInferenceRoute.DETECT,
-    ]
+        for index, native in enumerate(ordered_natives[1:], start=2):
+            document = {**revision.document, "settings": native_settings[native]}
+            native_revision = _clone(
+                session,
+                revision,
+                revision_number=index,
+                document=document,
+                content_digest=document_sha256(document),
+            )
+            native_installation = _clone(
+                session, installation, recipe_revision_id=native_revision.id
+            )
+            alias = f"public-{native.name.lower()}"
+            aliases[native] = alias
+            _clone(
+                session,
+                first_run,
+                installation_id=native_installation.id,
+                alias=alias,
+            )
+    for native in ordered_natives:
+        assert recipe_key_routes(service.sessions, [aliases[native]]) == [
+            *BASE_KEY_ROUTES,
+            native,
+        ]
+    assert recipe_key_routes(
+        service.sessions, [aliases[native] for native in ordered_natives]
+    ) == [*BASE_KEY_ROUTES, *ordered_natives]
 
 
 def test_route_publication_waits_for_key_grants_then_heals(

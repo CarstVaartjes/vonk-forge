@@ -174,7 +174,6 @@ class RunSwitchFleetProfileAdapter:
             return self._run_switch.apply_stop(
                 RunSwitchStopApplyRequest(
                     run_id=run_id,
-                    plan_digest=preview.plan_digest,
                     request_key=child_request_key,
                 ),
                 actor=actor,

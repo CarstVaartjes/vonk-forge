@@ -1,6 +1,6 @@
 """Post-process FastAPI's OpenAPI document: exact numbers and streamed records.
 
-FastAPI 0.141.1 validates its document through a model whose numeric keywords
+FastAPI validates its OpenAPI document through a model whose numeric keywords
 are ``float``: ``5`` is emitted as ``5.0`` and a bound above 2**53 is rounded,
 so a client would accept u64 MAX + 1. ``install_canonical_openapi`` keeps
 FastAPI's ``app.openapi()`` and then:

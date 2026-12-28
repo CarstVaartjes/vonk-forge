@@ -150,7 +150,6 @@ class RunSwitchStopPreviewRequest(StrictModel):
 
 
 class RunSwitchStopApplyRequest(RunSwitchStopPreviewRequest):
-    plan_digest: Digest | None = None
     request_key: UuidId | None = None
 
 

@@ -356,7 +356,7 @@ class LibraryFacetValues(StrictModel):
     publisher: list[Text128] = Field(default_factory=list)
     alignment: list[Text64] = Field(default_factory=list)
     sparks: list[int] = Field(default_factory=list)
-    # Recipe-only facets: the runtime engine and the upstream creator.
+    # Recipe-only facets: the runtime engine and the recipe creator.
     engine: list[Text64] = Field(default_factory=list)
     creator: list[Text128] = Field(default_factory=list)
 

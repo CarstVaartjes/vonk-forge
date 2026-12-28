@@ -39,6 +39,8 @@ MESSAGE = "x" * (2 * 1024 * 1024)
 _BLOCKS = (
     "edge_headers",
     "edge_guards",
+    "litellm_inference_post_paths",
+    "app_job_post_paths",
     "browser_edge_guards",
     "litellm_large_body_gate",
     "browser_proxy_headers",

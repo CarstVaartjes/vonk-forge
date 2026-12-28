@@ -12,7 +12,10 @@ from deploy.compose.tests.test_agent_ingress import (
     _routes_with_handlers,
     _server_on_port,
 )
-from vonk_control.gateway.route_grants import GatewayInferenceRoute
+from vonk_control.gateway.route_grants import (
+    NATIVE_INFERENCE_ROUTES,
+    GatewayInferenceRoute,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 MODEL_LIST_MATCH = [{"method": ["GET"], "path": ["/v1/models", "/v1/model/info"]}]
@@ -220,9 +223,7 @@ def test_controller_relay_forwards_only_key_routes_and_native_model_reads() -> N
     ]
 
 
-@pytest.mark.parametrize(
-    "native", [GatewayInferenceRoute.SYSTEMONE, GatewayInferenceRoute.DETECT]
-)
+@pytest.mark.parametrize("native", NATIVE_INFERENCE_ROUTES)
 def test_native_paths_rewrite_before_the_authenticated_gateway(
     native: GatewayInferenceRoute,
 ) -> None:

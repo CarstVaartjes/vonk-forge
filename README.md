@@ -101,9 +101,8 @@ vonk-forge/
 └── secrets/
 ```
 
-Until the first stable release is published, the unqualified `/nas`, `/spark`
-and `/vonkctl` URLs serve the newest accepted development release; once a
-stable release exists they serve stable. To choose a channel explicitly, use
+The unqualified `/nas`, `/spark` and `/vonkctl` URLs serve the latest stable
+release. To use the development channel instead, use
 `https://install.vonkforge.ai/dev/nas` (or `/dev/spark`, `/dev/vonkctl`).
 To move an existing deployment between channels, see the
 [stable release runbook](docs/runbooks/stable-release.md#switching-a-deployment-between-channels).
