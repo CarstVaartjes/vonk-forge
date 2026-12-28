@@ -163,7 +163,12 @@ impl Inactivity {
 
     /// The instant the transfer counts as stalled unless it progresses first.
     pub fn deadline(&self) -> Instant {
-        self.origin + Duration::from_nanos(self.last.load(Ordering::Acquire)) + self.active_window()
+        // Load `waiting` before `last` to pair with `observe()`'s store order
+        // (`last` then `waiting = false` Release), so a reader that observes
+        // `waiting == false` is guaranteed to observe the updated `last`.
+        let window = self.active_window();
+        let last = self.last.load(Ordering::Acquire);
+        self.origin + Duration::from_nanos(last) + window
     }
 
     /// The upload is complete and its peer is verifying it: wait up to
