@@ -95,7 +95,8 @@ PREFERRED_VOICE_VENDOR=openai
     `5 s` so jobs finish inside OpenChatCut's 15-minute video timeout).
 - **Voiceover:** select the `openai` voice provider with `modelId: "tts-1"`,
   `voiceId: "default"`, and `outputFormat: "wav"` when running
-  `drama-3-exlr8-kindlingai-tessera-single` as `tts-1`.
+  `drama-3-exlr8-kindlingai-tessera-single` as `tts-1` (OpenChatCut reuses
+  `IMAGE_BASE_URL` as the OpenAI TTS base URL).
 
 ---
 
@@ -150,10 +151,12 @@ speech synthesis.
 
 ## Troubleshooting and clear errors
 
-- **Recipe not running:** requests to a model alias that is not currently loaded
-  return an explicit error (`404` / model unavailable) rather than hanging. Load
-  the matching recipe in your active profile and check `GET /v1/models` with the
-  app's key.
+- **Recipe not running or unknown alias:** on `/v1/videos` and
+  `/v1/images/*`, requests to a previously loaded alias whose recipe is not
+  currently running return `409` (`recipe <slug> (<alias>) is not running`),
+  and requests to an unknown alias return `404` (`unknown model '<alias>'`),
+  rather than hanging. Load the matching recipe in your active profile and
+  check `GET /v1/models` with the app's key.
 - **Unsupported parameter or input:** the gateway fails closed with `422` and
   explains the exact mismatch (for example, sending `input_reference` to
   text-only `fasth3-8step-v2-drowzeys-tensorfold-single`, or requesting a
