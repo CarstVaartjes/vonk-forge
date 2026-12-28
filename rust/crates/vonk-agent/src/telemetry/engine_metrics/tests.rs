@@ -48,6 +48,31 @@ fn a_sum_that_overflows_is_absent_not_infinite() {
     assert_eq!(reading.e2e_seconds_count, Some(3));
 }
 
+#[test]
+fn derived_kv_ratio_ignores_zero_pool_and_out_of_range_ratios() {
+    let zero_pool = "ds41_kv_used_tokens 100\nds41_kv_pool_tokens 0\n";
+    assert_eq!(
+        parse_engine(zero_pool, Uuid::nil())
+            .unwrap()
+            .kv_cache_usage_ratio,
+        None
+    );
+    let over_full = "ds41_kv_used_tokens 5000\nds41_kv_pool_tokens 4096\n";
+    assert_eq!(
+        parse_engine(over_full, Uuid::nil())
+            .unwrap()
+            .kv_cache_usage_ratio,
+        None
+    );
+    let rexl3_fallback = "rexl3_kv_pool_tokens_used 1024\nrexl3_kv_pool_tokens 4096\n";
+    assert_eq!(
+        parse_engine(rexl3_fallback, Uuid::nil())
+            .unwrap()
+            .kv_cache_usage_ratio,
+        Some(0.25)
+    );
+}
+
 async fn serve(body: Option<String>) -> u16 {
     let listener = tokio::net::TcpListener::bind(crate::client::test_support::FIXTURE_BIND)
         .await
