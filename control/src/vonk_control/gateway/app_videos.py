@@ -67,6 +67,7 @@ from vonk_control.gateway.download_links import (
     InvalidDownloadLinkError,
 )
 from vonk_control.gateway.keys import GatewayKeyService, VerifiedJobKey
+from vonk_control.gateway.route_model_info import known_api_for_choices
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import ArtifactJob, RecipeInstallation, RecipeRun
 from vonk_control.models.mapping import ClusterMapping
@@ -179,7 +180,7 @@ def _resolve_app_run[JobApi: (ImageGenerationApi, VideoGenerationApi)](
         choices, _ = split_option_choices(
             mapping.parameters if mapping is not None else {}
         )
-        block = api_doc.for_choices(recipe, choices) if api_doc is not None else None
+        block = known_api_for_choices(api_doc, recipe, choices)
         if not isinstance(block, api_type):
             mode = (
                 "video_generation"
@@ -552,7 +553,7 @@ def install_app_video_routes(
             choices, _ = split_option_choices(
                 mapping.parameters if mapping is not None else {}
             )
-            block = api_doc.for_choices(recipe, choices)
+            block = known_api_for_choices(api_doc, recipe, choices)
             if not isinstance(block, VideoGenerationApi) or not isinstance(
                 recipe.settings, RecipeJobSettings
             ):

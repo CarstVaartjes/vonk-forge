@@ -16,7 +16,12 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from vonk_forge_contracts import read_recipe, read_recipe_api
+from vonk_forge_contracts import (
+    RecipeApi,
+    UnrecognisedApiBlock,
+    read_recipe,
+    read_recipe_api,
+)
 from vonk_forge_contracts.api import (
     ApiJobSizeFixed,
     ApiJobSizeKnob,
@@ -26,6 +31,7 @@ from vonk_forge_contracts.api import (
     ApiVideoLengthSeconds,
 )
 from vonk_forge_contracts.recipe import RecipeJobKnob
+from vonk_forge_contracts.unrecognised import read_context
 
 from tests.token_support import TokenCodec
 from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason, WaitReason
@@ -42,6 +48,7 @@ from vonk_control.catalog.revision_contract import (
     write_catalog_projection,
 )
 from vonk_control.categorized_errors import MissingRecord
+from vonk_control.gateway import app_videos as app_videos_module
 from vonk_control.gateway.app_video_params import (
     decode_data_uri,
     resolve_length_parameters,
@@ -923,3 +930,54 @@ def test_openchatcut_ofox_media_objects_and_unsigned_urls(tmp_path: Path) -> Non
     )
     assert ref_resp.status_code == 202, ref_resp.text
     assert "01-ref.png" in fake_jobs.uploads[ref_resp.json()["id"]]
+
+
+def test_unrecognised_api_block_returns_422_and_degrades_job_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, fake_jobs, key_service, _clock = _video_test_app(tmp_path)
+    key = _created(key_service.create("openchatcut", jobs=True, actor="admin"))
+    headers = {"Authorization": f"Bearer {key.key}"}
+
+    # Submit a valid job first so we can exercise _job_context on GET afterwards.
+    created = client.post(
+        "/v1/videos",
+        headers=headers,
+        json={"model": "h3-video", "prompt": "a boat"},
+    )
+    assert created.status_code == 202, created.text
+    job_id = created.json()["id"]
+
+    future = json.loads(
+        files("vonk_forge_contracts")
+        .joinpath("examples")
+        .joinpath("recipe-api-video-generation.json")
+        .read_text(encoding="utf-8")
+    )
+    future["api"] = {"mode": "from-the-future"}
+    future_api = RecipeApi.model_validate(
+        future, extra="ignore", context=read_context()
+    )
+    assert isinstance(future_api.api, UnrecognisedApiBlock)
+    real = app_videos_module.read_recipe_projection
+
+    def _future_projection(revision):
+        return real(revision).model_copy(update={"api": future_api})
+
+    monkeypatch.setattr(app_videos_module, "read_recipe_projection", _future_projection)
+
+    # _resolve_app_run must return 422 instead of raising TypeError (500).
+    rejected = client.post(
+        "/v1/videos",
+        headers=headers,
+        json={"model": "h3-video", "prompt": "a boat"},
+    )
+    assert rejected.status_code == 422, rejected.text
+
+    # _job_context must degrade cleanly to (alias, None, None) instead of raising TypeError (500).
+    fake_jobs.complete(job_id, b"mp4-bytes")
+    poll = client.get(f"/v1/videos/{job_id}", headers=headers)
+    assert poll.status_code == 200, poll.text
+    body = poll.json()
+    assert body["size"] is None
+    assert body["seconds"] is None
