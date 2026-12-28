@@ -10,9 +10,10 @@
 //!   its expiry is a retryable [`Stalled`] observation that names the window
 //!   and the bytes that did move.
 //!
-//! A wait for a slot or for a peer is neither. It is waiting: start no window
-//! until the slot is in hand, and run none while a live peer works on bytes
-//! it already received ([`Inactivity::wait_on_peer`]).
+//! A wait for a slot is waiting: start no window until the slot is in hand.
+//! A peer verifying a complete upload gets a longer, still-bounded peer-wait
+//! window ([`Inactivity::wait_on_peer`]) so verification outlives a single
+//! transfer window without allowing a silent peer to hold the wait forever.
 
 use std::{
     future::Future,
@@ -90,6 +91,11 @@ pub struct Stalled {
     pub bytes: u64,
 }
 
+/// How many inactivity windows a peer may take to verify and answer after the
+/// full upload body has arrived. Long enough for large-archive verification,
+/// yet strictly bounded so a silent peer cannot hold the transfer forever.
+pub const PEER_WAIT_WINDOWS: u32 = 8;
+
 /// The inactivity bound of one transfer: `window` after its latest progress.
 ///
 /// Cheap to clone and shared across threads, so a body stream, a blocking
@@ -97,11 +103,12 @@ pub struct Stalled {
 #[derive(Clone, Debug)]
 pub struct Inactivity {
     window: Duration,
+    peer_window: Duration,
     origin: Instant,
     /// Nanoseconds after `origin` of the latest progress.
     last: Arc<AtomicU64>,
     bytes: Arc<AtomicU64>,
-    /// A live peer holds every byte sent and owes the answer: no window runs.
+    /// The full upload body has been sent; the peer has `peer_window` to answer.
     waiting: Arc<AtomicBool>,
 }
 
@@ -109,6 +116,7 @@ impl Inactivity {
     pub fn new(window: Duration) -> Self {
         Self {
             window,
+            peer_window: window.saturating_mul(PEER_WAIT_WINDOWS),
             origin: Instant::now(),
             last: Arc::new(AtomicU64::new(0)),
             bytes: Arc::new(AtomicU64::new(0)),
@@ -120,11 +128,25 @@ impl Inactivity {
         self.window
     }
 
+    /// The bound applied while waiting for a peer to verify and answer a
+    /// complete upload ([`Self::wait_on_peer`]).
+    pub fn peer_window(&self) -> Duration {
+        self.peer_window
+    }
+
+    fn active_window(&self) -> Duration {
+        if self.waiting.load(Ordering::Acquire) {
+            self.peer_window
+        } else {
+            self.window
+        }
+    }
+
     /// Progress other than bytes (an item, a phase): the window restarts.
     pub fn observe(&self) {
-        self.waiting.store(false, Ordering::Release);
         let elapsed = u64::try_from(self.origin.elapsed().as_nanos()).unwrap_or(u64::MAX);
         self.last.fetch_max(elapsed, Ordering::AcqRel);
+        self.waiting.store(false, Ordering::Release);
     }
 
     /// `amount` bytes moved: the window restarts. Zero bytes are no progress.
@@ -141,39 +163,39 @@ impl Inactivity {
 
     /// The instant the transfer counts as stalled unless it progresses first.
     pub fn deadline(&self) -> Instant {
-        self.origin + Duration::from_nanos(self.last.load(Ordering::Acquire)) + self.window
+        self.origin + Duration::from_nanos(self.last.load(Ordering::Acquire)) + self.active_window()
     }
 
-    /// The upload is complete and its peer is verifying it: the answer is
-    /// waited for, not timed. Any later progress restarts the window.
+    /// The upload is complete and its peer is verifying it: wait up to
+    /// [`Self::peer_window`] for the answer rather than stalling after a single
+    /// transfer window. Any later progress restarts the normal window.
     pub fn wait_on_peer(&self) {
         self.waiting.store(true, Ordering::Release);
     }
 
     pub fn expired(&self) -> bool {
-        !self.waiting.load(Ordering::Acquire) && Instant::now() >= self.deadline()
+        Instant::now() >= self.deadline()
     }
 
     /// The evidence of this window's expiry.
     pub fn stalled(&self) -> Stalled {
         Stalled {
-            window: self.window,
+            window: self.active_window(),
             bytes: self.bytes(),
         }
     }
 
-    /// Resolve once a whole window passes without progress.
+    /// Resolve once the active inactivity window passes without progress.
     pub async fn idle(&self) {
         loop {
             let deadline = self.deadline();
-            if self.waiting.load(Ordering::Acquire) {
-                // Re-check after a window: progress may resume the clock.
-                tokio::time::sleep(self.window).await;
-            } else if Instant::now() >= deadline {
+            let now = Instant::now();
+            if now >= deadline {
                 return;
-            } else {
-                tokio::time::sleep_until(deadline).await;
             }
+            // Cap each sleep at `window` so later progress that leaves
+            // peer-wait mode cannot be missed behind a longer peer-wait sleep.
+            tokio::time::sleep_until(deadline.min(now + self.window)).await;
         }
     }
 

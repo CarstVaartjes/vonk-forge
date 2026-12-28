@@ -137,3 +137,62 @@ async fn unreadable_upload_ack_reobserves_exact_content_before_any_second_put() 
     assert_eq!(uploads, 1);
     assert_eq!(accepted, fs::read(archive).unwrap());
 }
+
+#[tokio::test]
+async fn silent_peer_after_full_upload_body_stalls_within_bound_and_recovers() {
+    let directory = tempfile::tempdir().unwrap();
+    let archive = directory.path().join("image.tar");
+    fs::write(&archive, b"accepted archive").unwrap();
+    let listener = TcpListener::bind(FIXTURE_BIND).unwrap();
+    let address = listener.local_addr().unwrap();
+    let client = authenticated_test_client(&format!("http://{address}"), TEST_NODE_ID)
+        .with_transfer_inactivity(Duration::from_millis(25));
+    let server = spawn_peer(move || {
+        let deadline = std::time::Instant::now() + PEER_BUDGET;
+        let mut held_silent_put = None;
+        let mut uploads = 0_u32;
+        for step in 0..3 {
+            let mut stream = accept_peer(&listener, deadline);
+            let mut request = Vec::new();
+            let mut buffer = [0_u8; 1024];
+            loop {
+                assert!(std::time::Instant::now() < deadline);
+                let count = stream.read(&mut buffer).unwrap();
+                assert!(count > 0);
+                request.extend_from_slice(&buffer[..count]);
+                if request.windows(4).any(|part| part == b"\r\n\r\n")
+                    && (step != 1 || request.ends_with(b"accepted archive"))
+                {
+                    break;
+                }
+            }
+            if step == 1 {
+                assert!(request.starts_with(b"PUT "));
+                uploads += 1;
+                // Keep the socket open in silence after the full body arrives:
+                // the client must time out its peer-wait bound and recover via HEAD.
+                held_silent_put = Some(stream);
+            } else {
+                assert!(request.starts_with(b"HEAD "));
+                let complete = step > 1;
+                let offset = if complete { 16 } else { 0 };
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nx-vonk-upload-offset: {offset}\r\nx-vonk-upload-complete: {complete}\r\nConnection: close\r\n\r\n"
+                )
+                .unwrap();
+            }
+        }
+        drop(held_silent_put);
+        uploads
+    });
+
+    let build = Uuid::new_v4();
+    let digest = format!("sha256:{}", "b".repeat(64));
+    let layout = hex_sha256(b"accepted archive");
+    client
+        .upload_recipe_image(build, &digest, &layout, 16, &archive, |_| {})
+        .await
+        .expect("silent peer after full body must stall within bound and recover on HEAD");
+    assert_eq!(server.finish().unwrap(), 1);
+}
