@@ -1,8 +1,10 @@
 import type { MetricSpec, MetricsSeriesResponse } from "../api/types";
 
+type DisplayUnit = MetricSpec["unit"] | NonNullable<MetricSpec["total_unit"]>;
+
 const GIB = 1024 ** 3;
 // How the Controller's unit names read on the page; titles and basis come from the catalogue.
-export const UNITS: Record<MetricSpec["unit"], { symbol: string; scale: number }> = {
+export const UNITS: Record<DisplayUnit, { symbol: string; scale: number }> = {
   percent: { symbol: "%", scale: 1 },
   bytes: { symbol: "GiB", scale: GIB },
   celsius: { symbol: "°C", scale: 1 },
@@ -72,7 +74,7 @@ export function formatValue(value: number, unit: string): string {
 }
 
 /** The unit of a summary total: the catalogue's `total_unit` when set, else `spec.unit`. */
-export function totalUnit(spec: MetricSpec): MetricSpec["unit"] {
+export function totalUnit(spec: MetricSpec): DisplayUnit {
   return spec.total_unit ?? spec.unit;
 }
 

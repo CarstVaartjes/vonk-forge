@@ -68,11 +68,16 @@ MetricUnit = Literal[
     "per_second",
     "bytes_per_second",
     "tokens_per_second",
+    "seconds",
+    "ratio",
+    "count",
+]
+MetricTotalUnit = Literal[
+    "bytes",
+    "watt_hours",
     "tokens",
     "requests",
     "preemptions",
-    "seconds",
-    "ratio",
     "count",
 ]
 
@@ -111,7 +116,7 @@ class MetricSpec(StrictJSONModel):
     summary_total: bool
     # The unit of that range total when it is an integrated count (for example
     # tokens for a tokens-per-second metric); None when there is no total.
-    total_unit: MetricUnit | None = None
+    total_unit: MetricTotalUnit | None = None
     # True when the response also carries the fleet line: one series without a
     # label that sums the others, with its own summary (and each series' share).
     fleet_sum: bool
@@ -125,7 +130,7 @@ def _spark(
     hint: str,
     *,
     total: bool = False,
-    total_unit: MetricUnit | None = None,
+    total_unit: MetricTotalUnit | None = None,
     fleet: bool = False,
     basis: Literal["measured", "estimated"] = "measured",
 ) -> MetricSpec:
@@ -151,7 +156,7 @@ def _gateway(
     hint: str,
     *,
     total: bool = False,
-    total_unit: MetricUnit | None = None,
+    total_unit: MetricTotalUnit | None = None,
     fleet: bool = False,
     basis: Literal["measured", "estimated"] = "estimated",
 ) -> MetricSpec:
@@ -185,7 +190,7 @@ def _engine(
     hint: str,
     *,
     total: bool = False,
-    total_unit: MetricUnit | None = None,
+    total_unit: MetricTotalUnit | None = None,
     fleet: bool = False,
 ) -> MetricSpec:
     """A per-model figure the engine reported through the Spark agent."""
