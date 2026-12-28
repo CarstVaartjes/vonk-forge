@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from cluster_profiles.cli_outcome import Observation, ObservationStatus, operation_state
+from cluster_profiles.cli_states_generated import TERMINAL_LIFECYCLE_STATES
 from cluster_profiles.control_client.common import (
     observation_delay,
     observation_unknown,
@@ -32,16 +33,6 @@ from cluster_profiles.controller_cli.common import (
     _timeout_seconds,
     _WatchCallback,
 )
-
-_TERMINAL_STATES = {
-    "succeeded",
-    "completed",
-    "failed",
-    "cancelled",
-    "superseded",
-    "blocked",
-    "rejected",
-}
 
 
 def _state(value: Mapping[str, object]) -> str:
@@ -195,7 +186,9 @@ def _poll_path(
     """
 
     callback = _watch_callback(args)
-    is_terminal = terminal or (lambda observed: _state(observed) in _TERMINAL_STATES)
+    is_terminal = terminal or (
+        lambda observed: _state(observed) in TERMINAL_LIFECYCLE_STATES
+    )
     current = initial
     if validate is not None and not fetch_initial:
         try:
@@ -311,7 +304,8 @@ def _follow_cache_operation(
         args,
         validate=same_operation,
         terminal=lambda observed: (
-            _state(observed) in _TERMINAL_STATES and observed.get("residue") is None
+            _state(observed) in TERMINAL_LIFECYCLE_STATES
+            and observed.get("residue") is None
         ),
     )
 
@@ -378,7 +372,8 @@ def _cache_progress(
         deadline=deadline,
         validate=identity_for_operation,
         terminal=lambda observed: (
-            _state(observed) in _TERMINAL_STATES and observed.get("residue") is None
+            _state(observed) in TERMINAL_LIFECYCLE_STATES
+            and observed.get("residue") is None
         ),
     )
 
@@ -420,7 +415,7 @@ def _log_follow_complete(observed: Mapping[str, object]) -> bool:
         observed.get("follow") is False
         or observed.get("complete") is True
         or observed.get("closed") is True
-        or _state(observed) in _TERMINAL_STATES
+        or _state(observed) in TERMINAL_LIFECYCLE_STATES
     )
 
 

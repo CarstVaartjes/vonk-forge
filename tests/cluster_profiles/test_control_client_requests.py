@@ -21,13 +21,11 @@ import httpx2
 import pytest
 
 from cluster_profiles import cli
-from cluster_profiles.cli_states_generated import RUNNING, SUCCEEDED
 from cluster_profiles.control_client import common, transfers
 from cluster_profiles.control_client.errors import (
     ControlClientError,
     ControlHTTPError,
     ControlSchemaRejected,
-    ControlTimeout,
     LocalFilesystemError,
 )
 from cluster_profiles.control_client.transfers import ControlClient
@@ -66,7 +64,6 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 )
 from vonk_agent_protocol.reason_codes.admission import ControllerErrorCode
 from vonk_agent_protocol.reason_codes.profiles import ProjectionCode
-from vonk_control.control_limits import MAX_CONTROL_DOCUMENT_BYTES
 from vonk_control.fleet_profile_contract.applications import (
     FleetProfileApplicationProgress,
     FleetProfileApplicationResult,
@@ -893,61 +890,6 @@ def _job_receipt(job_id: str, state: str):
     ).to_dict()
 
 
-@pytest.mark.parametrize("verified_first", [False, True])
-@pytest.mark.parametrize(
-    "fault", ["malformed", "oversized", "unavailable", "lost", "identity"]
-)
-def test_wait_initial_and_later_unknown_share_budget_and_fresh_job_is_admitted(
-    tmp_path: Path,
-    observation_clock: list[float],
-    fault: str,
-    verified_first: bool,
-) -> None:
-
-    job_id = "12345678-1234-4123-8123-123456789abc"
-    calls: list[tuple[str, float]] = []
-    phase = [0 if verified_first else 1]
-
-    def opener(request, *, timeout):
-        calls.append((request.full_url, timeout))
-        if phase[0] == 0:
-            phase[0] = 1
-            return _Response(200, _job_receipt(job_id, RUNNING))
-        if phase[0] == 2:
-            return _Response(200, _job_receipt(job_id, SUCCEEDED))
-        if fault == "lost":
-            raise OSError("connection lost")
-        if fault == "identity":
-            return _Response(
-                200, _job_receipt("22345678-1234-4123-8123-123456789abc", SUCCEEDED)
-            )
-        if fault == "oversized":
-            return _Response(200, {"padding": "x" * MAX_CONTROL_DOCUMENT_BYTES})
-        return _Response(503 if fault == "unavailable" else 200, {"broken": True})
-
-    client = ControlClient(
-        "https://forge.example.test", _token(tmp_path), opener=opener
-    )
-    started = observation_clock[0]
-    with _not_adopted() as ended:
-        client.wait_job(job_id, timeout=1, interval=0.1)
-    assert observation_clock[0] - started == pytest.approx(1)
-    ending = cast(ControlTimeout, ended[0])
-    if verified_first:
-        assert ending.job is not None
-        assert ending.job.id == job_id
-        assert ending.job.state == RUNNING
-    else:
-        assert ending.job is None
-    assert ending.job_id == job_id
-    assert all(
-        urllib.parse.urlsplit(url).path == "/api/jobs/" + job_id for url, _ in calls
-    )
-    assert all(0 < timeout <= 1 for _, timeout in calls)
-    phase[0] = 2
-    assert client.wait_job(job_id, timeout=1, interval=0.1).state == SUCCEEDED
-
-
 @pytest.mark.parametrize("first_status", [200, 404, 409, 422, 503])
 def test_only_temporary_first_reply_retries_and_fresh_reads_recover(
     tmp_path: Path,
@@ -1035,35 +977,6 @@ def test_real_denial_never_reads_untrusted_body_or_replays_mutation(
     denied[0] = False
     assert client.request("GET", path)["id"] == _artifact_job_response()["id"]
     assert len(calls) == 2
-
-
-@pytest.mark.parametrize("invalid", [0, -1, float("nan"), float("inf")])
-@pytest.mark.parametrize("option", ["timeout", "interval"])
-def test_wait_invalid_options_have_no_effect_and_valid_fresh_read_works(
-    tmp_path: Path,
-    invalid: float,
-    option: str,
-) -> None:
-
-    calls: list[urllib.request.Request] = []
-    job_id = "12345678-1234-4123-8123-123456789abc"
-
-    def opener(request, *, timeout):
-        calls.append(request)
-        return _Response(200, _job_receipt(job_id, SUCCEEDED))
-
-    client = ControlClient(
-        "https://forge.example.test", _token(tmp_path), opener=opener
-    )
-    with _not_adopted():
-        client.wait_job(
-            job_id,
-            timeout=invalid if option == "timeout" else 1,
-            interval=invalid if option == "interval" else 0.1,
-        )
-    assert not calls
-    assert client.wait_job(job_id, timeout=1, interval=0.1).id == job_id
-    assert len(calls) == 1
 
 
 def _fresh_request(client: ControlClient) -> None:

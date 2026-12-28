@@ -8,7 +8,11 @@ import time
 from collections.abc import Callable, Mapping
 from typing import cast
 
-from cluster_profiles.cli_outcome import Submission, SubmissionAcceptance
+from cluster_profiles.cli_outcome import (
+    Submission,
+    SubmissionAcceptance,
+    SubmissionAction,
+)
 from cluster_profiles.cli_states_generated import JOB_KIND_CLEANUP
 from cluster_profiles.control_client.errors import (
     ControlClientError,
@@ -231,7 +235,7 @@ def _recipe_installation_reconcile(
         apply_path,
         f"/api/operations?request_id={key}",
         3 * client.request_timeout_seconds,
-        action="reconcile",
+        action=SubmissionAction.RECONCILE,
     )
 
     def read_existing(*, read_deadline: float = deadline):

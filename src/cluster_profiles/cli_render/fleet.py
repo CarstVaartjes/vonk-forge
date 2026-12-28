@@ -720,7 +720,7 @@ def _fleet_workloads(nodes: Sequence[Mapping[str, object]], *, wide: bool) -> li
         if wide:
             print(f"    Run: {_text(identifier)}")
             print(f"    Installation: {_text(first.get('installation_id'))}")
-        if first.get("run_state") != "running":
+        if first.get("run_state") != RUN_RUNNING:
             notes.append(f"{title} is {_text(first.get('run_state'))}")
         problem = run_problem(
             [

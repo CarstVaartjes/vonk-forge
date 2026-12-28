@@ -26,8 +26,6 @@ from pathlib import Path
 from typing import Any, Never, Self
 from urllib.parse import quote
 
-from cluster_profiles.cli_states import FAILED_JOB_STATES
-from cluster_profiles.cli_states_generated import NEEDS_OPERATOR, SUCCEEDED
 from cluster_profiles.control_client.common import (
     observation_delay,
     observation_unknown,
@@ -47,11 +45,8 @@ from cluster_profiles.control_client.errors import (
     ControlObservationUnavailable,
     ControlResponseTooLarge,
     ControlSchemaRejected,
-    ControlTimeout,
     ControlTransportError,
     ControlTransportUnsupported,
-    JobFailed,
-    JobWaitingForOperator,
     _OpenedResponse,
     _retry_after_seconds,
     _structured_http_error_fields,
@@ -590,57 +585,6 @@ class ControlClient:
             timeout_seconds=timeout_seconds,
             parse=lambda document: typed(JobDetailResponse.from_dict, document),
         )
-
-    def wait_job(
-        self, job_id: str, timeout: float, interval: float
-    ) -> JobDetailResponse:
-        if not math.isfinite(timeout) or timeout <= 0:
-            raise ControlClientError("wait timeout must be finite and positive")
-        if not math.isfinite(interval) or interval <= 0:
-            raise ControlClientError("wait interval must be finite and positive")
-        deadline = time.monotonic() + timeout
-        result: JobDetailResponse | None = None
-        failures = 0
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise ControlTimeout(job_id, result, sensitive_values=(self._token,))
-            try:
-                candidate = self.job(job_id, timeout_seconds=remaining)
-                if candidate.id != job_id:
-                    raise ControlMalformedResponse(
-                        "job observation identifies another job"
-                    )
-                if time.monotonic() >= deadline:
-                    raise ControlTimeout(
-                        job_id, result, sensitive_values=(self._token,)
-                    )
-                result = candidate
-            except ControlClientError as error:
-                if not observation_unknown(error):
-                    raise
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise ControlTimeout(
-                        job_id, result, sensitive_values=(self._token,)
-                    ) from error
-                time.sleep(observation_delay(error, failures, remaining))
-                failures += 1
-                continue
-            failures = 0
-            if result.state == SUCCEEDED:
-                return result
-            if result.state in FAILED_JOB_STATES:
-                raise JobFailed(result, sensitive_values=(self._token,))
-            if result.state == NEEDS_OPERATOR:
-                raise JobWaitingForOperator(result, sensitive_values=(self._token,))
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise ControlTimeout(job_id, result, sensitive_values=(self._token,))
-            if interval >= remaining:
-                time.sleep(remaining)
-                raise ControlTimeout(job_id, result, sensitive_values=(self._token,))
-            time.sleep(interval)
 
     def profile_endpoints(
         self, number: int, alias: str | None = None

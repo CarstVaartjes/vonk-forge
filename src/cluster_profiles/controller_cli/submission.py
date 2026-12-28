@@ -13,6 +13,8 @@ from cluster_profiles.cli_outcome import (
     ObservationStatus,
     Submission,
     SubmissionAcceptance,
+    SubmissionAction,
+    SubmissionStage,
 )
 from cluster_profiles.cli_states_generated import PROFILE_REFUSAL_CODES
 from cluster_profiles.control_client.errors import (
@@ -70,7 +72,9 @@ def _submit_idempotent_request(
     normal_timeout = client.request_timeout_seconds
     if not math.isfinite(normal_timeout) or normal_timeout <= 0:
         raise ValueError("request timeout must be finite and positive")
-    submission = Submission(key, path, lookup, 3 * normal_timeout, action=action)
+    submission = Submission(
+        key, path, lookup, 3 * normal_timeout, action=SubmissionAction(action)
+    )
     args.submission = submission
     deadline = (
         time.monotonic() + submission.timeout_seconds if deadline is None else deadline
@@ -104,7 +108,7 @@ def _submit_idempotent_request(
     def request(
         method: str,
         target: str,
-        stage: str,
+        stage: SubmissionStage,
         *,
         receipt_validator: Callable[[Mapping[str, object]], str] | None = None,
     ) -> dict[str, object]:
@@ -174,7 +178,7 @@ def _submit_idempotent_request(
     retry_not_before = 0.0
     submission.acceptance = SubmissionAcceptance.UNKNOWN
     try:
-        return request("POST", path, "submit")
+        return request("POST", path, SubmissionStage.SUBMIT)
     except OSError:
         may_replay = True
     except ControlClientError as error:
@@ -215,7 +219,9 @@ def _submit_idempotent_request(
             may_replay = False
 
     def reconcile(_remaining: float) -> object:
-        return request("GET", lookup, "lookup", receipt_validator=lookup_validate)
+        return request(
+            "GET", lookup, SubmissionStage.LOOKUP, receipt_validator=lookup_validate
+        )
 
     if lookup == path:
         # This endpoint owns idempotency; one exact same-key replay also
@@ -223,7 +229,9 @@ def _submit_idempotent_request(
         may_replay = True
     else:
         try:
-            return request("GET", lookup, "lookup", receipt_validator=lookup_validate)
+            return request(
+                "GET", lookup, SubmissionStage.LOOKUP, receipt_validator=lookup_validate
+            )
         except ControlNotFound:
             if may_replay:
                 pass
@@ -273,7 +281,7 @@ def _submit_idempotent_request(
         if delay:
             time.sleep(delay)
     try:
-        return request("POST", path, "replay")
+        return request("POST", path, SubmissionStage.REPLAY)
     except (
         ControlClientError,
         OSError,
