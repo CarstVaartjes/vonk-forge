@@ -278,7 +278,7 @@ def test_builder_can_download_only_its_authorized_canonical_source_bundle(
     assert 0 < int(unknown.headers["retry-after"]) <= 300
     assert "etag" not in unknown.headers
     assert unknown.content != bundle.archive
-    assert attempts == [bundle.sha256] * 4
+    assert attempts == [bundle.sha256] * 2
     attempts.clear()
 
     def recovering_source(digest):

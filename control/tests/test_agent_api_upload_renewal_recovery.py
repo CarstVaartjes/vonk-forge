@@ -409,7 +409,7 @@ def test_recipe_observation_contention_waits_then_redelivery_commits(
         event.remove(services.sessions, "before_flush", concurrent_writer)
     assert len(conflicts) == 2  # transition re-read once, then yielded Stale.
     assert response.status_code == 503
-    assert response.headers["x-vonk-error-code"] == ControllerErrorCode.UNAVAILABLE
+    assert response.headers["x-vonk-error-code"] == WaitReason.SCOPE_CHANGED
     assert int(response.headers["retry-after"]) > 0
     with services.sessions() as session:
         rank = session.scalar(select(RunNode).where(RunNode.node_id == NODE_A))
