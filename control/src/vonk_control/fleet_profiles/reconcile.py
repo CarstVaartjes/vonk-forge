@@ -78,7 +78,6 @@ from vonk_control.operations.blockers import (
 )
 from vonk_control.recipe_operations.errors import RecipeOperationConflict
 from vonk_control.reservations.owners import release_dead_owner_reservations
-from vonk_control.run_switch_contract.phase_results import RunSwitchStopResult
 from vonk_control.strict_json import read_stored_model
 from vonk_control.waits.persisted import schedule_wait
 
@@ -534,15 +533,8 @@ class FleetProfileService:
                                 None,
                             )
                         )
-                        if (
-                            completed is None
-                            or completed.state != LifecycleState.SUCCEEDED
-                            or completed.result is None
-                            or not any(
-                                isinstance(receipt, RunSwitchStopResult)
-                                and receipt.run_id == stop.effect.run_id
-                                for receipt in completed.result.run_switch.phase_results
-                            )
+                        if completed is None or not completed.stop_succeeded(
+                            stop.effect.run_id
                         ):
                             owner_pending = True
                     expected_images = {

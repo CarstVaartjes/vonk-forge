@@ -287,7 +287,6 @@ class NodeCapacityPlan:
     node_id: str
     required_bytes: int | None
     current_free_after_bytes: int | None
-    selected_free_after_bytes: int | None
     allowed: bool
     reasons: tuple[ResourceReason, ...] = ()
     insufficient_components: tuple[str, ...] = ()

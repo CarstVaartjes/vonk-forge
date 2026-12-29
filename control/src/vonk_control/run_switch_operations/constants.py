@@ -103,7 +103,6 @@ _OPERATION_KINDS = frozenset(
 _MEMORY_CAPACITY_REFUSALS = frozenset(
     {
         f"run-switch.{ResourceBlockerCode.INSUFFICIENT_CAPACITY}",
-        f"run-switch.{ResourceBlockerCode.INSUFFICIENT_CAPACITY_AFTER_STOP}",
         # Swap in use is a live reading the stopped run's pages are part of:
         # only the post-stop inventory can tell what the stop frees.
         f"run-switch.{ResourceBlockerCode.INSUFFICIENT_SWAP}",

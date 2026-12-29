@@ -31,6 +31,7 @@ from vonk_control.fleet_profile_contract.switch_state import (
     FleetProfileSwitchAdapterState,
     FleetProfileSwitchChildResult,
     FleetProfileSwitchQueueItem,
+    FleetProfileSwitchSkipReason,
 )
 from vonk_control.fleet_profile_contract.vocabulary import (
     FLEET_PROFILE_ENDED_STATES,
@@ -587,6 +588,42 @@ def test_a_replaced_workload_keeps_serving_until_its_successor_starts() -> None:
         # This successor keeps the complete old group serving while preparing.
         ("stop", identities["old-glm"]),
         ("cleanup", identities["leftover"]),
+    ]
+
+
+def test_legacy_switch_skipped_indices_keep_their_typed_reasons() -> None:
+    """Stored pre-reason documents migrate each skipped index to its meaning."""
+    identifier = _uuid(651)
+    state = FleetProfileSwitchAdapterState.model_validate(
+        {
+            "child_id": identifier,
+            "scope_node_ids": [_node_id(1)],
+            "assignment_ids": [],
+            "assignments": [],
+            "queue": [
+                {"kind": "stop", "id": identifier},
+                {"kind": "run", "id": identifier},
+                {"kind": "cleanup", "id": identifier},
+            ],
+            "skipped_indices": [0, 1, 2],
+            "assignment_failures": [{"queue_index": 1, "reason": "refused"}],
+            "actor": "admin",
+            "request_id": identifier,
+            "state": "running",
+        }
+    )
+    assert [skip.reason for skip in state.skipped_children] == [
+        FleetProfileSwitchSkipReason.STOP_ALREADY_RECONCILED,
+        FleetProfileSwitchSkipReason.START_REFUSED,
+        FleetProfileSwitchSkipReason.OUTSIDE_ADOPTED_SCOPE,
+    ]
+    assert state.settled_indices() == {0, 1, 2}
+    stored = state.model_dump(mode="json")
+    assert "skipped_indices" not in stored
+    assert stored["skipped_children"] == [
+        {"queue_index": 0, "reason": "stop_already_reconciled"},
+        {"queue_index": 1, "reason": "start_refused"},
+        {"queue_index": 2, "reason": "outside_adopted_scope"},
     ]
 
 
