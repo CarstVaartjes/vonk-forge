@@ -209,11 +209,11 @@ however small the shortfall: a declared peak is an estimate until tried, and the
 guard is the backstop. Existing claims still constrain co-location, and planned
 stops need exact release evidence. Never overlap or evict another workload on a guess.
 
-The agent and helper each receive `OOMScoreAdjust=-900` and run in the
-top-level `vonkforge.slice` (`MemoryMin=1G`), which protects the node control
-processes under memory pressure. The slice name has no dash: systemd reads a
-dash as nesting under an implicit parent slice whose `memory.min=0` would cap
-the protection (cgroup v2 caps a child by its ancestors). The slice is a
+The agent, monitor and helper each receive `OOMScoreAdjust=-900` and run in
+the top-level `vonkforge.slice` (`MemoryMin=1536M`), which protects the node
+control processes under memory pressure. The slice name has no dash: systemd
+reads a dash as nesting under an implicit parent slice whose `memory.min=0`
+would cap the protection (cgroup v2 caps a child by its ancestors). The slice is a
 package payload file, so dpkg removes it with the package; configure reloads
 systemd and the upgrade finisher restarts the helper and agent, which is when
 `Slice=` applies. Workload containers (`--oom-score-adj=1000`, set by the helper) and

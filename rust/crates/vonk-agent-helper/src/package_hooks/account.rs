@@ -6,7 +6,7 @@ const GROUP: &str = "/etc/group";
 const LINGER: &str = "/var/lib/systemd/linger/vonk-agent";
 
 /// The account's numeric identity.
-pub(super) struct Ids {
+pub(crate) struct Ids {
     pub uid: u32,
     pub gid: u32,
 }
@@ -22,7 +22,7 @@ fn lookup(table: &str, name: &str) -> Option<u32> {
     })
 }
 
-pub(super) fn ids(host: &impl Host) -> Option<Ids> {
+pub(crate) fn ids(host: &impl Host) -> Option<Ids> {
     Some(Ids {
         uid: lookup(&host.read(PASSWD).ok()?, USER)?,
         gid: lookup(&host.read(GROUP).ok()?, USER)?,
@@ -61,7 +61,7 @@ fn ensure_user_manager_restart(host: &mut impl Host, uid: u32) -> Result<(), Str
 }
 
 /// Remove the drop-in and its directory; best effort, never fails removal.
-pub(super) fn remove_user_manager_restart(host: &mut impl Host, uid: u32) {
+pub(crate) fn remove_user_manager_restart(host: &mut impl Host, uid: u32) {
     for path in [user_manager_dropin(uid), user_manager_dropin_dir(uid)] {
         if host.lstat(&path).is_some()
             && let Err(error) = host.remove(&path)

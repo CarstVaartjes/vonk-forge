@@ -2,7 +2,8 @@
 Description=Vonk Forge control processes
 # cgroup v2 caps a child's memory protection by its ancestors: system.slice has
 # memory.min=0, so MemoryMin on a service directly under it protects nothing.
-# This top-level slice carries the protection for the agent and package helper.
+# This top-level slice carries the protection for the agent, monitor and
+# package helper.
 
 [Slice]
-MemoryMin=1G
+MemoryMin=1536M

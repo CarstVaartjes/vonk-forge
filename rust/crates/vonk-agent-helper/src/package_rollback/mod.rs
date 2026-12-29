@@ -24,6 +24,8 @@ mod store;
 
 pub use commands::prerequisites;
 pub(crate) use recovery::digest_process;
+#[cfg(test)]
+pub(crate) use recovery::remove_user_manager_restart;
 pub use store::Store;
 
 #[cfg(test)]
