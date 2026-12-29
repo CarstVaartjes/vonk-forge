@@ -1045,9 +1045,6 @@ jobs:
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
-      # Omit DWARF debuginfo on CI test binaries to cut link time and target/ disk usage.
-      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

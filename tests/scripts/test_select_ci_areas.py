@@ -101,6 +101,35 @@ def test_web_only_change_skips_rust_and_nas_install() -> None:
     assert selected["nas_install"] is False
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "control/src/vonk_control/api/routes_jobs.py",
+        "control/src/vonk_control/auth_api.py",
+        "control/src/vonk_control/operation_api/routes.py",
+        "control/src/vonk_control/operator_projection_api/routes.py",
+        "control/src/vonk_control/artifact_jobs/api.py",
+    ],
+)
+def test_controller_api_changes_select_web_and_skip_rust(path: str) -> None:
+    selected = _module().select([path], "pull_request")
+    assert selected["web"] is True
+    assert selected["control"] is True
+    assert selected["compose"] is True
+    assert selected["rust"] is False
+    assert selected["agent_package"] is False
+    assert selected["nas_install"] is False
+
+
+def test_rust_only_change_selects_rust_and_skips_web_and_nas_install() -> None:
+    selected = _module().select(["rust/crates/vonk-agent/src/main.rs"], "pull_request")
+    assert selected["rust"] is True
+    assert selected["agent_package"] is True
+    assert selected["compose"] is True
+    assert selected["web"] is False
+    assert selected["nas_install"] is False
+
+
 @pytest.mark.parametrize("event", ["pull_request", "merge_group"])
 @pytest.mark.parametrize(
     "path",

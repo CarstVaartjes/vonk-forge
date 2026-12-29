@@ -14,3 +14,8 @@ timeout = 60
 # keep file:line backtraces; `cargo test` inherits this through profile.test.
 [profile.dev]
 debug = "line-tables-only"
+
+# Omit DWARF debuginfo on test binaries to cut link time and target/ cache size
+# across every CI job and the shared rust-cache warm workflow.
+[profile.test]
+debug = 0

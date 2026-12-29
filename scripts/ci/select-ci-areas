@@ -196,21 +196,7 @@ FAST_AREAS = ("repository", "control", "generated")
 # Paths whose changes can affect only their own scoped area(s) on pull_request
 # / merge_group diffs. Shared conftests, fixtures, built_image tests, scripts,
 # lockfiles, workflows, and unknown paths fall through to all areas.
-RUST_AREA_INPUTS = (
-    "rust/",
-    ".cargo/",
-    "Cargo.toml",
-    "Cargo.lock",
-    "clippy.toml",
-    "rust-toolchain.toml",
-    "packaging/",
-    "scripts/agent/",
-)
-WEB_ONLY_PREFIXES = (
-    "control/web/",
-    "package.json",
-    "pnpm-lock.yaml",
-)
+WEB_ONLY_PREFIXES = ("control/web/",)
 CONTROL_SCOPED_PREFIX = "control/src/vonk_control/"
 CONTROL_WIDE_INPUTS = (
     "control/src/vonk_control/runtime_init.py",
@@ -220,7 +206,10 @@ CONTROL_WIDE_INPUTS = (
 )
 CONTROL_WEB_INPUTS = (
     "control/src/vonk_control/api/",
-    "control/src/vonk_control/api.py",
+    "control/src/vonk_control/auth_api.py",
+    "control/src/vonk_control/operation_api/",
+    "control/src/vonk_control/operator_projection_api/",
+    "control/src/vonk_control/artifact_jobs/api.py",
 )
 NAS_INSTALL_INPUTS = (
     "install/",
@@ -265,7 +254,7 @@ def select(paths: Iterable[str], event: str) -> dict[str, bool]:
         if path.startswith(NAS_INSTALL_INPUTS):
             selected["nas_install"] = True
             selected["compose"] = True
-            if path.startswith(RUST_AREA_INPUTS):
+            if path.startswith("packaging/"):
                 selected["rust"] = True
                 selected["agent_package"] = True
             continue
