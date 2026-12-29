@@ -1,4 +1,4 @@
-"""The generic ``Job`` decides claim, lease, end and resume through the core."""
+"""The generic ``Job`` decides claim, lease and end through the core."""
 
 from __future__ import annotations
 
@@ -133,7 +133,7 @@ def test_heartbeat_extends_only_the_current_fence(env) -> None:
     assert jobs.claim("w2", 30, kinds=("probe",)) is None
 
 
-def test_a_waiting_job_adopts_as_a_wait_that_advertises_resume(env) -> None:
+def test_a_waiting_job_adopts_without_advertising_a_manual_action(env) -> None:
     jobs, sessions, _ = env
     job = jobs.enqueue("probe", "a", "r", ["n"], {})
     _park(sessions, job.id)
@@ -141,7 +141,7 @@ def test_a_waiting_job_adopts_as_a_wait_that_advertises_resume(env) -> None:
     with sessions() as session:
         row = adapter.adopt(session.get(Job, job.id))
     assert row.state is State.NEEDS_OPERATOR
-    assert adapter.actions(row) == ("resume",)
+    assert adapter.actions(row) == ()
     # rule 1: a generic job is never irreversible, so the first decision retries it
     decision = transition(row, Tick(), adapter, NOW)
     assert decision.row.state is State.BACKOFF
@@ -183,35 +183,6 @@ def test_the_adapter_re_evaluates_a_word_it_does_not_know(word: str) -> None:
     assert Execute() in due.commands
 
 
-def test_resume_queues_a_waiting_job_and_refuses_anything_else(env) -> None:
-    jobs, sessions, _ = env
-    job = jobs.enqueue("probe", "a", "r", ["n"], {})
-    adapter = JobAdapter()
-    with sessions.begin() as session:
-        assert not adapter.resume(session, session.get(Job, job.id), NOW)  # queued
-    _park(sessions, job.id)
-    with sessions.begin() as session:
-        stored = session.get(Job, job.id)
-        stored.status_reason = "parked"
-        assert adapter.resume(session, stored, NOW)
-    with sessions() as session:
-        stored = session.get(Job, job.id)
-        assert (stored.state, stored.status_reason) == ("queued", None)
-    assert jobs.claim("w", 30, kinds=("probe",)) is not None
-
-
-def test_a_parked_job_with_a_lapsed_attempt_heals_by_resume_then_claim(env) -> None:
-    jobs, sessions, clock = env
-    job = jobs.enqueue("probe", "a", "r", ["n"], {})
-    assert jobs.claim("w1", 30, kinds=("probe",)) is not None
-    _park(sessions, job.id)
-    with sessions.begin() as session:
-        assert JobAdapter().resume(session, session.get(Job, job.id), clock.now)
-    second = jobs.claim("w2", 30, kinds=("probe",))
-    assert second is not None
-    assert second.attempt == 2
-
-
 def test_a_running_job_with_a_live_lease_is_left_alone(env) -> None:
     jobs, sessions, _ = env
     job = jobs.enqueue("probe", "a", "r", ["n"], {})
@@ -237,7 +208,7 @@ def test_no_event_leaves_a_generic_job_waiting_for_an_operator() -> None:
         Reported(Outcome.FAILED, retryable=True),
         Claimed(2, "f", NOW),
         Heartbeat(None, NOW),
-        OperatorAction("resume"),
+        OperatorAction("retry"),
     )
     for state in State:
         for attempt in (0, 1, 3):

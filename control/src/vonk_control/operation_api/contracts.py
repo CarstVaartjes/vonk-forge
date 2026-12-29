@@ -284,22 +284,6 @@ class JobDetailResponse(StrictModel):
     recovery: OperationRecovery | None = None
 
 
-class JobResumeRequest(StrictModel):
-    """What the operator wants the parked job's bounded authorisation to do.
-
-    ``resume`` is the default and preserves the historic request shape: an
-    omitted body or an omitted field authorises one more claim.  ``retire`` is
-    the terminal disposition for work whose retry budget is already spent.
-    """
-
-    disposition: Literal["resume", "retire"] = "resume"
-
-
-class JobResumeResponse(StrictModel):
-    id: str = Field(min_length=1, max_length=128)
-    state: str = Field(pattern=r"^(queued|failed)$")
-
-
 class OperatorJobMutation(Protocol):
     def __call__(
         self, job_id: str, /, *, receipt: JobOperatorReceipt | None = None
@@ -312,7 +296,6 @@ class OperationApiServices:
 
     agents: Callable[[], Sequence[AgentSummary]]
     job_operations: Callable[[str, str | None, int], OperationPage]
-    resume_job: OperatorJobMutation
     list_operations: (
         Callable[
             [str | None, int, str | None, str | None, str | None],

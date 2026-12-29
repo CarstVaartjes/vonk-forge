@@ -123,7 +123,7 @@ export function JobProgressDetails({
   onUpdate,
   targetNames,
 }: {
-  api: Pick<ActivityApi, "job" | "resumeJob">;
+  api: Pick<ActivityApi, "job">;
   event: ActivityRecord;
   onUpdate: (detail: JobDetail) => void;
   targetNames: Map<string, string>;
@@ -132,9 +132,6 @@ export function JobProgressDetails({
   const [detail, setDetail] = useState<JobDetail>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [resumeError, setResumeError] = useState("");
-  const [resumeNotice, setResumeNotice] = useState("");
-  const [resuming, setResuming] = useState(false);
   const loadingRef = useRef(false);
   const mountedRef = useRef(true);
 
@@ -184,37 +181,6 @@ export function JobProgressDetails({
     if (nextOpen && !detail && !loadingRef.current) void loadDetail();
   }
 
-  async function resume(): Promise<void> {
-    if (!detail || !isOperatorWait(detail.state) || resuming) return;
-    setResuming(true);
-    setResumeError("");
-    setResumeNotice("");
-    try {
-      const response = await api.resumeJob(event.request_id);
-      if (!mountedRef.current) return;
-      const resumed = { ...detail, state: response.state };
-      setDetail(resumed);
-      onUpdate(resumed);
-      setResumeNotice(
-        detail.kind === "agent-upgrade"
-          ? "Retry queued behind a new safety delay. Reloading the current operation state."
-          : "Resume accepted. Reloading the current operation state.",
-      );
-      const refreshed = await loadDetail();
-      if (mountedRef.current && refreshed)
-        setResumeNotice(
-          detail.kind === "agent-upgrade"
-            ? "Retry queued. It will not dispatch before the reported retry time."
-            : "Operation resumed and current details reloaded.",
-        );
-    } catch (value) {
-      if (mountedRef.current)
-        setResumeError(value instanceof Error ? value.message : "Unable to resume this operation.");
-    } finally {
-      if (mountedRef.current) setResuming(false);
-    }
-  }
-
   const visibleTargets = detail?.targets.map((target) => friendlyTarget(target, targetNames)) ?? [];
   const visibleOperations = detail?.operations ?? [];
   const completed = detail?.progress?.completed ?? 0;
@@ -252,7 +218,7 @@ export function JobProgressDetails({
                 <button
                   type="button"
                   className="button secondary"
-                  disabled={loading || resuming}
+                  disabled={loading}
                   onClick={() => void loadDetail()}
                 >
                   {loading ? "Refreshing…" : "Refresh details"}
@@ -379,48 +345,13 @@ export function JobProgressDetails({
                   )}
               </section>
             )}
-            {isOperatorWait(detail.state) &&
-              (agentRetryQueued ? (
-                <section className="activity-job-resume">
-                  <div>
-                    <strong>Retry queued behind safety delay</strong>
-                    <p>{detail.agent_upgrade_diagnostics?.next_action}</p>
-                  </div>
-                </section>
-              ) : (
-                <section className="activity-job-resume">
-                  <div>
-                    <strong>Operator action required</strong>
-                    <p>
-                      {detail.agent_upgrade_diagnostics?.next_action ||
-                        "This operation can be returned to the queue. Review the state reason and affected targets first."}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className="button"
-                    disabled={resuming || loading}
-                    onClick={() => void resume()}
-                  >
-                    {resuming
-                      ? detail.kind === "agent-upgrade"
-                        ? "Queuing…"
-                        : "Resuming…"
-                      : detail.kind === "agent-upgrade"
-                        ? "Queue retry after inspection"
-                        : "Resume operation"}
-                  </button>
-                </section>
-              ))}
-            {resumeNotice && (
-              <p className="activity-job-message is-success" role="status">
-                {resumeNotice}
-              </p>
-            )}
-            {resumeError && (
-              <p className="activity-job-message is-error" role="alert">
-                Operation was not resumed. {resumeError}
-              </p>
+            {isOperatorWait(detail.state) && agentRetryQueued && (
+              <section className="activity-job-resume">
+                <div>
+                  <strong>Retry queued behind safety delay</strong>
+                  <p>{detail.agent_upgrade_diagnostics?.next_action}</p>
+                </div>
+              </section>
             )}
             <details className="activity-job-technical">
               <summary>Operation identifiers</summary>

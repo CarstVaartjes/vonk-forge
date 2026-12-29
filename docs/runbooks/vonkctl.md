@@ -171,7 +171,7 @@ The CLI, the Controller and the site use one word per thing:
 | profile | The saved set of recipes the whole fleet should run. |
 | saved | A profile edit stored on the Controller. "Draft" is only for edits you have not saved. |
 | load | Putting the saved profile onto the fleet (`profile load`); `profile progress --load ID` follows one. |
-| operation | One fleet task such as an upgrade, a removal or a resume (`fleet progress OPERATION_ID`). |
+| operation | One fleet task such as an upgrade or a removal (`fleet progress OPERATION_ID`). |
 | job | One artifact-producing request to a job recipe (`vonkctl job run`). |
 
 To stop a workload, remove its alias from the active profile
@@ -208,7 +208,6 @@ vonkctl fleet progress OPERATION_ID --follow
 vonkctl fleet activity --state needs-operator --limit 20
 vonkctl fleet evidence OPERATION_ID --output evidence.json
 vonkctl fleet locks
-vonkctl fleet resume OPERATION_ID --yes
 ```
 
 `--follow` is a live status view. On a terminal it redraws one block per phase:
@@ -323,11 +322,6 @@ locks held now with their holder, state and transaction age, and the open
 database transactions that could hold a row lock; use it when a load reports
 `admission.capacity_busy`. It is empty on a SQLite Controller. `--json` returns
 `{"held": [...], "open_transactions": [...]}`.
-
-`fleet resume OPERATION_ID` asks first on a terminal (`--yes`, or `--no-input` with `--yes`, skips the question). It first checks the owner's advertised resume action.
-The Controller rechecks current authorization and the intent of every target
-before accepting it. Resume does not grant permission to replay superseded or
-revoked work. Already authorized retries retain their original retry budget.
 
 Fleet upgrades go to every Spark at once, and each Spark upgrades
 independently: it waits only for its own running work, and one Spark's wait or

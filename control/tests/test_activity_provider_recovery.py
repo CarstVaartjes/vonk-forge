@@ -31,7 +31,7 @@ def test_activity_reads_reobserve_duplicate_owners_before_exposing_actions(
         attempt=1,
         node_ids=[NODE_ID],
         created_at="2026-08-15T12:00:00Z",
-        supported_actions=[OperationRecoveryAction.RESUME.value],
+        supported_actions=[OperationRecoveryAction.RETRY.value],
     )
     stale = stable.model_copy(update={"state": LifecycleState.FAILED.value})
 
@@ -55,7 +55,6 @@ def test_activity_reads_reobserve_duplicate_owners_before_exposing_actions(
         job_operations=lambda *_args: OperationPage(
             (), None, JobProgress(completed=0, failed=0, running=0, total=0)
         ),
-        resume_job=lambda _job_id, *, receipt=None: None,
         operation_providers=(
             OperationProvider("run", list_rows, observe_left),
             OperationProvider("run", list_right, observe_right),
@@ -73,7 +72,6 @@ def test_activity_reads_reobserve_duplicate_owners_before_exposing_actions(
         assert detail["state"] == stable.state
         assert detail["recovery"]["actions"] == [
             OperationRecoveryAction.INSPECT.value,
-            OperationRecoveryAction.RESUME.value,
         ]
     else:
         assert detail["recovery"]["actions"] == [OperationRecoveryAction.INSPECT.value]
@@ -84,7 +82,6 @@ def test_activity_reads_reobserve_duplicate_owners_before_exposing_actions(
     assert fresh_detail["state"] == stable.state
     assert fresh_detail["recovery"]["actions"] == [
         OperationRecoveryAction.INSPECT.value,
-        OperationRecoveryAction.RESUME.value,
     ]
 
 
@@ -97,7 +94,7 @@ def test_activity_detail_retains_known_state_while_an_independent_peer_is_unread
         attempt=1,
         node_ids=[NODE_ID],
         created_at="2026-08-15T12:00:00Z",
-        supported_actions=[OperationRecoveryAction.RESUME.value],
+        supported_actions=[OperationRecoveryAction.RETRY.value],
     )
 
     def unreadable(_operation_id):
@@ -111,7 +108,6 @@ def test_activity_detail_retains_known_state_while_an_independent_peer_is_unread
         job_operations=lambda *_args: OperationPage(
             (), None, JobProgress(completed=0, failed=0, running=0, total=0)
         ),
-        resume_job=lambda _job_id, *, receipt=None: None,
         operation_providers=(
             OperationProvider(
                 "run",
@@ -138,5 +134,4 @@ def test_activity_detail_retains_known_state_while_an_independent_peer_is_unread
     assert fresh.json()["state"] == stable.state
     assert fresh.json()["recovery"]["actions"] == [
         OperationRecoveryAction.INSPECT.value,
-        OperationRecoveryAction.RESUME.value,
     ]

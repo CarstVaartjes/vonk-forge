@@ -1,4 +1,4 @@
-"""Api: operation and job views and the job resume route."""
+"""Api: operation and job views."""
 
 from __future__ import annotations
 
@@ -6,32 +6,21 @@ from collections.abc import Callable
 from typing import Annotated, Any
 
 from fastapi import (
-    Body,
     FastAPI,
-    Header,
     HTTPException,
     Query,
-    Request,
-    status,
 )
 from fastapi import Path as ApiPath
 
-from vonk_agent_protocol.lifecycle_vocabulary import OperatorActionName
-from vonk_agent_protocol.outcome import InvalidRequestError
-from vonk_control.agent_jobs.contracts import OperatorRetirementRefused
 from vonk_control.api.common import JobQueue
-from vonk_control.api.roles import require_mutation_role
 from vonk_control.api_availability import AVAILABILITY_ERRORS
 from vonk_control.auth import Actor, CursorCodec, CursorError
 from vonk_control.control_limits import MAX_CONTROL_DOCUMENT_BYTES
 from vonk_control.cursor_contract import MAX_CURSOR_LENGTH
 from vonk_control.failures.evidence import FailureEvidenceService
-from vonk_control.identifiers import UUID_PATTERN
 from vonk_control.jobs.operator_receipts import read_job_operator_receipt
 from vonk_control.operation_api.contracts import (
     JobDetailResponse,
-    JobResumeRequest,
-    JobResumeResponse,
     OperationApiServices,
     OperationDetailResponse,
     OperationsResponse,
@@ -47,12 +36,7 @@ from vonk_control.operation_api.responses import (
     decode_offset,
     job_response,
 )
-from vonk_control.operator_acceptance.receipt_contract import (
-    JobOperatorReceipt,
-    ReceiptCode,
-    ReceiptPolicy,
-)
-from vonk_control.operator_acceptance.resolution import operator_acceptance
+from vonk_control.operator_acceptance.receipt_contract import JobOperatorReceipt
 from vonk_control.strict_json import warn_unreadable_once
 
 
@@ -247,82 +231,3 @@ def register_job_routes(
         ):
             raise HTTPException(status_code=404, detail="job receipt not found")
         return receipt
-
-    @app.post(
-        "/api/jobs/{job_id}/resume",
-        response_model=JobResumeResponse,
-        responses=bounded_error_responses(401, 403, 404, 409, 503),
-        status_code=status.HTTP_202_ACCEPTED,
-        operation_id="resumeJob",
-    )
-    @operator_acceptance(ReceiptPolicy.JOB)
-    def resume_job(
-        request: Request,
-        job_id: str,
-        body: Annotated[JobResumeRequest | None, Body()] = None,
-        authenticated: Actor = authenticated_actor,
-        request_id: Annotated[
-            str | None, Header(alias="X-Request-ID", pattern=UUID_PATTERN)
-        ] = None,
-    ) -> JobResumeResponse:
-        route = "/api/jobs/{job_id}/resume"
-        require_mutation_role(authenticated, route)
-        if operations is None:
-            raise HTTPException(status_code=503, detail="job resume unavailable")
-        disposition = (
-            OperatorActionName.RETIRE
-            if body is not None and body.disposition == OperatorActionName.RETIRE
-            else OperatorActionName.RESUME
-        )
-        try:
-            current_job = jobs.get(job_id)
-        except KeyError:
-            raise HTTPException(status_code=404, detail="job not found") from None
-        receipt = JobOperatorReceipt(
-            job_id=job_id,
-            request_id=request_id or request.state.request_id,
-            actor=authenticated.subject,
-            action=disposition,
-            content_digest=current_job.payload_digest,
-        )
-        if disposition == OperatorActionName.RETIRE:  # pyright: ignore[reportUnnecessaryComparison]  # a StrEnum member equals its string value at run time
-            if operations.retire_job is None:
-                raise HTTPException(
-                    status_code=503, detail="job retirement unavailable"
-                )
-            try:
-                operations.retire_job(job_id, receipt=receipt)
-            except KeyError:
-                raise HTTPException(status_code=404, detail="job not found") from None
-            except OperatorRetirementRefused as error:
-                raise HTTPException(status_code=409, detail=str(error)) from None
-            except InvalidRequestError as error:
-                raise HTTPException(
-                    status_code=409,
-                    detail=str(error),
-                    headers={
-                        "x-vonk-error-code": error.typed_reason or ReceiptCode.MISMATCH
-                    },
-                ) from None
-            except ValueError:
-                raise HTTPException(
-                    status_code=409, detail="job is not waiting for operator"
-                ) from None
-            return JobResumeResponse(id=job_id, state="failed")
-        try:
-            operations.resume_job(job_id, receipt=receipt)
-        except KeyError:
-            raise HTTPException(status_code=404, detail="job not found") from None
-        except InvalidRequestError as error:
-            raise HTTPException(
-                status_code=409,
-                detail=str(error),
-                headers={
-                    "x-vonk-error-code": error.typed_reason or ReceiptCode.MISMATCH
-                },
-            ) from None
-        except ValueError:
-            raise HTTPException(
-                status_code=409, detail="job is not waiting for operator"
-            ) from None
-        return JobResumeResponse(id=job_id, state="queued")

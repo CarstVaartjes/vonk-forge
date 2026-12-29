@@ -192,7 +192,7 @@ class Observed:
 
 @dataclass(frozen=True, slots=True)
 class OperatorAction:
-    """A person chose an advertised action (``resume``, ``retire``, ``stop``)."""
+    """A person chose an advertised action (``retry``, ``retire``, ``stop``)."""
 
     kind: ClassVar[EventKind] = EventKind.OPERATOR_ACTION
 

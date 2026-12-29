@@ -17,9 +17,7 @@ rest:
 * :meth:`JobAdapter.heartbeat` is the core's ``Heartbeat`` (a stale fence is
   dropped);
 * :meth:`JobAdapter.finish` is a definite ``Reported`` (ok, or failed and not
-  retryable): the job and its attempt end together;
-* :meth:`JobAdapter.resume` is the ``resume`` ``OperatorAction`` of a legacy
-  ``waiting-for-operator`` job, applied only when the row advertises it.
+  retryable): the job and its attempt end together.
 
 A job that ended keeps its recorded outcome; later evidence is recorded by its
 owner (a run's route state, a residue), never as a new end of the job.
@@ -41,7 +39,7 @@ A generic job is never irreversible: its claim is "claim an expired lease again"
 and its handlers are idempotent by contract (an irreversible effect lives in an
 agent order, which has its own adapter).  So rule 1 retries it, and rule 3 can
 never park it: a legacy ``waiting-for-operator`` job is re-evaluated by the first
-decision and retried, and ``resume`` stays advertised for it until then.
+decision and retried.
 """
 
 from __future__ import annotations
@@ -54,11 +52,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import Disposition
-from vonk_agent_protocol.lifecycle_vocabulary import (
-    LifecycleState,
-    OperatorActionName,
-    WaitOwnerKind,
-)
+from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitOwnerKind
 from vonk_control.agent_operation_facts import aware
 from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.adapter import Dispatch
@@ -73,7 +67,6 @@ from vonk_control.lifecycle.types import (
     LeaseLapsed,
     Lifecycle,
     Observed,
-    OperatorAction,
     Outcome,
     Reported,
     State,
@@ -183,10 +176,8 @@ class JobAdapter:
     def stop(self, _row: Lifecycle) -> StopResult:
         return StopResult.UNCONFIRMED
 
-    def actions(self, row: Lifecycle) -> tuple[str, ...]:
-        """``resume`` (``POST /api/jobs/{id}/resume``) exists for a parked job."""
-
-        return (OperatorActionName.RESUME,) if row.state is State.NEEDS_OPERATOR else ()
+    def actions(self, _row: Lifecycle) -> tuple[str, ...]:
+        return ()
 
     def children(self, _row: Lifecycle) -> tuple[Lifecycle, ...]:
         return ()
@@ -225,7 +216,7 @@ class JobAdapter:
             deadline=after.recovery_deadline,
             cancelling=after.cancel_requested,
             lease_deadline=after.lease_deadline,
-            operator_action=OperatorActionName.RESUME if self.actions(after) else None,
+            operator_action=None,
         )
         job.state = stored
         job.updated_at = now
@@ -357,30 +348,6 @@ class JobAdapter:
         job.result = dict(result) if result is not None else None
         job.status_reason = redact_text(reason)[:_MAX_REASON] if reason else None
         return True
-
-    # --------------------------------------------------------------- operator
-
-    def resume(self, session: Session, job: Job, now: datetime) -> bool:
-        """``resume`` of a job that waits for an operator; ``False`` if it lost.
-
-        The row advertises ``resume`` only while it is waiting; the state is a
-        compare-and-set so a concurrent owner write wins.
-        """
-
-        settled = self.settle(
-            session,
-            job,
-            OperatorAction("resume"),
-            now,
-            # Compare-and-set on the waiting word, so a concurrent owner write wins.
-            guard=WAITING,
-            reason="",
-        )
-        return (
-            not settled.stale
-            and settled.changed > 0
-            and job.state == LifecycleState.QUEUED
-        )
 
 
 __all__ = ["KIND", "WAITING", "JobAdapter"]

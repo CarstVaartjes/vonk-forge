@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
 
 from vonk_agent_protocol.agent_words import ProgressPhase
-from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, OperatorActionName
+from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
 from vonk_agent_protocol.state_machines import ModelFileState
 from vonk_control.bounded_retry import bounded_attempts
@@ -84,7 +84,7 @@ class SplitTransferMixin:
             raise ModelCacheStorageUnknown(
                 ModelCacheCode.SOURCE_UNAVAILABLE,
                 "split artifact metadata is unavailable",
-                recovery=OperatorActionName.RESUME,
+                recovery="retry",
             )
         require_partials_owner_lock(owner)
         assembled = cache._partial_path(owner, spec.sha256)
@@ -352,7 +352,7 @@ class SplitTransferMixin:
             raise ModelCacheStorageUnknown(
                 ModelCacheCode.SOURCE_UNAVAILABLE,
                 "artifact progress observation is unavailable",
-                recovery=OperatorActionName.RESUME,
+                recovery="retry",
             )
 
         thread = threading.Thread(

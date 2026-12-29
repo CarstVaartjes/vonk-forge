@@ -359,7 +359,7 @@ def test_a_lost_job_order_is_observed_at_its_own_cadence_never_ended(
     assert claim_agent(jobs, NODE_A, "serial-a") is None
 
 
-def test_actions_are_advertised_exactly_when_the_job_endpoints_accept_them(
+def test_actions_are_advertised_only_for_parked_orders_with_owner_intent(
     agent_service,
 ) -> None:
     jobs, sessions, clock = agent_service
@@ -370,9 +370,9 @@ def test_actions_are_advertised_exactly_when_the_job_endpoints_accept_them(
     _park(sessions, operation.id)
     adapter = _bound_adapter(sessions, clock)
     row = adapter.adopt(_stored(sessions, operation.id))
-    assert adapter.actions(row) == ("resume", "retire")
+    assert adapter.actions(row) == ("retire",)
     _flag_cancel(sessions, operation.parent_job_id, clock.now)
-    assert adapter.actions(row) == ()  # the endpoints refuse a cancelled job's resume
+    assert adapter.actions(row) == ()  # a cancelled owner has no action left
 
 
 # -------------------------------------------------------- rule 1: always retried
@@ -669,7 +669,7 @@ def test_a_pass_that_lost_a_race_leaves_the_row_to_the_next_pass(agent_service) 
     store = reconciler._store
     (row,) = store.due(clock.now, 10)
     decision = _decision_for(jobs, sessions, clock, operation.id)
-    # An operator resumes the order between the read and the write.
+    # The order changes state between the read and the write.
     with sessions.begin() as session:
         resumed = session.get(AgentOperation, operation.id)
         resumed.state, resumed.next_action_at = LifecycleState.BACKOFF.value, clock.now

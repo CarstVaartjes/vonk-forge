@@ -36,7 +36,7 @@ from vonk_control.agent_operation_facts import (
     attempt_holds_open_launch_budget as _attempt_holds_open_launch_budget,
 )
 from vonk_control.agent_operation_facts import aware as _aware
-from vonk_control.categorized_errors import InvalidValue, MissingRecord
+from vonk_control.categorized_errors import MissingRecord
 from vonk_control.installations.transitions import end_unfinished_installation
 from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.agent_operation import (
@@ -44,7 +44,7 @@ from vonk_control.lifecycle.agent_operation import (
     set_parent_state,
 )
 from vonk_control.lifecycle.evidence import Residue
-from vonk_control.lifecycle.types import CancelRequested, OperatorAction, Reported
+from vonk_control.lifecycle.types import CancelRequested, Reported
 from vonk_control.models.execution import (
     RecipeInstallation,
     RecipeRun,
@@ -79,12 +79,7 @@ def release_owned_reservations_in_session(
 def operator_resume_candidates_in_session(
     session: Session, job_id: str, _now: datetime
 ) -> tuple[StoredOperation, ...]:
-    """Return the parked children whose current Job owner still has intent.
-
-    The Job projection and the resume mutation share this owner and intent
-    decision. The mutation checks the retry budget as a typed refusal and
-    the former as an absent action.
-    """
+    """Return the parked children whose current Job owner still has intent."""
 
     job = session.get(Job, job_id)
     if job is None or job.state not in job_states.LIVE:
@@ -157,95 +152,13 @@ def operator_resume_candidates_in_session(
     return tuple(eligible)
 
 
-def operator_resume_eligible_operations_in_session(
-    session: Session, job_id: str, now: datetime
-) -> tuple[StoredOperation, ...]:
-    """Return the current-owner resume action for parked, unscheduled work."""
-
-    job = session.get(Job, job_id)
-    if job is None or job.state not in job_states.words(LifecycleState.NEEDS_OPERATOR):
-        return ()
-    return tuple(
-        operation
-        for operation in operator_resume_candidates_in_session(session, job_id, now)
-        if not _retry_authorized_for_current_attempt(operation)
-    )
-
-
-def authorize_operator_resume_in_session(
-    session: Session, job_id: str, now: datetime
-) -> None:
-    """Authorise one bounded claim for each parked operation of ``job_id``.
-
-    The claim predicate requires a ``waiting-for-operator`` operation to carry
-    its own schedule (``next_action_at``), so releasing the parent job alone
-    leaves the operation unclaimable and an operator resume that wrote only the
-    parent state silently did nothing.  The lifecycle core takes the
-    operator's ``resume`` and schedules the claim, due immediately.  Earlier
-    failures never exhaust it: retry rate is bounded by the claim path, not the
-    lifetime of intent.  It performs no external work, so it is safe inside the
-    caller's SQL transaction.
-    """
-
-    operations = operator_resume_candidates_in_session(session, job_id, now)
-    if not operations:
-        raise InvalidValue(
-            "job has no current authorized resume action",
-            reason=InvalidRequestReason.NOT_READY,
-        )
-    operations = tuple(
-        session.scalars(
-            select(StoredOperation)
-            .where(StoredOperation.id.in_([operation.id for operation in operations]))
-            .order_by(StoredOperation.id)
-            .with_for_update(of=StoredOperation)
-        )
-    )
-    parent = session.get(Job, job_id)
-    if parent is None or (
-        parent.state not in job_states.words(LifecycleState.NEEDS_OPERATOR)
-        and any(
-            not _retry_authorized_for_current_attempt(operation)
-            for operation in operations
-        )
-    ):
-        raise InvalidValue(
-            "job is not waiting for operator", reason=InvalidRequestReason.NOT_READY
-        )
-    adapter = AgentOperationAdapter(
-        session, resume_candidates=operator_resume_candidates_in_session
-    )
-    for operation in operations:
-        # An order already scheduled at this attempt is left alone: resume is
-        # idempotent and must not move a scheduled retry earlier (the core
-        # ignores a resume of anything but a real operator wait).  The due time
-        # is set: the parent aggregate treats a retry without one as unparked
-        # and would return the job to ``waiting-for-operator`` before the agent
-        # polls.
-        adapter.settle(
-            operation,
-            None,
-            parent,
-            OperatorAction(
-                "resume",
-                reason=(
-                    f"operator resumed; attempt {operation.current_attempt + 1} "
-                    "authorised"
-                ),
-            ),
-            now,
-        )
-
-
 def retire_exhausted_operations_in_session(
     session: Session, job_id: str, now: datetime
 ) -> tuple[str, ...]:
     """Fence exhausted orders while retaining their effects for exact cleanup.
 
-    This is the bounded, audited terminal counterpart to
-    :func:`authorize_operator_resume_in_session`.  It is admitted only when no
-    parked operation of the job holds a live attempt lease, an
-    already-authorised retry, or an open launch budget. An expired lease does not prove the effect
+    It is admitted only when no parked operation of the job holds a live attempt
+    lease, an already-authorised retry, or an open launch budget. An expired lease does not prove the effect
     stopped. The worker resumes the ordinary stop/uninstall path from durable
     cancellation facts; only its successful receipt releases reservations.
     """

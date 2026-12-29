@@ -13,7 +13,7 @@ import pytest
 from cluster_profiles.control_client.errors import ControlClientError
 from cluster_profiles.generated_control.api.default import (
     enroll_fleet_node,
-    resume_job,
+    get_job,
 )
 from cluster_profiles.generated_control.client import AuthenticatedClient, Client
 from cluster_profiles.generated_control.models.bounded_error_response import (
@@ -81,10 +81,10 @@ def test_enrollment_and_error_producers_reach_generated_http_consumer() -> None:
     assert (
         validate_control_document("FleetActionResponse", received.to_dict()) == payload
     )
-    for status in (401, 403, 404, 409, 503):
+    for status in (401, 404, 500, 503):
         error = BoundedErrorResponse(detail="bounded public cause")
         payload = serialize_json_value(error)
-        received = resume_job._parse_response(
+        received = get_job._parse_response(
             client=client, response=httpx2.Response(status, json=payload)
         )
         assert received is not None
@@ -248,7 +248,6 @@ def test_admin_schema_is_secret_free() -> None:
         "/api/fleet",
         "/api/fleet/stream",
         "/api/jobs/{job_id}",
-        "/api/jobs/{job_id}/resume",
     }
     assert "/api/nodes/status" not in schema["paths"]
     assert all(path.startswith("/api/") for path in schema["paths"])
@@ -296,10 +295,7 @@ def test_admin_schema_is_secret_free() -> None:
     )
 
     by_id = {operation["operationId"]: operation for operation in operation_list}
-    for operation_id in (
-        "getJob",
-        "resumeJob",
-    ):
+    for operation_id in ("getJob",):
         response_schema = next(
             response["content"]["application/json"]["schema"]
             for status, response in sorted(by_id[operation_id]["responses"].items())
@@ -551,7 +547,7 @@ def test_generated_python_client_parses_documented_operation_errors() -> None:
 
     client = Client(base_url="https://control.invalid")
     expected = {
-        "resume_job": (401, 403, 404, 409, 503),
+        "get_job": (401, 404, 500, 503),
     }
     for module_name, status_codes in expected.items():
         module = importlib.import_module(

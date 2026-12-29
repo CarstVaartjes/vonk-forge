@@ -8,7 +8,6 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 
-import pytest
 from controller_cli_support import FakeClient, _model_detail, _removal_review, run
 
 from cluster_profiles import cli
@@ -21,14 +20,7 @@ from cluster_profiles.control_client.errors import (
     ControlUnavailable,
 )
 from cluster_profiles.controller_cli import observation as observation_module
-from cluster_profiles.generated_control.models.job_operator_receipt import (
-    JobOperatorReceipt,
-)
-from cluster_profiles.generated_control.models.job_operator_receipt_action import (
-    check_job_operator_receipt_action,
-)
 from control.tests.consumer_outcomes import not_adopted
-from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, OperatorActionName
 
 _REVIEW_DIGEST = "b" * 64
 
@@ -589,144 +581,6 @@ def test_recipe_sync_status_treats_a_missing_sync_as_never_run() -> None:
 
     assert status == 0
     assert payload == {"state": "never-run"}
-
-
-def test_fleet_resume_forwards_explicit_intent_without_projection_gate() -> None:
-    job_id = "11111111-1111-4111-8111-111111111111"
-    detail = {
-        "id": job_id,
-        "state": "needs-operator",
-        "recovery": {"actions": ["inspect", "resume"]},
-    }
-    accepted = {"id": job_id, "state": "queued"}
-    client = FakeClient(
-        {
-            ("GET", f"/api/jobs/{job_id}"): detail,
-            ("POST", f"/api/jobs/{job_id}/resume"): accepted,
-        }
-    )
-
-    status, payload = run(("fleet", "resume", job_id, "--yes", "--json"), client)
-
-    assert status == 0
-    assert payload == accepted
-    assert client.calls == [
-        ("POST", f"/api/jobs/{job_id}/resume", {"disposition": "resume"}, None),
-    ]
-
-
-def test_fleet_resume_asks_in_a_terminal_and_refuses_without_input(monkeypatch) -> None:
-    class Terminal(StringIO):
-        def isatty(self) -> bool:
-            return True
-
-    job_id = "11111111-1111-4111-8111-111111111111"
-    monkeypatch.setattr(cli.sys, "stderr", Terminal())
-    monkeypatch.setattr(cli.sys, "stdin", Terminal("n\n"))
-    client = FakeClient({})
-    assert cli.main(("fleet", "resume", job_id), control_client=client) != 0
-    assert client.calls == []
-
-    monkeypatch.setattr(cli.sys, "stdin", Terminal("y\n"))
-    client = FakeClient(
-        {("POST", f"/api/jobs/{job_id}/resume"): {"id": job_id, "state": "queued"}}
-    )
-    assert cli.main(("fleet", "resume", job_id), control_client=client) == 0
-    assert [call[:2] for call in client.calls[:1]] == [
-        ("POST", f"/api/jobs/{job_id}/resume")
-    ]
-
-    status, _ = run(("--no-input", "fleet", "resume", job_id, "--json"), client)
-    assert status == 2
-    assert len(client.calls) == 1
-
-
-def test_a_confirmed_fleet_resume_posts_the_resume_and_exits_zero() -> None:
-    job_id = "11111111-1111-4111-8111-111111111111"
-    client = FakeClient(
-        {
-            ("GET", f"/api/jobs/{job_id}"): {
-                "id": job_id,
-                "state": "needs-operator",
-                "recovery": {"actions": ["inspect", "resume"]},
-            },
-            ("POST", f"/api/jobs/{job_id}/resume"): {"id": job_id, "state": "queued"},
-        }
-    )
-
-    status = cli.main(("fleet", "resume", job_id, "--yes"), control_client=client)
-
-    assert status == 0
-    assert [(call[0], call[1]) for call in client.calls][-1] == (
-        "POST",
-        f"/api/jobs/{job_id}/resume",
-    )
-
-
-@pytest.mark.parametrize("receipt_matches", [True, False])
-def test_fleet_resume_rejects_a_receipt_for_another_job(receipt_matches: bool) -> None:
-    job_id = "11111111-1111-4111-8111-111111111111"
-    other_job_id = "22222222-2222-4222-8222-222222222222"
-    lookup = f"/api/jobs/{job_id}/requests/{job_id}"
-    client = FakeClient(
-        {
-            ("GET", lookup): JobOperatorReceipt(
-                action=check_job_operator_receipt_action(OperatorActionName.RESUME),
-                actor="operator",
-                content_digest="a" * 64,
-                job_id=job_id if receipt_matches else other_job_id,
-                request_id=job_id,
-            ).to_dict(),
-            ("GET", f"/api/jobs/{job_id}"): {
-                "id": job_id,
-                "state": LifecycleState.RUNNING.value,
-                "recovery": {"actions": ["resume"]},
-            },
-            ("POST", f"/api/jobs/{job_id}/resume"): {
-                "id": other_job_id,
-                "state": "queued",
-            },
-        }
-    )
-
-    status, payload = run(("fleet", "resume", job_id, "--yes", "--json"), client)
-
-    if receipt_matches:
-        assert status == 0, payload
-        assert payload["id"] == job_id
-        assert other_job_id not in json.dumps(payload)
-        assert [(method, path) for method, path, *_ in client.calls] == [
-            ("POST", f"/api/jobs/{job_id}/resume"),
-            ("GET", lookup),
-            ("GET", f"/api/jobs/{job_id}"),
-        ]
-    else:
-        assert status != 0
-        assert not any(path == f"/api/jobs/{job_id}" for _, path, *_ in client.calls)
-    client.responses[("POST", f"/api/jobs/{job_id}/resume")] = {
-        "id": job_id,
-        "state": "queued",
-    }
-    assert run(("fleet", "resume", job_id, "--yes", "--json"), client)[0] == 0
-
-
-def test_fleet_resume_submits_even_after_advertised_action_disappears() -> None:
-    job_id = "11111111-1111-4111-8111-111111111111"
-    client = FakeClient(
-        {
-            ("GET", f"/api/jobs/{job_id}"): {
-                "id": job_id,
-                "state": "needs-operator",
-                "recovery": {"actions": ["inspect"]},
-            },
-            ("POST", f"/api/jobs/{job_id}/resume"): {"id": job_id, "state": "queued"},
-        }
-    )
-    status, payload = run(("fleet", "resume", job_id, "--yes", "--json"), client)
-    assert status == 0
-    assert payload["id"] == job_id
-    assert [call[0] for call in client.calls] == ["POST"]
-    assert run(("fleet", "resume", job_id, "--yes", "--json"), client)[0] == 0
 
 
 def test_activity_presentation_keeps_exact_reconnect_and_complete_continuation() -> (

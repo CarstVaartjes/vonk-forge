@@ -157,15 +157,6 @@ def render_payload(
                 and payload.get("state") == SUCCEEDED
             ):
                 print("All Sparks already run the current agent; nothing to upgrade.")
-            elif action == "resume":
-                job_id = payload.get("id")
-                print(
-                    f"Resumed operation {_text(job_id)}; it is now {_text(payload.get('state'))}."
-                )
-                _field(
-                    "Next",
-                    f"vonkctl fleet progress {shlex.quote(str(job_id))} --follow",
-                )
             elif action in {"remove", "upgrade"}:
                 _field("Action", payload.get("action"))
                 _field("State", payload.get("state"))

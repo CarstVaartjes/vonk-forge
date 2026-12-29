@@ -19,7 +19,6 @@ from vonk_agent_protocol.contracts import AgentResult
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control import agent_operation_states as aos
-from vonk_control.agent_jobs.retirement import authorize_operator_resume_in_session
 from vonk_control.agent_operation_facts import START_STALL_WINDOW, job_start_deadline
 from vonk_control.distribution.assignment_contract import NodeDistributionAssignment
 from vonk_control.distribution.service import DistributionService
@@ -572,13 +571,8 @@ def test_a_superseded_attempts_late_result_cannot_overwrite_a_newer_attempt(
         AgentOperationAdapter(session).settle(
             parked, attempt_row, None, Reported(Outcome.UNKNOWN), clock.now
         )
-    with sessions.begin() as session:
-        authorize_operator_resume_in_session(
-            session, superseded.parent_job_id, clock.now
-        )
     # The park already scheduled its bounded safe retry, so let it come due
-    # before the next claim; the retry clock and the operator authorisation are
-    # the same decision and must not be moved earlier by a resume.
+    # before the next claim.
     clock.advance(seconds=3)
     current = claim_agent(
         jobs,

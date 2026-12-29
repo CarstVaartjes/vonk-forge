@@ -52,7 +52,6 @@ from cluster_profiles.controller_cli.selection import (
     _resolve_spark_selectors,
     _selection_remaining,
 )
-from cluster_profiles.controller_cli.submission import _submit_idempotent_request
 from cluster_profiles.generated_control.models.enrollment_grant_response import (
     EnrollmentGrantResponse,
 )
@@ -66,18 +65,6 @@ from cluster_profiles.generated_control.models.fleet_profile_view import (
     FleetProfileView,
 )
 from cluster_profiles.generated_control.models.fleet_snapshot import FleetSnapshot
-from cluster_profiles.generated_control.models.job_detail_response import (
-    JobDetailResponse,
-)
-from cluster_profiles.generated_control.models.job_operator_receipt import (
-    JobOperatorReceipt,
-)
-from cluster_profiles.generated_control.models.job_resume_request import (
-    JobResumeRequest,
-)
-from cluster_profiles.generated_control.models.job_resume_response import (
-    JobResumeResponse,
-)
 from cluster_profiles.generated_control.models.model_library_response import (
     ModelLibraryResponse,
 )
@@ -449,69 +436,6 @@ def _fleet(
             "attempt": attempt,
             "output": str(args.output.absolute()),
         }
-    if action == "resume":
-        job_id = args.operation_id
-        path = f"/api/jobs/{_quoted(job_id)}"
-        deadline = time.monotonic() + _bounded_timeout(args)
-        _confirm_action(args, f"Resume Controller-owned operation {job_id}?")
-
-        request_body = JobResumeRequest()
-        key = _request_key(args, factory)
-        lookup = f"{path}/requests/{_quoted(key)}"
-
-        def resume_identity(observed: object) -> str:
-            if not isinstance(observed, Mapping) or observed.get("id") != job_id:
-                raise ControlMalformedResponse(
-                    "resume observation identifies another operation"
-                )
-            return job_id
-
-        def resume_observation(observed: object) -> None:
-            resume_identity(observed)
-
-        def receipt_identity(observed: Mapping[str, object]) -> str:
-            if (
-                observed.get("job_id") != job_id
-                or observed.get("request_id") != key
-                or observed.get("action") != request_body.disposition
-            ):
-                raise ControlMalformedResponse(
-                    "resume receipt identifies another request"
-                )
-            return job_id
-
-        accepted = _submit_idempotent_request(
-            client,
-            args,
-            key=key,
-            path=f"{path}/resume",
-            lookup=lookup,
-            body=request_body.to_dict(),
-            noun="fleet",
-            action=action,
-            validate=resume_identity,
-            lookup_validate=receipt_identity,
-            parse=JobResumeResponse.from_dict,
-            lookup_parse=JobOperatorReceipt.from_dict,
-            reconnect=f"vonkctl fleet resume {job_id} --yes --request-key {key}",
-            deadline=deadline,
-            extra_headers={"X-Request-ID": key},
-        )
-        if not accepted:
-            return accepted
-        if "id" not in accepted:
-            accepted = {}
-        return _poll_path(
-            client,
-            path,
-            accepted,
-            args,
-            validate=resume_observation,
-            parse=JobDetailResponse.from_dict,
-            fetch_initial=not accepted,
-            terminal=lambda _: True,
-            deadline=deadline,
-        )
     if action is None:
         return _overview(client, "fleet", args)
     if action == "detail":

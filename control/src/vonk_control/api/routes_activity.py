@@ -28,7 +28,6 @@ from vonk_control.operation_api.contracts import (
     bounded_error_responses,
 )
 from vonk_control.operation_api.responses import operation_detail_response
-from vonk_control.operations.contract import OperationRecoveryAction
 from vonk_control.operations.item_contract import (
     OperationOwnerReference,
     OperationRow,
@@ -125,13 +124,8 @@ def register_activity_routes(
             item = operation_item(row)
             if failure_evidence is not None:
                 item = failure_evidence.decorate(item)
-            available_actions = (
-                (OperationRecoveryAction.RESUME,)
-                if item.supported_actions and "resume" in item.supported_actions
-                else ()
-            )
             return operation_detail_response(
-                item, available_actions=available_actions, now=projected_at
+                item, available_actions=(), now=projected_at
             )
         except BoundedJSONError, OSError, RuntimeError, TypeError, ValueError:
             if not tolerate_unreadable:

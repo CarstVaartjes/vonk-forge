@@ -23,7 +23,6 @@ export type GatewayKeyList = components["schemas"]["GatewayKeyList"];
 export type GatewayKeyCreated = components["schemas"]["GatewayKeyCreated"];
 export type GatewayKeyRevoked = components["schemas"]["GatewayKeyRevoked"];
 export type JobDetail = components["schemas"]["JobDetailResponse"];
-export type JobResumeResponse = components["schemas"]["JobResumeResponse"];
 export type OperationDetail = components["schemas"]["OperationDetailResponse"];
 export type PlatformObservation = components["schemas"]["PlatformObservation"];
 export type CatalogSyncStatus = components["schemas"]["ManagedCatalogSyncResponse"];
@@ -429,5 +428,4 @@ export interface ControlApi extends LibraryApi {
   ): Promise<OperationsResponse>;
   operation(operationId: string, signal?: AbortSignal): Promise<OperationDetail>;
   job(jobId: string, operationCursor?: string, targetCursor?: string): Promise<JobDetail>;
-  resumeJob(jobId: string): Promise<JobResumeResponse>;
 }

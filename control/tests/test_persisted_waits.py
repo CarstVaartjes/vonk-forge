@@ -13,7 +13,6 @@ from sqlalchemy.orm import sessionmaker
 from tests.signed_recipe_release import signed_recipe_releases
 from vonk_agent_protocol.lifecycle_vocabulary import (
     LifecycleState,
-    OperatorActionName,
     ProgressAlarmCode,
     WaitOwnerKind,
     WaitReason,
@@ -419,10 +418,10 @@ def test_stall_alarm_is_not_a_new_dependency_or_progress() -> None:
     assert wait.last_progress_at is None
 
 
-def test_operator_wait_retains_the_owners_real_action_after_store_load(
+def test_operator_wait_publishes_no_action_after_store_load(
     postgres_engine,
 ) -> None:
-    """Catches publishing an operator wait without the resume action its owner accepts."""
+    """Catches publishing a manual action its owner no longer accepts."""
 
     Base.metadata.create_all(postgres_engine)
     sessions = sessionmaker(postgres_engine, expire_on_commit=False)
@@ -441,12 +440,12 @@ def test_operator_wait_retains_the_owners_real_action_after_store_load(
         wait = read_wait(loaded)
         assert wait is not None
         assert wait.resume_condition is WaitResumeCondition.OPERATOR_ACTION
-        assert wait.operator_action is OperatorActionName.RESUME
-        assert wait.operator_action in adapter.actions(adapter.adopt(loaded))
+        assert wait.operator_action is None
+        assert adapter.actions(adapter.adopt(loaded)) == ()
         schedule_wait(loaded, NOW + timedelta(seconds=30))
     with sessions() as session:
         loaded = session.get(Job, job.id)
         assert loaded is not None
         wait = read_wait(loaded)
         assert wait is not None
-        assert wait.operator_action is OperatorActionName.RESUME
+        assert wait.operator_action is None

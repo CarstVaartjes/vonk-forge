@@ -135,7 +135,6 @@ function api(
     operation_total: 1,
     progress: { completed: 0, failed: 0, running: 1, total: 1 },
   }),
-  resumeJob = vi.fn().mockResolvedValue({ id: "operation-1", state: "queued" }),
   loadOperations = operationsOf(
     ...recordedOperations(),
     jobActivity(
@@ -146,17 +145,13 @@ function api(
       "2026-08-15T11:58:00Z",
     ),
   ),
-): Pick<ControlApi, "job" | "resumeJob" | "visualFleet" | "operations" | "operation"> {
+): Pick<ControlApi, "job" | "visualFleet" | "operations" | "operation"> {
   return {
     operations: loadOperations,
     operation: vi.fn(),
     job: loadJob,
-    resumeJob,
     visualFleet: vi.fn().mockResolvedValue(visualFleet),
-  } as unknown as Pick<
-    ControlApi,
-    "job" | "resumeJob" | "visualFleet" | "operations" | "operation"
-  >;
+  } as unknown as Pick<ControlApi, "job" | "visualFleet" | "operations" | "operation">;
 }
 
 afterEach(() => {
@@ -299,7 +294,7 @@ test("keeps the timeline chronological unless attention-first sorting is selecte
     ),
   );
   const user = userEvent.setup();
-  render(<ActivityPage api={api(undefined, undefined, loadOperations)} now={NOW} />);
+  render(<ActivityPage api={api(undefined, loadOperations)} now={NOW} />);
 
   const timeline = await screen.findByRole("list", { name: "Activity timeline" });
   expect(
@@ -341,7 +336,7 @@ test("switches to the responsive table view and persists that preference", async
   ).toBeVisible();
 });
 
-test("loads truthful operation progress and resumes only an operator-waiting job", async () => {
+test("loads truthful operation progress without offering resume", async () => {
   const waiting = {
     id: "operation-1",
     kind: "recipe-install",
@@ -367,17 +362,9 @@ test("loads truthful operation progress and resumes only an operator-waiting job
     operation_total: 1,
     progress: { completed: 0, failed: 1, running: 0, total: 1 },
   };
-  const queued = {
-    ...waiting,
-    state: "queued",
-    summary: "Recipe install queued",
-    status_reason: null,
-    progress: { completed: 0, failed: 0, running: 1, total: 1 },
-  };
-  const loadJob = vi.fn().mockResolvedValueOnce(waiting).mockResolvedValueOnce(queued);
-  const resumeJob = vi.fn().mockResolvedValue({ id: "operation-1", state: "queued" });
+  const loadJob = vi.fn().mockResolvedValue(waiting);
   const user = userEvent.setup();
-  render(<ActivityPage api={api(loadJob, resumeJob)} now={NOW} />);
+  render(<ActivityPage api={api(loadJob)} now={NOW} />);
 
   await screen.findByRole("heading", { name: /Recipe install running$/ });
   await user.click(screen.getByText("View operation progress"));
@@ -388,17 +375,10 @@ test("loads truthful operation progress and resumes only an operator-waiting job
     screen.getAllByText("Mia Lab Spark").some((element) => element.closest(".activity-job-body")),
   ).toBe(true);
   expect(screen.getByRole("progressbar")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Resume operation" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Resume operation" })).not.toBeInTheDocument();
   expect(screen.queryByText("step-1")).not.toBeInTheDocument();
   await user.click(screen.getByText("Operation identifiers"));
   expect(screen.queryByText("Reconciliation ID")).not.toBeInTheDocument();
-
-  await user.click(screen.getByRole("button", { name: "Resume operation" }));
-  await waitFor(() => expect(resumeJob).toHaveBeenCalledWith("operation-1"));
-  expect(await screen.findByText("Operation resumed and current details reloaded.")).toBeVisible();
-  expect(screen.getByRole("heading", { name: /Recipe install queued$/ })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Resume operation" })).not.toBeInTheDocument();
-  expect(loadJob).toHaveBeenCalledTimes(2);
 });
 
 test("explains an upgrade failure without guessing its missing failure stage", async () => {
@@ -465,7 +445,7 @@ test("explains an upgrade failure without guessing its missing failure stage", a
     },
   });
   const user = userEvent.setup();
-  render(<ActivityPage api={api(loadJob, undefined, loadOperations)} now={NOW} />);
+  render(<ActivityPage api={api(loadJob, loadOperations)} now={NOW} />);
 
   await screen.findByRole("heading", { name: /Agent upgrade waiting for operator$/ });
   await user.click(screen.getByText("View operation progress"));
@@ -477,17 +457,13 @@ test("explains an upgrade failure without guessing its missing failure stage", a
   expect(diagnosis).toHaveTextContent("Helper did not report the failed stage");
   expect(diagnosis).toHaveTextContent("does not prove that authorization or download failed");
   expect(within(diagnosis).queryByText("Retry not before")).not.toBeInTheDocument();
-  expect(screen.getByText(nextAction)).toBeVisible();
-  const queueRetry = screen.getByRole("button", { name: "Queue retry after inspection" });
-  expect(queueRetry).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Queue retry after inspection" }),
+  ).not.toBeInTheDocument();
   expect(screen.queryByText("Current attempt")).not.toBeInTheDocument();
   expect(screen.getByText("agent upgrade request is invalid")).not.toBeVisible();
   await user.click(within(diagnosis).getByText("Raw helper evidence"));
   expect(screen.getByText("agent upgrade request is invalid")).toBeVisible();
-  await user.click(queueRetry);
-  expect(
-    await screen.findByText("Retry queued. It will not dispatch before the reported retry time."),
-  ).toBeVisible();
 });
 
 test("polls a safety-delayed helper retry and shows specific recovery guidance", async () => {
@@ -564,7 +540,7 @@ test("polls a safety-delayed helper retry and shows specific recovery guidance",
     ),
   );
   const user = userEvent.setup();
-  render(<ActivityPage api={api(loadJob, undefined, loadOperations)} now={NOW} />);
+  render(<ActivityPage api={api(loadJob, loadOperations)} now={NOW} />);
 
   await screen.findByRole("heading", { name: /Agent upgrade waiting for operator$/ });
   await user.click(screen.getByText("View operation progress"));
@@ -622,7 +598,7 @@ test("refreshes an automatic wait at its bounded observation interval", async ()
     ),
   );
   const user = userEvent.setup();
-  render(<ActivityPage api={api(loadJob, undefined, loadOperations)} now={NOW} />);
+  render(<ActivityPage api={api(loadJob, loadOperations)} now={NOW} />);
 
   expect(await screen.findByRole("heading", { name: /Recipe run switch waiting$/ })).toBeVisible();
   await user.click(screen.getByText("View operation progress"));
@@ -684,7 +660,7 @@ test("shows a retryable error when activity fails to load", async () => {
     return { operations: [], total: 0, next_cursor: null };
   });
   const user = userEvent.setup();
-  render(<ActivityPage api={api(undefined, undefined, loadOperations)} now={NOW} />);
+  render(<ActivityPage api={api(undefined, loadOperations)} now={NOW} />);
 
   expect(screen.getByLabelText("Loading activity")).toHaveAttribute("aria-busy", "true");
   const alert = await screen.findByRole("alert");
@@ -715,7 +691,7 @@ test("clears dynamic filters that are no longer available after refresh", async 
     })
     .mockResolvedValueOnce({ operations: [], next_cursor: null, total: 0 });
   const user = userEvent.setup();
-  render(<ActivityPage api={api(undefined, undefined, loadOperations)} now={NOW} />);
+  render(<ActivityPage api={api(undefined, loadOperations)} now={NOW} />);
   await screen.findByRole("heading", { name: /Recipe install running$/ });
 
   await user.selectOptions(screen.getByLabelText("Operator"), "Vonk Forge");
@@ -745,8 +721,8 @@ test("resets pagination busy state when a new activity load supersedes load-more
       total: 2,
     })
     .mockReturnValueOnce(never);
-  const firstApi = api(undefined, undefined, firstOperations);
-  const secondApi = api(undefined, undefined, noOperations());
+  const firstApi = api(undefined, firstOperations);
+  const secondApi = api(undefined, noOperations());
   const user = userEvent.setup();
   const view = render(<ActivityPage api={firstApi} now={NOW} />);
   await screen.findByRole("heading", { name: /Recipe install running$/ });
@@ -803,7 +779,7 @@ test("discloses bounded API windows and loads older operations when a cursor is 
       total: 2,
     });
   const user = userEvent.setup();
-  render(<ActivityPage api={api(undefined, undefined, loadOperations)} now={NOW} />);
+  render(<ActivityPage api={api(undefined, loadOperations)} now={NOW} />);
 
   const coverage = await screen.findByRole("region", { name: "Activity history coverage" });
   expect(within(coverage).getByRole("status")).toHaveTextContent(
@@ -852,7 +828,7 @@ function canonicalOperation(overrides: Partial<OperationDetail> = {}): Operation
 }
 
 function canonicalApi(operations: OperationDetail[]) {
-  return api(undefined, undefined, operationsOf(...operations));
+  return api(undefined, operationsOf(...operations));
 }
 
 test("shows reason-only and long canonical agent evidence without dropping it", async () => {
@@ -1053,7 +1029,7 @@ it("preserves visible activity when current operation membership is unknown", as
       projection_issue: "Stored observations are unreadable; membership is unknown.",
     })
     .mockResolvedValue({ operations: recordedOperations(), total: 3, next_cursor: null });
-  render(<ActivityPage api={api(undefined, undefined, loadOperations)} now={NOW} />);
+  render(<ActivityPage api={api(undefined, loadOperations)} now={NOW} />);
   await screen.findByRole("region", { name: "Activity history coverage" });
   await user.click(screen.getByRole("button", { name: "Refresh activity" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("membership is unknown");
@@ -1132,7 +1108,7 @@ test("reloads the first page when Load more is refused for an invalid cursor", a
       total: 2,
     });
   const user = userEvent.setup();
-  render(<ActivityPage api={api(undefined, undefined, loadOperations)} now={NOW} />);
+  render(<ActivityPage api={api(undefined, loadOperations)} now={NOW} />);
   await screen.findByRole("heading", { name: /Recipe install running$/ });
   await user.click(screen.getByRole("button", { name: "Load older operations" }));
 

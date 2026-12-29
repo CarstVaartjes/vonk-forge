@@ -146,8 +146,8 @@ ENDED_PARENT_STATES = frozenset(
 #: States in which a parent's aggregate considers an order finished (a waiting
 #: order is final for the aggregate: the parent then waits with it).
 AGGREGATE_FINAL_STATES = frozenset(aos.AGGREGATE_FINAL)
-#: The operator actions of a parked order (the same pair the Job endpoints take).
-OPERATOR_ACTIONS = (ActionName.RESUME.value, ActionName.RETIRE.value)
+#: The operator action of a parked order.
+OPERATOR_ACTIONS = (ActionName.RETIRE.value,)
 _MAX_REASON = 512
 
 ResumeCandidates = Callable[[Session, str, datetime], Sequence[StoredOperation]]
@@ -479,7 +479,7 @@ class AgentOperationAdapter:
         return StopResult.UNCONFIRMED if live or unobservable else StopResult.CONFIRMED
 
     def actions(self, row: Lifecycle) -> tuple[str, ...]:
-        """``resume``/``retire`` exactly when the Job endpoints would accept them.
+        """``retire`` while the order is parked and its owner still has intent.
 
         An artifact job's order has ``stop`` instead, until a cancel is requested
         (then the cancel completes by itself and nothing is left to advertise).

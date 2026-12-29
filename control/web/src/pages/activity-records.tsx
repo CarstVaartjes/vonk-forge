@@ -17,10 +17,7 @@ export type ActivityRecord = ActivitySummary & {
   summary?: string;
   subject?: string | null | undefined;
 };
-export type ActivityApi = Pick<
-  ControlApi,
-  "job" | "resumeJob" | "visualFleet" | "operations" | "operation"
->;
+export type ActivityApi = Pick<ControlApi, "job" | "visualFleet" | "operations" | "operation">;
 
 export function failureSummary(failure: OperationDetail["failure"]): string {
   if (!failure) return "";
@@ -105,7 +102,7 @@ export function canonicalRecord(
   names: Map<string, string>,
 ): ActivityRecord {
   // Standalone jobs (agent upgrades) are listed as operations; their
-  // progress and resume live in the job detail.
+  // progress lives in the job detail.
   if (detail.id.startsWith(STANDALONE_JOB_PREFIX)) {
     return {
       request_id: detail.id.slice(STANDALONE_JOB_PREFIX.length),

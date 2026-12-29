@@ -45,7 +45,6 @@ class SubmissionAction(StrEnum):
     CANCEL = "cancel"
     RETRY = "retry"
     RESUME_ACCESS = "resume-access"
-    RESUME = "resume"
     LOAD = "load"
     UPGRADE = "upgrade"
     RECONCILE = "reconcile"

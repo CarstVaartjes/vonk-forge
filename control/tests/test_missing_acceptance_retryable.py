@@ -17,7 +17,7 @@ from starlette.requests import Request
 
 from tests.token_support import TokenCodec
 from vonk_agent_protocol.agent_words import ProgressPhase
-from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, OperatorActionName
+from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
 from vonk_agent_protocol.wire_model import OperationProgress
 from vonk_control.api.application import create_app
@@ -167,7 +167,6 @@ def test_agent_receipt_with_no_owner_row_is_retryable() -> None:
         None,
         None,
         None,
-        OperatorActionName.RESUME,
         request,
         None,
     )
@@ -188,7 +187,6 @@ def _resolve_key(receipt: Any) -> HTTPException:
         None,
         None,
         None,
-        OperatorActionName.RESUME,
         None,
         None,
     )

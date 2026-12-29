@@ -221,16 +221,6 @@ def add_controller_commands[ControllerParserT: argparse.ArgumentParser](
     evidence.add_argument("--output", type=Path, required=True, metavar="FILE")
     _add_output(evidence)
 
-    resume = fleet_actions.add_parser(
-        Word.RESUME,
-        help="Resume an operation that waits for an operator",
-    )
-    resume.set_defaults(outcome_context="mutation")
-    resume.add_argument("operation_id")
-    resume.add_argument("--request-key", type=_uuid_argument)
-    _add_yes(resume)
-    _add_output(resume)
-
     model = commands.add_parser(
         "model",
         help="Model library and the Controller model cache",
