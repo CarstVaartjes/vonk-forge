@@ -327,11 +327,7 @@ class InstallAdmissionService(InstallPlanningService):
             active = outstanding_disk_reservation_bytes(
                 session,
                 node.node_id,
-                inventory_observed_at=(
-                    node.inventory_received_at
-                    if node.inventory_received_at is not None
-                    else node.inventory_observed_at
-                ),
+                inventory_observed_at=node.inventory_received_at,
                 excluded_profile_application_ids=(profile_application_id,)
                 if profile_application_id is not None
                 else (),

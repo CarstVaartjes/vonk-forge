@@ -516,7 +516,7 @@ class TelemetryRepository:
             select(NodeTelemetrySample)
             .where(
                 NodeTelemetrySample.node_id.in_(identities),
-                NodeTelemetrySample.observed_at >= since,
+                NodeTelemetrySample.received_at >= since,
             )
             .order_by(NodeTelemetrySample.node_id, NodeTelemetrySample.observed_at)
         ).all()

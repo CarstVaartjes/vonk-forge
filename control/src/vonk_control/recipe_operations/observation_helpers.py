@@ -319,7 +319,7 @@ def prepare_exact_recipe_run_observation_nodes(
     observed_at: datetime,
     included_run_ids: set[str],
     *,
-    now: datetime | None = None,
+    now: datetime,
 ) -> tuple[RunNode, ...]:
     """Lock this node's stoppable ranks; an empty report fails running ones.
 
@@ -350,7 +350,7 @@ def prepare_exact_recipe_run_observation_nodes(
             "recipe run observation is not assigned yet",
             reason=WaitReason.SCOPE_CHANGED,
         )
-    received_at = _aware(now if now is not None else observed_at)
+    received_at = _aware(now)
     if not included_run_ids:
         for node, run in assigned:
             if _aware(node.updated_at) >= received_at or (

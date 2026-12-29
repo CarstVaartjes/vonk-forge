@@ -66,7 +66,11 @@ def test_an_idle_job_member_stays_running_across_complete_empty_reports(
             world.advance(30)
             with world.sessions.begin() as session:
                 prepare_exact_recipe_run_observation_nodes(
-                    session, spark[0], world.clock(), set()
+                    session,
+                    spark[0],
+                    world.clock(),
+                    set(),
+                    now=world.clock(),
                 )
             recoveries.tick()
             sim.round()

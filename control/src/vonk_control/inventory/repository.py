@@ -225,8 +225,8 @@ class InventoryRepository:
                     session,
                     value.node_id,
                     retained_report.installations,
-                    observed_at=value.observed_at,
-                    before=value.observed_at - MAX_INVENTORY_FUTURE_SKEW,
+                    observed_at=received_at,
+                    before=received_at,
                 )
                 if isinstance(row.installation_bytes, list):
                     refresh_installed_bytes(

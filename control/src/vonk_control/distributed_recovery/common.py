@@ -381,20 +381,16 @@ def _observation_received_at(
 ) -> datetime | None:
     """When the Controller received the node's current observation.
 
-    Rows from before receive time was stored fall back to the earlier of the
-    agent stamp and the row update: an unrelated lifecycle write can never
-    refresh an old absence observation.
+    Pre-upgrade rows lacking ``observation_received_at`` are treated as
+    unproven until the next observation arrives and records a Controller
+    receive timestamp.
     """
-
-    def stored(value: datetime) -> datetime:
-        # Stored timestamps can come back naive (SQLite); they are UTC either way.
-        return value if value.tzinfo else value.replace(tzinfo=UTC)
-
-    if node.observation_received_at is not None:
-        return stored(node.observation_received_at)
-    if observed_at is None:
+    del observed_at
+    if node.observation_received_at is None:
         return None
-    return min(stored(observed_at), stored(node.updated_at))
+    value = node.observation_received_at
+    # Stored timestamps can come back naive (SQLite); they are UTC either way.
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def _fresh_singleton_failure(run: RecipeRun, node: RunNode, now: datetime) -> bool:
