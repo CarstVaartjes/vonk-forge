@@ -31,6 +31,23 @@ def test_added_line_guard_catches_order_by_case_limit_anywhere_in_control_src(
     assert case_order_limits(_patch(rel, lines), root=tmp_path) == [f"{rel}:2"]
 
 
+def test_added_line_guard_catches_split_statement_order_by_case_limit(
+    tmp_path: Path,
+) -> None:
+    rel = "control/src/vonk_control/waits/split_example.py"
+    target = tmp_path / rel
+    target.parent.mkdir(parents=True)
+    lines = [
+        "def pick(statement, keys, cursor):",
+        "    if cursor is not None:",
+        "        statement = statement.order_by(case((tuple_(*keys) > tuple_(*cursor), 0), else_=1))",
+        "    statement = statement.order_by(*keys).limit(1)",
+        "    return statement",
+    ]
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert case_order_limits(_patch(rel, lines), root=tmp_path) == [f"{rel}:3"]
+
+
 def test_added_line_guard_allows_index_range_queries(tmp_path: Path) -> None:
     rel = "control/src/vonk_control/waits/example.py"
     target = tmp_path / rel

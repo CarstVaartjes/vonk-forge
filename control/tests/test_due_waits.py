@@ -279,20 +279,14 @@ def test_due_cursor_uses_index_ranges_and_wraps_cleanly(
     event.listen(postgres_engine, "before_cursor_execute", record)
     try:
         assert backstop.tick() == due_count
-        assert len(seen) == due_count
-        assert later_id not in seen
+        assert seen == [f"{index:036d}" for index in range(1, due_count + 1)]
         assert len(statements) <= due_count * 2
         seen.clear()
         before = len(statements)
-        assert backstop.tick() == 1
-        assert seen == [later_id]
-        assert len(statements) - before <= 2
-        # One more pass wraps around past later_id via the <= cursor range query.
-        seen.clear()
-        before_wrap = len(statements)
+        # Second pass picks later_id (> cursor) then wraps via <= cursor to id1, id2.
         assert backstop.tick() == due_count
-        assert seen == [f"{index:036d}" for index in range(1, due_count + 1)]
-        assert len(statements) - before_wrap <= due_count * 2
+        assert seen == [later_id, f"{1:036d}", f"{2:036d}"]
+        assert len(statements) - before <= due_count + 1
     finally:
         event.remove(postgres_engine, "before_cursor_execute", record)
     assert statements
