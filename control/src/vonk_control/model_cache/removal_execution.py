@@ -55,6 +55,7 @@ from vonk_control.model_cache.persistence import (
     _updated,
 )
 from vonk_control.model_cache.progress import cache_phase, progress_document
+from vonk_control.model_cache.states import derive_set_state
 from vonk_control.models.cache import (
     ModelCacheOperation,
     ModelCacheSet,
@@ -515,7 +516,11 @@ class RemovalExecutionMixin:
                 # operation; deleting it would break that write. Keep the
                 # row, but never as ``cached``: its objects may be gone.
                 if row is not None:
-                    row.state = ModelCacheSetState.NEEDS_REPAIR
+                    derive_set_state(
+                        row,
+                        session=session,
+                        resting=ModelCacheSetState.NEEDS_REPAIR,
+                    )
                     row.last_error = "a removal yielded this set to a newer request"
                     row.updated_at = now
                 continue
