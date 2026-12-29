@@ -4,10 +4,11 @@ Each invariant is one test over every recipe of the canonical library (see
 ``catalog_dry_run``), so a recipe or platform defect that would otherwise
 surface on a Spark fails here with the recipe's name.
 
-The complete sweep runs on the ``full`` tier (main's release run and any
-local run). A pull request runs the ``pr`` tier: a fixed share of the recipes
-plus every recipe with a known defect, so a strict xfail that starts passing
-is still caught before merge. ``VONK_TEST_TIER`` selects the tier.
+The complete sweep runs on the ``full`` tier (integration pull requests,
+main's release run, and any local run). A merge-queue run uses the ``pr``
+tier: a fixed share of the recipes plus every recipe with a known defect, so
+a strict xfail that starts passing is still caught before merge.
+``VONK_TEST_TIER`` selects the tier.
 """
 
 from __future__ import annotations
