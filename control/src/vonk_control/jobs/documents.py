@@ -432,7 +432,9 @@ class AvailabilityJobPayload(_Document):
     supersession: AvailabilitySupersession | None = None
     #: The profile load this preparation works for, when it is foreground.
     #: Background and prefetch preparations carry no load and yield to pending loads.
-    profile_application_id: UuidId | None = None
+    profile_application_id: str | None = Field(
+        default=None, min_length=1, max_length=128
+    )
     #: When this preparation, or a child working for it, last made progress.
     progress_advanced_at: AwareDatetime | None = None
 

@@ -100,7 +100,15 @@ def test_unconfirmed_recipe_request_answers_503_then_same_key_is_accepted(
     recipes = _Recipes()
     monkeypatch.setattr(requests, "REQUEST_OBSERVATION_BUDGET_SECONDS", 0)
 
-    def once(service, intent, *, actor, request_id, update_claim):
+    def once(
+        service,
+        intent,
+        *,
+        actor,
+        request_id,
+        update_claim,
+        profile_application_id=None,
+    ):
         if recipes.unsure:
             raise RecipeImageAvailabilityUnknown(
                 RecipeImageCode.BUILD_INPUT_MISSING, "build input is not ready yet"
