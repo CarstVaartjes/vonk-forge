@@ -96,7 +96,12 @@ digest and holds that this rule is the only difference. A custom profile no
 longer follows the daemon's built-in default, so re-vendor it when the Sparks
 move to a Docker release whose default changes. Running workloads keep the
 profile they started with until they restart; the kernel's
-`io_uring_disabled` sysctl must stay 0 on the Sparks.
+`io_uring_disabled` sysctl must stay 0 on the Sparks. The helper's preflight
+probe runs under the same packaged profile, not Docker's built-in default.
+The agent reports `HostSettings.io_uring_disabled` and the Spark Docker
+version; the Controller warns `host.io-uring-disabled` when the sysctl is not
+0 and `host.seccomp-profile-drift` when the Docker release differs from the
+vendored profile's source release. Both are advice, never gates.
 
 Management addresses remain observations, not cryptographic service identities.
 If DHCP reassigns a GPU node address immediately to a hostile LAN host, traffic to

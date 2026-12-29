@@ -47,6 +47,7 @@ from vonk_control.fleet_projection.fabric_health import (
 from vonk_control.fleet_projection.fabric_rails import fabric_rails_warning
 from vonk_control.fleet_projection.hardware_clock import hardware_clock_warning
 from vonk_control.fleet_projection.host_checks import host_checks, host_checks_note
+from vonk_control.fleet_projection.io_uring import io_uring_disabled_warning
 from vonk_control.fleet_projection.memory_fragmentation import (
     memory_fragmentation_warning,
 )
@@ -56,6 +57,7 @@ from vonk_control.fleet_projection.nas_transfer_rate import (
     nas_transfer_detail,
 )
 from vonk_control.fleet_projection.nvidia_modules import nvidia_module_warnings
+from vonk_control.fleet_projection.seccomp_profile import seccomp_profile_warning
 from vonk_control.fleet_projection.stall_warning import not_progressing_warning
 from vonk_control.gpu.health import gpu_health_reason
 from vonk_control.inventory.items import inventory_items
@@ -213,6 +215,9 @@ def _node(
         _host_settings_warnings(
             None if inventory_state is None else inventory_state.host_settings,
             None if inventory_state is None else inventory_state.fabric_bandwidth_mbps,
+            None
+            if inventory_state is None
+            else inventory_state.container_runtime_version,
         )
     )
     swap_warning = _swap_warning(
@@ -527,7 +532,9 @@ def _swap_warning(
 
 
 def _host_settings_warnings(
-    host: HostSettings | None, fabric_bandwidth_mbps: int | None
+    host: HostSettings | None,
+    fabric_bandwidth_mbps: int | None,
+    container_runtime_version: str | None,
 ) -> list[ProjectionReason]:
     """Drift from the declared headless Spark; unknown (an older agent) is none."""
     warnings: list[ProjectionReason] = []
@@ -577,6 +584,10 @@ def _host_settings_warnings(
         warnings.extend(fabric_health_warnings(host, fabric_bandwidth_mbps))
     if host is not None and (clock := hardware_clock_warning(host)):
         warnings.append(clock)
+    if host is not None and (io_uring := io_uring_disabled_warning(host)):
+        warnings.append(io_uring)
+    if (profile := seccomp_profile_warning(container_runtime_version)) is not None:
+        warnings.append(profile)
     return warnings
 
 

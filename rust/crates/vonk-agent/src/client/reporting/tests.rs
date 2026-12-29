@@ -355,6 +355,7 @@ fn inventory_with_all_evidence() -> InventoryRequest {
         memory_fragmentation: None,
         fabric_devices: Vec::new(),
         kernel_writes_rtc: None,
+        io_uring_disabled: None,
     });
     request.installations = Some(vec![Uuid::nil()]);
     request.runs = Some(vec![Uuid::nil()]);

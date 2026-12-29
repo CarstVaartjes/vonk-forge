@@ -6598,6 +6598,12 @@ pub struct HostSettings {
     pub gpu_clock_support: ::std::option::Option<GpuClockSupport>,
     pub graphical_default_target: bool,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 2147483647>>>"
+    )]
+    #[serde(default)]
+    pub io_uring_disabled: ::std::option::Option<u32>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(default)]
     pub kernel_writes_rtc: ::std::option::Option<bool>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
@@ -12424,6 +12430,10 @@ pub enum ProjectionCode {
     HostMemoryFragmented,
     #[serde(rename = "host.hardware-clock-writes")]
     HostHardwareClockWrites,
+    #[serde(rename = "host.io-uring-disabled")]
+    HostIoUringDisabled,
+    #[serde(rename = "host.seccomp-profile-drift")]
+    HostSeccompProfileDrift,
     #[serde(rename = "host.oom-kill")]
     HostOomKill,
     #[serde(rename = "host.swap-short")]
@@ -12495,6 +12505,8 @@ impl ::std::fmt::Display for ProjectionCode {
             Self::HostGpuClockUncapped => f.write_str("host.gpu-clock-uncapped"),
             Self::HostMemoryFragmented => f.write_str("host.memory-fragmented"),
             Self::HostHardwareClockWrites => f.write_str("host.hardware-clock-writes"),
+            Self::HostIoUringDisabled => f.write_str("host.io-uring-disabled"),
+            Self::HostSeccompProfileDrift => f.write_str("host.seccomp-profile-drift"),
             Self::HostOomKill => f.write_str("host.oom-kill"),
             Self::HostSwapShort => f.write_str("host.swap-short"),
             Self::ModelStoreLayout => f.write_str("model.store_layout"),
@@ -12549,6 +12561,8 @@ impl ::std::str::FromStr for ProjectionCode {
             "host.gpu-clock-uncapped" => Ok(Self::HostGpuClockUncapped),
             "host.memory-fragmented" => Ok(Self::HostMemoryFragmented),
             "host.hardware-clock-writes" => Ok(Self::HostHardwareClockWrites),
+            "host.io-uring-disabled" => Ok(Self::HostIoUringDisabled),
+            "host.seccomp-profile-drift" => Ok(Self::HostSeccompProfileDrift),
             "host.oom-kill" => Ok(Self::HostOomKill),
             "host.swap-short" => Ok(Self::HostSwapShort),
             "model.store_layout" => Ok(Self::ModelStoreLayout),
@@ -27666,6 +27680,12 @@ impl<'de> ::serde::Deserialize<'de> for HostSettings {
             pub gpu_clock_support: ::std::option::Option<GpuClockSupport>,
             pub graphical_default_target: bool,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 2147483647>>>"
+            )]
+            #[serde(default)]
+            pub io_uring_disabled: ::std::option::Option<u32>,
+            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(default)]
             pub kernel_writes_rtc: ::std::option::Option<bool>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
@@ -27691,6 +27711,7 @@ impl<'de> ::serde::Deserialize<'de> for HostSettings {
             fabric_devices: raw.fabric_devices,
             gpu_clock_support: raw.gpu_clock_support,
             graphical_default_target: raw.graphical_default_target,
+            io_uring_disabled: raw.io_uring_disabled,
             kernel_writes_rtc: raw.kernel_writes_rtc,
             memory_fragmentation: raw.memory_fragmentation,
             nvidia_modules: raw.nvidia_modules,
@@ -34395,6 +34416,8 @@ impl ProjectionCode {
             Self::HostGpuClockUncapped => "host.gpu-clock-uncapped",
             Self::HostMemoryFragmented => "host.memory-fragmented",
             Self::HostHardwareClockWrites => "host.hardware-clock-writes",
+            Self::HostIoUringDisabled => "host.io-uring-disabled",
+            Self::HostSeccompProfileDrift => "host.seccomp-profile-drift",
             Self::HostOomKill => "host.oom-kill",
             Self::HostSwapShort => "host.swap-short",
             Self::ModelStoreLayout => "model.store_layout",
@@ -34472,6 +34495,10 @@ impl<'de> ::serde::Deserialize<'de> for ProjectionCode {
             HostMemoryFragmented,
             #[serde(rename = "host.hardware-clock-writes")]
             HostHardwareClockWrites,
+            #[serde(rename = "host.io-uring-disabled")]
+            HostIoUringDisabled,
+            #[serde(rename = "host.seccomp-profile-drift")]
+            HostSeccompProfileDrift,
             #[serde(rename = "host.oom-kill")]
             HostOomKill,
             #[serde(rename = "host.swap-short")]
@@ -34538,6 +34565,8 @@ impl<'de> ::serde::Deserialize<'de> for ProjectionCode {
             Raw::HostGpuClockUncapped => Self::HostGpuClockUncapped,
             Raw::HostMemoryFragmented => Self::HostMemoryFragmented,
             Raw::HostHardwareClockWrites => Self::HostHardwareClockWrites,
+            Raw::HostIoUringDisabled => Self::HostIoUringDisabled,
+            Raw::HostSeccompProfileDrift => Self::HostSeccompProfileDrift,
             Raw::HostOomKill => Self::HostOomKill,
             Raw::HostSwapShort => Self::HostSwapShort,
             Raw::ModelStoreLayout => Self::ModelStoreLayout,

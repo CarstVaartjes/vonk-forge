@@ -199,6 +199,10 @@ class HostSettings(WireModel):
     # ``rtcsync``) and an RTC device exists. None: unknown (an older agent,
     # systemd gave no answer, or neither daemon runs).
     kernel_writes_rtc: bool | None = None
+    # /proc/sys/kernel/io_uring_disabled: 0 is available, 1 unprivileged
+    # processes may not use io_uring, 2 is disabled for every process. None:
+    # unknown (an older agent or an unreadable sysctl).
+    io_uring_disabled: int | None = Field(default=None, ge=0, le=2**31 - 1)
 
 
 class ModelStoreObject(WireModel):
