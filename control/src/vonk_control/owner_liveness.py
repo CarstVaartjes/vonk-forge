@@ -27,7 +27,7 @@ Kept on purpose by the installation arm:
 from __future__ import annotations
 
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
@@ -80,11 +80,21 @@ from vonk_control.models.fleet import (
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
 from vonk_control.models.operations import AgentOperation as StoredOperation
+from vonk_control.operations.progress import stored_progress
 from vonk_control.runs.states import holds_capacity
 from vonk_control.stored.rows import read_row_column
 from vonk_control.stored.states import LibrarySyncRunState, RecipeBuildState
 from vonk_control.strict_json import read_stored_model
-from vonk_control.waits.stall_window import progress_deadline
+from vonk_control.waits.contract import WaitEvidence
+from vonk_control.waits.progress_stall import PROGRESS_STALL_WINDOW
+from vonk_control.waits.stall_window import (
+    Verdict,
+    progress_deadline,
+    progress_verdict,
+)
+from vonk_control.waits.stall_window import (
+    last_progress_at as operation_last_progress_at,
+)
 
 #: A Job in one of these has ended; nothing it owns can still be used by it.
 JOB_ENDED_STATES = job_states.words(
@@ -148,6 +158,16 @@ class OwnerRef:
 
 
 @dataclass(frozen=True, slots=True)
+class StallProjection:
+    """Advisory progress state of a waiting owner, from its measured evidence."""
+
+    stalled: bool = False
+    started_at: datetime | None = None
+    last_progress_at: datetime | None = None
+    deadline: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Owner:
     """Whether an owner can still finish what its claim or wait is for."""
 
@@ -158,6 +178,10 @@ class Owner:
     ended_at: datetime | None = None
     #: The owner's stored state word (``missing`` for a gone owner).
     state: str = ""
+    #: When the owner's work last measured progress, when it records one.
+    last_progress_at: datetime | None = None
+    #: Whether that progress has been silent for a whole stall window.
+    stalled: bool = False
 
 
 def owner(session: Session, ref: OwnerRef, now: datetime | None = None) -> Owner:
@@ -194,7 +218,147 @@ def owner(session: Session, ref: OwnerRef, now: datetime | None = None) -> Owner
         arm = _ARMS.get(ref.kind)
         if arm is None:
             return Owner(ref, True, f"unrecognised owner {ref.kind}")
-        return arm(session, ref, now)
+        resolved = arm(session, ref, now)
+        if now is None or not resolved.live or ref.kind not in _STALL_PROJECTED_OWNERS:
+            return resolved
+        projection = stall_projection(session, ref, _aware(now))
+        return replace(
+            resolved,
+            stalled=projection.stalled,
+            last_progress_at=projection.last_progress_at,
+        )
+
+
+_STALL_PROJECTED_OWNERS = frozenset(
+    {OwnerKind.JOB, OwnerKind.INSTALLATION, OwnerKind.RECIPE_BUILD}
+)
+
+
+def _wait_signal(owner_row: object) -> tuple[datetime, datetime | None] | None:
+    evidence = getattr(owner_row, "wait_evidence", None)
+    if not isinstance(evidence, WaitEvidence):
+        return None
+    last = _aware(evidence.last_progress_at) if evidence.last_progress_at else None
+    return _aware(evidence.first_blocked_at), last
+
+
+def _owner_progress_rows(
+    session: Session, jobs: Collection[Job]
+) -> tuple[datetime, datetime | None] | None:
+    """The newest measured child progress of these jobs, if any."""
+
+    if not jobs:
+        return None
+    job_ids = tuple(job.id for job in jobs)
+    started = min(_aware(job.created_at) for job in jobs)
+    latest: datetime | None = None
+    attempts = session.scalars(
+        select(AgentOperationAttempt)
+        .join(
+            AgentOperation,
+            AgentOperationAttempt.operation_id == AgentOperation.id,
+        )
+        .where(
+            AgentOperation.parent_job_id.in_(job_ids),
+            AgentOperationAttempt.attempt == AgentOperation.current_attempt,
+            AgentOperationAttempt.progress.is_not(None),
+        )
+    )
+    for attempt in attempts:
+        progress = stored_progress(attempt)
+        if progress is None:
+            continue
+        moment = operation_last_progress_at(progress)
+        if moment is not None and (latest is None or moment > latest):
+            latest = _aware(moment)
+    return started, latest
+
+
+def _jobs_naming_owner(
+    session: Session, kind: OwnerKind, owner_id: str
+) -> tuple[Job, ...]:
+    return tuple(
+        session.scalars(
+            select(Job).where(
+                Job.state.not_in(JOB_ENDED_STATES),
+                or_(
+                    (Job.owner_kind == kind.value) & (Job.owner_id == owner_id),
+                    cast(Job.result, Text).contains(owner_id),
+                ),
+            )
+        )
+    )
+
+
+def stall_projection(session: Session, ref: OwnerRef, now: datetime) -> StallProjection:
+    """Project whether a build, install or job wait has stopped progressing.
+
+    The one decision is :func:`progress_verdict` over the owner's persisted
+    wait evidence and the measured progress of the children working for it.
+    A lease renewal, a status write or a repeated read is not progress. No
+    evidence is unknown, so it never claims a stall.
+    """
+
+    starts: list[datetime] = []
+    progressed: list[datetime] = []
+    if ref.kind is OwnerKind.JOB:
+        job = session.get(Job, ref.id)
+        if job is None or job.state in JOB_ENDED_STATES:
+            return StallProjection()
+        jobs: tuple[Job, ...] = (job,)
+    elif ref.kind is OwnerKind.INSTALLATION:
+        row = session.get(RecipeInstallation, ref.id)
+        if row is None:
+            return StallProjection()
+        signal = _wait_signal(row)
+        if signal is not None:
+            starts.append(signal[0])
+            if signal[1] is not None:
+                progressed.append(signal[1])
+        jobs = _jobs_naming_owner(session, ref.kind, ref.id)
+    elif ref.kind is OwnerKind.RECIPE_BUILD:
+        if session.get(RecipeBuild, ref.id) is None:
+            return StallProjection()
+        jobs = _jobs_naming_owner(session, ref.kind, ref.id)
+    else:
+        return StallProjection()
+
+    for job in jobs:
+        signal = _wait_signal(job)
+        if signal is not None:
+            starts.append(signal[0])
+            if signal[1] is not None:
+                progressed.append(signal[1])
+        child = _owner_progress_rows(session, (job,))
+        if child is not None:
+            starts.append(child[0])
+            if child[1] is not None:
+                progressed.append(child[1])
+
+    if not starts and not progressed:
+        return StallProjection()
+    if not starts:
+        starts.append(min(progressed))
+    started_at = min(starts)
+    last_progress = max(progressed) if progressed else None
+    verdict = progress_verdict(
+        started_at=started_at,
+        progressed_at=last_progress,
+        window=PROGRESS_STALL_WINDOW,
+        now=_aware(now),
+    )
+    deadline = progress_deadline(
+        started_at=started_at,
+        progressed_at=last_progress,
+        window=PROGRESS_STALL_WINDOW,
+        now=_aware(now),
+    )
+    return StallProjection(
+        stalled=verdict is Verdict.STALLED,
+        started_at=started_at,
+        last_progress_at=last_progress,
+        deadline=deadline,
+    )
 
 
 def _fleet_profile(session: Session, ref: OwnerRef, _now: datetime | None) -> Owner:

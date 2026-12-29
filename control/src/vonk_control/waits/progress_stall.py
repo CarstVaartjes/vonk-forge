@@ -533,6 +533,36 @@ def stalled_blocker(stall: ProgressStall) -> OperationBlocker:
     )
 
 
+def wait_stalled(wait: WaitEvidence, *, now: datetime) -> bool:
+    """Whether a persisted wait has not moved for a whole stall window."""
+
+    return (
+        progress_verdict(
+            started_at=wait.first_blocked_at,
+            progressed_at=wait.last_progress_at,
+            window=PROGRESS_STALL_WINDOW,
+            now=now,
+        )
+        is Verdict.STALLED
+    )
+
+
+def wait_stalled_blocker(
+    wait: WaitEvidence, *, now: datetime
+) -> OperationBlocker | None:
+    """The advisory stall alarm for one owner wait, or ``None`` while moving."""
+
+    if not wait_stalled(wait, now=now):
+        return None
+    since = _aware(wait.last_progress_at or wait.first_blocked_at)
+    cause = wait.blockers[0].detail if wait.blockers else str(wait.reason)
+    return make_blocker(
+        ProgressAlarmCode.STALLED,
+        f"No progress since {since.isoformat()}: {cause}"[:512],
+        severity=ProfileReasonSeverity.WARNING.value,
+    )
+
+
 __all__ = [
     "PROGRESS_STALL_WINDOW",
     "WAITING_STATES",
@@ -545,4 +575,6 @@ __all__ = [
     "replay_stall",
     "stalled_blocker",
     "standing_stall",
+    "wait_stalled",
+    "wait_stalled_blocker",
 ]

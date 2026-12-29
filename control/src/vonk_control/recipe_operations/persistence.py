@@ -60,6 +60,7 @@ from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
 from vonk_control.own_cleanup import CLEANUP_KINDS
+from vonk_control.owner_liveness import OwnerKind, OwnerRef, stall_projection
 from vonk_control.recipe_operations.constants import (
     _MANIFEST_BOUND_KINDS,
     _WORKLOAD_INTENT_KINDS,
@@ -597,10 +598,29 @@ class PersistenceMixin:
             (child.status_reason for child in waiting_children if child.status_reason),
             None,
         )
+        owner_kind = _parent_identity(job, "owner_kind")
+        owner_id = _parent_identity(job, "owner_id")
+        stalled = False
+        if (
+            session is not None
+            and owner_id is not None
+            and owner_kind
+            in {OwnerKind.RECIPE_BUILD.value, OwnerKind.INSTALLATION.value}
+            and job.kind
+            in {
+                WireAgentOperation.RECIPE_BUILD.value,
+                WireAgentOperation.RECIPE_INSTALL.value,
+            }
+        ):
+            stalled = stall_projection(
+                session,
+                OwnerRef(OwnerKind(owner_kind), owner_id),
+                service._clock(),
+            ).stalled
         return RecipeOperationView(
             id=job.id,
             kind=job.kind,
-            owner_id=_parent_identity(job, "owner_id") or "",
+            owner_id=owner_id or "",
             state=job.state,
             plan_digest=_parent_identity(job, "plan_digest") or "",
             nodes=tuple(job.targets),
@@ -614,6 +634,7 @@ class PersistenceMixin:
                 if session is not None
                 else None
             ),
+            stalled=stalled,
         )
 
     @staticmethod

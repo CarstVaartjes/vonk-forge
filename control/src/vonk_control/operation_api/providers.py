@@ -37,6 +37,7 @@ from vonk_control.operations.item_contract import (
 from vonk_control.state_filters import state_filter
 from vonk_control.strict_json import warn_unreadable_once
 from vonk_control.waits.persisted import read_wait
+from vonk_control.waits.progress_stall import wait_stalled_blocker
 
 # Observation cursors confer no mutation authority. An otherwise standalone
 # provider still needs authenticated pagination when no application codec was
@@ -407,8 +408,9 @@ class _StandaloneJobActivityProjection:
                 .order_by(Job.created_at.desc(), Job.id.desc())
                 .limit(query.limit)
             )
+            now = query.projected_at or datetime.now(UTC)
             return OperationListPage(
-                tuple(self._item(job) for job in jobs), None, total
+                tuple(self._item(job, now) for job in jobs), None, total
             )
 
     def get_operation(self, operation_id: str) -> OperationItem:
@@ -419,7 +421,7 @@ class _StandaloneJobActivityProjection:
             job = session.get(Job, owner_id)
             if job is None or not self._is_standalone(session, job):
                 raise KeyError(operation_id)
-            return self._item(job)
+            return self._item(job, datetime.now(UTC))
 
     def _is_standalone(self, session: Session, job: Job) -> bool:
         if job.kind in self._represented_job_kinds:
@@ -433,7 +435,7 @@ class _StandaloneJobActivityProjection:
             is None
         )
 
-    def _item(self, job: Job) -> OperationItem:
+    def _item(self, job: Job, now: datetime | None = None) -> OperationItem:
         activity_id = f"{_JOB_ACTIVITY_PREFIX}{job.id}"
         request_id = _activity_owner_request_id(job.request_id)
         try:
@@ -453,6 +455,23 @@ class _StandaloneJobActivityProjection:
         except AttributeError, TypeError, ValueError, ValidationError:
             warn_unreadable_once("job", job.id)
             return self._unreadable_item(job, activity_id, request_id)
+        wait = read_wait(job)
+        blockers = (
+            wait.blockers
+            if wait is not None
+            else read_blockers(job.payload.get("blockers"))
+            if isinstance(job.payload, Mapping)  # pyright: ignore[reportUnnecessaryIsInstance]  # stored JSON may not have the shape its column type names
+            else None
+        )
+        alarm = (
+            wait_stalled_blocker(wait, now=_aware(now or datetime.now(UTC)))
+            if wait is not None
+            else None
+        )
+        if alarm is not None and not any(
+            item.code is alarm.code for item in (blockers or ())
+        ):
+            blockers = [*(blockers or ()), alarm]
         return OperationItem(
             id=activity_id,
             job_id=job.id,
@@ -464,15 +483,9 @@ class _StandaloneJobActivityProjection:
             created_at=_aware(job.created_at).isoformat(),
             updated_at=_aware(job.updated_at).isoformat(),
             supported_actions=[],
-            wait=read_wait(job),
+            wait=wait,
             status_reason=status_reason,
-            blockers=(
-                wait.blockers
-                if (wait := read_wait(job)) is not None
-                else read_blockers(job.payload.get("blockers"))
-                if isinstance(job.payload, Mapping)  # pyright: ignore[reportUnnecessaryIsInstance]  # stored JSON may not have the shape its column type names
-                else None
-            ),
+            blockers=blockers,
             next_attempt_at=(
                 job.next_action_at.isoformat()
                 if job.next_action_at is not None

@@ -16,6 +16,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.outcome import SecurityRefusalError, UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.recipes import RecipeBuildCode
 from vonk_control.catalog.revision_contract import RecipeRevisionProjection
+from vonk_control.fleet_profiles.persistence import pending_profile_load_for_node
 from vonk_control.fleet_profiles.read_observation import observe_selection
 from vonk_control.gpu.health import gpu_health_reason
 from vonk_control.inventory.items import runtime_value
@@ -72,6 +73,7 @@ def _admit_spark_build(
     public_network: bool,
     memory_bytes: int,
     disk_envelope: int,
+    profile_application_id: str | None = None,
 ) -> None:
     """Admit a Spark build against fresh inventory, disk and memory."""
     try:
@@ -106,6 +108,22 @@ def _admit_spark_build(
             reason=WaitReason.OBSERVATION_UNAVAILABLE,
         )
     with self._sessions() as session:
+        pending_load = pending_profile_load_for_node(
+            session,
+            builder_node_id,
+            exclude_application_id=profile_application_id,
+        )
+        if pending_load is not None:
+            # Request-led priority: a background or prefetch build yields the
+            # Spark to a pending profile load that needs it, and reports the
+            # wait as a retryable capacity decision. A load's own foreground
+            # build names its application and never defers to itself.
+            raise RecipeBuildUnknown(
+                RecipeBuildCode.CAPACITY_BUSY,
+                f"builder {builder_node_id} is needed by pending profile load "
+                f"{pending_load}",
+                reason=WaitReason.DEPENDENCY_PENDING,
+            )
         disk_reserved = outstanding_disk_reservation_bytes(
             session, builder_node_id, inventory_observed_at=snapshot.observed_at
         )
@@ -168,6 +186,7 @@ def prepare_plan(
     *,
     now: datetime,
     resolution: RecipeBuildResolution | None = None,
+    profile_application_id: str | None = None,
 ) -> RecipeBuildPlan:
     """Re-observe with the bounded, resource-free policy in ``check_source``."""
     last_error: UnknownOutcomeError | None = None
@@ -176,7 +195,11 @@ def prepare_plan(
             self._sleep(delay)
         try:
             return self._prepare_plan_once(
-                recipe_revision_id, builder_node_id, now=now, resolution=resolution
+                recipe_revision_id,
+                builder_node_id,
+                now=now,
+                resolution=resolution,
+                profile_application_id=profile_application_id,
             )
         except UnknownOutcomeError as error:
             last_error = error
@@ -191,6 +214,7 @@ def _prepare_plan_once(
     *,
     now: datetime,
     resolution: RecipeBuildResolution | None = None,
+    profile_application_id: str | None = None,
 ) -> RecipeBuildPlan:
     with self._sessions() as session:
         revision = session.get(CatalogDocumentRevision, recipe_revision_id)
@@ -290,6 +314,7 @@ def _prepare_plan_once(
                     source_bytes=len(bundle.archive),
                     output_bytes=output_bytes,
                 ),
+                profile_application_id=profile_application_id,
             )
         except RecipeBuildUnknown as error:
             error.prebuilt_unused = (
@@ -398,6 +423,7 @@ def plan(
     *,
     now: datetime,
     resolution: RecipeBuildResolution | None = None,
+    profile_application_id: str | None = None,
 ) -> RecipeBuildPlan:
     """Prepare a build outside locks, then persist it in one short transaction."""
     last_error: UnknownOutcomeError | None = None
@@ -406,7 +432,11 @@ def plan(
             self._sleep(delay)
         try:
             prepared = self.prepare_plan(
-                recipe_revision_id, builder_node_id, now=now, resolution=resolution
+                recipe_revision_id,
+                builder_node_id,
+                now=now,
+                resolution=resolution,
+                profile_application_id=profile_application_id,
             )
             with self._sessions.begin() as session:
                 return self.persist_plan_in_session(session, prepared, now=now)

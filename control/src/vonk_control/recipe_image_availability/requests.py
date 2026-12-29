@@ -96,6 +96,7 @@ def start(
     effective_execution_key: str | None = None,
     force: bool = False,
     force_rebuild: bool = False,
+    profile_application_id: str | None = None,
 ) -> RecipeImageAvailabilityView:
     """Refresh metadata and queue one exact selected Recipe operation."""
 
@@ -123,7 +124,12 @@ def start(
         build_input_sha256=build_input_sha256,
         effective_execution_key=effective_execution_key,
     )
-    return self._start_request(intent, actor=actor, request_id=request_id)
+    return self._start_request(
+        intent,
+        actor=actor,
+        request_id=request_id,
+        profile_application_id=profile_application_id,
+    )
 
 
 def _profile_preparation_request(
@@ -278,7 +284,12 @@ def ensure_preparation(
     namespace = uuid.NAMESPACE_URL
     request_id = _profile_preparation_request(self, recipe_revision_id, application_id)
     for _ in range(2):
-        view = self.start(recipe_revision_id, actor=actor, request_id=request_id)
+        view = self.start(
+            recipe_revision_id,
+            actor=actor,
+            request_id=request_id,
+            profile_application_id=application_id,
+        )
         if view.state in _SUCCEEDED:
             # The caller asks only because its plan still lacks the image
             # or model, so an earlier success is stale (the image was
@@ -379,6 +390,7 @@ def _start_request(
     actor: str,
     request_id: str,
     update_claim: RecipeUpdateClaim | None = None,
+    profile_application_id: str | None = None,
 ) -> RecipeImageAvailabilityView:
     """Bound metadata/admission observation before any accepted image effect.
 
@@ -397,6 +409,7 @@ def _start_request(
                 actor=actor,
                 request_id=request_id,
                 update_claim=update_claim,
+                profile_application_id=profile_application_id,
             )
         except SQLAlchemyError:
             remaining = deadline - time.monotonic()
@@ -443,6 +456,7 @@ def _start_request_once(
     actor: str,
     request_id: str,
     update_claim: RecipeUpdateClaim | None = None,
+    profile_application_id: str | None = None,
 ) -> RecipeImageAvailabilityView:
     existing = self._request_replay(request_id, actor=actor, intent=intent)
     if existing is not None:
@@ -563,6 +577,7 @@ def _start_request_once(
                 force_rebuild=force_rebuild,
                 progress=_progress("prepare", total_bytes=_known_total(runtime)),
                 retry=AvailabilityRetry(automatic_attempts=0, operator_retries=0),
+                profile_application_id=profile_application_id,
             )
             encoded = canonical_message(payload)
             existing = session.scalar(select(Job).where(Job.request_id == request_id))

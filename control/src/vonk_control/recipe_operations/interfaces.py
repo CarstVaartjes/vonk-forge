@@ -47,6 +47,8 @@ class RecipeOperationView:
     retry_due_at: datetime | None = None
     status_reason: str | None = None
     progress: OperationProgress | None = None
+    #: Advisory: this operation's own wait stopped making measured progress.
+    stalled: bool = False
 
     @property
     def result(self) -> object:
