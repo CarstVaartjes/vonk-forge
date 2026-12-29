@@ -15,9 +15,10 @@ from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOper
 from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason, WaitReason
 from vonk_agent_protocol.outcome import InvalidRequestError
 from vonk_agent_protocol.reason_codes.admission import InstallDegradedReason
+from vonk_agent_protocol.reason_codes.fleet import ClusterMappingCode
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.state_machines import InstallationState, RouteState, RunState
-from vonk_control.cluster_mappings import ClusterMappingPlan
+from vonk_control.cluster_mappings import ClusterMappingError, ClusterMappingPlan
 from vonk_control.fleet_profiles.capacity import prepared_profile_installation
 from vonk_control.install_admission.contracts import (
     InstallAdmissionBusy,
@@ -101,6 +102,13 @@ def _replans_when_superseded() -> Generator[None]:
         yield
     except InvalidRequestError as error:
         if error.typed_reason is not InvalidRequestReason.SUPERSEDED:
+            raise
+        raise RunSwitchRetryLater(
+            f"run-switch phase authority moved on: {redact_text(str(error))}",
+            reason=WaitReason.SCOPE_CHANGED,
+        ) from error
+    except ClusterMappingError as error:
+        if error.code is not ClusterMappingCode.STALE_PLAN:
             raise
         raise RunSwitchRetryLater(
             f"run-switch phase authority moved on: {redact_text(str(error))}",
@@ -285,9 +293,10 @@ class ExecutorPhasesMixin:
                     nodes=tuple(_mapping_node(node) for node in plan.mapping.nodes),
                     placement_digest=plan.mapping.placement_digest,
                 )
-                mapping_id = service._mappings.materialize(
-                    mapping_plan, actor=actor, now=_now(service._clock)
-                )
+                with _replans_when_superseded():
+                    mapping_id = service._mappings.materialize(
+                        mapping_plan, actor=actor, now=_now(service._clock)
+                    )
             if mapping_id is None:
                 return PhaseExecution(
                     result=_phase_result({"prepared": True}, phase=phase)
