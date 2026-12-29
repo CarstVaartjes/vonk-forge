@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Callable, Iterator
+from functools import cache
 from typing import Any
 
 import pytest
@@ -117,13 +118,27 @@ def _digest(slug: str) -> str:
     return str(RECIPES[slug]["content_sha256"])
 
 
+@cache
+def _typed_catalog() -> tuple[Any, dict[str, Any]]:
+    """Validate the catalog index once per worker instead of once per recipe (O(N^2))."""
+
+    typed_index = read_catalog(INDEX).index
+    by_slug = {entry.document.identity.slug: entry for entry in typed_index.recipes}
+    return typed_index, by_slug
+
+
+@cache
+def _parsed_recipe(slug: str) -> Any:
+    return read_recipe(_document(slug))
+
+
 def _upstream_model(slug: str) -> str | None:
     """The model name the gateway forwards, as run admission persists it."""
 
     return next(
         (
             interface.model_aliases[0]
-            for interface in read_recipe(_document(slug)).interfaces
+            for interface in _parsed_recipe(slug).interfaces
             if isinstance(interface, RecipeOpenAIInterface) and interface.model_aliases
         ),
         None,
@@ -142,7 +157,7 @@ def test_every_declared_input_extension_resolves_to_a_slot_media_type(
     """The Controller derives a job input's type from its file name: every
     extension a recipe's input slot declares must map to one of its types."""
 
-    recipe = read_recipe(_document(slug))
+    recipe = _parsed_recipe(slug)
     for interface in (i.adapter for i in recipe.interfaces if i.adapter != "openai"):
         contract = compile_artifact_contract(recipe, interface)
         for input_slot in contract.input.slots:
@@ -159,10 +174,8 @@ def test_build_identity_is_the_packaged_source_bundle(
 ) -> None:
     """Builds are selected and prebuilt by the bundle the package carries."""
 
-    typed_index = read_catalog(INDEX).index
-    typed_entry = next(
-        entry for entry in typed_index.recipes if entry.document.identity.slug == slug
-    )
+    typed_index, by_slug = _typed_catalog()
+    typed_entry = by_slug[slug]
     item, bundle = _library_recipe(ROOT, typed_index, typed_entry)
     assert item.source_bundle_sha256 == bundle.sha256
     assert revision_source_bundle(dry_run.revision(_digest(slug))) == bundle.sha256
@@ -174,7 +187,7 @@ def test_every_spark_compiles_against_the_cache_manifest(
 ) -> None:
     plans = dry_run.plans(_digest(slug))
     manifest = dry_run.manifest(_digest(slug))
-    assert len(plans) == read_recipe(_document(slug)).topology.world_size
+    assert len(plans) == _parsed_recipe(slug).topology.world_size
     for plan in plans.values():
         assert plan.identity.model_artifact_set_sha256 == manifest.digest
 
@@ -196,7 +209,7 @@ def test_every_spark_receives_a_valid_assignment(
 ) -> None:
     manifest = dry_run.manifest(_digest(slug))
     assignments = dry_run.assignments(_digest(slug))
-    assert len(assignments) == read_recipe(_document(slug)).topology.world_size
+    assert len(assignments) == _parsed_recipe(slug).topology.world_size
     for assignment in assignments:
         assert {item.sha256 for item in assignment.objects} == {
             spec.sha256 for spec in manifest.artifacts
@@ -227,7 +240,7 @@ def test_gateway_forwards_a_model_name_the_engine_serves(
     )
     [entry] = config["model_list"]
     assert entry["litellm_params"]["model"] == f"openai/{upstream}"
-    recipe = read_recipe(_document(slug))
+    recipe = _parsed_recipe(slug)
     if recipe.runtime.engine not in NAME_ROUTING_ENGINES:
         return
     # The gateway routes to the one rank mapped to the entrypoint role.
