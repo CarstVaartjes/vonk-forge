@@ -59,6 +59,9 @@ def published_package() -> tuple[dict[str, Any], dict[str, Any], bytes]:
         (root / "catalog-index.json").read_text(encoding="utf-8")
     )
     row: dict[str, Any] = index["recipes"][0]
+    # Every test overwrites served["recipes"] with a single row; strip the other
+    # ~400 recipes once so per-test deepcopies don't clone the whole catalog.
+    index["recipes"] = []
     package = (root / row["package"]["path"]).read_bytes()
     return index, row, package
 

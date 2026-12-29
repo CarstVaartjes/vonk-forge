@@ -7,11 +7,12 @@ import json
 from dataclasses import asdict, dataclass
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, CursorResult, exists, select, text, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.reason_codes.runs import JournalRepairCode
-from vonk_control.admission_locking import AdmissionRowLock, lock_admission_rows
+from vonk_control.admission_locking import AdmissionLockBusy, is_admission_contention
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.fleet import AgentNode, FleetProfileApplication
 from vonk_control.models.jobs import Job
@@ -66,6 +67,7 @@ class _Discovery:
     native_ids: tuple[str, ...]
     attempt_ids: tuple[str, ...]
     fingerprints: tuple[tuple[str, str, str], ...]
+    node_states: tuple[tuple[str, str, bool, int], ...]
 
 
 def _fingerprint(
@@ -155,45 +157,130 @@ def _discover(session: Session, operation_id: str) -> _Discovery | None:
         native_ids=tuple(sorted(row.id for row in operations)),
         attempt_ids=tuple(sorted(row.id for row in attempts)),
         fingerprints=tuple(sorted(_fingerprint(row) for row in rows)),
+        node_states=tuple(
+            sorted(
+                (
+                    node.node_id,
+                    node.state,
+                    node.revoked_at is not None,
+                    node.workload_intent_ordinal,
+                )
+                for node in nodes
+            )
+        ),
     )
 
 
-def _lock_discovery(session: Session, captured: _Discovery) -> None:
-    requests = [
-        AdmissionRowLock(
-            "repair-nodes",
-            AgentNode,
-            select(AgentNode).where(AgentNode.node_id.in_(captured.targets)),
-        ),
-        AdmissionRowLock(
-            "repair-jobs", Job, select(Job).where(Job.id.in_(captured.job_ids))
-        ),
-        AdmissionRowLock(
-            "repair-native",
-            AgentOperation,
-            select(AgentOperation).where(AgentOperation.id.in_(captured.native_ids)),
-        ),
-        AdmissionRowLock(
-            "repair-attempts",
-            AgentOperationAttempt,
-            select(AgentOperationAttempt).where(
-                AgentOperationAttempt.id.in_(captured.attempt_ids)
-            ),
-        ),
-    ]
-    if captured.application_id is not None:
-        requests.append(
-            AdmissionRowLock(
-                "repair-profile",
-                FleetProfileApplication,
-                select(FleetProfileApplication).where(
-                    FleetProfileApplication.id == captured.application_id
-                ),
+def _busy(error: OperationalError, what: str) -> AdmissionLockBusy:
+    sqlstate = getattr(error.orig, "sqlstate", None) or getattr(
+        error.orig, "pgcode", None
+    )
+    return AdmissionLockBusy(
+        f"journal repair {what} is busy",
+        sqlstate=sqlstate if isinstance(sqlstate, str) else None,
+    )
+
+
+def _lock_rows[T](
+    session: Session, statement, model: type[T], what: str
+) -> tuple[T, ...]:
+    try:
+        return tuple(
+            session.scalars(
+                statement.with_for_update(of=model, nowait=True).execution_options(
+                    populate_existing=True
+                )
             )
         )
-    # One complete declaration, common namespace+immutable-PK order. Newly
-    # discovered identities are NEVER appended to this transaction's lock set.
-    lock_admission_rows(session, requests)
+    except OperationalError as error:
+        if is_admission_contention(error):
+            raise _busy(error, what) from error
+        raise
+
+
+def _lock_discovery_jobs(session: Session, job_ids: tuple[str, ...]) -> None:
+    _lock_rows(
+        session,
+        select(Job).where(Job.id.in_(job_ids)).order_by(Job.id),
+        Job,
+        "operation",
+    )
+
+
+def _lock_child_native_scope(session: Session, child_id: str | None) -> None:
+    if child_id is None:
+        return
+    operations = _lock_rows(
+        session,
+        select(AgentOperation)
+        .where(AgentOperation.parent_job_id == child_id)
+        .order_by(AgentOperation.id),
+        AgentOperation,
+        "order",
+    )
+    if not operations:
+        return
+    _lock_rows(
+        session,
+        select(AgentOperationAttempt)
+        .where(
+            AgentOperationAttempt.operation_id.in_(
+                tuple(operation.id for operation in operations)
+            )
+        )
+        .order_by(AgentOperationAttempt.id),
+        AgentOperationAttempt,
+        "attempt",
+    )
+
+
+def _conditional_job_update(
+    session: Session,
+    job: Job,
+    values: dict[str, object],
+    *,
+    node_states: tuple[tuple[str, str, bool, int], ...] = (),
+) -> bool:
+    """Advance one Job only when version, state, attempt, request and nodes match."""
+
+    conditions: list[ColumnElement[bool]] = [
+        Job.id == job.id,
+        Job.kind == job.kind,
+        Job.version == job.version,
+        Job.state == job.state,
+        Job.current_attempt == job.current_attempt,
+        Job.request_id == job.request_id,
+    ]
+    for node_id, state, revoked, ordinal in node_states:
+        conditions.append(
+            exists(
+                select(1).where(
+                    AgentNode.node_id == node_id,
+                    AgentNode.state == state,
+                    AgentNode.revoked_at.is_not(None)
+                    if revoked
+                    else AgentNode.revoked_at.is_(None),
+                    AgentNode.workload_intent_ordinal == ordinal,
+                )
+            )
+        )
+    is_pg = session.get_bind().dialect.name == "postgresql"
+    if is_pg:
+        session.execute(text("SET LOCAL lock_timeout = '1ms'"))
+    try:
+        result = session.execute(
+            update(Job)
+            .where(*conditions)
+            .values(**values, version=job.version + 1)
+            .execution_options(synchronize_session=False)
+        )
+    except OperationalError as error:
+        if is_admission_contention(error):
+            raise _busy(error, "operation") from error
+        raise
+    if is_pg:
+        session.execute(text("RESET lock_timeout"))
+    return isinstance(result, CursorResult) and result.rowcount == 1
 
 
 def _plan_digest(job: Job) -> str:

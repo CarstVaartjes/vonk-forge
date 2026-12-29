@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import CursorResult, func, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
@@ -12,11 +12,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from vonk_agent_protocol.agent_words import ProfileChildJobKind
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
-from vonk_control.admission_locking import (
-    AdmissionLockBusy,
-    AdmissionRowLock,
-    lock_admission_rows,
-)
+from vonk_agent_protocol.state_machines import NodeIdentityState
 from vonk_control.jobs import states as job_states
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
@@ -115,6 +111,51 @@ def _complete_cancellation(
     job.updated_at = now
 
 
+def _fenced_job_update(
+    session: Session,
+    job: Job,
+    values: dict[str, object],
+    *,
+    node_ids: tuple[str, ...] | None = None,
+    ordinal: int | None = None,
+) -> bool:
+    """Update a locked RunSwitch Job only if its exact identity still matches.
+
+    The conditions mirror what the caller just validated. A concurrent state,
+    attempt, version or target-node change makes the statement update zero rows
+    and the caller reports contention instead of overwriting newer ownership.
+    """
+
+    conditions: list[ColumnElement[bool]] = [
+        Job.id == job.id,
+        Job.kind == job.kind,
+        Job.version == job.version,
+        Job.state == job.state,
+        Job.current_attempt == job.current_attempt,
+        Job.request_id == job.request_id,
+    ]
+    if node_ids is not None:
+        node_count = (
+            select(func.count())
+            .select_from(AgentNode)
+            .where(
+                AgentNode.node_id.in_(node_ids),
+                AgentNode.state == NodeIdentityState.ACTIVE.value,
+                AgentNode.revoked_at.is_(None),
+                AgentNode.workload_intent_ordinal == ordinal,
+            )
+            .scalar_subquery()
+        )
+        conditions.append(node_count == len(node_ids))
+    result = session.execute(
+        update(Job)
+        .where(*conditions)
+        .values(**values, version=job.version + 1)
+        .execution_options(synchronize_session=False)
+    )
+    return isinstance(result, CursorResult) and result.rowcount == 1
+
+
 def _lock_current_build_parent(
     session: Session,
     *,
@@ -129,9 +170,10 @@ def _lock_current_build_parent(
 ) -> Job:
     """Fence build admission/observations with the same current parent intent.
 
-    Lock scope nodes (including an external builder) in stable order, then the
-    parent, before the lifecycle service locks the build. All acquisition is
-    nonblocking and the caller retains these locks through its SQL commit.
+    Read the target node snapshot, then lock only the parent row NOWAIT before
+    the lifecycle service locks the build. Capacity admission updates node
+    facts without conflicting with this transaction; the caller retains the
+    parent lock through its SQL commit.
     """
 
     if not 0 <= phase_index < len(plan.phases) or (
@@ -146,21 +188,15 @@ def _lock_current_build_parent(
     locked_nodes = targets | (
         {plan.build.builder_node_id} if plan.build.builder_node_id else set()
     )
+    nodes = tuple(
+        session.scalars(
+            select(AgentNode)
+            .where(AgentNode.node_id.in_(locked_nodes))
+            .execution_options(populate_existing=True)
+        )
+    )
     try:
-        # The canonical admission lock (NO KEY mode, see lock_admission_rows).
-        nodes = lock_admission_rows(
-            session,
-            (
-                AdmissionRowLock(
-                    "build-scope-nodes",
-                    AgentNode,
-                    select(AgentNode).where(AgentNode.node_id.in_(locked_nodes)),
-                ),
-            ),
-        )["build-scope-nodes"]
         job = _lock_phase_owner(session, request_key, phase_index, item_index)
-    except AdmissionLockBusy as error:
-        raise RecipeBuildAdmissionBusy from error
     except DBAPIError as error:
         if getattr(error.orig, "sqlstate", None) != "55P03":
             raise

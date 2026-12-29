@@ -191,34 +191,33 @@ def rust_changed(paths: Iterable[str], event: str) -> bool:
 
 # Suites no path can deselect; they retain their output names for the
 # aggregate gate and timing cache. Whether they run at all is `full`'s choice.
-FAST_AREAS = ("rust", "repository", "control", "web", "generated")
+FAST_AREAS = ("repository", "control", "generated")
 
-# Conservative transitive dependency closure, rather than directory ownership:
-# - Compose starts control/src, consumes agent_protocol, packages src and the
-#   inventory wheels, and runs deploy/compose/tests with shared tests/helpers.
-# - NAS installs that Compose graph plus install/, the Python helper and packaging.
-# - Agent lifecycle consumes Rust, packaging, protocol, Controller wire peers,
-#   shared Python fixtures, and build/materialization scripts.
-# Controller PostgreSQL and cross-language/Rust platform checks run on every
-# full run: their fixture and generated-contract dependencies cross all these
-# boundaries.
-# Executable/build inputs remain conservative. Ordinary core test modules and
-# known prose are exempt; an unfamiliar path runs every integration.
-INTEGRATION_INPUTS = (
-    "nas_setup/",
-    "control/",
-    "agent_protocol/",
-    "src/",
-    "deploy/",
-    "rust/",
-    "packaging/",
+# Paths whose changes can affect only their own scoped area(s) on pull_request
+# / merge_group diffs. Shared conftests, fixtures, built_image tests, scripts,
+# lockfiles, workflows, and unknown paths fall through to all areas.
+WEB_ONLY_PREFIXES = ("control/web/",)
+CONTROL_SCOPED_PREFIX = "control/src/vonk_control/"
+CONTROL_WIDE_INPUTS = (
+    "control/src/vonk_control/runtime_init.py",
+    "control/src/vonk_control/runtime/",
+    "control/src/vonk_control/runtime_assets.py",
+    "control/src/vonk_control/api_preexec.py",
+)
+CONTROL_WEB_INPUTS = (
+    "control/src/vonk_control/api/",
+    "control/src/vonk_control/auth_api.py",
+    "control/src/vonk_control/operation_api/",
+    "control/src/vonk_control/operator_projection_api/",
+    "control/src/vonk_control/artifact_jobs/api.py",
+)
+NAS_INSTALL_INPUTS = (
     "install/",
-    "inventory/",
-    "scripts/",
-    "tests/",
-    "tools/",
-    "schemas/",
-    ".github/",
+    "deploy/",
+    "nas_setup/",
+    "packaging/",
+    "control/Dockerfile",
+    "Dockerfile",
 )
 
 
@@ -232,12 +231,37 @@ def select(paths: Iterable[str], event: str) -> dict[str, bool]:
     for path in changed:
         if _core_test_input(path) or path.startswith(FUZZ_CRATE):
             continue
-        # README prose inside an executable dependency tree is conservative too.
         documentation = path.startswith("docs/") or (
             "/" not in path and path.endswith((".md", ".mdx"))
         )
-        if path.startswith(INTEGRATION_INPUTS) or not documentation:
-            return dict.fromkeys(AREAS, True)
+        if documentation:
+            continue
+        if path.startswith(WEB_ONLY_PREFIXES):
+            selected["web"] = True
+            continue
+        if path.startswith(CONTROL_SCOPED_PREFIX) and not path.startswith(
+            CONTROL_WIDE_INPUTS
+        ):
+            selected["compose"] = True
+            if path.startswith(CONTROL_WEB_INPUTS):
+                selected["web"] = True
+            continue
+        if path.startswith("rust/"):
+            selected["rust"] = True
+            selected["agent_package"] = True
+            selected["compose"] = True
+            continue
+        if path.startswith(NAS_INSTALL_INPUTS):
+            selected["nas_install"] = True
+            selected["compose"] = True
+            if path.startswith("packaging/"):
+                selected["rust"] = True
+                selected["agent_package"] = True
+            continue
+        # Shared conftests, fixtures, built_image tests, agent_protocol,
+        # schemas, scripts, lockfiles, workflows, or unknown paths stay
+        # conservative and select every area.
+        return dict.fromkeys(AREAS, True)
     return selected
 
 
@@ -290,12 +314,21 @@ def main() -> int:
     )
     selected = select(changed, arguments.event)
     full = full_suites(arguments.event, payload)
-    # A full pull request (an integration PR) accepts its candidate with the
-    # carry regardless of paths; a member pull request accepts nothing.
-    full_pull_request = full and arguments.event == "pull_request"
+    pull = (payload or {}).get("pull_request")
+    labels = (
+        {label.get("name") for label in pull.get("labels") or ()}
+        if isinstance(pull, dict)
+        else set()
+    )
+    explicit_acceptance = (
+        arguments.event == "pull_request" and ACCEPTANCE_LABEL in labels
+    )
+    # Candidate acceptance runs on main/release, merge-queue when paths match,
+    # explicit `release-acceptance` label, or integration PRs touching upgrade/
+    # acceptance inputs — never automatically on Python-only integration PRs.
     upgrade_inputs = carry_selected(changed, arguments.event)
-    lane = full and (full_pull_request or lane_selected(changed, arguments.event))
-    carry = full_pull_request or upgrade_inputs
+    lane = full and (explicit_acceptance or lane_selected(changed, arguments.event))
+    carry = explicit_acceptance or upgrade_inputs
     if arguments.github_output:
         for area in AREAS:
             print(f"{area}={str(selected[area]).lower()}")

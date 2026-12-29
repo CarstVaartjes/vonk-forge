@@ -119,7 +119,9 @@ class RecordingQueue:
         payload,
         *,
         operation_id,
+        lock_rows: bool = True,
     ):
+        del lock_rows
         row = AgentOperation(
             id=operation_id,
             parent_job_id=parent_job_id,
