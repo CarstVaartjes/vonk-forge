@@ -62,6 +62,7 @@ from vonk_control.lifecycle.fleet_profile import FleetProfileAdapter
 from vonk_control.lifecycle.types import State as _LifecycleState
 from vonk_control.models.fleet import FleetProfile, FleetProfileApplication
 from vonk_control.operations.blockers import OperationBlocker, make_blocker
+from vonk_control.optimistic import Applied, Stale, transition
 from vonk_control.settings import (
     PROFILE_STALL_WINDOW_SECONDS,
     STORAGE_ADMISSION_RETRY_SECONDS,
@@ -351,6 +352,8 @@ class FleetProfileService:
 
         now = _aware(self._clock())
         relieved: list[tuple[str, StorageRelief, int]] = []
+        planned_blockers: Sequence[OperationBlocker] | None = blockers
+        planned_retry_delay = retry_delay
         if storage is not None:
             with self._sessions() as session:
                 row = session.get(FleetProfileApplication, application_id)
@@ -364,19 +367,20 @@ class FleetProfileService:
                     _relief_blocker(node_id, item, needed)
                     for node_id, item, needed in relieved
                 ]
-                if blockers is None or not wait_for_space:
-                    blockers = relief_blockers
+                if planned_blockers is None or not wait_for_space:
+                    planned_blockers = relief_blockers
                 else:
                     # The plan's other blockers stay; the disk ones are replaced
                     # by what the collector just said about them.
-                    blockers = [
-                        item for item in blockers if item.code not in STORAGE_WAIT_CODES
+                    planned_blockers = [
+                        item
+                        for item in planned_blockers
+                        if item.code not in STORAGE_WAIT_CODES
                     ] + relief_blockers
-            retry_delay = timedelta(seconds=STORAGE_ADMISSION_RETRY_SECONDS)
-        with self._sessions.begin() as session:
-            row = session.get(
-                FleetProfileApplication, application_id, with_for_update=True
-            )
+            planned_retry_delay = timedelta(seconds=STORAGE_ADMISSION_RETRY_SECONDS)
+
+        def defer(session: Session) -> FleetProfileApplicationView:
+            row = session.get(FleetProfileApplication, application_id)
             if row is None:
                 raise MissingRecord(
                     application_id, reason=InvalidRequestReason.NOT_FOUND
@@ -384,8 +388,12 @@ class FleetProfileService:
             progress = _persisted_profile_progress(row)
             if not _owns_pending_admission(row, progress):
                 return self._application_view(row)
-            if self._end_definite_wait(row, blockers or (), session):
+            current_blockers: list[OperationBlocker] = (
+                list(planned_blockers) if planned_blockers is not None else []
+            )
+            if self._end_definite_wait(row, current_blockers, session):
                 return self._application_view(row)
+            effective_retry_delay = planned_retry_delay
             storage_wait_since = None
             if storage is not None:
                 since = _aware(progress.storage_wait_since or now)
@@ -402,7 +410,7 @@ class FleetProfileService:
                     and (before := previous.get(node)) is not None
                     and item.storage.required_free_bytes - item.storage.available_bytes
                     < before.required_free_bytes - before.available_bytes
-                    for item in blockers or ()
+                    for item in current_blockers
                     for node in item.node_ids
                 ):
                     since = now
@@ -435,7 +443,7 @@ class FleetProfileService:
                                 )[:512],
                             }
                         )
-                        for item in blockers or ()
+                        for item in current_blockers
                         if item.code in STORAGE_WAIT_CODES
                     ] or [
                         make_blocker(
@@ -450,7 +458,7 @@ class FleetProfileService:
                     since = now
                     if replan_on_stall:
                         storage_replan = timed_out
-                        retry_delay = timedelta(0)
+                        effective_retry_delay = timedelta(0)
                 storage_wait_since = since.isoformat()
                 if exhausted:
                     row.progress = _progress_with_blockers(
@@ -459,7 +467,7 @@ class FleetProfileService:
                             *exhausted,
                             *(
                                 item
-                                for item in blockers or ()
+                                for item in current_blockers
                                 if item.code not in STORAGE_WAIT_CODES
                             ),
                         ],
@@ -470,46 +478,48 @@ class FleetProfileService:
                     self._lifecycle.fail(row, exhausted[0].detail, now, session=session)
                     return self._application_view(row)
                 if storage_replan:
-                    blockers = [
+                    current_blockers = [
                         *storage_replan,
                         *(
                             item
-                            for item in blockers or ()
+                            for item in current_blockers
                             if item.code not in STORAGE_WAIT_CODES
                         ),
                     ]
             attempt = progress.admission_attempt + 1
             next_retry = (
                 FleetProfileAdapter.next_retry(application_id, attempt, now)
-                if retry_delay is None
-                else now + retry_delay
+                if effective_retry_delay is None
+                else now + effective_retry_delay
             )
-            current_blockers = (
-                list(blockers) if blockers is not None else [make_blocker(code, reason)]
+            wait_blockers = (
+                current_blockers
+                if planned_blockers is not None or current_blockers
+                else [make_blocker(code, reason)]
             )
             schedule_wait(row, next_retry)
             row.progress = _progress_with_blockers(
                 progress,
-                current_blockers,
+                wait_blockers,
                 admission_pending=True,
                 admission_attempt=attempt,
                 storage_wait_since=storage_wait_since,
             ).model_dump(mode="json")
-            if {(item.code, tuple(item.node_ids)) for item in current_blockers} != {
+            if {(item.code, tuple(item.node_ids)) for item in wait_blockers} != {
                 (item.code, tuple(item.node_ids)) for item in progress.blockers
             }:
                 _LOGGER.log(
                     logging.WARNING
                     if any(
                         item.severity == ProfileReasonSeverity.ERROR.value
-                        for item in current_blockers
+                        for item in wait_blockers
                     )
                     else logging.INFO,
                     "profile application %s is waiting to be admitted: %s; "
                     "next attempt %s",
                     application_id,
                     "; ".join(
-                        f"{item.code}: {item.detail}" for item in current_blockers[:4]
+                        f"{item.code}: {item.detail}" for item in wait_blockers[:4]
                     ),
                     next_retry.isoformat(),
                 )
@@ -525,16 +535,29 @@ class FleetProfileService:
             session.flush()
             return self._application_view(row)
 
+        deferred = transition(self._sessions, defer)
+        if isinstance(deferred, Applied):
+            return deferred.value
+        with self._sessions() as session:
+            row = session.get(FleetProfileApplication, application_id)
+            if row is None:
+                raise MissingRecord(
+                    application_id, reason=InvalidRequestReason.NOT_FOUND
+                )
+            return self._application_view(row)
+
     def _discard_pending_application(self, application_id: str) -> None:
         """Delete only a still-owned pending receipt after submitter failure."""
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
 
-        with self._sessions.begin() as session:
-            row = session.get(
-                FleetProfileApplication, application_id, with_for_update=True
-            )
+        def discard(session: Session) -> None:
+            row = session.get(FleetProfileApplication, application_id)
             if row is None:
                 return
             progress = _persisted_profile_progress(row)
             if _owns_pending_admission(row, progress):
                 session.delete(row)
+
+        discarded = transition(self._sessions, discard)
+        if isinstance(discarded, Stale):
+            return

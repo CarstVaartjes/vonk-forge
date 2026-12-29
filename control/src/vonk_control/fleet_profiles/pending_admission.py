@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from typing import cast as _typing_cast
 
 from sqlalchemy import or_, select, true
+from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import (
     ProfileCancellationCause,
@@ -56,6 +57,7 @@ from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.fleet import FleetProfile, FleetProfileApplication
 from vonk_control.operations.blockers import OperationBlocker, make_blocker
+from vonk_control.optimistic import Stale, transition
 from vonk_control.storage_demands import STORAGE_EVICTION_TIMED_OUT
 
 #: Every stored ISO time sorts below this; anything above it is not a time.
@@ -409,10 +411,9 @@ class FleetProfileService:
     ) -> None:
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
         now = _aware(self._clock())
-        with self._sessions.begin() as session:
-            row = session.get(
-                FleetProfileApplication, application_id, with_for_update=True
-            )
+
+        def finish(session: Session) -> None:
+            row = session.get(FleetProfileApplication, application_id)
             if row is None:
                 return
             progress = _persisted_profile_progress(row)
@@ -441,3 +442,7 @@ class FleetProfileService:
                 self._lifecycle.cancelled(row, reason, now, session=session)
             else:
                 self._lifecycle.fail(row, reason, now, session=session)
+
+        finished = transition(self._sessions, finish)
+        if isinstance(finished, Stale):
+            return

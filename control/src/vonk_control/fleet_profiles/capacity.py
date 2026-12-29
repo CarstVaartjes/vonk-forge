@@ -416,13 +416,6 @@ def _profile_build_memory_claim(
     nodes = tuple(node.node_id for node in plan.spark_group.nodes)
     if build.builder_node_id not in nodes:
         return None
-    if lock:
-        session.get(
-            FleetProfileApplication,
-            progress.profile_application_id,
-            populate_existing=True,
-            with_for_update={"nowait": True},
-        )
     application, assignment, requirements = _profile_assignment(
         session,
         progress.profile_application_id,

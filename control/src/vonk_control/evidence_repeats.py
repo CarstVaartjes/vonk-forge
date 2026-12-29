@@ -104,9 +104,7 @@ def _owner(
         # Contact evidence lives on the contact row; never lock agent_nodes.
         return lock_contact(session, node_id)
     if subject.startswith(_LOAD):
-        return session.get(
-            FleetProfileApplication, subject[len(_LOAD) :], with_for_update=True
-        )
+        return session.get(FleetProfileApplication, subject[len(_LOAD) :])
     if operation is None or operation.kind != subject or operation.node_id != node_id:
         raise ValueError("command repetition requires its exact operation owner")
     return session.scalar(

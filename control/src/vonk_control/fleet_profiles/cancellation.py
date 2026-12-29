@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 from typing import cast as _typing_cast
 
-from sqlalchemy import select, true
+from sqlalchemy import select, true, update
 
 from vonk_agent_protocol.agent_words import (
     ProfileCancellationCause,
@@ -78,6 +78,7 @@ from vonk_control.models.fleet import (
     FleetProfileSelection,
 )
 from vonk_control.operations.blockers import OperationBlocker, make_blocker
+from vonk_control.optimistic import Stale, transition
 from vonk_control.settings import PROFILE_STALL_WINDOW_SECONDS
 from vonk_control.strict_json import read_stored_model
 from vonk_control.waits.contract import typed_wait_reason
@@ -86,6 +87,8 @@ from vonk_control.waits.stall_window import stall_deadline
 from vonk_control.workload_intent import take_workload_intent
 
 if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
     from vonk_control.fleet_profiles.service import FleetProfileService
     from vonk_control.fleet_profiles.service import (
         FleetProfileService as _FleetProfileService,
@@ -139,11 +142,7 @@ class FleetProfileService:
         cancellation: FleetProfileApplicationCancellationIntent | None = None
         waiting_only = False
         with self._admission_session(actor, node_ids=snapshot_scope) as session:
-            row = session.get(
-                FleetProfileApplication,
-                application_id,
-                with_for_update={"nowait": True},
-            )
+            row = session.get(FleetProfileApplication, application_id)
             if row is None:
                 raise MissingRecord(
                     application_id, reason=InvalidRequestReason.NOT_FOUND
@@ -360,7 +359,8 @@ class FleetProfileService:
                 request_key=intent.request_key,
                 actor=intent.actor,
             )
-        with self._sessions.begin() as session:
+
+        def _advance_observed(session: Session) -> bool:
             row = session.scalar(
                 select(FleetProfileApplication)
                 .where(
@@ -369,7 +369,6 @@ class FleetProfileService:
                     else true()
                 )
                 .where(eligible, FleetProfileApplication.id == application_id)
-                .with_for_update(skip_locked=True)
                 .limit(1)
             )
             if row is None:
@@ -399,6 +398,13 @@ class FleetProfileService:
                 session, row, plan, current, now
             )
 
+        outcome = transition(self._sessions, _advance_observed)
+        if isinstance(outcome, Stale):
+            # Another writer changed or held the application row; yield and let
+            # the next reconcile tick observe it again.
+            return False
+        return outcome.value
+
     def _wait_on_selection(
         self,
         selected: _SelectedProfileSnapshot,
@@ -408,19 +414,31 @@ class FleetProfileService:
     ) -> None:
         """Show what the standing profile waits for, unless a newer one is selected."""
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
-        with self._sessions.begin() as session:
+
+        def _record_wait(session: Session) -> None:
             selection = session.scalar(
-                select(FleetProfileSelection)
-                .where(FleetProfileSelection.singleton_id == 1)
-                .with_for_update(skip_locked=True)
+                select(FleetProfileSelection).where(
+                    FleetProfileSelection.singleton_id == 1
+                )
             )
             if (
                 selection is not None
                 and selection.application_id == selected.application_id
                 and selection.generation == selected.generation
             ):
+                pending = FleetProfileSelection(
+                    singleton_id=selection.singleton_id,
+                    generation=selection.generation,
+                    profile_id=selection.profile_id,
+                    profile_revision=selection.profile_revision,
+                    application_id=selection.application_id,
+                    roster_digest=selection.roster_digest,
+                    updated_at=selection.updated_at,
+                    wait_evidence=selection.wait_evidence,
+                    next_action_at=selection.next_action_at,
+                )
                 schedule_wait(
-                    selection,
+                    pending,
                     due,
                     now=now,
                     blockers=blockers,
@@ -431,6 +449,25 @@ class FleetProfileService:
                         now, None, timedelta(seconds=PROFILE_STALL_WINDOW_SECONDS)
                     ),
                 )
+                # Selection is not versioned. The guarded update writes the wait
+                # only while the same generation is still selected, so a newer
+                # selection can never inherit an older profile's wait.
+                session.execute(
+                    update(FleetProfileSelection)
+                    .where(
+                        FleetProfileSelection.singleton_id == 1,
+                        FleetProfileSelection.application_id == selected.application_id,
+                        FleetProfileSelection.generation == selected.generation,
+                    )
+                    .values(
+                        wait_evidence=pending.wait_evidence,
+                        next_action_at=pending.next_action_at,
+                    )
+                )
+
+        # Yield immediately on lock contention so a background wait update never
+        # stalls behind a concurrent profile selection write.
+        transition(self._sessions, _record_wait)
 
     def _reconcile_selected_roster(self, now: datetime) -> bool:
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
