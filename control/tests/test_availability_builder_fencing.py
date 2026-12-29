@@ -9,10 +9,13 @@ from datetime import datetime, timedelta
 import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session, sessionmaker
 
 from vonk_agent_protocol.agent_operations import AgentOperation
+from vonk_agent_protocol.claims import AgentRuntimeIdentity
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
+from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.admission_locking import (
     acquire_admission_keys,
     node_admission_key,
@@ -21,11 +24,19 @@ from vonk_control.availability_production.production import (
     build_recipe_image_availability,
 )
 from vonk_control.bounded_json import require_mapping
-from vonk_control.models.fleet import User
+from vonk_control.inventory.repository import (
+    InventoryRepository,
+    NodeInventoryReport,
+)
+from vonk_control.models.fleet import AgentNode, AgentNodeContact, User
 from vonk_control.models.jobs import Job
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
 
 from .recipe_builds_support import _write_controller_build_receipt
+from .runtime_identity_support import (
+    PACKAGED_RUNTIME_IDENTITY,
+    inventory_items_fixture,
+)
 from .test_build_cancellation_recovery import _evidence, _services
 
 
@@ -318,3 +329,121 @@ def test_builder_contention_names_its_owner_and_replans_after_release(
             select(Job).where(Job.kind == AgentOperation.RECIPE_BUILD)
         ).one()
         assert child.targets == [node]
+
+
+def _builder_host_settings(fragmented: bool) -> dict[str, object]:
+    return {
+        "display_manager_active": False,
+        "graphical_default_target": False,
+        "memory_fragmentation": {
+            "boot_id": "6f1c1d8e-0000-4000-8000-000000000001",
+            "page_size_bytes": 4096,
+            "idle_stop_first_bytes": 251658240,
+            "idle_stop_latest_bytes": (257949696 if fragmented else 251658240),
+        },
+    }
+
+
+def _builder_report(
+    node_id: str, observed_at: datetime, *, fragmented: bool
+) -> dict[str, object]:
+    return {
+        "node_id": node_id,
+        "observed_at": observed_at,
+        "disk_total_bytes": 2 * 1024**4,
+        "disk_free_bytes": 1 * 1024**4,
+        "host_memory_total_bytes": 100_000,
+        "host_memory_free_bytes": 80_000,
+        "gpu_memory_total_bytes": 100_000,
+        "gpu_memory_free_bytes": 80_000,
+        "gpu_count": 1,
+        "artifact_store_read_only": False,
+        "capabilities": (
+            "recipe.build.v1",
+            "recipe.build.egress-proxy.v1",
+            "recipe.image.import.v1",
+            "runtime.vonk.v1",
+            "recipe.image.pull.v1",
+        ),
+        "memory_pool": "separate",
+        "schema_version": 1,
+        "nvidia_driver_version": "unknown",
+        "container_runtime_version": "unknown",
+        "host_settings": _builder_host_settings(fragmented),
+    }
+
+
+def _mark_builder_fragmented(
+    sessions: sessionmaker[Session], node_id: str, now: datetime
+) -> None:
+    InventoryRepository(sessions, clock=lambda: now).record(
+        NodeInventoryReport.model_validate_json(
+            canonical_message(
+                _builder_report(node_id, now + timedelta(seconds=1), fragmented=True)
+            )
+        )
+    )
+
+
+def _add_healthy_builder(
+    sessions: sessionmaker[Session], node_id: str, now: datetime
+) -> None:
+    with sessions.begin() as session:
+        session.add(
+            AgentNode(
+                node_id=node_id,
+                state="active",
+                inventory_snapshot=inventory_items_fixture(
+                    node_id,
+                    observed_at=now,
+                    identity=AgentRuntimeIdentity.model_validate(
+                        {
+                            **PACKAGED_RUNTIME_IDENTITY,
+                            "architecture": "linux-arm64",
+                            "semantic_version": "1.2.3",
+                            "build_digest": "sha256:" + "a" * 64,
+                            "binary_digest": "1" * 64,
+                        }
+                    ),
+                ),
+                contact=AgentNodeContact(last_seen_at=now),
+            )
+        )
+    InventoryRepository(sessions, clock=lambda: now).record(
+        NodeInventoryReport.model_validate_json(
+            canonical_message(_builder_report(node_id, now, fragmented=False))
+        )
+    )
+
+
+@pytest.mark.parametrize("healthy_builder", [True, False])
+def test_availability_builder_prefers_an_unfragmented_spark_and_never_blocks(
+    tmp_path, healthy_builder
+):
+    sessions, builds, operations, _storage, now, node, revision, _plan = _services(
+        tmp_path, None
+    )
+    clock = [now]
+    service = build_recipe_image_availability(
+        sessions,
+        artifact_root=tmp_path / "images",
+        storage=FilesystemRuntimeImageStorage(tmp_path / "images"),
+        recipe_builds=builds,
+        recipe_operations=operations,
+        clock=lambda: clock[0],
+    ).service
+    _mark_builder_fragmented(sessions, node, now)
+    healthy = "spk_" + "2" * 32
+    if healthy_builder:
+        _add_healthy_builder(sessions, healthy, now)
+    with sessions.begin() as session:
+        session.add(User(subject="operator", role="operator"))
+    service.start(revision.id, actor="operator", request_id=str(uuid.uuid4()))
+
+    assert service.run_pending(limit=1) == 1
+
+    with sessions() as session:
+        child = session.scalars(
+            select(Job).where(Job.kind == AgentOperation.RECIPE_BUILD)
+        ).one()
+        assert child.targets == [healthy if healthy_builder else node]
