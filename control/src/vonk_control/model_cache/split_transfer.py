@@ -467,13 +467,14 @@ class SplitTransferMixin:
             if fetch_only:
                 cache._require_transfer_running(operation_id)
                 return
-            if not cache._publication_allowed(operation_id, set_digest, spec.sha256):
-                raise OperationInterrupted(
-                    "model download was removed during verification"
-                )
-            with cache._lock:
-                cache._publish_object(spec, part)
-            cache._mark_artifact_verified(set_digest)
+            cache._complete_download(
+                spec,
+                set_digest,
+                part,
+                operation_id,
+                completed_artifacts,
+                ingress_verified=True,
+            )
             return
         if spec.expected_bytes > 0:
             cleanup_ranges(
