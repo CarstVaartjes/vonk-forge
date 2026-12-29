@@ -9,6 +9,7 @@ import json
 import re
 import subprocess
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -73,7 +74,23 @@ def _validate_existing_pointer(
                 )
 
 
-def _require_dev_descendant(current_source: str, next_source: str) -> None:
+def _git_ancestry(current_source: str, next_source: str) -> int:
+    return subprocess.run(
+        ["git", "merge-base", "--is-ancestor", current_source, next_source],
+        cwd=Path(__file__).resolve().parents[3],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=30,
+        check=False,
+    ).returncode
+
+
+def _require_dev_descendant(
+    current_source: str,
+    next_source: str,
+    *,
+    ancestry: Callable[[str, str], int] | None = None,
+) -> None:
     """Refuse to move the dev pointer back to an older main source.
 
     A dev generation may promote after main advanced past it, so promotion
@@ -82,17 +99,10 @@ def _require_dev_descendant(current_source: str, next_source: str) -> None:
     """
     if current_source == next_source:
         return
-    ancestry = subprocess.run(
-        ["git", "merge-base", "--is-ancestor", current_source, next_source],
-        cwd=Path(__file__).resolve().parents[3],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=30,
-        check=False,
-    ).returncode
-    if ancestry == 1:
+    status = (ancestry or _git_ancestry)(current_source, next_source)
+    if status == 1:
         raise PublicationError("refusing to regress the dev channel to an older source")
-    if ancestry != 0:
+    if status != 0:
         raise PublicationError("cannot establish dev source ancestry")
 
 

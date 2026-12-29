@@ -55,9 +55,6 @@ def test_fresh_hook_syncs_instead_of_refusing(tmp_path, monkeypatch, capsys):
     module = hook()
     monkeypatch.setattr(module, "ROOT", root)
     monkeypatch.delenv("UV_PROJECT_ENVIRONMENT", raising=False)
-    monkeypatch.setattr(
-        module.subprocess, "check_output", lambda *a, **k: b"example.py\0"
-    )
     calls = []
 
     def run(command, cwd, deadline):
@@ -73,7 +70,7 @@ def test_fresh_hook_syncs_instead_of_refusing(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(
         module.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a[0], 0)
     )
-    assert module.main() == 0
+    assert module.main(["example.py"]) == 0
     assert calls == [["uv", "sync", "--project", "control", "--frozen"]]
     assert capsys.readouterr().err.count("Preparing control environment") == 1
 

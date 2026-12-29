@@ -307,6 +307,37 @@ def inline_digest_patterns(patch: str, root: Path = ROOT) -> list[str]:
     return found
 
 
+_TEST_GIT_SCOPE = ("tests/", "control/tests/")
+_TEST_GIT_INVOCATION = re.compile(
+    r"""(?:\[\s*["']git["']|\bgit\s+init\b|\bsubprocess\.\w+\([^)]*["']git["'])"""
+)
+
+
+def git_in_tests(patch: str, root: Path = ROOT) -> list[str]:
+    """``path:line`` of each added line under tests that invokes ``git``."""
+    found = []
+    for path, numbers in added_lines(patch).items():
+        if (
+            not path.startswith(_TEST_GIT_SCOPE)
+            or path.startswith("tests/guards/test_added_")
+            or Path(path).suffix != ".py"
+            or not numbers
+        ):
+            continue
+        file = root / path
+        if not file.is_file():
+            continue
+        lines = file.read_text(encoding="utf-8").splitlines()
+        found.extend(
+            f"{path}:{number}"
+            for number in sorted(numbers)
+            if number <= len(lines)
+            and not lines[number - 1].lstrip().startswith("#")
+            and _TEST_GIT_INVOCATION.search(lines[number - 1])
+        )
+    return found
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("patch", help="unified diff file")
@@ -340,7 +371,13 @@ def main() -> int:
             " (Python) or the digest helper in vonk-agent-protocol/src/canonical.rs (Rust)",
             file=sys.stderr,
         )
-    return 1 if found or waits or case_limits or digests else 0
+    test_git = git_in_tests(patch)
+    for site in test_git:
+        print(
+            f"{site}: tests never invoke git; pass explicit inputs or a fake binary on PATH",
+            file=sys.stderr,
+        )
+    return 1 if found or waits or case_limits or digests or test_git else 0
 
 
 if __name__ == "__main__":

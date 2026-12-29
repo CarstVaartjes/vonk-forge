@@ -1,33 +1,105 @@
-#!/usr/bin/env bash
-# Re-fetch a release tag into an isolated ref and bind its immutable tag object
-# and peeled commit to authority accepted by an earlier verification boundary.
-set -euo pipefail
+#!/usr/bin/env python3
+"""Re-fetch a release tag into an isolated ref and bind its immutable tag object
+and peeled commit to authority accepted by an earlier verification boundary."""
 
-invalid() {
-  printf '%s\n' 'release tag authority is invalid' >&2
-  exit 64
-}
+from __future__ import annotations
 
-[[ "$#" -eq 3 ]] || invalid
-readonly tag_name=$1 expected_tag_oid=$2 expected_source_sha=$3
-[[ "$tag_name" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] \
-  || invalid
-[[ "$expected_tag_oid" =~ ^[0-9a-f]{40}$ ]] || invalid
-[[ "$expected_source_sha" =~ ^[0-9a-f]{40}$ ]] || invalid
+import os
+import re
+import subprocess
+import sys
 
-readonly isolated_ref="refs/vonk/release-authority/${tag_name}-$$"
-cleanup() {
-  git update-ref -d "$isolated_ref" >/dev/null 2>&1 || true
-}
-trap cleanup EXIT INT TERM
-cleanup
+TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z")
+SHA = re.compile(r"[0-9a-f]{40}\Z")
 
-git fetch --force --no-tags origin \
-  "+refs/tags/${tag_name}:${isolated_ref}"
-[[ "$(git cat-file -t "$isolated_ref")" == tag ]]
-readonly observed_tag_oid=$(git rev-parse --verify "$isolated_ref")
-[[ "$observed_tag_oid" =~ ^[0-9a-f]{40}$ ]]
-[[ "$observed_tag_oid" == "$expected_tag_oid" ]]
-readonly observed_source_sha=$(git rev-parse --verify "${isolated_ref}^{commit}")
-[[ "$observed_source_sha" =~ ^[0-9a-f]{40}$ ]]
-[[ "$observed_source_sha" == "$expected_source_sha" ]]
+
+class UsageError(ValueError):
+    """The authority arguments are not canonical."""
+
+
+class AuthorityError(ValueError):
+    """The observed remote tag does not match the accepted authority."""
+
+
+def validate_arguments(arguments: list[str]) -> tuple[str, str, str]:
+    if len(arguments) != 3:
+        raise UsageError
+    tag_name, expected_tag_oid, expected_source_sha = arguments
+    if (
+        TAG.fullmatch(tag_name) is None
+        or SHA.fullmatch(expected_tag_oid) is None
+        or SHA.fullmatch(expected_source_sha) is None
+    ):
+        raise UsageError
+    return tag_name, expected_tag_oid, expected_source_sha
+
+
+def validate_observed(
+    expected_tag_oid: str,
+    expected_source_sha: str,
+    object_type: str,
+    observed_tag_oid: str,
+    observed_source_sha: str,
+) -> None:
+    if (
+        object_type != "tag"
+        or SHA.fullmatch(observed_tag_oid) is None
+        or observed_tag_oid != expected_tag_oid
+        or SHA.fullmatch(observed_source_sha) is None
+        or observed_source_sha != expected_source_sha
+    ):
+        raise AuthorityError
+
+
+def _git_output(*arguments: str) -> str:
+    return subprocess.check_output(["git", *arguments], text=True, timeout=30).strip()
+
+
+def _cleanup(isolated_ref: str) -> None:
+    subprocess.run(
+        ["git", "update-ref", "-d", isolated_ref],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+
+
+def main(arguments: list[str] | None = None) -> int:
+    try:
+        tag_name, expected_tag_oid, expected_source_sha = validate_arguments(
+            list(sys.argv[1:] if arguments is None else arguments)
+        )
+    except UsageError:
+        print("release tag authority is invalid", file=sys.stderr)
+        return 64
+    isolated_ref = f"refs/vonk/release-authority/{tag_name}-{os.getpid()}"
+    _cleanup(isolated_ref)
+    try:
+        subprocess.run(
+            [
+                "git",
+                "fetch",
+                "--force",
+                "--no-tags",
+                "origin",
+                f"+refs/tags/{tag_name}:{isolated_ref}",
+            ],
+            check=True,
+            timeout=30,
+        )
+        validate_observed(
+            expected_tag_oid,
+            expected_source_sha,
+            _git_output("cat-file", "-t", isolated_ref),
+            _git_output("rev-parse", "--verify", isolated_ref),
+            _git_output("rev-parse", "--verify", f"{isolated_ref}^{{commit}}"),
+        )
+    except (AuthorityError, OSError, subprocess.SubprocessError):
+        return 1
+    finally:
+        _cleanup(isolated_ref)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

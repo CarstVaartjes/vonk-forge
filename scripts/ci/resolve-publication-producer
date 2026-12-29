@@ -19,6 +19,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from enum import StrEnum
 from typing import NamedTuple, Required, TypedDict, cast
 
@@ -297,15 +298,18 @@ def api(endpoint: str) -> GitHubDocument:
     return cast(GitHubDocument, document)
 
 
-def changed_matches(base: str, source: str, patterns: tuple[str, ...]) -> bool:
-    # Disable rename detection: both the removed source and added destination
-    # are inputs, even when Git recognizes their contents as one renamed file.
-    names = run("git", "diff", "--name-only", "--no-renames", base, source).splitlines()
+def changed_matches(changed: list[str], patterns: tuple[str, ...]) -> bool:
     # fnmatch is deliberately conservative: '*' may match '/' here, selecting
     # extra work rather than silently reusing a changed producer.
     return any(
-        fnmatch.fnmatchcase(name, pattern) for name in names for pattern in patterns
+        fnmatch.fnmatchcase(name, pattern) for name in changed for pattern in patterns
     )
+
+
+def git_changed_files(base: str, source: str) -> list[str]:
+    # Disable rename detection: both the removed source and added destination
+    # are inputs, even when Git recognizes their contents as one renamed file.
+    return run("git", "diff", "--name-only", "--no-renames", base, source).splitlines()
 
 
 def is_ancestor(base: str, source: str) -> bool:
@@ -352,12 +356,19 @@ def release_run_number(repo: str, run_id: int, base: str) -> int | None:
 
 
 def resolve(
-    producer: str, source: str, repo: str
+    producer: str,
+    source: str,
+    repo: str,
+    *,
+    ancestor: Callable[[str, str], bool] | None = None,
+    changed: Callable[[str, str], list[str]] | None = None,
 ) -> tuple[int, tuple[int, int, str] | None]:
     if producer not in PRODUCERS or not SHA.fullmatch(source):
         raise ValueError("invalid producer identity")
     spec = PRODUCERS[ProducerName(producer)]
     marker = marker_name(producer)
+    is_ancestor_check = ancestor or is_ancestor
+    changed_files = changed or git_changed_files
     page = 1
     while True:
         # The artifacts API lists the newest markers first.
@@ -375,12 +386,12 @@ def resolve(
                 or origin.get("head_branch") != "main"
                 or not isinstance(run_id, int)
                 or not SHA.fullmatch(base)
-                or not is_ancestor(base, source)
+                or not is_ancestor_check(base, source)
             ):
                 continue
             # The newest ancestor that produced this evidence has different
             # inputs, so an older one can only match after a revert: build.
-            if changed_matches(base, source, spec.paths):
+            if changed_matches(changed_files(base, source), spec.paths):
                 return 2, None
             if not spec.artifact_names(base) <= available_artifacts(repo, run_id):
                 continue

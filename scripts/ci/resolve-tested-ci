@@ -16,6 +16,7 @@ import runpy
 import subprocess
 import sys
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from time import monotonic, sleep
 from typing import TypedDict, cast
@@ -173,9 +174,22 @@ def receipt(raw: bytes) -> Receipt:
     return cast(Receipt, document)
 
 
-def selected_for(base: str, source: str) -> dict[str, bool]:
-    paths = git("diff", "--name-only", "--no-renames", base, source).splitlines()
+def git_changed_files(base: str, source: str) -> list[str]:
+    return git("diff", "--name-only", "--no-renames", base, source).splitlines()
+
+
+def selected_for(
+    base: str,
+    source: str,
+    *,
+    changed: Callable[[str, str], list[str]] | None = None,
+) -> dict[str, bool]:
+    paths = (changed or git_changed_files)(base, source)
     return SELECTOR["select"](paths, "pull_request")
+
+
+def tree_sha_for_commit(source: str) -> str:
+    return git("rev-parse", f"{source}^{{tree}}")
 
 
 def remote_paths(
@@ -214,10 +228,22 @@ def remote_paths(
     )
 
 
-def write_receipt(output: Path) -> None:
+def write_receipt(
+    output: Path,
+    *,
+    source_sha: str | None = None,
+    tree_sha: str | None = None,
+    parents: list[str] | None = None,
+    changed: Callable[[str, str], list[str]] | None = None,
+) -> None:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     repo = os.environ["GITHUB_REPOSITORY"]
     name = os.environ["GITHUB_EVENT_NAME"]
+    observed_parents = (
+        list(parents)
+        if parents is not None
+        else git("show", "-s", "--format=%P", "HEAD").split()
+    )
     if name == "pull_request":
         pull = event["pull_request"]
         if (
@@ -229,8 +255,12 @@ def write_receipt(output: Path) -> None:
         pr_number = event["number"]
         base_sha = pull["base"]["sha"]
         head_sha = pull["head"]["sha"]
-        merge_base_sha = git("rev-parse", "HEAD^1")
-        parents = [merge_base_sha, head_sha]
+        merge_base_sha = (
+            git("rev-parse", "HEAD^1")
+            if parents is None
+            else (observed_parents[0] if observed_parents else "")
+        )
+        expected_parents = [merge_base_sha, head_sha]
     elif name == "merge_group":
         group = event["merge_group"]
         queue = QUEUE_REF.fullmatch(group["head_ref"])
@@ -242,9 +272,9 @@ def write_receipt(output: Path) -> None:
         # source and the head, and the queue's parent is its merge base.
         head_sha = group["head_sha"]
         merge_base_sha = base_sha
-        parents = git("show", "-s", "--format=%P", "HEAD").split()
-        if not parents or parents[0] != base_sha:
+        if not observed_parents or observed_parents[0] != base_sha:
             raise EvidenceError("merge-queue commit does not follow its base")
+        expected_parents = observed_parents
     else:
         raise EvidenceError("receipt requires a pull request or merge-queue run")
     outputs = json.loads(os.environ["SELECTED_AREAS"])
@@ -260,8 +290,12 @@ def write_receipt(output: Path) -> None:
         "run_id": int(os.environ["GITHUB_RUN_ID"]),
         "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
         "pr_number": pr_number,
-        "source_sha": git("rev-parse", "HEAD"),
-        "tree_sha": git("rev-parse", "HEAD^{tree}"),
+        "source_sha": (
+            source_sha if source_sha is not None else git("rev-parse", "HEAD")
+        ),
+        "tree_sha": (
+            tree_sha if tree_sha is not None else git("rev-parse", "HEAD^{tree}")
+        ),
         "base_sha": base_sha,
         "merge_base_sha": merge_base_sha,
         "head_sha": head_sha,
@@ -272,8 +306,9 @@ def write_receipt(output: Path) -> None:
     if (
         validated["source_sha"] != os.environ["GITHUB_SHA"]
         or (name == "merge_group" and validated["head_sha"] != validated["source_sha"])
-        or git("show", "-s", "--format=%P", "HEAD").split() != parents
-        or selected != selected_for(validated["base_sha"], validated["source_sha"])
+        or observed_parents != expected_parents
+        or selected
+        != selected_for(validated["base_sha"], validated["source_sha"], changed=changed)
     ):
         raise EvidenceError("tested merge or selection differs from the event")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -505,10 +540,12 @@ def _lookup(
     return None
 
 
-def resolve(source: str, repo: str) -> tuple[int, int | None]:
+def resolve(
+    source: str, repo: str, *, target_tree: str | None = None
+) -> tuple[int, int | None]:
     if not SHA.fullmatch(source) or not REPOSITORY.fullmatch(repo):
         raise EvidenceError("invalid release source")
-    target_tree = git("rev-parse", f"{source}^{{tree}}")
+    target_tree = target_tree or tree_sha_for_commit(source)
     deadline = monotonic() + LOOKUP_SECONDS
     compared: list[str] = []
     for lookups, pause in enumerate((*LATE_LISTING_PAUSES, None), start=1):

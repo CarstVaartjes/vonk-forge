@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
-import subprocess
 import sys
 from pathlib import Path
 
@@ -30,44 +29,32 @@ def _module():
 
 
 @pytest.fixture
-def ancestry(tmp_path: Path):
-    repo = tmp_path / "repo"
-    subprocess.run(["git", "init", "-q", str(repo)], check=True, timeout=10)
+def ancestry():
+    older = "1" * 40
+    newer = "2" * 40
+    statuses = {(older, newer): 0, (newer, older): 1}
 
-    def git(*arguments: str) -> str:
-        return subprocess.check_output(
-            ["git", *arguments], cwd=repo, text=True, timeout=10
-        ).strip()
+    def status(current: str, next_source: str) -> int:
+        return statuses.get((current, next_source), 128)
 
-    git("config", "user.name", "Test")
-    git("config", "user.email", "test@example.invalid")
-    git("config", "commit.gpgsign", "false")
-    git("commit", "--allow-empty", "-qm", "older")
-    older = git("rev-parse", "HEAD")
-    git("commit", "--allow-empty", "-qm", "newer")
-    newer = git("rev-parse", "HEAD")
-    module = _module()
-    # The publisher resolves its Git cwd from its source location. Point that
-    # location at the fixture, while exercising the real ancestry implementation.
-    module.__file__ = str(repo / "scripts/release/publication/promotion.py")
-    return module, older, newer
+    return _module(), status, older, newer
 
 
 def test_dev_pointer_advances_to_a_descendant_or_the_same_source(ancestry) -> None:
-    module, older, newer = ancestry
-    module._require_dev_descendant(older, newer)
-    module._require_dev_descendant(newer, newer)
+    module, status, older, newer = ancestry
+    module._require_dev_descendant(older, newer, ancestry=status)
+    module._require_dev_descendant(newer, newer, ancestry=status)
 
 
 def test_dev_pointer_refuses_an_older_source(ancestry) -> None:
-    module, older, newer = ancestry
+    module, status, older, newer = ancestry
     with pytest.raises(module.PublicationError):
-        module._require_dev_descendant(newer, older)
-    module._require_dev_descendant(older, newer)
-    module._require_dev_descendant(newer, newer)
+        module._require_dev_descendant(newer, older, ancestry=status)
+    module._require_dev_descendant(older, newer, ancestry=status)
+    module._require_dev_descendant(newer, newer, ancestry=status)
 
 
 def test_dev_pointer_refuses_unknown_ancestry(ancestry) -> None:
-    module, _older, newer = ancestry
+    module, status, _older, newer = ancestry
     with pytest.raises(module.PublicationError):
-        module._require_dev_descendant("0" * 40, newer)
+        module._require_dev_descendant("0" * 40, newer, ancestry=status)
