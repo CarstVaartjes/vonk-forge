@@ -114,9 +114,40 @@ impl<R> RecipeExecutor<'_, R> {
         manifest_digest: &str,
         config_digest: &str,
     ) -> Result<(), crate::host_runtime::HostRuntimeError> {
+        self.pull_runtime_image_with_phase(
+            claim,
+            manifest_digest,
+            config_digest,
+            Some(ProgressPhase::Pulling),
+        )
+        .await
+    }
+
+    /// Pull a pinned runtime image while the caller owns the order's phase,
+    /// as when model downloads and the image pull overlap under one transfer
+    /// phase. The pull still reports its bytes to the same order counters.
+    pub(super) async fn pull_runtime_image_overlapped(
+        &self,
+        claim: &AgentClaim,
+        manifest_digest: &str,
+        config_digest: &str,
+    ) -> Result<(), crate::host_runtime::HostRuntimeError> {
+        self.pull_runtime_image_with_phase(claim, manifest_digest, config_digest, None)
+            .await
+    }
+
+    async fn pull_runtime_image_with_phase(
+        &self,
+        claim: &AgentClaim,
+        manifest_digest: &str,
+        config_digest: &str,
+        phase: Option<ProgressPhase>,
+    ) -> Result<(), crate::host_runtime::HostRuntimeError> {
         let store = crate::image_store::LoopbackImageStore::bind().await?;
         let arguments = store.pull_arguments(manifest_digest, config_digest);
-        self.report_phase(claim, ProgressPhase::Pulling).await;
+        if let Some(phase) = phase {
+            self.report_phase(claim, phase).await;
+        }
         let pulled = Inactivity::new(PULL_INACTIVITY);
         let progress = pull_progress(self.client, claim.fence, &pulled);
         let request_root = self.runtime_root.join("runtime-requests");

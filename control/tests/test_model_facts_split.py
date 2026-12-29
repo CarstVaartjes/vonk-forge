@@ -57,6 +57,7 @@ from vonk_control.models.catalog import (
 )
 from vonk_control.models.execution import MeasuredRolePeak, RecipeRun
 from vonk_control.runs.observed_memory import observed_role_peaks
+from vonk_control.stored.json_values import write_guard_mode
 
 from .display_fixtures import create_draft
 from .test_catalog_sync import _fixture, _sync
@@ -126,8 +127,9 @@ def _store(
         created_by="admin",
         created_at=NOW,
     )
-    session.add(revision)
-    session.flush()
+    with write_guard_mode(strict=False):
+        session.add(revision)
+        session.flush()
     session.execute(
         update(CatalogDocumentRevision)
         .where(CatalogDocumentRevision.id == revision.id)

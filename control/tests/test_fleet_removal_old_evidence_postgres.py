@@ -21,6 +21,7 @@ from vonk_control.models.cache import ModelCacheSet
 from vonk_control.models.execution import RecipeInstallation
 from vonk_control.models.fleet import AgentNode, User
 from vonk_control.models.telemetry import NodeInventorySnapshot
+from vonk_control.stored.json_values import write_guard_mode
 
 from .canonical_recipe_fixtures import canonical_example
 from .recipe_operations_support import NOW, installed_recipe, setup_services
@@ -171,7 +172,7 @@ def test_unreadable_installation_is_unknown_and_next_review_recovers(
     installed = installed_recipe(
         lifecycle, mapping_id, build_id, nodes[:1], request_id=str(uuid4())
     )
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         row = session.get(RecipeInstallation, installed.owner_id)
         assert row is not None
         assert row.model_content_sha256 is not None
@@ -240,7 +241,7 @@ def test_accepted_removal_waits_for_repaired_evidence_under_original_request(
             request_key=str(uuid4()),
             review_digest=review.review_digest,
         )
-        with world.sessions.begin() as session:
+        with write_guard_mode(strict=False), world.sessions.begin() as session:
             row = session.scalar(select(ModelCacheSet))
             assert row is not None
             original = row.manifest

@@ -21,6 +21,7 @@ from vonk_control.models.cache import ModelCacheOperation
 from vonk_control.operations.contract import AvailabilityOperationFailure
 from vonk_control.recovery_policy import RECOVERY
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 
 from .recipe_image_availability_support import (
     Transport,
@@ -46,7 +47,7 @@ def _rig(tmp_path: Path) -> SimpleNamespace:
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "revision-terminal", recipe)
     clock = [datetime.now(UTC)]
     now = clock[0]

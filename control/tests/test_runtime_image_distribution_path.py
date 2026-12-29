@@ -32,6 +32,7 @@ from vonk_control.run_switch_contract.evidence import RunSwitchPhase
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
 from vonk_control.run_switch_contract.plans import RunSwitchPlan
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 
 from .recipe_operations_support import NOW, installed_recipe, setup_services
 from .test_distribution_executor import _receipt_json
@@ -70,7 +71,7 @@ def test_built_image_receipt_flows_from_prepare_to_target_verify(
         DistributionService(source, sessions=sessions),
         clock=lambda: datetime.now(UTC),
     )
-    with Session(engine) as session:
+    with write_guard_mode(strict=False), Session(engine) as session:
         _add_revision(session, revision_id, _recipe("recipe-source-build.json"))
         _add_build(session, revision_id)
         session.commit()
@@ -202,7 +203,7 @@ def _archive_gate_service(tmp_path: Path):
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine, expire_on_commit=False)
-    with Session(engine) as session:
+    with write_guard_mode(strict=False), Session(engine) as session:
         _add_revision(session, "gate-revision", _recipe("recipe-source-build.json"))
         _add_build(session, "gate-revision")
         session.commit()

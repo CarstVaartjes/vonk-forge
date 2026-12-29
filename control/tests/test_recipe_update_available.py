@@ -43,6 +43,7 @@ from vonk_control.recipe_update_batches.notice import (
     newest_active_revisions,
     recipe_update_notice,
 )
+from vonk_control.stored.json_values import write_guard_mode
 
 from .runtime_identity_support import PACKAGED_RUNTIME_IDENTITY, inventory_items_fixture
 
@@ -69,7 +70,7 @@ def _seed(
 
     The second runs something else unless ``runs_identically`` (a release that
     changed only metadata keeps the catalog execution key)."""
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             AgentNode(
                 node_id=NODE_A,

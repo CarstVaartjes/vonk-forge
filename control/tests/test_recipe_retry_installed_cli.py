@@ -33,6 +33,7 @@ from vonk_control.recipe_image_availability.service import (
 )
 from vonk_control.recipe_operations.availability_intent import RecipeRetryIntent
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 
 from .display_fixtures import reworded
 from .recipe_image_availability_support import _add_revision, _recipe, _runtime
@@ -55,7 +56,7 @@ def test_installed_retry_preserves_frozen_intent_after_catalog_change_and_lost_r
     recipe = _recipe("recipe-source-build.json")
     revision_id = "retry-frozen-recipe-revision"
     document_id = "retry-frozen-recipe-document"
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             CatalogDocument(
                 id=document_id,

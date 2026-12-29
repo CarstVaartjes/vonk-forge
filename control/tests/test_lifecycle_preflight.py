@@ -43,6 +43,7 @@ from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
 from vonk_control.operations.blockers import BlockingOperation, make_blocker
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
 from vonk_control.run_switch_contract.requests import RunSwitchApplyRequest
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.waits.persisted import read_wait
 
 from .agent_fences import fenced_operation
@@ -772,7 +773,7 @@ def test_one_round_admits_every_later_phase_on_an_unchanged_host(tmp_path):
 def _heartbeating_build(sessions, node_id, now, kind=OperationKind.RECIPE_BUILD):
     """A live order (a ``recipe.build.v1`` unless ``kind`` says otherwise) on
     ``node_id``, renewed as it heartbeats."""
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         parent = Job(
             id=str(uuid.uuid4()),
             request_id=str(uuid.uuid4()),

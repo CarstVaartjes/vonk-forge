@@ -21,6 +21,7 @@ from vonk_control.source_bundles import (
     DatabaseSourceBundleStore,
     generate_source_bundle,
 )
+from vonk_control.stored.json_values import write_guard_mode
 
 from .recipe_builds_support import setup
 
@@ -145,7 +146,7 @@ def test_database_store_cost_is_independent_of_distinct_digests(
         for number in range(start, stop):
             bundle = generate_source_bundle({"f": str(number).encode()})
             store.put(bundle.sha256, io.BytesIO(bundle.archive))
-            with sessions.begin() as session:
+            with write_guard_mode(strict=False), sessions.begin() as session:
                 session.add(
                     CatalogDocumentRevision(
                         document_id=document_id,

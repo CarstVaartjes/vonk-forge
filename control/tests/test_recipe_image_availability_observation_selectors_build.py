@@ -44,6 +44,7 @@ from vonk_control.runtime_image_preparation.contracts import (
     PulledImageEvidence,
 )
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 
 from .display_fixtures import reworded
 from .recipe_image_availability_support import (
@@ -252,7 +253,7 @@ def test_selector_replay_keeps_original_revision_and_issuer(tmp_path: Path) -> N
     accepted = service.start_selector(
         selector, actor="operator", request_id="original-request", force=True
     )
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         current = _add_revision(session, "new-head", newer)
         head = session.scalar(select(CatalogDocumentHead))
         assert head is not None
@@ -275,7 +276,7 @@ def test_replay_does_not_collapse_different_image_actions(tmp_path: Path) -> Non
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "image-actions", recipe)
     service = _service(
         sessions,
@@ -401,7 +402,7 @@ def test_build_failure_waits_for_retry_and_exposes_step_contract(
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "revision-source", recipe)
 
     def authority(
@@ -465,7 +466,7 @@ def test_database_integrity_failure_names_the_violated_constraint(
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
     build_id = "00000000-0000-4000-8000-000000000903"
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "revision-integrity-failure", recipe, built=False)
         session.add(AgentNode(node_id="spark-builder", state="active"))
         session.add(
@@ -584,7 +585,7 @@ def test_build_mode_dispatches_when_no_verified_build_receipt_exists(
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
     build_id = "00000000-0000-4000-8000-000000000902"
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "revision-missing-build-archive", recipe, built=False)
         session.add(AgentNode(node_id="spark-builder", state="active"))
         session.add(

@@ -32,6 +32,7 @@ from vonk_control.operator_projection_api.routes import (
     install_operator_projection_routes,
 )
 from vonk_control.operator_projection_api.services import FleetOperatorServices
+from vonk_control.stored.json_values import write_guard_mode
 
 _NODE = "spk_" + "a" * 32
 _NOW = datetime(2026, 9, 17, 12, 56, tzinfo=UTC)
@@ -91,7 +92,7 @@ def _failed_start(
     if preflight is not None:
         diagnostics["preflight"] = preflight
     operation_id = str(uuid4())
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             AgentOperation(
                 id=operation_id,
@@ -372,7 +373,7 @@ def test_a_superseded_lapse_that_kept_its_receipt_stays_readable(tmp_path):
     # -- the same attempt the evidence download must also keep.
     sessions = _sessions(tmp_path)
     operation_id = str(uuid4())
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             AgentOperation(
                 id=operation_id,

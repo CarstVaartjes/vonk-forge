@@ -322,8 +322,9 @@ def test_job_waiting_on_its_agent_operation_is_neither_claimed_nor_starved(
     sessions = sessionmaker(engine, expire_on_commit=False)
     clock = Clock()
     jobs = JobService(sessions, clock=clock)
-    transfer = jobs.enqueue("artifact-distribution", "worker", "abc", ["spk_1"], {})
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False):
+        transfer = jobs.enqueue("artifact-distribution", "worker", "abc", ["spk_1"], {})
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             AgentOperation(
                 id="transfer-operation",

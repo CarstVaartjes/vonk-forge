@@ -56,6 +56,7 @@ from vonk_control.recipe_image_availability.view_contract import (
 from vonk_control.recipe_update_batches.contract import RecipeUpdateResponse
 from vonk_control.runtime_image_preparation.preparation import prepare_runtime_image
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.strict_json import serialize_json_value
 
 from .display_fixtures import reworded
@@ -555,7 +556,7 @@ def test_replay_binds_issuer_scope_and_frozen_current_head(update_env):
     revision_id = next(iter(recipes))
     recipe = recipes[revision_id]
     parent = _start(service, [recipe.identity.slug])
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         head = session.scalar(
             select(CatalogDocumentHead).where(
                 CatalogDocumentHead.slug == recipe.identity.slug

@@ -603,7 +603,7 @@ def test_live_engine_readings_are_the_newest_per_run_with_a_published_alias(
     repository, sessions, _engine, clock = telemetry
     first, second = (e["run_id"] for e in _vector_v2()["sample"]["engines"])
     unpublished = "44444444-4444-4444-8444-444444444444"
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _run(session, first, "glm-5-flash", "published")
         _run(session, second, "other-model", "published")
         _run(session, unpublished, "withdrawn-model", "withdrawn")
@@ -649,7 +649,7 @@ def test_the_engine_window_counts_by_receive_time_so_a_slow_spark_clock_counts(
 ) -> None:
     repository, sessions, _engine, clock = telemetry
     run = _vector_v2()["sample"]["engines"][0]["run_id"]
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _run(session, run, "glm-5-flash", "published")
     # The Spark's clock is 40 s behind: observed long ago, received now.
     skewed = TelemetrySample.model_validate_json(

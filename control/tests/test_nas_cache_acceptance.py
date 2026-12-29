@@ -30,6 +30,7 @@ from vonk_control.models.fleet import AgentNode, FleetProfile
 from vonk_control.runtime_image_preparation.storage import (
     FilesystemRuntimeImageStorage,
 )
+from vonk_control.stored.json_values import write_guard_mode
 
 from .runtime_image_fixtures import place_test_image
 
@@ -213,7 +214,7 @@ def _local_build_oci_source(sessions, root: Path, revision_id: str, payload: byt
     image_digest = "sha256:" + archive_sha256
 
     place_test_image(FilesystemRuntimeImageStorage(root), archive_sha256, len(payload))
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             RecipeBuild(
                 id=str(uuid4()),

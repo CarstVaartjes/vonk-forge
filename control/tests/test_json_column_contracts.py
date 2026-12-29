@@ -175,9 +175,35 @@ def test_the_strict_write_guard_refuses_a_document_no_contract_describes() -> No
         created_at=now,
         updated_at=now,
     )
-    with Session(engine) as session, write_guard_mode(strict=True):
+    with Session(engine) as session:
         session.add(row)
         with pytest.raises(ValueError):
+            session.flush()
+
+
+def test_the_default_write_guard_refuses_empty_placeholder_for_required_contract() -> (
+    None
+):
+    install_write_guard()
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+
+    now = datetime(2026, 9, 1, tzinfo=UTC)
+    row = Job(
+        request_id="00000000-0000-4000-8000-000000000002",
+        kind="recipe.install",
+        state="queued",
+        actor="a",
+        authority_revision="r",
+        targets=["spark-1"],
+        payload_digest="0" * 64,
+        payload={},
+        created_at=now,
+        updated_at=now,
+    )
+    with Session(engine) as session:
+        session.add(row)
+        with pytest.raises(ValueError, match="jobs.payload"):
             session.flush()
 
 

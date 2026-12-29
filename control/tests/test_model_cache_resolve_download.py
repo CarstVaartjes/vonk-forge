@@ -38,6 +38,7 @@ from vonk_control.models.fleet import AgentNode
 from vonk_control.run_switch_operations.artifact_inspection import (
     DatabaseRunSwitchArtifactInspector,
 )
+from vonk_control.stored.json_values import write_guard_mode
 
 from .display_fixtures import reword
 from .model_cache_support import (
@@ -174,7 +175,7 @@ def test_resolve_latest_cached_returns_the_head_even_when_an_older_revision_is_c
         created_at=NOW,
         updated_at=NOW,
     )
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add_all(
             [
                 model_root,

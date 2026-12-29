@@ -24,6 +24,7 @@ from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import RecipeInstallation
 from vonk_control.recipe_operations.operation_worker import RecipeOperationWorker
 from vonk_control.recipe_routes.shared import RecipeRouteNotReady
+from vonk_control.stored.json_values import write_guard_mode
 
 from .recipe_routes_support import NOW, _recipe_run, setup
 from .test_gateway_keys import MASTER, FakeLiteLlm
@@ -86,8 +87,9 @@ def _clone(session, row, **changes):
         if attribute.key != "id"
     }
     copy = type(row)(**{**values, **changes})
-    session.add(copy)
-    session.flush()
+    with write_guard_mode(strict=False):
+        session.add(copy)
+        session.flush()
     return copy
 
 

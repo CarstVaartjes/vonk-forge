@@ -33,6 +33,7 @@ from vonk_control.run_switch_operations.service import RunSwitchOperationService
 from vonk_control.runtime_image_preparation.storage import (
     FilesystemRuntimeImageStorage,
 )
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.telemetry import maintenance as telemetry_maintenance
 from vonk_control.worker.assembly import assemble_production_worker
 from vonk_control.worker.loop import Worker
@@ -69,7 +70,8 @@ def test_production_worker_does_not_claim_agent_owned_upgrade_parent(
     tmp_path,
 ) -> None:
     jobs = _jobs(tmp_path)
-    job = jobs.enqueue("agent-upgrade", "operator", "a" * 40, [], {})
+    with write_guard_mode(strict=False):
+        job = jobs.enqueue("agent-upgrade", "operator", "a" * 40, [], {})
 
     assert (
         Worker(jobs, "worker", coordinator_failures=_failures(tmp_path)).run_once()
