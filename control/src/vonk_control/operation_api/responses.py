@@ -34,7 +34,6 @@ from vonk_control.operation_api.providers import _operation_boundary
 from vonk_control.operations.contract import (
     OperationFailure,
     OperationFailureEvidence,
-    OperationRecoveryAction,
     recovery_for_operation,
 )
 from vonk_control.operations.item_contract import (
@@ -112,7 +111,7 @@ def _job_operation_response(
         recovery=recovery_for_operation(
             item.state,
             supported_actions=item.supported_actions,
-            available_actions=(OperationRecoveryAction.RESUME,),
+            available_actions=(),
             uncertain=_result_uncertain(item),
         ),
         blockers=item.blockers or None,
@@ -188,10 +187,8 @@ def job_response(
         agent_upgrade_diagnostics=diagnostics,
         recovery=recovery_for_operation(
             job.state,
-            supported_actions=()
-            if operation_page is None
-            else operation_page.recovery_actions,
-            available_actions=(OperationRecoveryAction.RESUME,),
+            supported_actions=(),
+            available_actions=(),
         ),
     )
 

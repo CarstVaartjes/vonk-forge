@@ -9282,7 +9282,6 @@
     "OperatorActionName": {
       "description": "The operator actions a row can advertise and the core accepts.",
       "enum": [
-        "resume",
         "retire",
         "retry",
         "stop"
@@ -9293,7 +9292,6 @@
     "OperatorSurface": {
       "description": "The real surfaces behind an advertised action in the blocker allowlist.",
       "enum": [
-        "resume",
         "retire",
         "retry",
         "stop",

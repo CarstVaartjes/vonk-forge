@@ -78,7 +78,6 @@ MUTATION_ROLES = {
     ("POST", "/api/recipe/operations/{operation_id}/cancel"): frozenset(
         {"administrator", "operator"}
     ),
-    ("POST", "/api/jobs/{job_id}/resume"): frozenset({"administrator", "operator"}),
     ("PUT", "/api/profile/{number}"): frozenset({"administrator"}),
     ("POST", "/api/profile/{number}/preview"): frozenset({"administrator"}),
     ("POST", "/api/profile/{number}/delete"): frozenset({"administrator"}),

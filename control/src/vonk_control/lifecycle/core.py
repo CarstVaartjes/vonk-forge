@@ -86,7 +86,7 @@ LOST_OBSERVATION_BOUND = 6
 #: to ``STOP_BUDGET`` ticks.
 STOP_BUDGET = 6
 #: Operator actions that restart work, and the one that abandons the effect.
-_RESUME_ACTIONS = frozenset({ActionName.RESUME, ActionName.RETRY})
+_RETRY_ACTIONS = frozenset({ActionName.RETRY})
 
 
 def transition(
@@ -630,7 +630,7 @@ def _operator(
         )
     if row.state not in {State.NEEDS_OPERATOR, State.OBSERVING}:
         return Decision(row)  # only a wait (or an observation of one) is acted on
-    if event.name in _RESUME_ACTIONS:
+    if event.name in _RETRY_ACTIONS:
         return Decision(
             replace(
                 row,
@@ -638,11 +638,11 @@ def _operator(
                 retry_count=0,
                 observe_count=0,
                 next_action_at=None,
-                reason=event.reason or ActionName.RESUME,
+                reason=event.reason or ActionName.RETRY,
             )
         )
     if event.name == ActionName.RETIRE:
-        # The terminal counterpart of ``resume``: the order is failed, and its
+        # The terminal counterpart of ``retry``: the order is failed, and its
         # effect stays unknown for the owner's exact cleanup to resolve.
         return Decision(
             replace(

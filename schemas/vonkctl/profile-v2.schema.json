@@ -8,5 +8,5 @@
       "$ref": "definitions.schema.json#/$defs/UnavailableFleetProfileViewDocument"
     }
   ],
-  "title": "vonkctl profile document (schema_version 1)"
+  "title": "vonkctl profile document (schema_version 2)"
 }

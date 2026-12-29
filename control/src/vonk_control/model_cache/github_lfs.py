@@ -39,7 +39,6 @@ from urllib.parse import urlsplit
 import httpx2
 from pydantic import ValidationError
 
-from vonk_agent_protocol.lifecycle_vocabulary import OperatorActionName
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
 from vonk_control.bounded_retry import bounded_attempts
 from vonk_control.model_cache.catalog_helpers import _datetime
@@ -206,7 +205,7 @@ def _unavailable(
         ModelCacheCode.SOURCE_UNAVAILABLE,
         detail,
         retry_after_seconds=retry_after_seconds,
-        recovery=OperatorActionName.RESUME,
+        recovery=AvailabilityRecoveryAction.RETRY,
         source_status=source_status,
     )
 
@@ -239,7 +238,7 @@ def _batch_answer_error(
             ModelCacheCode.RATE_LIMITED,
             "GitHub rate limited anonymous LFS requests; the download resumes automatically",
             retry_after_seconds=_retry_after_seconds(headers, now=now),
-            recovery=OperatorActionName.RESUME,
+            recovery=AvailabilityRecoveryAction.RETRY,
         )
     if status in {403, 509}:
         # The bandwidth quota of the repository owner (GitHub documents no
@@ -253,7 +252,7 @@ def _batch_answer_error(
             retry_after_seconds=_retry_after_seconds(
                 {"retry-after": retry_after} if retry_after else {}, now=now
             ),
-            recovery=OperatorActionName.RESUME,
+            recovery=AvailabilityRecoveryAction.RETRY,
         )
     if status in _REQUEST_DEFECT:
         return ModelCacheStorageInvalid(
@@ -292,7 +291,7 @@ def _size_disagreement() -> ModelCacheStorageUnknown:
     return ModelCacheStorageUnknown(
         ModelCacheCode.SOURCE_SIZE_MISMATCH,
         "GitHub LFS does not hold this object at the pinned size",
-        recovery=OperatorActionName.RESUME,
+        recovery=AvailabilityRecoveryAction.RETRY,
     )
 
 
@@ -490,7 +489,7 @@ class GithubLfsMixin:
                 retry_after_seconds=_retry_after_seconds(
                     response.headers, now=cache._clock()
                 ),
-                recovery=OperatorActionName.RESUME,
+                recovery=AvailabilityRecoveryAction.RETRY,
             )
         raise _unavailable(
             f"GitHub LFS object storage answered {status}",

@@ -82,7 +82,7 @@ class AcceptanceReceipt(StrictModel):
 class JobOperatorDecision(StrictModel):
     request_id: UuidId
     actor: str = Field(min_length=1, max_length=200)
-    action: Literal[OperatorActionName.RESUME, OperatorActionName.RETIRE]
+    action: Literal[OperatorActionName.RETIRE]
 
 
 class JobOperatorDecisions(StrictModel):

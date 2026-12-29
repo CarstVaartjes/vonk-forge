@@ -19,10 +19,7 @@ from fastapi.datastructures import DefaultPlaceholder
 from fastapi.routing import APIRoute, iter_route_contexts
 from pydantic import BaseModel
 
-from vonk_agent_protocol.lifecycle_vocabulary import (
-    InvalidRequestReason,
-    OperatorActionName,
-)
+from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason
 from vonk_agent_protocol.outcome import (
     InvalidRequestError,
     UnknownError,
@@ -37,13 +34,11 @@ from vonk_control.fleet_profile_contract.definitions import FleetProfileView
 from vonk_control.fleet_profile_contract.review import FleetProfileApplicationView
 from vonk_control.fleet_projection.common import FleetNodeIdentity
 from vonk_control.gateway.keys_contract import GatewayKeyCreated, GatewayKeyRevoked
-from vonk_control.jobs.operator_receipts import read_job_operator_receipt
 from vonk_control.model_cache.contract import ModelCacheOperatorResponse
 from vonk_control.observation.platform_errors import (
     ObservationCaptureUnavailable,
     observation_capture_unavailable_response,
 )
-from vonk_control.operation_api.contracts import JobResumeRequest, JobResumeResponse
 from vonk_control.operator_acceptance.agent import AGENT_POLICIES, resolve_agent_receipt
 from vonk_control.operator_acceptance.receipt_checks import (
     _available,
@@ -142,7 +137,6 @@ class AcceptanceArguments:
     request_id: str | None
     number: int | None
     http_request_id: str | None
-    job_action: OperatorActionName
     request: Request | None
     body: BaseModel | None
 
@@ -169,19 +163,12 @@ def acceptance_arguments(
         None if request is None else getattr(request.state, "request_id", None)
     )
     body = values.get("body")
-    job_action = (
-        OperatorActionName.RETIRE
-        if isinstance(body, JobResumeRequest)
-        and body.disposition == OperatorActionName.RETIRE
-        else OperatorActionName.RESUME
-    )
     return AcceptanceArguments(
         actor,
         None if request_key is None else _identity(request_key),
         None if request_id is None else _identity(request_id),
         number,
         http_request_id,
-        job_action,
         request,
         body if isinstance(body, BaseModel) else None,
     )
@@ -388,25 +375,6 @@ class OperatorReceiptResolver:
                     href=f"/api/artifact-jobs/{result.id}",
                     request_id=identity,
                     content_digest=saved.input_manifest_sha256,
-                )
-            if policy == ReceiptPolicy.JOB and isinstance(result, JobResumeResponse):
-                saved = _available(self.jobs).get(result.id)
-                receipt = read_job_operator_receipt(
-                    saved, _identity(arguments.http_request_id)
-                )
-                _require(
-                    receipt is not None
-                    and receipt.request_id == arguments.http_request_id
-                    and receipt.actor == actor.subject
-                    and receipt.action == arguments.job_action
-                )
-                assert receipt is not None
-                return AcceptanceReceipt(
-                    owner=ReceiptOwner.JOB,
-                    id=result.id,
-                    href=f"/api/jobs/{result.id}/requests/{receipt.request_id}",
-                    request_id=receipt.request_id,
-                    content_digest=receipt.content_digest,
                 )
             if policy == ReceiptPolicy.FLEET_NODE and isinstance(
                 result, FleetNodeIdentity

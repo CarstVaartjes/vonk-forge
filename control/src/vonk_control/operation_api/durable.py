@@ -21,11 +21,8 @@ from vonk_agent_protocol.state_machines import (
     GatewayRouteState,
 )
 from vonk_control.agent_jobs.retirement import (
-    authorize_operator_resume_in_session,
-    operator_resume_eligible_operations_in_session,
     retire_exhausted_operations_in_session,
 )
-from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.auth import CursorCodec, CursorError, cursor_key
 from vonk_control.endpoint_contract import EndpointResponse, realtime_gateway_url
 from vonk_control.fleet_profile_contract.endpoints import (
@@ -44,12 +41,10 @@ from vonk_control.gateway.route_runtime import (
     verify_active_route_bundle,
 )
 from vonk_control.inventory.items import runtime_value
-from vonk_control.jobs import states as job_states
 from vonk_control.jobs.operator_receipts import (
     record_job_operator_receipt,
     replay_job_operator_receipt,
 )
-from vonk_control.lifecycle.job import JobAdapter
 from vonk_control.models.fleet import AgentCertificate, AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
@@ -68,7 +63,6 @@ from vonk_control.operation_api.contracts import (
     OperationProvider,
     OperationProviderProtocol,
     OperationQuery,
-    OperatorJobMutation,
 )
 from vonk_control.operation_api.diagnostics import _agent_upgrade_diagnostics, _aware
 from vonk_control.operation_api.lane_wait import apply_queue_wait, spark_busy_blockers
@@ -431,12 +425,6 @@ class _DurableOperationProjection:
         now = _aware(self._clock())
         with self._sessions() as session:
             agent_upgrade_diagnostics = _agent_upgrade_diagnostics(session, job_id)
-            resume_operation_ids = {
-                operation.id
-                for operation in operator_resume_eligible_operations_in_session(
-                    session, job_id, now
-                )
-            }
             statement = select(AgentOperation).where(
                 AgentOperation.parent_job_id == job_id
             )
@@ -519,7 +507,6 @@ class _DurableOperationProjection:
                     "node_id": operation.node_id,
                     "supported_actions": self._activity_actions(
                         operation,
-                        resume=operation.id in resume_operation_ids,
                     ),
                 }
             )
@@ -549,7 +536,6 @@ class _DurableOperationProjection:
                 total=sum(state_counts.values()),
             ),
             agent_upgrade_diagnostics=agent_upgrade_diagnostics,
-            recovery_actions=("resume",) if resume_operation_ids else (),
         )
 
     def list_operations(
@@ -650,13 +636,6 @@ class _DurableOperationProjection:
                     select(Job).where(Job.id.in_([row.parent_job_id for row in rows]))
                 )
             }
-            resume_operation_ids = {
-                operation.id
-                for parent_job_id in {row.parent_job_id for row in rows}
-                for operation in operator_resume_eligible_operations_in_session(
-                    session, parent_job_id, now
-                )
-            }
             waits = spark_busy_blockers(rows)
             subjects = workload_aliases(session, rows)
         items = [
@@ -664,7 +643,6 @@ class _DurableOperationProjection:
                 row,
                 attempts.get(row.id),
                 request_id=owners.get(row.parent_job_id),
-                resume=row.id in resume_operation_ids,
                 wait=waits.get(row.id),
                 subject=subjects.get(row.id),
                 now=now,
@@ -759,13 +737,6 @@ class _DurableOperationProjection:
                     select(Job).where(Job.id.in_([row.parent_job_id for row in rows]))
                 )
             }
-            resume_operation_ids = {
-                operation.id
-                for parent_job_id in {row.parent_job_id for row in rows}
-                for operation in operator_resume_eligible_operations_in_session(
-                    session, parent_job_id, now
-                )
-            }
             waits = spark_busy_blockers(rows)
             subjects = workload_aliases(session, rows)
         return OperationListPage(
@@ -774,7 +745,6 @@ class _DurableOperationProjection:
                     row,
                     attempts.get(row.id),
                     request_id=owners.get(row.parent_job_id),
-                    resume=row.id in resume_operation_ids,
                     wait=waits.get(row.id),
                     subject=subjects.get(row.id),
                     now=now,
@@ -799,18 +769,11 @@ class _DurableOperationProjection:
                     AgentOperationAttempt.attempt == operation.current_attempt,
                 )
             )
-            resume = operation.id in {
-                eligible.id
-                for eligible in operator_resume_eligible_operations_in_session(
-                    session, operation.parent_job_id, now
-                )
-            }
             job = session.get(Job, operation.parent_job_id)
             return self._activity_item(
                 operation,
                 attempt,
                 request_id=None if job is None else job.request_id,
-                resume=resume,
                 wait=spark_busy_blockers([operation]).get(operation.id),
                 subject=workload_aliases(session, [operation]).get(operation.id),
                 now=now,
@@ -823,7 +786,6 @@ class _DurableOperationProjection:
         attempt: AgentOperationAttempt | None,
         *,
         request_id: str | None,
-        resume: bool,
         wait: QueueWait | None,
         subject: str | None,
         now: datetime,
@@ -837,7 +799,7 @@ class _DurableOperationProjection:
                 "created_at": _aware(operation.created_at).isoformat(),
                 "job_id": operation.parent_job_id,
                 "subject": subject,
-                "supported_actions": cls._activity_actions(operation, resume=resume),
+                "supported_actions": cls._activity_actions(operation),
                 "owner": OperationOwnerReference(
                     kind="job", id=operation.parent_job_id, request_id=request_id
                 ),
@@ -845,11 +807,7 @@ class _DurableOperationProjection:
         )
 
     @staticmethod
-    def _activity_actions(
-        operation: AgentOperation,
-        *,
-        resume: bool,
-    ) -> list[str] | None:
+    def _activity_actions(operation: AgentOperation) -> list[str] | None:
         raw = (
             _advertised_actions(operation.payload.get("supported_actions"))
             if isinstance(operation.payload, Mapping)  # pyright: ignore[reportUnnecessaryIsInstance]  # stored JSON may not have the shape its column type names
@@ -860,40 +818,7 @@ class _DurableOperationProjection:
             if isinstance(raw, list)
             else []
         )
-        if resume:
-            actions.append("resume")
         return list(dict.fromkeys(actions)) or None
-
-    def resume_job(
-        self, job_id: str, *, receipt: JobOperatorReceipt | None = None
-    ) -> None:
-        with self._sessions.begin() as session:
-            job = session.get(Job, job_id)
-            if job is None:
-                raise KeyError(job_id)
-            if replay_job_operator_receipt(job, receipt):
-                return
-            if job.state not in job_states.words(LifecycleState.NEEDS_OPERATOR):
-                raise ValueError("job is not waiting for operator")
-            scope = AgentJobService._target_scope(job.targets)
-            if scope is None or not AgentJobService._lock_target_scopes(
-                session, {"resume": (job_id, scope)}, scope[0]
-            ):
-                raise ValueError("job target scope changed")
-            if replay_job_operator_receipt(job, receipt):
-                return
-            if job.state not in job_states.words(LifecycleState.NEEDS_OPERATOR):
-                raise ValueError("job is not waiting for operator")
-            now = self._clock()
-            # The parent transition alone does not release the parked child:
-            # the claim predicate requires the operation's own retry
-            # authorisation.  It is written in this same transaction so an
-            # exhausted budget rolls the parent transition back and no
-            # half-queued job that can never be claimed is committed.
-            authorize_operator_resume_in_session(session, job_id, now)
-            if not JobAdapter(session, clock=self._clock).resume(session, job, now):
-                raise ValueError("job is not waiting for operator")
-            record_job_operator_receipt(job, receipt)
 
     def retire_job(
         self, job_id: str, *, receipt: JobOperatorReceipt | None = None
@@ -922,7 +847,6 @@ def durable_operation_services(
     clock: Callable[[], datetime],
     cursors: CursorCodec,
     stale_after_seconds: int = 150,
-    resume_agent_upgrade: OperatorJobMutation | None = None,
     operation_providers: Sequence[OperationProviderProtocol] = (),
     profile_endpoint_intent: (
         Callable[[Session, int], FleetProfileEndpointIntent] | None
@@ -940,19 +864,6 @@ def durable_operation_services(
     )
     standalone_jobs = _StandaloneJobActivityProjection(sessions, operation_providers)
 
-    def resume_job(job_id: str, *, receipt: JobOperatorReceipt | None = None) -> None:
-        with sessions() as session:
-            job = session.get(Job, job_id)
-            if job is None:
-                raise KeyError(job_id)
-            kind = job.kind
-        if kind == "agent-upgrade":
-            if resume_agent_upgrade is None:
-                raise ValueError("agent upgrade resume is unavailable")
-            resume_agent_upgrade(job_id, receipt=receipt)
-            return
-        projection.resume_job(job_id, receipt=receipt)
-
     def retire_job(job_id: str, *, receipt: JobOperatorReceipt | None = None) -> None:
         projection.retire_job(job_id, receipt=receipt)
 
@@ -960,7 +871,6 @@ def durable_operation_services(
         clock=clock,
         agents=projection.agents,
         job_operations=projection.job_operations,
-        resume_job=resume_job,
         list_operations=projection.list_operations,
         get_operation=projection.get_operation,
         operation_providers=(

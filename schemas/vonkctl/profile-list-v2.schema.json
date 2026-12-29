@@ -35,7 +35,7 @@
       "type": "array"
     },
     "schema_version": {
-      "const": 1,
+      "const": 2,
       "title": "Schema Version",
       "type": "integer"
     }
@@ -45,6 +45,6 @@
     "profiles",
     "schema_version"
   ],
-  "title": "vonkctl profile-list document (schema_version 1)",
+  "title": "vonkctl profile-list document (schema_version 2)",
   "type": "object"
 }

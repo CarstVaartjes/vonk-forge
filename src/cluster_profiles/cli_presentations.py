@@ -20,7 +20,6 @@ COMMAND_ACTIONS = {
         "activity",
         "locks",
         "evidence",
-        "resume",
     ),
     "model": (None, "library", "detail", "download", "remove", "cancel", "progress"),
     "recipe": (

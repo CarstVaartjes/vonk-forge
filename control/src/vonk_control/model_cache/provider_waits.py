@@ -16,7 +16,6 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Protocol, cast
 
 from vonk_agent_protocol.http_failure import TransientReason
-from vonk_agent_protocol.lifecycle_vocabulary import OperatorActionName
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
 from vonk_control.model_cache.catalog_helpers import _datetime
 from vonk_control.model_cache.contract import (
@@ -25,6 +24,7 @@ from vonk_control.model_cache.contract import (
 )
 from vonk_control.model_cache.errors import ProviderNotAsked
 from vonk_control.models.cache import ModelCacheOperation
+from vonk_control.operations.contract import AvailabilityRecoveryAction
 
 if TYPE_CHECKING:
     from vonk_control.model_cache.service import ModelCacheService
@@ -122,7 +122,7 @@ class ProviderWaitsMixin:
             retry_after_seconds=max(
                 1, math.ceil((until - cache._clock()).total_seconds())
             ),
-            recovery=OperatorActionName.RESUME,
+            recovery=AvailabilityRecoveryAction.RETRY,
         )
 
     def _adopt_provider_cooldowns(

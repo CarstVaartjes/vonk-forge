@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
 
 from vonk_agent_protocol.agent_words import ProgressPhase
-from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, OperatorActionName
+from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
 from vonk_agent_protocol.state_machines import ModelFileState
 from vonk_control.bounded_retry import bounded_attempts
@@ -25,6 +25,7 @@ from vonk_control.model_cache.errors import ModelCacheStorageUnknown
 from vonk_control.model_cache.persistence import _operation_cancellation
 from vonk_control.model_cache.streams import PermitActivity
 from vonk_control.models.cache import ModelCacheOperation
+from vonk_control.operations.contract import AvailabilityRecoveryAction
 from vonk_control.worker.memory_contract import WorkerMemoryComponent
 
 if TYPE_CHECKING:
@@ -84,7 +85,7 @@ class SplitTransferMixin:
             raise ModelCacheStorageUnknown(
                 ModelCacheCode.SOURCE_UNAVAILABLE,
                 "split artifact metadata is unavailable",
-                recovery=OperatorActionName.RESUME,
+                recovery=AvailabilityRecoveryAction.RETRY,
             )
         require_partials_owner_lock(owner)
         assembled = cache._partial_path(owner, spec.sha256)
@@ -352,7 +353,7 @@ class SplitTransferMixin:
             raise ModelCacheStorageUnknown(
                 ModelCacheCode.SOURCE_UNAVAILABLE,
                 "artifact progress observation is unavailable",
-                recovery=OperatorActionName.RESUME,
+                recovery=AvailabilityRecoveryAction.RETRY,
             )
 
         thread = threading.Thread(

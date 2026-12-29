@@ -10284,8 +10284,6 @@ impl ::std::convert::TryFrom<::std::string::String> for OperationProgressActivit
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum OperatorActionName {
-    #[serde(rename = "resume")]
-    Resume,
     #[serde(rename = "retire")]
     Retire,
     #[serde(rename = "retry")]
@@ -10296,7 +10294,6 @@ pub enum OperatorActionName {
 impl ::std::fmt::Display for OperatorActionName {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
-            Self::Resume => f.write_str("resume"),
             Self::Retire => f.write_str("retire"),
             Self::Retry => f.write_str("retry"),
             Self::Stop => f.write_str("stop"),
@@ -10307,7 +10304,6 @@ impl ::std::str::FromStr for OperatorActionName {
     type Err = error::ConversionError;
     fn from_str(value: &str) -> ::std::result::Result<Self, error::ConversionError> {
         match value {
-            "resume" => Ok(Self::Resume),
             "retire" => Ok(Self::Retire),
             "retry" => Ok(Self::Retry),
             "stop" => Ok(Self::Stop),
@@ -10331,8 +10327,6 @@ impl ::std::convert::TryFrom<::std::string::String> for OperatorActionName {
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum OperatorSurface {
-    #[serde(rename = "resume")]
-    Resume,
     #[serde(rename = "retire")]
     Retire,
     #[serde(rename = "retry")]
@@ -10345,7 +10339,6 @@ pub enum OperatorSurface {
 impl ::std::fmt::Display for OperatorSurface {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
-            Self::Resume => f.write_str("resume"),
             Self::Retire => f.write_str("retire"),
             Self::Retry => f.write_str("retry"),
             Self::Stop => f.write_str("stop"),
@@ -10357,7 +10350,6 @@ impl ::std::str::FromStr for OperatorSurface {
     type Err = error::ConversionError;
     fn from_str(value: &str) -> ::std::result::Result<Self, error::ConversionError> {
         match value {
-            "resume" => Ok(Self::Resume),
             "retire" => Ok(Self::Retire),
             "retry" => Ok(Self::Retry),
             "stop" => Ok(Self::Stop),
@@ -32102,7 +32094,6 @@ impl<'de> ::serde::Deserialize<'de> for OperationProgressActivity {
 impl OperatorActionName {
     pub const fn as_str(&self) -> &'static str {
         match self {
-            Self::Resume => "resume",
             Self::Retire => "retire",
             Self::Retry => "retry",
             Self::Stop => "stop",
@@ -32129,8 +32120,6 @@ impl<'de> ::serde::Deserialize<'de> for OperatorActionName {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(::serde::Deserialize)]
         enum Raw {
-            #[serde(rename = "resume")]
-            Resume,
             #[serde(rename = "retire")]
             Retire,
             #[serde(rename = "retry")]
@@ -32140,7 +32129,6 @@ impl<'de> ::serde::Deserialize<'de> for OperatorActionName {
         }
         let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
-            Raw::Resume => Self::Resume,
             Raw::Retire => Self::Retire,
             Raw::Retry => Self::Retry,
             Raw::Stop => Self::Stop,
@@ -32150,7 +32138,6 @@ impl<'de> ::serde::Deserialize<'de> for OperatorActionName {
 impl OperatorSurface {
     pub const fn as_str(&self) -> &'static str {
         match self {
-            Self::Resume => "resume",
             Self::Retire => "retire",
             Self::Retry => "retry",
             Self::Stop => "stop",
@@ -32178,8 +32165,6 @@ impl<'de> ::serde::Deserialize<'de> for OperatorSurface {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(::serde::Deserialize)]
         enum Raw {
-            #[serde(rename = "resume")]
-            Resume,
             #[serde(rename = "retire")]
             Retire,
             #[serde(rename = "retry")]
@@ -32191,7 +32176,6 @@ impl<'de> ::serde::Deserialize<'de> for OperatorSurface {
         }
         let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
-            Raw::Resume => Self::Resume,
             Raw::Retire => Self::Retire,
             Raw::Retry => Self::Retry,
             Raw::Stop => Self::Stop,

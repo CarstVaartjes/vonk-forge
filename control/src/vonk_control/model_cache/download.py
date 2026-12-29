@@ -16,7 +16,6 @@ import httpx2
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from vonk_agent_protocol.lifecycle_vocabulary import OperatorActionName
 from vonk_agent_protocol.reason_codes.evidence import ArtifactLifecycleCode
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
 from vonk_agent_protocol.state_machines import ModelFileState
@@ -470,7 +469,7 @@ class DownloadMixin:
                 raise ModelCacheStorageUnknown(
                     ModelCacheCode.DIGEST_MISMATCH,
                     "assembled artifact failed SHA-256 verification; the bytes were discarded and the download restarts",
-                    recovery=OperatorActionName.RESUME,
+                    recovery=AvailabilityRecoveryAction.RETRY,
                 )
             if not completed:
                 cache._checkpoint_artifact(

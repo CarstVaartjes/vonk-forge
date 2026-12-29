@@ -90,7 +90,6 @@ def test_installed_upgrade_reconnects_and_moves_past_a_failed_spark(
         tmp_path / "routes",
         clock=lambda: now,
         cursors=tokens.cursor_codec(),
-        resume_agent_upgrade=upgrades.resume,
     )
     app = create_app(
         jobs=JobService(sessions, clock=lambda: now),

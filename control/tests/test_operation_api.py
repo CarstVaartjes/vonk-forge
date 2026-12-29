@@ -15,8 +15,6 @@ from sqlalchemy.orm import sessionmaker
 
 from tests.token_support import TokenCodec
 from vonk_agent_protocol.claims import AgentRuntimeIdentity
-from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
-from vonk_agent_protocol.state_machines import NodeIdentityState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control import agent_operation_states as aos
 from vonk_control.agent_jobs.contracts import OperatorRetirementRefused
@@ -39,7 +37,6 @@ from vonk_control.fleet_profile_contract.effects import FleetProfileEffects
 from vonk_control.fleet_profile_contract.review import FleetProfilePreview
 from vonk_control.fleet_profiles.service import FleetProfileService
 from vonk_control.fleet_projection.common import FleetSnapshot
-from vonk_control.jobs.operator_receipts import record_job_operator_receipt
 from vonk_control.jobs.queue import JobService
 from vonk_control.model_primitives import Base
 from vonk_control.models.execution import RecipeRun, ResourceReservation
@@ -82,7 +79,7 @@ from vonk_control.operations.item_contract import operation_item
 from vonk_control.recovery_policy import RecoveryPolicy
 from vonk_control.stored.json_values import write_guard_mode
 
-from .agent_fences import fenced_attempt, fenced_operation, park_for_operator
+from .agent_fences import fenced_attempt, park_for_operator
 from .observation_transfer_peer import fleet_authority, observation_document
 from .recipe_stop_fixtures import recipe_stop_payload
 from .runtime_identity_support import (
@@ -100,7 +97,7 @@ PARKED_PAYLOAD = recipe_stop_payload(PARKED_NODE_ID, plan_digest=COMMIT)
 
 
 class MutableClock:
-    """A frozen clock the resume tests advance past a scheduled retry."""
+    """A frozen clock for advancing past a scheduled retry."""
 
     def __init__(self, now: datetime) -> None:
         self.now = now
@@ -270,7 +267,6 @@ def test_generic_operation_read_contract_projects_bounded_durable_state() -> Non
         job_operations=lambda _job_id, _cursor, _limit: OperationPage(
             (), None, JobProgress(completed=0, failed=0, running=0, total=0)
         ),
-        resume_job=lambda _job_id, *, receipt=None: None,
         list_operations=lambda _cursor, _limit, _state, _node_id, _request_id: (
             operation_api_OperationListPage((item,), None, 1)
         ),
@@ -385,7 +381,6 @@ def test_operations_route_accepts_a_cursor_up_to_the_cursor_contract_length() ->
         job_operations=lambda _job_id, _cursor, _limit: OperationPage(
             (), None, JobProgress(completed=0, failed=0, running=0, total=0)
         ),
-        resume_job=lambda _job_id, *, receipt=None: None,
         list_operations=listing,
         get_operation=lambda _operation_id: {},
     )
@@ -482,7 +477,6 @@ def test_global_operation_projection_merges_typed_provider_families() -> None:
         job_operations=lambda _job_id, _cursor, _limit: OperationPage(
             (), None, JobProgress(completed=0, failed=0, running=0, total=0)
         ),
-        resume_job=lambda _job_id, *, receipt=None: None,
         operation_providers=(provider_for(("cache-1",)), provider_for(("run-1",))),
         cursor_codec=TokenCodec(b"p" * 32).cursor_codec(),
     )
@@ -789,150 +783,6 @@ def test_job_status_has_typed_progress_fields_without_payloads() -> None:
     assert "result" not in encoded
 
 
-def test_operator_resume_is_rbac_guarded_and_strict() -> None:
-    resumed: list[str] = []
-    jobs = Jobs()
-
-    def resume(job_id, *, receipt=None):
-        resumed.append(job_id)
-        record_job_operator_receipt(cast(Job, jobs.job), receipt)
-
-    services = OperationApiServices(
-        agents=lambda: (),
-        job_operations=lambda _job_id, _cursor, _limit: OperationPage(
-            (), None, JobProgress(completed=0, failed=0, running=0, total=0)
-        ),
-        resume_job=resume,
-    )
-    client, operator, _reconciler = _client(operations=services, jobs=jobs)
-    job_id = "11111111-1111-4111-8111-111111111111"
-
-    unexpected = client.post(
-        f"/api/jobs/{job_id}/resume",
-        headers=operator,
-        json={"force": True},
-    )
-    request_id = "33333333-3333-4333-8333-333333333333"
-    response = client.post(
-        f"/api/jobs/{job_id}/resume",
-        headers={**operator, "X-Request-ID": request_id},
-    )
-    viewer_client, viewer, *_ = _client(operations=services, role="viewer")
-    denied = viewer_client.post(f"/api/jobs/{job_id}/resume", headers=viewer)
-
-    assert unexpected.status_code == 422
-    assert denied.status_code == 403
-    assert response.status_code == 202
-    assert response.json() == {"id": job_id, "state": "queued"}
-    assert resumed == [job_id]
-
-
-def test_durable_resume_has_one_atomic_winner(tmp_path) -> None:
-    clock = MutableClock(datetime(2026, 8, 5, 12, 0, tzinfo=UTC))
-    sessions, jobs, services, operation, job_id = _parked_stop_services(
-        tmp_path, clock=clock
-    )
-    first = _claim_parked(jobs)
-    assert first is not None
-    park_for_operator(sessions, jobs, first, "operator must inspect the effect")
-
-    services.resume_job(job_id)
-    with sessions() as session:
-        stored_job = session.get(Job, job_id)
-        stored_operation = session.get(AgentOperation, operation.id)
-        assert stored_job is not None
-        assert stored_job.state == "queued"
-        assert stored_operation is not None
-        assert stored_operation.next_action_at is not None
-
-    resumed = _claim_parked(jobs)
-    assert resumed is not None
-    assert fenced_operation(sessions, resumed).id == operation.id
-    assert (
-        fenced_attempt(sessions, resumed).attempt
-        == fenced_attempt(sessions, first).attempt + 1
-    )
-    with sessions() as session:
-        stored_operation = session.get(AgentOperation, operation.id)
-        # The claim consumed the authorisation the operator granted.
-        assert stored_operation is not None
-        assert stored_operation.next_action_at is None
-
-
-@pytest.mark.parametrize(
-    "changed_authority", ["current_node", "other_target", "revocation"]
-)
-def test_resume_action_disappearing_after_preflight_is_refused(
-    tmp_path, changed_authority
-) -> None:
-    """The POST rechecks owner intent after a previously valid GET."""
-
-    clock = MutableClock(datetime(2026, 8, 5, 12, 0, tzinfo=UTC))
-    sessions, jobs, services, operation, job_id = _parked_stop_services(
-        tmp_path, clock=clock
-    )
-    other_node_id = "spk_" + "3" * 32
-    with sessions.begin() as session:
-        session.add(
-            AgentNode(
-                node_id=other_node_id,
-                state="active",
-                workload_intent_ordinal=1,
-                contact=AgentNodeContact(protocol_version=3),
-            )
-        )
-        parent = session.get(Job, job_id)
-        assert parent is not None
-        parent.targets = [PARKED_NODE_ID, other_node_id]
-    claim = _claim_parked(jobs)
-    assert claim is not None
-    park_for_operator(sessions, jobs, claim, "operator must inspect the effect")
-    client, operator, _reconciler = _durable_client(sessions, services, clock=clock)
-
-    preflight = client.get(f"/api/jobs/{job_id}", headers=operator)
-    assert preflight.status_code == 200
-    assert "resume" in preflight.json()["recovery"]["actions"]
-    activity = client.get("/api/operations", headers=operator)
-    activity_item = next(
-        row for row in activity.json()["operations"] if row["id"] == operation.id
-    )
-    assert "resume" in activity_item["recovery"]["actions"]
-    with sessions.begin() as session:
-        node = session.get(
-            AgentNode,
-            other_node_id if changed_authority == "other_target" else PARKED_NODE_ID,
-        )
-        assert node is not None
-        if changed_authority == "revocation":
-            node.revoked_at = clock.now
-            node.state = NodeIdentityState.RETIRED
-        else:
-            node.workload_intent_ordinal = 2
-
-    response = client.post(
-        f"/api/jobs/{job_id}/resume",
-        headers=operator,
-        json={"disposition": "resume"},
-    )
-
-    assert response.status_code == 409
-    after_intent_change = client.get("/api/operations", headers=operator)
-    after_item = next(
-        row
-        for row in after_intent_change.json()["operations"]
-        if row["id"] == operation.id
-    )
-    assert "resume" not in after_item["recovery"]["actions"]
-    with sessions() as session:
-        parent = session.get(Job, job_id)
-        stored = session.get(AgentOperation, operation.id)
-        assert parent is not None
-        assert parent.state == "needs-operator"
-        assert stored is not None
-        assert stored.state in aos.PARKED
-        assert stored.next_action_at is None
-
-
 def test_durable_retire_retains_uncertain_run_capacity(tmp_path) -> None:
     """Ending an exhausted order does not prove its remote effect stopped."""
 
@@ -1023,16 +873,10 @@ def test_durable_retire_refuses_live_current_attempt_without_transition(
         assert attempt is not None
         attempt.state = "running"
         attempt.lease_deadline = clock.now + timedelta(seconds=30)
-    client, operator, _reconciler = _durable_client(sessions, services, clock=clock)
+    with pytest.raises(OperatorRetirementRefused) as refused:
+        _retire_parked(services, job_id)
 
-    response = client.post(
-        f"/api/jobs/{job_id}/resume",
-        headers=operator,
-        json={"disposition": "retire"},
-    )
-
-    assert response.status_code == 409
-    assert "a live attempt still holds its lease" in response.json()["detail"]
+    assert "a live attempt still holds its lease" in str(refused.value)
     with sessions() as session:
         parent = session.get(Job, job_id)
         stored = session.get(AgentOperation, operation.id)
@@ -1048,49 +892,6 @@ def test_durable_retire_refuses_live_current_attempt_without_transition(
         assert stored.state in aos.PARKED
         assert current_attempt is not None
         assert current_attempt.state == "running"
-
-
-@pytest.mark.usefixtures("damaged_json_rows")
-def test_durable_resume_dispatches_agent_upgrade_to_its_operation_queue(
-    tmp_path,
-) -> None:
-    now = datetime(2026, 8, 5, 12, 0, tzinfo=UTC)
-    engine = create_engine(f"sqlite:///{tmp_path / 'upgrade-resume.sqlite'}")
-    Base.metadata.create_all(engine)
-    sessions = sessionmaker(engine, expire_on_commit=False)
-    job = Job(
-        request_id="33333333-3333-4333-8333-333333333333",
-        kind="agent-upgrade",
-        state="needs-operator",
-        actor="operator",
-        authority_revision=COMMIT,
-        targets=[NODE_ID],
-        payload_digest="e" * 64,
-        payload={"immutable": "upgrade-plan"},
-        current_attempt=0,
-        created_at=now,
-        updated_at=now,
-    )
-    with sessions.begin() as session:
-        session.add(job)
-    resumed: list[str] = []
-    services = operation_api_durable_operation_services(
-        sessions,
-        tmp_path / "routes",
-        clock=lambda: now,
-        cursors=TokenCodec(b"k" * 32).cursor_codec(),
-        resume_agent_upgrade=lambda job_id, *, receipt=None: resumed.append(job_id),  # noqa: PLW0108 -- reads the replaceable clock or attribute late
-    )
-
-    services.resume_job(job.id)
-
-    assert resumed == [job.id]
-    with sessions() as session:
-        stored = session.get(Job, job.id)
-        assert stored is not None
-        assert stored.state == job.state
-        assert stored.payload == {"immutable": "upgrade-plan"}
-        assert stored.current_attempt == 0
 
 
 def test_durable_operation_keyset_pages_are_complete_and_aggregated(tmp_path) -> None:
@@ -1611,7 +1412,6 @@ def test_stored_operation_state_failure_is_not_reported_as_a_cursor_fault() -> N
     services = OperationApiServices(
         agents=lambda: (),
         job_operations=read_job,
-        resume_job=lambda _job_id, *, receipt=None: None,
         list_operations=unavailable,
         get_operation=lambda _operation_id: {},
     )
@@ -1875,13 +1675,12 @@ def test_agent_upgrade_diagnostics_omit_unreadable_optional_package() -> None:
 def _parked_stop_services(tmp_path, *, clock: MutableClock, engine=None):
     """Build the durable rows one real parked ``recipe.stop`` needs.
 
-    Production resumes and claims in separate transactions, so the test keeps
-    the agent queue that parks and claims apart from the operator projection
-    that resumes.
+    The agent queue that parks and claims stays apart from the operation
+    projection.
     """
 
     engine = engine or create_engine(
-        f"sqlite:///{tmp_path / 'parked-resume.sqlite'}",
+        f"sqlite:///{tmp_path / 'parked-operation.sqlite'}",
         connect_args={"check_same_thread": False},
     )
     Base.metadata.create_all(engine)
@@ -1956,193 +1755,18 @@ def _claim_parked(jobs):
     )
 
 
-def _park_repeatedly(sessions, jobs, services, operation, times: int = 1):
-    """Park an order that needs an authority decision, resuming between parks."""
+def _park_repeatedly(sessions, jobs, services, operation):
+    """Park an order that needs an authority decision."""
 
-    for expected_attempt in range(1, times + 1):
-        claim = _claim_parked(jobs)
-        assert claim is not None
-        assert fenced_attempt(sessions, claim).attempt == expected_attempt
-        park_for_operator(sessions, jobs, claim, "effect requires operator inspection")
-        with sessions() as session:
-            stored = session.get(AgentOperation, operation.id)
-            assert stored is not None
-            assert stored.next_action_at is None
-        if expected_attempt < times:
-            services.resume_job(fenced_operation(sessions, claim).parent_job_id)
-    return times
-
-
-def test_durable_resume_authorises_the_parked_operation_for_the_next_claim(
-    tmp_path,
-) -> None:
-    """A 200 from resume must release the operation, not only the parent job.
-
-    The claim predicate requires the parked operation's own retry
-    authorisation, so a resume that wrote only ``Job.state`` returned success
-    while the operation stayed unclaimable forever.
-    """
-
-    clock = MutableClock(datetime(2026, 8, 5, 12, 0, tzinfo=UTC))
-    sessions, jobs, services, operation, job_id = _parked_stop_services(
-        tmp_path, clock=clock
-    )
-    first = _claim_parked(jobs)
-    assert first is not None
-    park_for_operator(sessions, jobs, first, "operator must inspect the effect")
-
-    services.resume_job(job_id)
-
-    resumed = _claim_parked(jobs)
-    assert resumed is not None
-    assert fenced_operation(sessions, resumed).id == operation.id
-    assert (
-        fenced_attempt(sessions, resumed).attempt
-        == fenced_attempt(sessions, first).attempt + 1
-    )
+    claim = _claim_parked(jobs)
+    assert claim is not None
+    assert fenced_attempt(sessions, claim).attempt == 1
+    park_for_operator(sessions, jobs, claim, "effect requires operator inspection")
     with sessions() as session:
-        parent = session.get(Job, job_id)
-        assert parent is not None
-        assert parent.state == "queued"
-
-
-def test_durable_resume_refuses_a_job_that_is_not_parked(tmp_path) -> None:
-    clock = MutableClock(datetime(2026, 8, 5, 12, 0, tzinfo=UTC))
-    engine = create_engine(f"sqlite:///{tmp_path / 'not-parked.sqlite'}")
-    Base.metadata.create_all(engine)
-    sessions = sessionmaker(engine, expire_on_commit=False)
-    job = Job(
-        request_id="55555555-5555-4555-8555-555555555555",
-        kind="reconcile",
-        state="queued",
-        actor="operator",
-        authority_revision=COMMIT,
-        targets=[NODE_ID],
-        payload_digest="e" * 64,
-        payload={},
-        current_attempt=1,
-        created_at=clock.now,
-        updated_at=clock.now,
-    )
-    with sessions.begin() as session:
-        session.add(job)
-    services = durable_operation_services(
-        sessions,
-        tmp_path / "routes",
-        clock=clock,
-        cursors=TokenCodec(b"k" * 32).cursor_codec(),
-    )
-
-    with pytest.raises(Exception) as _ending:
-        services.resume_job(job.id)
-
-    with sessions() as session:
-        stored = session.get(Job, job.id)
+        stored = session.get(AgentOperation, operation.id)
         assert stored is not None
-        assert stored.state == "queued"
-
-
-def test_durable_resume_is_never_refused_for_earlier_failed_attempts(
-    tmp_path,
-) -> None:
-    """Resume bounds the retry rate, never the lifetime of the intent.
-
-    Catches a reintroduced attempt budget that ends in a refusal and leaves the
-    order parked for a human instead of retrying.
-    """
-
-    clock = MutableClock(datetime(2026, 8, 5, 12, 0, tzinfo=UTC))
-    sessions, jobs, services, operation, job_id = _parked_stop_services(
-        tmp_path, clock=clock
-    )
-    attempts = _park_repeatedly(
-        sessions, jobs, services, operation, RecoveryPolicy().max_failures + 1
-    )
-
-    services.resume_job(job_id)
-
-    resumed = _claim_parked(jobs)
-    assert resumed is not None
-    assert fenced_attempt(sessions, resumed).attempt == attempts + 1
-    with sessions() as session:
-        parent = session.get(Job, job_id)
-        assert parent is not None
-        assert parent.state == "queued"
-
-
-def test_operator_retire_is_a_distinct_disposition() -> None:
-    """Retirement is requested explicitly; the default request still resumes."""
-
-    resumed: list[str] = []
-    retired: list[str] = []
-    jobs = Jobs()
-
-    def resume(job_id, *, receipt=None):
-        resumed.append(job_id)
-        record_job_operator_receipt(cast(Job, jobs.job), receipt)
-
-    def retire(job_id: str, *, receipt=None) -> None:
-        retired.append(job_id)
-        record_job_operator_receipt(cast(Job, jobs.job), receipt)
-        jobs.job.state = LifecycleState.FAILED.value
-
-    services = OperationApiServices(
-        agents=lambda: (),
-        job_operations=lambda _job_id, _cursor, _limit: OperationPage(
-            (), None, JobProgress(completed=0, failed=0, running=0, total=0)
-        ),
-        resume_job=resume,
-        retire_job=retire,
-    )
-    client, operator, _reconciler = _client(operations=services, jobs=jobs)
-    job_id = "11111111-1111-4111-8111-111111111111"
-
-    resumed_request = "33333333-3333-4333-8333-333333333333"
-    default_response = client.post(
-        f"/api/jobs/{job_id}/resume",
-        headers={**operator, "X-Request-ID": resumed_request},
-    )
-    retired_request = "33333333-3333-4333-8333-333333333334"
-    retired_response = client.post(
-        f"/api/jobs/{job_id}/resume",
-        headers={**operator, "X-Request-ID": retired_request},
-        json={"disposition": "retire"},
-    )
-
-    assert default_response.status_code == 202
-    assert default_response.json() == {"id": job_id, "state": "queued"}
-    assert resumed == [job_id]
-    assert retired == [job_id]
-    assert retired_response.status_code == 202
-    assert retired_response.json() == {"id": job_id, "state": "failed"}
-
-
-def test_operator_retire_reports_a_live_operation_refusal() -> None:
-    """A refusal is a typed 409, never a silent terminal transition."""
-
-    def refused(_job_id: str, *, receipt=None) -> None:
-        raise OperatorRetirementRefused("op-1", "its bounded retry budget is not spent")
-
-    services = OperationApiServices(
-        agents=lambda: (),
-        job_operations=lambda _job_id, _cursor, _limit: OperationPage(
-            (), None, JobProgress(completed=0, failed=0, running=0, total=0)
-        ),
-        resume_job=lambda _job_id, *, receipt=None: None,
-        retire_job=refused,
-    )
-    client, operator, *_ = _client(operations=services)
-
-    response = client.post(
-        "/api/jobs/11111111-1111-4111-8111-111111111111/resume",
-        headers=operator,
-        json={"disposition": "retire"},
-    )
-
-    assert response.status_code == 409
-    assert response.json()["detail"] == (
-        "operation op-1 cannot be retired: its bounded retry budget is not spent"
-    )
+        assert stored.next_action_at is None
+    return 1
 
 
 def _retire_parked(services, job_id: str) -> None:
@@ -2298,7 +1922,6 @@ def test_zero_target_upgrade_job_still_projects_a_valid_progress_object() -> Non
         job_operations=lambda _job_id, _cursor, _limit: OperationPage(
             (), None, JobProgress(completed=0, failed=0, running=0, total=0)
         ),
-        resume_job=lambda _job_id, *, receipt=None: None,
     )
     client, operator, _ = _client(jobs=jobs, operations=services)
 

@@ -165,7 +165,6 @@ class LifecycleEventKind(WireEnum):
 class OperatorActionName(WireEnum):
     """The operator actions a row can advertise and the core accepts."""
 
-    RESUME = "resume"
     RETIRE = "retire"
     RETRY = "retry"
     STOP = "stop"
@@ -174,7 +173,6 @@ class OperatorActionName(WireEnum):
 class OperatorSurface(WireEnum):
     """The real surfaces behind an advertised action in the blocker allowlist."""
 
-    RESUME = "resume"
     RETIRE = "retire"
     RETRY = "retry"
     STOP = "stop"

@@ -119,7 +119,6 @@ EVENTS: tuple[Event, ...] = (
     LeaseLapsed(),
     CancelRequested(request_key="k"),
     *(Observed(effect) for effect in Effect),
-    OperatorAction("resume"),
     OperatorAction("retry"),
     OperatorAction("retire"),
     OperatorAction("stop"),
@@ -129,7 +128,7 @@ EVENTS: tuple[Event, ...] = (
 ADAPTERS = tuple(
     FakeAdapter(is_irreversible=irreversible, advertised=advertised)
     for irreversible in (False, True)
-    for advertised in ((), ("resume", "retire", "stop"))
+    for advertised in ((), ("retry", "retire", "stop"))
 )
 
 
@@ -205,7 +204,7 @@ def test_unknown_outcomes_never_create_operator_waits() -> None:
 def test_an_unadvertised_operator_action_changes_nothing() -> None:
     for adapter in ADAPTERS:
         for row in _rows():
-            for name in ("resume", "retry", "retire", "stop"):
+            for name in ("retry", "retire", "stop"):
                 if name in adapter.advertised or row.terminal:
                     continue
                 assert transition(row, OperatorAction(name), adapter, NOW) == Decision(
@@ -268,7 +267,7 @@ def test_parked_legacy_rows_are_reevaluated_on_their_first_tick() -> None:
     assert observing.row.state is State.OBSERVING
     assert observing.commands == (Observe(),)
 
-    with_action = FakeAdapter(is_irreversible=True, advertised=("resume",))
+    with_action = FakeAdapter(is_irreversible=True, advertised=("retry",))
     kept = transition(parked, Tick(), with_action, NOW)
     assert kept.row.state is State.OBSERVING
     assert kept.commands == (Observe(),)
@@ -300,7 +299,7 @@ def test_an_established_effect_ends_every_wait_word() -> None:
 def test_an_irreversible_uncertain_effect_is_observed_first() -> None:
     """Rule 2."""
 
-    adapter = FakeAdapter(is_irreversible=True, advertised=("resume",))
+    adapter = FakeAdapter(is_irreversible=True, advertised=("retry",))
     running = _row(state=State.RUNNING, lease_deadline=NOW - timedelta(seconds=1))
     lapsed = transition(running, LeaseLapsed(), adapter, NOW)
     assert lapsed.row.state is State.OBSERVING
@@ -476,7 +475,7 @@ def test_an_unknown_effect_is_observed_until_it_is_proven_and_a_cancel_ends_it()
     None
 ):
     row = _row(state=State.OBSERVING, next_action_at=NOW, observe_count=0)
-    for advertised in (("resume", "retire"), ()):
+    for advertised in (("retry", "retire"), ()):
         adapter = FakeAdapter(is_irreversible=True, advertised=advertised)
         rows = list(_tick_until(row, adapter, 200, Effect.UNKNOWN))
         assert {r.state for r in rows} == {State.OBSERVING}  # no end, no wait
@@ -506,11 +505,11 @@ def test_an_unknown_effect_is_observed_until_it_is_proven_and_a_cancel_ends_it()
 
 
 def test_an_operator_chooses_among_the_advertised_actions() -> None:
-    adapter = FakeAdapter(is_irreversible=True, advertised=("resume", "retire", "stop"))
+    adapter = FakeAdapter(is_irreversible=True, advertised=("retry", "retire", "stop"))
     waiting = _row(state=State.NEEDS_OPERATOR, effect=Effect.UNKNOWN, retry_count=4)
-    resumed = transition(waiting, OperatorAction("resume"), adapter, NOW).row
-    assert resumed.state is State.QUEUED
-    assert resumed.retry_count == 0
+    retried = transition(waiting, OperatorAction("retry"), adapter, NOW).row
+    assert retried.state is State.QUEUED
+    assert retried.retry_count == 0
     retired = transition(waiting, OperatorAction("retire"), adapter, NOW).row
     assert retired.state is State.FAILED
     assert retired.effect is Effect.UNKNOWN
@@ -549,7 +548,7 @@ def test_a_claim_starts_an_attempt_only_for_claimable_work() -> None:
 
 
 def test_a_tick_that_is_not_due_changes_nothing() -> None:
-    adapter = FakeAdapter(is_irreversible=True, advertised=("resume",))
+    adapter = FakeAdapter(is_irreversible=True, advertised=("retry",))
     for state in State:
         row = _row(state=state, next_action_at=NOW + timedelta(minutes=5))
         assert transition(row, Tick(), adapter, NOW) == Decision(row)
@@ -725,7 +724,7 @@ def test_the_reconciler_heals_a_parked_row_and_ignores_unknown_kinds() -> None:
 
 
 def test_the_reconciler_runs_observations_and_feeds_the_answer_back() -> None:
-    adapter = FakeAdapter(is_irreversible=True, advertised=("resume",))
+    adapter = FakeAdapter(is_irreversible=True, advertised=("retry",))
     adapter.observed = Effect.ESTABLISHED
     row = _row(state=State.OBSERVING, next_action_at=NOW)
     store = MemoryStore([row])
@@ -739,7 +738,7 @@ def test_an_executor_failure_is_an_unknown_not_an_exception() -> None:
         def observe(self, row: Lifecycle) -> Observed:
             raise RuntimeError("helper unreachable")
 
-    adapter = Broken(is_irreversible=True, advertised=("resume",))
+    adapter = Broken(is_irreversible=True, advertised=("retry",))
     row = _row(state=State.OBSERVING, next_action_at=NOW)
     store = MemoryStore([row])
     Reconciler(store, {"fake": adapter}, clock=lambda: LATER, enabled=True).reconcile()

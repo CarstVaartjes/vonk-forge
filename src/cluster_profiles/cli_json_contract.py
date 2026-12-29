@@ -57,7 +57,6 @@ class Word(StrEnum):
     UPLOAD = "upload"
     SUBMIT = "submit"
     RESULT = "result"
-    RESUME = "resume"
     RETRY = "retry"
     REMOVE = "remove"
 
@@ -120,16 +119,16 @@ SELF_VERSIONED = frozenset({DocumentKind.PROFILE_REVIEW})
 DOCUMENT_VERSIONS: Mapping[DocumentKind, int] = {
     DocumentKind.CONNECTION: 1,
     DocumentKind.FLEET: 1,
-    DocumentKind.PROFILE_LIST: 1,
-    DocumentKind.PROFILE: 1,
-    DocumentKind.PROFILE_APPLICATION: 1,
+    DocumentKind.PROFILE_LIST: 2,
+    DocumentKind.PROFILE: 2,
+    DocumentKind.PROFILE_APPLICATION: 2,
     DocumentKind.PROFILE_ENDPOINTS: 1,
     DocumentKind.RECIPE_LIBRARY: 4,
     DocumentKind.RECIPE_DETAIL: 5,
     DocumentKind.ARTIFACT_JOB: 1,
     DocumentKind.ARTIFACT_DOWNLOAD: 1,
-    DocumentKind.OBSERVATION: 5,
-    DocumentKind.ERROR: 5,
+    DocumentKind.OBSERVATION: 6,
+    DocumentKind.ERROR: 6,
 }
 
 _PROFILE_APPLICATION_ACTIONS = frozenset({Word.LOAD, Word.PROGRESS, Word.CANCEL})

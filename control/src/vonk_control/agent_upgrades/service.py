@@ -15,7 +15,6 @@ from vonk_control.agent_upgrades.dispatch import DispatchMixin
 from vonk_control.agent_upgrades.eligibility import EligibilityMixin
 from vonk_control.agent_upgrades.package import PackageMixin
 from vonk_control.agent_upgrades.recovery import RecoveryMixin
-from vonk_control.agent_upgrades.resume import ResumeMixin
 from vonk_control.categorized_errors import InvalidValue
 from vonk_control.lifecycle.agent_upgrade import AgentUpgradeAdapter
 
@@ -23,7 +22,6 @@ from vonk_control.lifecycle.agent_upgrade import AgentUpgradeAdapter
 class AgentUpgradeService(
     PackageMixin,
     AcceptanceMixin,
-    ResumeMixin,
     RecoveryMixin,
     DispatchMixin,
     EligibilityMixin,

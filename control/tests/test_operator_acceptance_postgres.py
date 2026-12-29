@@ -40,14 +40,12 @@ from vonk_control.recipe_image_availability.service import (
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
 from vonk_control.stored.json_values import write_guard_mode
 
-from .agent_fences import park_for_operator
 from .artifact_jobs_support import artifact_create_request, running_artifact_service
 from .recipe_image_availability_support import _add_revision, _recipe, _runtime
 from .runtime_identity_support import PACKAGED_RUNTIME_IDENTITY, inventory_items_fixture
 from .test_fleet_profile_api import _client, _headers
 from .test_gateway_keys import MASTER, FakeLiteLlm
 from .test_model_cache_cancel_recovery import _artifact
-from .test_operation_api import MutableClock, _claim_parked, _parked_stop_services
 from .test_profile_cancel_receipt_postgres import _application
 
 
@@ -530,102 +528,6 @@ def test_fleet_rename_is_a_committed_resource_receipt(tmp_path, postgres_engine)
         _receipt(api, api.post(path, json=body, headers=headers), headers)["id"]
         == node_id
     )
-
-
-def test_job_resume_replays_committed_owner_after_response_loss(
-    tmp_path, postgres_engine
-):
-    """Catches a second resume refusing the retry authorization already committed."""
-
-    clock = MutableClock(datetime.now(UTC))
-    sessions, queue, operations, _order, job_id = _parked_stop_services(
-        tmp_path, clock=clock, engine=postgres_engine
-    )
-    claim = _claim_parked(queue)
-    assert claim is not None
-    park_for_operator(sessions, queue, claim, "Inspect effect")
-    api, headers = _api(sessions, operations=operations)
-    path = f"/api/jobs/{job_id}/resume"
-    headers = {**headers, "X-Request-ID": str(uuid4())}
-    with pytest.raises(httpx.ReadError):
-        TestClient(DropFirstResponse(api.app, path)).post(path, headers=headers)
-    with sessions() as session:
-        assert session.get_one(Job, job_id).state == LifecycleState.QUEUED
-    receipt = _receipt(api, api.post(path, headers=headers), headers)
-    assert receipt["id"] == job_id
-    next_claim = _claim_parked(queue)
-    assert next_claim is not None
-    restarted, _ = _api(sessions, operations=operations)
-    assert (
-        _receipt(restarted, restarted.post(path, headers=headers), headers) == receipt
-    )
-    park_for_operator(sessions, queue, next_claim, "Inspect the next attempt")
-    newer_headers = {**headers, "X-Request-ID": str(uuid4())}
-    _receipt(restarted, restarted.post(path, headers=newer_headers), newer_headers)
-    newer_claim = _claim_parked(queue)
-    assert newer_claim is not None
-    park_for_operator(sessions, queue, newer_claim, "Inspect the latest attempt")
-    assert (
-        _receipt(restarted, restarted.post(path, headers=headers), headers) == receipt
-    )
-    assert _claim_parked(queue) is None
-    latest_headers = {**headers, "X-Request-ID": str(uuid4())}
-    _receipt(restarted, restarted.post(path, headers=latest_headers), latest_headers)
-    assert _claim_parked(queue) is not None
-
-    fresh = JobService(sessions, clock=clock).enqueue(
-        "reconcile", "operator", "f" * 40, [_order.node_id], {}, request_id=str(uuid4())
-    )
-    assert fresh.id != job_id
-
-
-def test_job_commit_failure_rolls_back_acceptance_and_authorization(
-    tmp_path, postgres_engine
-):
-    """Catches a receipt committed separately from the retry authorization it proves."""
-
-    clock = MutableClock(datetime.now(UTC))
-    sessions, queue, operations, _order, job_id = _parked_stop_services(
-        tmp_path, clock=clock, engine=postgres_engine
-    )
-    claim = _claim_parked(queue)
-    assert claim is not None
-    park_for_operator(sessions, queue, claim, "Inspect effect")
-    api, headers = _api(sessions, operations=operations)
-    headers = {**headers, "X-Request-ID": str(uuid4())}
-    path = f"/api/jobs/{job_id}/resume"
-
-    def fail_commit(session):
-        if not session.in_nested_transaction():
-            raise OperationalError(
-                "COMMIT", None, RuntimeError("injected commit failure")
-            )
-
-    with sessions() as session:
-        initial_state = session.get_one(Job, job_id).state
-    invalid = api.post(path, headers={**headers, "X-Request-ID": "not-a-request-key"})
-    assert invalid.status_code == 422
-    event.listen(sessions, "before_commit", fail_commit)
-    try:
-        failed = api.post(path, headers=headers)
-        assert failed.status_code == 503, failed.text
-        assert "x-vonk-receipt" not in failed.headers
-    finally:
-        event.remove(sessions, "before_commit", fail_commit)
-    with sessions() as session:
-        job = session.get_one(Job, job_id)
-        assert job.operator_decisions is None
-        assert job.state == initial_state
-    assert (
-        _receipt(api, api.post(path, headers=headers), headers)["request_id"]
-        == headers["X-Request-ID"]
-    )
-
-    assert _claim_parked(queue) is not None
-    fresh = JobService(sessions, clock=clock).enqueue(
-        "reconcile", "operator", "f" * 40, [_order.node_id], {}, request_id=str(uuid4())
-    )
-    assert fresh.id != job_id
 
 
 def test_profile_preview_has_observation_semantics_without_writes(postgres_engine):

@@ -130,12 +130,10 @@ class FakeClient:
             "/api/operations",
         }
         job_path = re.fullmatch(r"/api/jobs/[^/]+", path)
-        resume_path = re.fullmatch(r"/api/jobs/[^/]+/resume", path)
         job_request_path = re.fullmatch(r"/api/jobs/[^/]+/requests/[^/]+", path)
         known = (
             path in known_get
             or job_path is not None
-            or resume_path is not None
             or job_request_path is not None
             or profile_path is not None
             or application_path is not None
@@ -235,9 +233,6 @@ class FakeClient:
 
         if method != "POST":
             raise AssertionError(f"unexpected method: {method}")
-        if resume_path is not None:
-            assert payload == {"disposition": "resume"}
-            return
         if path.endswith("/preview"):
             if payload is not None:
                 validate_control_document("FleetProfilePreviewRequest", payload)

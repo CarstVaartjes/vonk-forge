@@ -14,7 +14,6 @@ from sqlalchemy import event, func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
-from tests.token_support import TokenCodec
 from vonk_agent_protocol.agent_operations import (
     AgentFailureKind,
     ArtifactDistributionResult,
@@ -60,14 +59,13 @@ from vonk_control.model_primitives import Base
 from vonk_control.models.fleet import AgentCertificate, AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
-from vonk_control.operation_api.durable import durable_operation_services
 from vonk_control.operations.progress import stored_progress
 from vonk_control.owner_liveness import order_recovery_deadline
 from vonk_control.pki.issuance import IssuedCertificate
 from vonk_control.pki.issuance_contract import CertificateIssuanceBinding
 from vonk_control.recovery_policy import RECOVERY
 
-from .agent_fences import fenced_attempt, fenced_operation, park_for_operator
+from .agent_fences import fenced_attempt, fenced_operation
 from .agent_jobs_support import (
     distribution_payload,
     exercise_upgrade_reconnect,
@@ -183,59 +181,6 @@ def state(sessions, job_id: str) -> str:
         job = session.get(Job, job_id)
         assert job is not None
         return job.state
-
-
-def test_postgres_resume_transition_has_one_concurrent_winner(
-    service, tmp_path
-) -> None:
-    sessions, clock = service
-    job = parent(sessions, clock)
-    jobs = AgentJobService(sessions, clock=clock)
-    operation = jobs.enqueue(job.id, NODE_A, "recipe.stop", COMMIT, STOP_PAYLOAD)
-    original = claim_agent(jobs, NODE_A, "serial-a")
-    assert original is not None
-    park_for_operator(
-        sessions, jobs, original.fence, "operator must inspect the stopped effect"
-    )
-    first = durable_operation_services(
-        sessions,
-        tmp_path / "routes-a",
-        clock=clock,
-        cursors=TokenCodec(b"k" * 32).cursor_codec(),
-    )
-    second = durable_operation_services(
-        sessions,
-        tmp_path / "routes-b",
-        clock=clock,
-        cursors=TokenCodec(b"k" * 32).cursor_codec(),
-    )
-    barrier = Rendezvous(2)
-
-    def resume(services) -> str:
-        barrier.wait()
-        try:
-            services.resume_job(job.id)
-            return "won"
-        except ValueError:
-            return "conflict"
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        outcomes = list(pool.map(resume, (first, second)))
-
-    assert outcomes.count("won") == 1
-    assert outcomes.count("conflict") == 1
-    assert state(sessions, job.id) == "queued"
-    resumed = claim_agent(
-        jobs,
-        NODE_A,
-        "serial-a",
-    )
-    assert resumed is not None
-    assert fenced_operation(sessions, resumed).id == operation.id
-    assert (
-        fenced_attempt(sessions, resumed).attempt
-        == fenced_attempt(sessions, original).attempt + 1
-    )
 
 
 def test_postgres_claim_locks_only_operations_without_nullable_join(

@@ -136,7 +136,7 @@
       "title": "Retry Of Application Id"
     },
     "schema_version": {
-      "const": 1,
+      "const": 2,
       "title": "Schema Version",
       "type": "integer"
     },
@@ -218,6 +218,6 @@
     "updated_at",
     "schema_version"
   ],
-  "title": "vonkctl profile-application document (schema_version 1)",
+  "title": "vonkctl profile-application document (schema_version 2)",
   "type": "object"
 }

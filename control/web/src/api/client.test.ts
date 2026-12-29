@@ -2,7 +2,6 @@ import {
   EnrollmentGrantState,
   ErrorCategory,
   LifecycleState,
-  OperatorActionName,
   WaitReason,
 } from "./vocabulary.generated";
 import { afterEach, expect, test, vi } from "vitest";
@@ -488,52 +487,6 @@ test("an unknown enrollment revocation preserves observation and admits a fresh 
     ),
   ).toBe(false);
   expect((await client.revokeEnrollment(grantId)).state).toBe(EnrollmentGrantState.REVOKED);
-});
-
-test("resume reconciles a lost response against its own durable request", async () => {
-  // Break caught: a current job row is mistaken for proof this resume was accepted.
-  setCsrfCookie();
-  const requests: Request[] = [];
-  vi.stubGlobal("fetch", async (raw: RequestInfo | URL, init?: RequestInit) => {
-    const request =
-      raw instanceof Request ? raw : new Request(new URL(String(raw), location.origin), init);
-    requests.push(request);
-    if (request.method === "POST") throw new TypeError("response lost");
-    const requestId = requests[0]?.headers.get("X-Request-ID");
-    expect(new URL(request.url).pathname).toBe(`/api/jobs/${JOB_ID}/requests/${requestId}`);
-    return new Response(
-      JSON.stringify({
-        job_id: JOB_ID,
-        request_id: requestId,
-        actor: "operator",
-        action: OperatorActionName.RESUME,
-        content_digest: "a".repeat(64),
-      }),
-      { headers: { "Content-Type": "application/json" } },
-    );
-  });
-  await expect(new ApiClient().resumeJob(JOB_ID)).resolves.toEqual({
-    id: JOB_ID,
-    state: LifecycleState.QUEUED,
-  });
-  expect(requests.map((request) => request.method)).toEqual(["POST", "GET"]);
-});
-
-test("resume refusal never becomes acceptance through another request", async () => {
-  // Break caught: an explicit refusal falls through to a successful old receipt.
-  setCsrfCookie();
-  const requests: Request[] = [];
-  vi.stubGlobal("fetch", async (raw: RequestInfo | URL, init?: RequestInit) => {
-    const request =
-      raw instanceof Request ? raw : new Request(new URL(String(raw), location.origin), init);
-    requests.push(request);
-    return new Response(JSON.stringify({ detail: "job no longer owns this request" }), {
-      status: 409,
-      headers: { "Content-Type": "application/json" },
-    });
-  });
-  await expect(new ApiClient().resumeJob(JOB_ID)).rejects.toMatchObject({ status: 409 });
-  expect(requests).toHaveLength(1);
 });
 
 test("profile listing follows every continuation beyond the full first page", async () => {

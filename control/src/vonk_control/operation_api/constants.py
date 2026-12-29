@@ -41,7 +41,6 @@ _ADMIN_OPERATION_IDS = {
     ("get", "/api/operations"): "listOperations",
     ("get", "/api/jobs/{job_id}"): "getJob",
     ("get", "/api/operations/{operation_id}"): "getOperation",
-    ("post", "/api/jobs/{job_id}/resume"): "resumeJob",
 }
 _HTTP_METHODS = frozenset({"delete", "get", "patch", "post", "put"})
 BoundedIdentifier = Annotated[str, Field(min_length=1, max_length=128)]

@@ -1,18 +1,14 @@
-import hashlib
 import json
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, delete, event, func, inspect, select, text
 from sqlalchemy.orm import sessionmaker
 
-from tests.token_support import TokenCodec
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
-from vonk_agent_protocol.recipe_operations import RecipeStopPayload
 from vonk_agent_protocol.telemetry import TelemetrySample
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.db.connections import session_factory
@@ -46,7 +42,6 @@ from vonk_control.models.telemetry import (
     NodeTelemetryLatest,
     NodeTelemetrySample,
 )
-from vonk_control.operation_api.durable import durable_operation_services
 from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.telemetry.samples import TelemetryRepository
 
@@ -855,73 +850,6 @@ def test_production_session_factory_installs_the_recorder(tmp_path) -> None:
     rows = _event_rows(production_sessions)
     assert [(row.id, row.entity_kind, row.entity_id) for row in rows] == [
         (1, "job", "job-production")
-    ]
-
-
-def test_durable_operation_projection_resume_records_waiting_then_queued(
-    tmp_path,
-) -> None:
-    engine = create_engine(f"sqlite:///{tmp_path / 'operation-resume-events.sqlite'}")
-    Base.metadata.create_all(engine)
-    production_sessions = session_factory(engine)
-    parked = "needs-operator"
-    job = _job("operation-projection-resume")
-    job.state = parked
-    job.payload = {"workload_intent_ordinal": 1}
-    job.payload_digest = hashlib.sha256(canonical_message(job.payload)).hexdigest()
-    with production_sessions.begin() as session:
-        session.add(
-            AgentNode(node_id=job.targets[0], state="active", workload_intent_ordinal=1)
-        )
-        session.add(job)
-        session.flush()
-        operation = _operation()
-        operation.parent_job_id = job.id
-        operation.kind = "recipe.stop"
-        compiled_plan = json.loads(
-            (Path(__file__).parent / "fixtures" / "compiled_plan_751.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        run_id = "00000000-0000-4000-8000-000000000001"
-        operation.payload = RecipeStopPayload(
-            run_id=run_id,
-            target_runtime_id=run_id,
-            run_generation=1,
-            installation_id="00000000-0000-4000-8000-000000000002",
-            recipe_revision_id="00000000-0000-4000-8000-000000000003",
-            mapping_id="00000000-0000-4000-8000-000000000004",
-            plan_digest="a" * 64,
-            rank=compiled_plan["runtime"]["placement"]["rank"],
-            role=compiled_plan["runtime"]["placement"]["role"],
-            recipe_content_sha256=compiled_plan["identity"]["recipe_revision_sha256"],
-            stop_timeout_seconds=compiled_plan["lifecycle"]["stop_timeout_seconds"],
-            cancel_pending_start=False,
-        ).model_dump(mode="json")
-        operation.payload_digest = hashlib.sha256(
-            canonical_message(operation.payload)
-        ).hexdigest()
-        operation.workload_intent_ordinal = 1
-        operation.current_attempt = 1
-        operation.state = parked
-        session.add(operation)
-    services = durable_operation_services(
-        production_sessions,
-        tmp_path / "routes",
-        clock=lambda: NOW,
-        cursors=TokenCodec(b"k" * 32).cursor_codec(),
-    )
-
-    services.resume_job(job.id)
-
-    rows = [
-        row
-        for row in _event_rows(production_sessions)
-        if row.payload["entity_id"] == job.id
-    ]
-    assert [(row.event_type, row.payload["state"]) for row in rows] == [
-        ("operation-state", parked),
-        ("operation-state", "queued"),
     ]
 
 
