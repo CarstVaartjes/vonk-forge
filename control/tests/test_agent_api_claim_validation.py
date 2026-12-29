@@ -713,15 +713,21 @@ def test_recipe_run_observation_report_applies_process_state_per_run(
     # Superseded content is acknowledged without effects, so a durable sender
     # can advance to a fresh inspection instead of retrying a stale generation.
     assert stale_generation.status_code == 204
-    # A report that crossed the Controller's own change (the run left this
-    # Spark, or the rank changed after the report was taken) is expected:
-    # it is dropped without error and never overwrites the rank.
+    # A report about a run that left this Spark is expected: it is dropped
+    # without error and never overwrites the rank. Freshness is judged by the
+    # Controller's receive time, so an older Spark observation stamp is not a
+    # crossing: the Spark's clock may simply run behind.
     assert report(run | {"run_id": str(uuid.uuid4())}).status_code == 204
-    assert report(run, observed_at=clock.now - timedelta(seconds=2)).status_code == 204
     with services.sessions() as session:
         node = session.scalar(select(RunNode).where(RunNode.run_id == run_id))
         assert node is not None
         assert node.observation_observed_at is None
+    assert report(run, observed_at=clock.now - timedelta(seconds=2)).status_code == 204
+    with services.sessions() as session:
+        node = session.scalar(select(RunNode).where(RunNode.run_id == run_id))
+        assert node is not None
+        assert node.observation_observed_at is not None
+        assert node.observation_received_at is not None
 
     assert report(run | {"run_id": str(uuid.uuid4())}, run).status_code == 204
     with services.sessions() as session:

@@ -280,6 +280,7 @@ class DistributedRecoveryCoordinator:
                                 node.observed_run_generation,
                                 node.observation_process_running,
                                 node.observation_observed_at,
+                                node.observation_received_at,
                                 node.observation_endpoint_ready,
                             )
                             for node in run_nodes
@@ -294,6 +295,7 @@ class DistributedRecoveryCoordinator:
                             node.observation_process_running = None
                             node.observation_failure_diagnostics = None
                             node.observation_observed_at = None
+                            node.observation_received_at = None
                             node.observation_endpoint_ready = None
                         try:
                             authority = _recovery_authority(
@@ -320,6 +322,7 @@ class DistributedRecoveryCoordinator:
                                     node.observed_run_generation,
                                     node.observation_process_running,
                                     node.observation_observed_at,
+                                    node.observation_received_at,
                                     node.observation_endpoint_ready,
                                 ) = observation
                             raise
@@ -339,6 +342,7 @@ class DistributedRecoveryCoordinator:
                             run_nodes[0].observed_run_generation,
                             run_nodes[0].observation_process_running,
                             run_nodes[0].observation_observed_at,
+                            run_nodes[0].observation_received_at,
                             run_nodes[0].observation_endpoint_ready,
                         )
                         run.run_generation += 1
@@ -350,6 +354,7 @@ class DistributedRecoveryCoordinator:
                         run_nodes[0].observation_process_running = None
                         run_nodes[0].observation_failure_diagnostics = None
                         run_nodes[0].observation_observed_at = None
+                        run_nodes[0].observation_received_at = None
                         run_nodes[0].observation_endpoint_ready = None
                         if self._recovery_run_stops is None:
                             unowned = _unproven(
@@ -404,6 +409,7 @@ class DistributedRecoveryCoordinator:
                                     run_nodes[0].observed_run_generation,
                                     run_nodes[0].observation_process_running,
                                     run_nodes[0].observation_observed_at,
+                                    run_nodes[0].observation_received_at,
                                     run_nodes[0].observation_endpoint_ready,
                                 ) = singleton_observation
                             else:

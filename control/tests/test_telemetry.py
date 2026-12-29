@@ -818,3 +818,20 @@ def test_only_a_format_without_a_step_field_gets_the_15_minute_advice() -> None:
     assert unjudged_not_progressing(_window("vllm", kv=0.001), NOW) is False
     # gr8 (vLLM names, no KV ratio) falls back to the advice.
     assert unjudged_not_progressing(_window("vllm", kv=None), NOW) is True
+
+
+def test_recent_in_session_judges_window_by_controller_receive_time(telemetry) -> None:
+    """A Spark whose clock lags behind the Controller still appears in recent_in_session."""
+    repo, sessions, _engine, clock = telemetry
+    clock.now = NOW
+    # Spark clock is 4 minutes behind the Controller: accepted at ingress, outside
+    # the 2-minute window if judged by observed_at, but received now on Controller clock.
+    repo.record_batch(
+        NODE_A,
+        (sample(sequence=1, observed_at=NOW - timedelta(minutes=4)),),
+    )
+    with sessions() as session:
+        recent = repo.recent_in_session(
+            session, [NODE_A], since=NOW - timedelta(minutes=2)
+        )
+    assert len(recent.get(NODE_A, [])) == 1

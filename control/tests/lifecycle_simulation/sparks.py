@@ -481,7 +481,7 @@ class Sparks:
                 if not spark.serving:
                     # What the observations route does with an empty report.
                     prepare_exact_recipe_run_observation_nodes(
-                        session, spark.node_id, now, set()
+                        session, spark.node_id, now, set(), now=now
                     )
                     continue
                 for node in session.scalars(

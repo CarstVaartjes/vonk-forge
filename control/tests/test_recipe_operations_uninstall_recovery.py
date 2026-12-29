@@ -637,7 +637,11 @@ def test_run_status_projects_exact_rank_health_without_agent_secrets(
         exact_worker.updated_at = NOW + timedelta(seconds=4)
         # An empty report never fails a rank of a run that is not running.
         prepare_exact_recipe_run_observation_nodes(
-            session, nodes[1], NOW + timedelta(seconds=5), set()
+            session,
+            nodes[1],
+            NOW + timedelta(seconds=5),
+            set(),
+            now=NOW + timedelta(seconds=5),
         )
     with sessions() as session:
         exact_worker = _required(

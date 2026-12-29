@@ -794,7 +794,7 @@ class RunAdmissionService:
                         *excluded_profile_application_ids,
                         *((profile_application_id,) if profile_application_id else ()),
                     ),
-                    observed_at=snapshot.observed_at if snapshot else None,
+                    observed_at=snapshot.received_at if snapshot else None,
                 )
                 swap = swap_capacity(
                     session,

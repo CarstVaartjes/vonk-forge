@@ -18,7 +18,6 @@ from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.state_machines import RunState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.inventory.repository import (
-    MAX_INVENTORY_FUTURE_SKEW,
     InventoryRepository,
 )
 from vonk_control.lifecycle_preflight import LifecyclePreflight
@@ -183,7 +182,7 @@ class ExecutorPreflightMixin:
                     if reachable_complete
                     else _aware(run.stopped_at or now)
                 )
-                collected_after = stopped_at + MAX_INVENTORY_FUTURE_SKEW
+                collected_after = stopped_at
                 for node_id in sorted(members & expected_pools.keys()):
                     try:
                         snapshot = inventory.latest(
@@ -204,22 +203,16 @@ class ExecutorPreflightMixin:
                             RunSwitchCode.POST_STOP_MEMORY_POOL_CHANGED,
                             reason=WaitReason.SCOPE_CHANGED,
                         )
-                    # A sample received after the receipt can still have been
-                    # collected before the stop. Preserve the producer clock's
-                    # full admitted lead instead of treating receipt time as
-                    # collection time or a released promise as physical memory.
-                    if (
-                        snapshot.stale
-                        or _aware(snapshot.received_at) < stopped_at
-                        or snapshot.observed_at <= collected_after
-                    ):
+                    # Judge post-stop freshness strictly on Controller receive
+                    # time so Spark clock skew never stalls a run switch.
+                    if snapshot.stale or _aware(snapshot.received_at) <= stopped_at:
                         raise RunSwitchPostStopInventoryPending(
-                            f"Spark {node_id} needs inventory collected after stop {stop.run_id} "
+                            f"Spark {node_id} needs inventory received after stop {stop.run_id} "
                             f"({collected_after.isoformat()}; "
-                            f"latest {snapshot.observed_at.isoformat()})",
+                            f"latest {_aware(snapshot.received_at).isoformat()})",
                             node_id=node_id,
                             collected_after=collected_after,
-                            observed_after=snapshot.observed_at,
+                            observed_after=_aware(snapshot.received_at),
                         )
 
     def _execute_container_build(

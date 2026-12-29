@@ -65,7 +65,7 @@ def reopen_ended_runs_still_running(
             run is None
             or run.state not in ENDED_RUN_STATES
             or run.run_generation != report.run_generation
-            or _now(run.updated_at).astimezone(UTC) >= observed_at
+            or _now(run.updated_at).astimezone(UTC) >= now
         ):
             continue
         node = session.scalar(
@@ -73,7 +73,12 @@ def reopen_ended_runs_still_running(
         )
         if (
             node is None
-            or _now(node.updated_at).astimezone(UTC) >= observed_at
+            or _now(node.updated_at).astimezone(UTC) >= now
+            or (
+                node.observed_run_generation == run.run_generation
+                and node.observation_observed_at is not None
+                and _now(node.observation_observed_at).astimezone(UTC) >= observed_at
+            )
             or run_has_live_operation(session, run_id)
             or not _stoppable(session, run)
         ):
@@ -85,10 +90,11 @@ def reopen_ended_runs_still_running(
             f"was {ended.value}; exact Stop pending"
         )[:512]
         schedule_wait(run, None)
-        transition_rank(node, RunState.RUNNING, now=observed_at)
+        transition_rank(node, RunState.RUNNING, now=now)
         node.observed_run_generation = run.run_generation
         node.observation_process_running = True
         node.observation_observed_at = observed_at
+        node.observation_received_at = now
         log_event(
             _LOGGER,
             "recipe.run.ended_process_running",

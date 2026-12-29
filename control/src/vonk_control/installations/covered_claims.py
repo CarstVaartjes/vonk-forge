@@ -65,7 +65,7 @@ def release_covered_installation_claims(
     newest = dict(
         session.execute(
             select(
-                NodeInventorySnapshot.node_id, NodeInventorySnapshot.observed_at
+                NodeInventorySnapshot.node_id, NodeInventorySnapshot.received_at
             ).where(
                 NodeInventorySnapshot.id.in_(
                     newest_snapshot_ids(sorted({r.node_id for r, _, _ in rows}))

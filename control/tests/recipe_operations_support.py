@@ -710,7 +710,9 @@ def record_exact_empty_snapshot(
     sessions: sessionmaker[Session], node_id: str, observed_at: datetime
 ) -> None:
     with sessions.begin() as session:
-        prepare_exact_recipe_run_observation_nodes(session, node_id, observed_at, set())
+        prepare_exact_recipe_run_observation_nodes(
+            session, node_id, observed_at, set(), now=observed_at
+        )
 
 
 def mark_current_exact_observations(

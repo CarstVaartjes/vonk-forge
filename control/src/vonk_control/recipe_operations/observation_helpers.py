@@ -318,6 +318,8 @@ def prepare_exact_recipe_run_observation_nodes(
     node_id: str,
     observed_at: datetime,
     included_run_ids: set[str],
+    *,
+    now: datetime,
 ) -> tuple[RunNode, ...]:
     """Lock this node's stoppable ranks; an empty report fails running ones.
 
@@ -348,25 +350,32 @@ def prepare_exact_recipe_run_observation_nodes(
             "recipe run observation is not assigned yet",
             reason=WaitReason.SCOPE_CHANGED,
         )
+    received_at = _aware(now)
     if not included_run_ids:
         for node, run in assigned:
-            if _aware(node.updated_at) >= observed_at:
+            if _aware(node.updated_at) >= received_at or (
+                node.observed_run_generation == run.run_generation
+                and node.observation_observed_at is not None
+                and _aware(node.observation_observed_at) >= observed_at
+            ):
                 continue
             if run.state not in STOPPABLE_NOT_RUNNING_RUN_STATES:
                 if _run_is_one_shot(session, run):
                     continue
-                transition_rank(node, RunState.FAILED, now=observed_at)
+                transition_rank(node, RunState.FAILED, now=received_at)
                 node.observed_run_generation = None
                 node.observation_process_running = None
                 node.observation_failure_diagnostics = None
                 node.observation_observed_at = None
+                node.observation_received_at = None
                 node.observation_endpoint_ready = None
-            elif _aware(run.updated_at) < observed_at and not run_has_live_operation(
+            elif _aware(run.updated_at) < received_at and not run_has_live_operation(
                 session, run.id
             ):
                 node.observed_run_generation = run.run_generation
                 node.observation_process_running = False
                 node.observation_observed_at = observed_at
+                node.observation_received_at = received_at
     return tuple(node for node, _ in assigned)
 
 

@@ -1598,6 +1598,75 @@ def test_singleton_recovery_refuses_per_node_start_for_another_plan(
         )
 
 
+def test_slow_spark_clock_observation_is_fresh_by_receive_time(
+    tmp_path: Path,
+    recipe_observation_wire_probe: Path,
+) -> None:
+    """A Spark clock five minutes behind must not make an observation look
+    older than the rank's lifecycle write; Controller receipt decides."""
+
+    now = [NOW]
+    app, sessions, run_id, _job_id, node_id, _public_key, produced = (
+        _production_controller_app(
+            tmp_path,
+            nodes=1,
+            producer=recipe_observation_wire_probe,
+            clock=lambda: now[0],
+        )
+    )
+    binding = require_mapping(produced["binding"], "recipe run inspection binding")
+    identity = {"node_id": node_id, **binding}
+    now[0] = NOW + timedelta(seconds=10)
+    observed_at = now[0] - timedelta(minutes=5)
+    _submit_observation(
+        app,
+        sessions,
+        identity=identity,
+        recipe_observation_wire_probe=recipe_observation_wire_probe,
+        observed_at=observed_at,
+    )
+    with sessions() as session:
+        rank = session.query(RunNode).filter_by(run_id=run_id, node_id=node_id).one()
+        assert rank.state == "running"
+        assert rank.observation_observed_at is not None
+        assert rank.observation_observed_at.replace(tzinfo=UTC) == observed_at
+        assert rank.observation_received_at is not None
+        assert rank.observation_received_at.replace(tzinfo=UTC) == now[0]
+
+
+def test_observation_deadline_uses_controller_time_not_a_leading_spark_clock(
+    tmp_path: Path,
+    recipe_observation_wire_probe: Path,
+) -> None:
+    """Within the accepted lead, an agent clock ahead of the Controller must
+    not turn a timely first observation into a late one."""
+
+    now = [NOW]
+    app, sessions, run_id, _job_id, node_id, _public_key, produced = (
+        _production_controller_app(
+            tmp_path,
+            nodes=1,
+            producer=recipe_observation_wire_probe,
+            clock=lambda: now[0],
+        )
+    )
+    binding = require_mapping(produced["binding"], "recipe run inspection binding")
+    identity = {"node_id": node_id, **binding}
+    now[0] = NOW + timedelta(seconds=100)
+    _submit_observation(
+        app,
+        sessions,
+        identity=identity,
+        recipe_observation_wire_probe=recipe_observation_wire_probe,
+        observed_at=now[0] + timedelta(seconds=30),
+    )
+    with sessions() as session:
+        rank = session.query(RunNode).filter_by(run_id=run_id, node_id=node_id).one()
+        assert rank.state == "running"
+        assert rank.observation_received_at is not None
+        assert rank.observation_received_at.replace(tzinfo=UTC) == now[0]
+
+
 @pytest.mark.parametrize("schedule", [(120,), (121,), (0, 60, 121)])
 def test_observation_deadline_applies_to_first_observation_not_renewal(
     tmp_path: Path,

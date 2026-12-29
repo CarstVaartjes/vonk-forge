@@ -217,7 +217,11 @@ def _report_empty(sessions, node_ids) -> None:
     for node_id in node_ids:
         with sessions.begin() as session:
             prepare_exact_recipe_run_observation_nodes(
-                session, node_id, NOW - timedelta(seconds=1), set()
+                session,
+                node_id,
+                NOW - timedelta(seconds=1),
+                set(),
+                now=NOW - timedelta(seconds=1),
             )
 
 

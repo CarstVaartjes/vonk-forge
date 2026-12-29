@@ -1615,6 +1615,40 @@ def test_storage_stall_without_fresh_inventory_replans_once_then_fresh_evidence_
     )
 
 
+@pytest.mark.parametrize("observed_skew", [timedelta(minutes=-5), timedelta(minutes=5)])
+def test_settled_storage_shortfall_judges_inventory_by_receive_time(
+    tmp_path,
+    monkeypatch,
+    observed_skew,
+) -> None:
+    """The Spark's collection clock may run five minutes either way; the
+    settled-evidence gate compares the Controller's receipt with its wait."""
+
+    sessions, profiles, nodes, _lifecycle = _load_short_of_disk(
+        tmp_path, monkeypatch, None
+    )
+    pending = _only_application(sessions)
+    assert pending.state == LifecycleState.QUEUED
+    assert profiles.application(pending.id).progress.storage_wait_since is not None
+    _later(profiles, 90)
+    profiles.tick()
+    assert profiles.application(pending.id).state == LifecycleState.QUEUED
+    with sessions.begin() as session:
+        snapshot = session.scalar(select(NodeInventorySnapshot))
+        assert snapshot is not None
+        snapshot.observed_at = profiles._clock() + observed_skew
+        snapshot.received_at = profiles._clock()
+    _later(profiles, 90)
+    profiles.tick()
+    ended = profiles.application(pending.id)
+    assert ended.state == LifecycleState.FAILED, ended.status_reason
+    assert not ended.progress.admission_pending
+    assert any(
+        blocker.code == STORAGE_INSUFFICIENT and blocker.node_ids == [nodes[0]]
+        for blocker in ended.blockers
+    )
+
+
 def test_active_storage_relief_waits_then_settled_shortfall_ends(
     tmp_path,
     monkeypatch,

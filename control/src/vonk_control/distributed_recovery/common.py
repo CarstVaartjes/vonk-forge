@@ -376,6 +376,23 @@ def _proves_singleton_restart(run: RecipeRun, node: RunNode, now: datetime) -> b
     )
 
 
+def _observation_received_at(
+    node: RunNode, observed_at: datetime | None
+) -> datetime | None:
+    """When the Controller received the node's current observation.
+
+    Pre-upgrade rows lacking ``observation_received_at`` are treated as
+    unproven until the next observation arrives and records a Controller
+    receive timestamp.
+    """
+    del observed_at
+    if node.observation_received_at is None:
+        return None
+    value = node.observation_received_at
+    # Stored timestamps can come back naive (SQLite); they are UTC either way.
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
 def _fresh_singleton_failure(run: RecipeRun, node: RunNode, now: datetime) -> bool:
     """A failed singleton rank with a fresh observation of the current plan."""
 
@@ -384,6 +401,9 @@ def _fresh_singleton_failure(run: RecipeRun, node: RunNode, now: datetime) -> bo
         or node.observed_run_generation != run.run_generation
         or node.observation_observed_at is None
     ):
+        return False
+    received_at = _observation_received_at(node, node.observation_observed_at)
+    if received_at is None:
         return False
     try:
         run_plan = parse_stored_run_plan(run.plan)
@@ -401,8 +421,7 @@ def _fresh_singleton_failure(run: RecipeRun, node: RunNode, now: datetime) -> bo
         or run_nodes[0].endpoint_owner is not True
     ):
         return False
-    observed_at = _aware(node.observation_observed_at)
-    age = _aware(now) - observed_at
+    age = _aware(now) - received_at
     return timedelta(0) <= age < timedelta(seconds=ROUTE_EVIDENCE_MAX_AGE_SECONDS)
 
 
@@ -416,9 +435,10 @@ def run_node_reports_absent(run: RecipeRun, node: RunNode, now: datetime) -> boo
         or not isinstance(observed_at, datetime)
     ):
         return False
-    # Stored timestamps can come back naive (SQLite); they are UTC either way.
-    stamp = observed_at if observed_at.tzinfo else observed_at.replace(tzinfo=UTC)
-    age = now.astimezone(UTC) - stamp
+    received_at = _observation_received_at(node, observed_at)
+    if received_at is None:
+        return False
+    age = _aware(now) - received_at
     return timedelta(0) <= age < timedelta(seconds=ROUTE_EVIDENCE_MAX_AGE_SECONDS)
 
 

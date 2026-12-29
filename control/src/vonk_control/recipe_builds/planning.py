@@ -123,7 +123,7 @@ def _admit_spark_build(
                     reason=WaitReason.DEPENDENCY_PENDING,
                 )
         disk_reserved = outstanding_disk_reservation_bytes(
-            session, builder_node_id, inventory_observed_at=snapshot.observed_at
+            session, builder_node_id, inventory_observed_at=snapshot.received_at
         )
         memory_available = _available_build_memory(session, snapshot)
     # Preserve a separate host reserve so an admitted build cannot crowd
