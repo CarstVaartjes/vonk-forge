@@ -18,14 +18,10 @@ OVERRUN_PROPERTY = "vonk-test-budget-overrun"
 
 
 @pytest.fixture(autouse=True)
-def _isolate_plugin_state():
-    pytest_budget._OVERRUNS.clear()
-    pytest_budget._SharedSetup.depth = 0
-    pytest_budget._SharedSetup.seconds = 0.0
-    yield
-    pytest_budget._OVERRUNS.clear()
-    pytest_budget._SharedSetup.depth = 0
-    pytest_budget._SharedSetup.seconds = 0.0
+def _isolate_plugin_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pytest_budget, "_OVERRUNS", {})
+    monkeypatch.setattr(pytest_budget._SharedSetup, "depth", 0)
+    monkeypatch.setattr(pytest_budget._SharedSetup, "seconds", 0.0)
 
 
 class FakeConfig:
@@ -78,10 +74,13 @@ class FakeReport:
         self.nodeid = item.nodeid
         self.when = when
         self.duration = duration
-        self.passed = True
         self.outcome = "passed"
         self.user_properties: list[tuple[str, str]] = []
         self.longrepr: str | None = None
+
+    @property
+    def passed(self) -> bool:
+        return self.outcome == "passed"
 
 
 class FakeTerminalReporter:
@@ -272,7 +271,7 @@ def test_a_listed_test_fails_its_overrun_while_an_unlisted_one_only_reports(
         originalname="test_changed",
     )
     changed_report = _measure(changed, 100.0)
-    assert changed_report.passed
+    assert not changed_report.passed
     assert changed_report.outcome == "failed"
     assert "test_changed[1]: test took" in str(changed_report.longrepr)
     assert "added or changed by this change" in str(changed_report.longrepr)

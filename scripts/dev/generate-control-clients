@@ -361,9 +361,6 @@ def main() -> None:
     output_root = arguments.output_root.resolve()
     python_output = output_root / PYTHON_OUTPUT.relative_to(ROOT)
     cli_openapi_output = output_root / CLI_OPENAPI_OUTPUT.relative_to(ROOT)
-    browser_openapi_output = output_root / OPENAPI.relative_to(ROOT)
-    typescript_output = output_root / TYPESCRIPT_OUTPUT.relative_to(ROOT)
-    typescript_vocabulary_output = output_root / TYPESCRIPT_VOCABULARY.relative_to(ROOT)
 
     _write_openapi(
         cli_update_contract_schema(),
@@ -438,6 +435,11 @@ def main() -> None:
         if arguments.python_only:
             return
 
+        browser_openapi_output = output_root / OPENAPI.relative_to(ROOT)
+        typescript_output = output_root / TYPESCRIPT_OUTPUT.relative_to(ROOT)
+        typescript_vocabulary_output = output_root / TYPESCRIPT_VOCABULARY.relative_to(
+            ROOT
+        )
         browser_schema = _schema(include_browser_auth=True)
         _write_openapi(browser_schema, path=browser_openapi_output)
         _write_openapi(_generated_client_schema(browser_schema), path=client_openapi)

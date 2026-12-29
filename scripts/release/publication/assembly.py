@@ -546,30 +546,15 @@ def _write_baseline_release(
     # observer consume the same exact wheel-bundled contract as the candidate.
     baseline_artifacts = {"cli-wheel": release_artifacts["cli-wheel"]}
     for platform in SPARK_PLATFORMS:
-        baseline_package_prefix = f"{baseline_prefix}/spark/current/{platform}"
-        setup_key = f"{baseline_package_prefix}/vonk-spark-setup"
-        setup_content = inputs.source_contents[f"spark:{platform}"]
-        writer.add(setup_key, setup_content, 0o755)
-        baseline_artifacts[f"spark-setup-{platform}"] = {
-            "path": setup_key,
-            **_record(setup_content),
-        }
-        setup_signature_key = f"{setup_key}.sig"
-        setup_signature = (
-            _sign(inputs.signing_key, setup_content).encode("ascii") + b"\n"
+        _write_spark_artifact(
+            writer,
+            inputs,
+            baseline_artifacts,
+            baseline_prefix,
+            platform,
+            package_key_name=f"baseline-package:{platform}",
+            include_identity=False,
         )
-        writer.add(setup_signature_key, setup_signature)
-        baseline_artifacts[f"spark-setup-signature-{platform}"] = {
-            "path": setup_signature_key,
-            **_record(setup_signature),
-        }
-        package_key = f"{baseline_package_prefix}/vonk-forge-agent.deb"
-        package_content = inputs.source_contents[f"baseline-package:{platform}"]
-        writer.add(package_key, package_content)
-        baseline_artifacts[f"agent-package-{platform}"] = {
-            "path": package_key,
-            **_record(package_content),
-        }
     baseline_bootstrap = _render_bootstrap(
         temporary,
         "spark",
