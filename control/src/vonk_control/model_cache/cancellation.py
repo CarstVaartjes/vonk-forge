@@ -25,7 +25,10 @@ from vonk_control.model_cache.contract import (
     ModelCacheCancellationRequest,
     ModelCacheOperationPayload,
 )
-from vonk_control.model_cache.errors import ModelCacheConflictInvalid
+from vonk_control.model_cache.errors import (
+    ModelCacheConflictInvalid,
+    ModelCacheContendedUnknown,
+)
 from vonk_control.model_cache.persistence import (
     _operation_cancellation,
     _operation_payload,
@@ -35,6 +38,7 @@ from vonk_control.model_cache.persistence import (
 from vonk_control.model_cache.progress import cache_phase, progress_document
 from vonk_control.model_cache.views import CacheOperationView
 from vonk_control.models.cache import ModelCacheOperation
+from vonk_control.optimistic import Stale
 
 if TYPE_CHECKING:
     from vonk_control.model_cache.service import ModelCacheService
@@ -90,36 +94,47 @@ class CancellationMixin:
         """
         cache = cast("ModelCacheService", self)
 
+        outcome = cache._transition(
+            lambda session: cache._settle_cancellation(
+                session, operation_id, forced=forced
+            )
+        )
+        if isinstance(outcome, Stale):
+            return False
+        return outcome.value
+
+    def _settle_cancellation(
+        self, session: Session, operation_id: str, *, forced: bool
+    ) -> bool:
+        cache = cast("ModelCacheService", self)
         now = cache._clock()
-        with cache._session(write=True) as session:
-            operation = session.scalar(
-                select(ModelCacheOperation)
-                .where(ModelCacheOperation.id == operation_id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            if operation is None:
-                return True  # gone: there is nothing left to cancel
-            if operation.state == LifecycleState.CANCELLED:
-                return True
-            cancellation = _operation_cancellation(operation)
-            if cancellation is None:
-                return False
-            if operation.kind != "download" or operation.artifact_set_sha256 is None:
-                return False
-            row = cache._lifecycle.lifecycle(operation, now)
-            when = (
-                max(_aware(now), row.next_action_at)
-                if forced and row.next_action_at is not None
-                else now
-            )
-            event = (
-                CancelRequested(cancellation.request_key, cancellation.reason)
-                if row.state is not State.OBSERVING
-                else Tick()
-            )
-            settled = cache._lifecycle.settle(operation, event, when)
-            return settled.state is State.CANCELLED
+        operation = session.scalar(
+            select(ModelCacheOperation)
+            .where(ModelCacheOperation.id == operation_id)
+            .execution_options(populate_existing=True)
+        )
+        if operation is None:
+            return True  # gone: there is nothing left to cancel
+        if operation.state == LifecycleState.CANCELLED:
+            return True
+        cancellation = _operation_cancellation(operation)
+        if cancellation is None:
+            return False
+        if operation.kind != "download" or operation.artifact_set_sha256 is None:
+            return False
+        row = cache._lifecycle.lifecycle(operation, now)
+        when = (
+            max(_aware(now), row.next_action_at)
+            if forced and row.next_action_at is not None
+            else now
+        )
+        event = (
+            CancelRequested(cancellation.request_key, cancellation.reason)
+            if row.state is not State.OBSERVING
+            else Tick()
+        )
+        settled = cache._lifecycle.settle(operation, event, when)
+        return settled.state is State.CANCELLED
 
     def _reconcile_pending_cancellations(self, requested_id: str | None = None) -> int:
         """Settle what is due: pending cancels, lapsed leases.
@@ -161,7 +176,9 @@ class CancellationMixin:
             return settled + cache._reconciler.reconcile().changed
 
         reconciler = Reconciler(
-            ModelCacheStore(cache._session, cache._lifecycle, cache, requested_id),
+            ModelCacheStore(
+                cache._session, cache._sessions, cache._lifecycle, cache, requested_id
+            ),
             {cache._lifecycle.kind: cache._lifecycle},
             clock=cache._clock,
             enabled=True,
@@ -200,7 +217,6 @@ class CancellationMixin:
         operation = session.scalar(
             select(ModelCacheOperation)
             .where(ModelCacheOperation.id == operation_id)
-            .with_for_update()
             .execution_options(populate_existing=True)
         )
         if operation is None:
@@ -309,12 +325,17 @@ class CancellationMixin:
         cancellation = cache._cancellation_intent(
             actor=actor, request_key=request_key, reason=reason
         )
-        with cache._session(write=True) as session:
-            cache._persist_cancellation(
+        outcome = cache._transition(
+            lambda session: cache._persist_cancellation(
                 session,
                 operation_id,
                 cancellation,
                 preserve_existing_owner=False,
+            )
+        )
+        if isinstance(outcome, Stale):
+            raise ModelCacheContendedUnknown(
+                "cache operation changed concurrently; read it and retry"
             )
 
         # The committed payload is the authority. This process-local event is

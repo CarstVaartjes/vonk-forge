@@ -7,7 +7,6 @@ import hashlib
 import os
 import stat
 import threading
-from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -171,16 +170,14 @@ def test_sampled_streams_share_one_progress_write_without_storage_reads(
         return real_stored_object(digest, expected_bytes)
 
     writes = {"count": 0}
-    real_session = service._session
+    real_transition = service._transition
 
-    @contextmanager
-    def counted_session(*, write: bool = False):
-        writes["count"] += int(write)
-        with real_session(write=write) as session:
-            yield session
+    def counted_transition(decide):
+        writes["count"] += 1
+        return real_transition(decide)
 
     service._stored_object = counted_stored_object
-    service._session = counted_session
+    service._transition = counted_transition
 
     def sample(spec, count: int, state: str = "partial") -> None:
         service._checkpoint_artifact(
@@ -308,20 +305,17 @@ def _track_checkpoint_sessions(service: ModelCacheService):
 
     def wrapped(spec, **kwargs):
         sampled.append(kwargs.get("force_progress", True))
-        real_session = service._session
+        real_transition = service._transition
 
-        @contextmanager
-        def tracking_session(*, write: bool = False):
-            if write:
-                writes["count"] += 1
-            with real_session(write=write) as session:
-                yield session
+        def tracking_transition(decide):
+            writes["count"] += 1
+            return real_transition(decide)
 
-        service._session = tracking_session
+        service._transition = tracking_transition
         try:
             return real_checkpoint(spec, **kwargs)
         finally:
-            service._session = real_session
+            service._transition = real_transition
 
     service._checkpoint_artifact = wrapped
     return sampled, writes

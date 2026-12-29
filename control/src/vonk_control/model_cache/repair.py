@@ -46,7 +46,11 @@ from vonk_control.model_cache.persistence import (
 )
 from vonk_control.model_cache.progress import progress_document
 from vonk_control.model_cache.source_helpers import _request_key
-from vonk_control.model_cache.storage import RunningTransfers, TransferNeed
+from vonk_control.model_cache.storage import (
+    RunningTransfers,
+    StorageShortfall,
+    TransferNeed,
+)
 from vonk_control.model_cache.transfer_admission import admit_transfer
 from vonk_control.model_cache.views import CacheOperationView
 from vonk_control.models.cache import ModelCacheOperation, ModelCacheSet
@@ -142,7 +146,7 @@ class RepairMixin:
                 failure=None if capacity is None else capacity[0],
             ),
         )
-        with cache._lock, cache._session(write=True) as session:
+        with cache._session(write=True) as session:
             existing = session.scalar(
                 select(ModelCacheOperation).where(
                     ModelCacheOperation.request_key == request_key
@@ -231,28 +235,37 @@ class RepairMixin:
         )
         return failure, due
 
-    def _capacity_holds(
+    def _capacity_hold(
         self,
         operation: ModelCacheOperation,
         need: TransferNeed,
         now: datetime,
         running: RunningTransfers,
-    ) -> bool:
-        """Whether a transfer must wait for NAS space before it is claimed.
+        *,
+        total_bytes: int,
+        free_bytes: int,
+    ) -> StorageShortfall | None:
+        """Record a NAS-space wait before claiming, from one measured disk read.
 
         The claim is where bytes start to flow, so every transfer is checked
         here next to the running ones, however its admission went. A shortfall
         is a queued wait: the typed ``download_blocked`` reason with the shared
-        retry clock (bounded backoff, never parked for a person), and the storage
-        demand is filed so retention frees the space. While running transfers
+        retry clock (bounded backoff, never parked for a person); the caller
+        files the storage demand after committing. While running transfers
         hold the space, they are the wait's live owner: its window restarts
         instead of running out behind them.
         """
         cache = cast("ModelCacheService", self)
 
-        shortfall = cache._storage_shortfall(need, running, operation_id=operation.id)
+        shortfall = cache._measured_shortfall(
+            need,
+            running,
+            total_bytes=total_bytes,
+            free_bytes=free_bytes,
+            operation_id=operation.id,
+        )
         if shortfall is None:
-            return False
+            return None
         failure, due = cache._capacity_failure(
             shortfall.detail(ModelCacheBlockerCode.INSUFFICIENT_RESERVED_STORAGE)
         )
@@ -269,7 +282,7 @@ class RepairMixin:
             interrupted=False,
         )
         cache._store_failure(operation, failure)
-        return True
+        return shortfall
 
     def _manifest_for_set(self, digest: str) -> ArtifactSetManifest:
         cache = cast("ModelCacheService", self)

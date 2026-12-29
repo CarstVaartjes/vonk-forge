@@ -158,40 +158,39 @@ class InventoryMixin:
 
     def reconcile_storage(self) -> dict[str, object]:
         cache = cast("ModelCacheService", self)
-        with cache._lock:
-            with cache._session(write=True) as session:
-                sets = list(session.scalars(select(ModelCacheSet)))
-                for row in sets:
-                    previous = (
-                        row.state,
-                        row.verified_bytes,
-                        row.protected,
-                        row.protected_reasons,
-                    )
-                    manifest = cache._stored_manifest(row)
-                    if manifest is None:
-                        continue  # unknown set: skipped, the rest reconcile
-                    verified = cache._verified_bytes(row.artifact_set_sha256)
-                    row.verified_bytes = verified
-                    derive_set_state(
-                        row,
-                        session=session,
-                        resting=(
-                            ModelCacheSetState.CACHED
-                            if cache._manifest_coverage_complete(manifest)
-                            else ModelCacheSetState.NEEDS_REPAIR
-                        ),
-                        preserve_in_flight=True,
-                    )
-                    cache._refresh_protection(session, row)
-                    if previous != (
-                        row.state,
-                        row.verified_bytes,
-                        row.protected,
-                        row.protected_reasons,
-                    ):
-                        row.updated_at = cache._clock()
-            return cache.storage_summary().document()
+        with cache._session(write=True) as session:
+            sets = list(session.scalars(select(ModelCacheSet)))
+            for row in sets:
+                previous = (
+                    row.state,
+                    row.verified_bytes,
+                    row.protected,
+                    row.protected_reasons,
+                )
+                manifest = cache._stored_manifest(row)
+                if manifest is None:
+                    continue  # unknown set: skipped, the rest reconcile
+                verified = cache._verified_bytes(row.artifact_set_sha256)
+                row.verified_bytes = verified
+                derive_set_state(
+                    row,
+                    session=session,
+                    resting=(
+                        ModelCacheSetState.CACHED
+                        if cache._manifest_coverage_complete(manifest)
+                        else ModelCacheSetState.NEEDS_REPAIR
+                    ),
+                    preserve_in_flight=True,
+                )
+                cache._refresh_protection(session, row)
+                if previous != (
+                    row.state,
+                    row.verified_bytes,
+                    row.protected,
+                    row.protected_reasons,
+                ):
+                    row.updated_at = cache._clock()
+        return cache.storage_summary().document()
 
     def _refresh_protection(self, session: Session, row: ModelCacheSet) -> None:
         # Protection is a projection of durable references. Recompute it from

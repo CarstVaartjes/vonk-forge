@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import shutil
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import func, select, true
+from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.http_failure import TransientReason
@@ -17,6 +19,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 )
 from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.evidence import ArtifactLifecycleCode
+from vonk_agent_protocol.reason_codes.model_cache import ModelCacheBlockerCode
 from vonk_control.agent_operation_facts import aware as _aware
 from vonk_control.artifact_jobs.lifecycle import ArtifactIdentity, has_pending_removal
 from vonk_control.bounded_json import require_integer
@@ -55,9 +58,14 @@ from vonk_control.model_cache.persistence import (
     _updated,
 )
 from vonk_control.model_cache.states import derive_set_state
-from vonk_control.model_cache.storage import RunningTransfers, TransferNeed
+from vonk_control.model_cache.storage import (
+    RunningTransfers,
+    StorageShortfall,
+    TransferNeed,
+)
 from vonk_control.model_cache.views import _BackgroundTransfer
 from vonk_control.models.cache import ModelCacheOperation, ModelCacheSet
+from vonk_control.optimistic import Stale
 
 if TYPE_CHECKING:
     from vonk_control.model_cache.service import ModelCacheService
@@ -226,32 +234,35 @@ class SchedulerMixin:
             respect_backoff=True,
             requested_id=requested_id,
         )
-        with cache._lock:
-            completed = cache._advance_background_operations()
-            # A download whose objects are all stored takes no transfer slot:
-            # it is claimed even while the pool is saturated and completes on
-            # this tick, so a hung or slow transfer can never hold it back.
-            claimed = cache._claim_operations(
-                limit=requested,
-                transfer_slots=cache._available_transfer_slots(),
-                respect_backoff=True,
-                requested_id=requested_id,
-                facts=facts,
-            )
-            for operation_id, kind in claimed:
-                with cache._session() as session:
-                    operation = session.get(ModelCacheOperation, operation_id)
-                    stored = (
-                        None
-                        if operation is None
-                        else cache._transfer_or_none(operation)
-                    )
-                    refresh = stored is not None and stored.force_refresh
-                cache._schedule_background_download(
-                    operation_id, force=kind == CacheOperationKind.REPAIR or refresh
+        completed = cache._advance_background_operations()
+        # A download whose objects are all stored takes no transfer slot:
+        # it is claimed even while the pool is saturated and completes on
+        # this tick, so a hung or slow transfer can never hold it back.
+        transfer_slots = cache._available_transfer_slots()
+        claimed = cache._claim_operations(
+            limit=requested,
+            transfer_slots=transfer_slots,
+            respect_backoff=True,
+            requested_id=requested_id,
+            facts=facts,
+        )
+        for operation_id, kind in claimed:
+            with cache._session() as session:
+                operation = session.get(ModelCacheOperation, operation_id)
+                stored = (
+                    None if operation is None else cache._transfer_or_none(operation)
                 )
-            cache._share_transfer_slots()
-            return completed + len(claimed) + removal_steps
+                refresh = stored is not None and stored.force_refresh
+            cache._schedule_background_download(
+                operation_id, force=kind == CacheOperationKind.REPAIR or refresh
+            )
+        with cache._lock:
+            # Cap this tick at the slots measured before the claim: a file
+            # finishing between the claim and the share must wait for the
+            # next tick's claim so a large download cannot refill its own
+            # freed slot ahead of a queued one.
+            cache._share_transfer_slots(transfer_slots)
+        return completed + len(claimed) + removal_steps
 
     def _available_transfer_slots(self) -> int:
         cache = cast("ModelCacheService", self)
@@ -283,14 +294,15 @@ class SchedulerMixin:
                 operation_id, set_digest, manifest, planned_total
             )
             return
-        cache._background_operations[operation_id] = _BackgroundTransfer(
-            set_digest=set_digest,
-            manifest=manifest,
-            force=force,
-            specs=specs,
-            planned_total=planned_total,
-            transfer_attempt=transfer_attempt,
-        )
+        with cache._lock:
+            cache._background_operations[operation_id] = _BackgroundTransfer(
+                set_digest=set_digest,
+                manifest=manifest,
+                force=force,
+                specs=specs,
+                planned_total=planned_total,
+                transfer_attempt=transfer_attempt,
+            )
         cache._set_operation_progress(
             operation_id,
             manifest,
@@ -302,7 +314,7 @@ class SchedulerMixin:
             transfer=transfer,
         )
 
-    def _share_transfer_slots(self) -> None:
+    def _share_transfer_slots(self, slots: int | None = None) -> None:
         """Give each free slot to the transfer with the fewest files in flight.
 
         Every operation waiting at zero is served before any takes another
@@ -310,10 +322,16 @@ class SchedulerMixin:
         model that has none; a newly claimed operation is served first, so a
         claim never holds a lease without a transfer. Each pass submits one
         file, so the loop ends once the pool is full or no operation has a
-        file left to start.
+        file left to start. ``slots`` caps the submissions for one tick at the
+        free slots measured across its claim pass.
         """
         cache = cast("ModelCacheService", self)
-        while cache._available_transfer_slots() > 0:
+        remaining = (
+            cache._available_transfer_slots()
+            if slots is None
+            else min(slots, cache._available_transfer_slots())
+        )
+        while remaining > 0 and cache._available_transfer_slots() > 0:
             # Ties go to the operation that has started the fewest files, so
             # a large download back at zero in flight never takes a slot ahead
             # of one that has not started; the id only orders equals.
@@ -340,6 +358,7 @@ class SchedulerMixin:
             )
             record.futures.append(future)
             record.future_specs[future] = spec.key
+            remaining -= 1
 
     def _advance_background_operations(self) -> int:
         cache = cast("ModelCacheService", self)
@@ -417,8 +436,11 @@ class SchedulerMixin:
         if not cache._background_operations:
             return
         now = cache._clock()
-        with cache._session(write=True) as session:
-            for operation_id in cache._background_operations:
+        stopped: list[str] = []
+
+        def decide(session: Session) -> None:
+            stopped.clear()
+            for operation_id in list(cache._background_operations):
                 operation = session.get(ModelCacheOperation, operation_id)
                 if operation is None:
                     continue
@@ -429,12 +451,7 @@ class SchedulerMixin:
                     operation_payload is not None
                     and operation_payload.cancellation is not None
                 ):
-                    cache._transfer_stop(operation_id).set()
-                    cache._background_operations[
-                        operation_id
-                    ].failure = InterruptedError(
-                        "model download cancellation was accepted"
-                    )
+                    stopped.append(operation_id)
                     continue
                 # The heartbeat of every transfer this process runs: one Heartbeat
                 # per operation renews its lease (a fence that is not ours is
@@ -445,6 +462,17 @@ class SchedulerMixin:
                     _TRANSFER_CLAIM_SECONDS,
                     now,
                     take=False,
+                )
+
+        outcome = cache._transition(decide)
+        if isinstance(outcome, Stale):
+            return
+        for operation_id in stopped:
+            cache._transfer_stop(operation_id).set()
+            record = cache._background_operations.get(operation_id)
+            if record is not None:
+                record.failure = InterruptedError(
+                    "model download cancellation was accepted"
                 )
 
     def _finish_background_success(
@@ -467,29 +495,26 @@ class SchedulerMixin:
         )
         now = cache._clock()
         publication_allowed = False
-        with cache._lock:
-            try:
-                publication_allowed = cache._publication_allowed(
-                    operation_id, set_digest
-                )
-            except _ArtifactWriterBusy as error:
-                cache._defer_artifact_writer(operation_id, error, None)
-                return
-            if publication_allowed:
-                with cache._session(write=True) as session:
-                    row = session.get(ModelCacheSet, set_digest)
-                    if row is not None:
-                        cache._remember_verified_models(session, row, manifest)
-                        derive_set_state(
-                            row,
-                            session=session,
-                            resting=ModelCacheSetState.CACHED,
-                        )
-                        row.verified_bytes = manifest.expected_bytes
-                        row.verified_at = now
-                        row.updated_at = now
-                        row.last_accessed_at = now
-                        row.last_error = None
+        try:
+            publication_allowed = cache._publication_allowed(operation_id, set_digest)
+        except _ArtifactWriterBusy as error:
+            cache._defer_artifact_writer(operation_id, error, None)
+            return
+        if publication_allowed:
+            with cache._session(write=True) as session:
+                row = session.get(ModelCacheSet, set_digest)
+                if row is not None:
+                    cache._remember_verified_models(session, row, manifest)
+                    derive_set_state(
+                        row,
+                        session=session,
+                        resting=ModelCacheSetState.CACHED,
+                    )
+                    row.verified_bytes = manifest.expected_bytes
+                    row.verified_at = now
+                    row.updated_at = now
+                    row.last_accessed_at = now
+                    row.last_error = None
         if not publication_allowed:
             cache._try_settle_cancellation(operation_id)
             return
@@ -534,7 +559,15 @@ class SchedulerMixin:
         for operation_id, fact in facts.candidates.items():
             if len(claimed) >= limit:
                 break
-            with cache._session(write=True) as session:
+            usage = shutil.disk_usage(cache._root) if fact.need is not None else None
+
+            def decide(
+                session: Session,
+                operation_id: str = operation_id,
+                fact: _ClaimFact = fact,
+                transfers: int = transfers,
+                usage=usage,
+            ) -> tuple[str, str, str, TransferNeed | StorageShortfall | None] | None:
                 operation = session.scalar(
                     select(ModelCacheOperation)
                     .where(
@@ -542,14 +575,12 @@ class SchedulerMixin:
                         ModelCacheOperation.kind.in_(["download", "repair"]),
                         ModelCacheOperation.state.in_(model_cache_states.LIVE),
                     )
-                    .with_for_update(skip_locked=True)
-                    # An earlier read of this session may have cached this row
-                    # before another worker committed a claim; inspect the
-                    # locked database value.
+                    # Fresh rows, never a stale identity-map value from an
+                    # earlier read in this session.
                     .execution_options(populate_existing=True)
                 )
                 if operation is None:
-                    continue
+                    return None
                 row = cache._lifecycle.lifecycle(operation, now)
                 deadline = cache._lifecycle.recovery_deadline(row)
                 if (
@@ -558,17 +589,17 @@ class SchedulerMixin:
                     and not row.cancel_requested
                 ):
                     cache._lifecycle.settle(operation, Tick(), now)
-                    continue
+                    return None
                 if _claim_held(row, now):
-                    continue
+                    return None
                 # An unreadable envelope is rebuilt from its set row, else the
                 # operation ends as failed (kept for inspection) and the claim
                 # loop carries on: one damaged row never stops the others.
                 payload = cache._transfer_or_retire(operation, now=now)
                 if payload is None or payload.cancellation is not None:
-                    continue
+                    return None
                 if payload != fact.payload:
-                    continue  # changed since the facts were read: the next tick re-plans
+                    return None  # changed since the facts were read: next tick re-plans
                 if (
                     payload.failure is not None
                     and payload.failure.code in _CREDENTIAL_FAILURE_PUBLIC_CODES
@@ -592,14 +623,14 @@ class SchedulerMixin:
                             ),
                             now,
                         )
-                        continue
+                        return None
                 if row.state is State.RUNNING:
                     # The attempt can no longer report: the core decides (rule 1:
                     # nothing here is irreversible, so it is retried with backoff)
                     # instead of the next claimant stealing the claim.
                     row = cache._lifecycle.lapse(operation, now)
                 if _claim_backing_off(row, now, respect_backoff=respect_backoff):
-                    continue
+                    return None
                 try:
                     manifest = _manifest_of(payload)
                 except TypeError, ValueError, ModelCacheError:
@@ -613,7 +644,7 @@ class SchedulerMixin:
                         ),
                         now=now,
                     )
-                    continue
+                    return None
                 if has_pending_removal(
                     session,
                     (
@@ -646,7 +677,7 @@ class SchedulerMixin:
                             retry_time=_iso(operation.next_action_at),
                         ),
                     )
-                    continue
+                    return None
                 need = fact.need
                 if fact.replanned is not None:
                     # The plan found every object stored, but one has gone
@@ -659,15 +690,21 @@ class SchedulerMixin:
                     and transfer_slots is not None
                     and transfers >= transfer_slots
                 ):
-                    continue  # due again once a transfer slot is free
+                    return None  # due again once a transfer slot is free
                 if fact.moves_bytes and need is None:
-                    continue  # past the facts' read bound: next tick
-                if need is not None and cache._capacity_holds(
-                    operation, need, now, running
-                ):
-                    # A lapsed attempt waits now: its bytes are not in flight.
-                    running.pop(operation.id, None)
-                    continue
+                    return None  # past the facts' read bound: next tick
+                if need is not None and usage is not None:
+                    hold = cache._capacity_hold(
+                        operation,
+                        need,
+                        now,
+                        running,
+                        total_bytes=usage.total,
+                        free_bytes=usage.free,
+                    )
+                    if hold is not None:
+                        # A lapsed attempt waits now: its bytes are not in flight.
+                        return ("capacity", operation.id, "", hold)
                 if not cache._lifecycle.claim(
                     operation,
                     cache._claim_owner,
@@ -675,11 +712,28 @@ class SchedulerMixin:
                     now,
                     ignore_backoff=not respect_backoff,
                 ):
-                    continue
-                claimed.append((operation.id, operation.kind))
-                if need is not None:
-                    transfers += 1
-                    running[operation.id] = need
+                    return None
+                return ("claim", operation.id, operation.kind, need)
+
+            outcome = cache._transition(decide)
+            if isinstance(outcome, Stale) or outcome.value is None:
+                continue
+            tag, claimed_id, kind, payload = outcome.value
+            if tag == "capacity":
+                if isinstance(payload, StorageShortfall):
+                    cache._request_storage(
+                        payload.required,
+                        ModelCacheBlockerCode.INSUFFICIENT_RESERVED_STORAGE,
+                        payload.reserve,
+                    )
+                # A lapsed attempt waits now: its bytes are not in flight.
+                running.pop(claimed_id, None)
+                continue
+            need = payload if isinstance(payload, TransferNeed) else None
+            claimed.append((claimed_id, kind))
+            if need is not None:
+                transfers += 1
+                running[claimed_id] = need
         return claimed
 
     def _claim_facts(

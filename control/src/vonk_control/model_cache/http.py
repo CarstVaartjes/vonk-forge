@@ -10,6 +10,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx2
 from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import ProgressPhase
 from vonk_agent_protocol.lifecycle_vocabulary import (
@@ -54,6 +55,7 @@ from vonk_control.model_cache.source_helpers import (
     _is_hf_canonical_url,
 )
 from vonk_control.models.cache import ModelCacheOperation
+from vonk_control.optimistic import Stale
 from vonk_control.runtime_init import RuntimeSecretError, read_runtime_secret
 
 if TYPE_CHECKING:
@@ -225,8 +227,9 @@ class HttpMixin:
 
         current = cache._huggingface_credential_fingerprint()
         now = cache._clock()
-        resumed = 0
-        with cache._lock, cache._session(write=True) as session:
+
+        def decide(session: Session) -> int:
+            resumed = 0
             rows = list(
                 session.scalars(
                     select(ModelCacheOperation)
@@ -262,7 +265,6 @@ class HttpMixin:
                     )
                     .order_by(ModelCacheOperation.updated_at)
                     .limit(256)
-                    .with_for_update(skip_locked=True)
                 )
             )
             for operation in rows:
@@ -337,7 +339,10 @@ class HttpMixin:
                     )
                 )
                 resumed += 1
-        return resumed
+            return resumed
+
+        outcome = cache._transition(decide)
+        return 0 if isinstance(outcome, Stale) else outcome.value
 
     def _load_huggingface_token(self) -> str | None:
         cache = cast("ModelCacheService", self)

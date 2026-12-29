@@ -155,11 +155,11 @@ class SplitTransferMixin:
             )
         if cache._operation_cancellation_pending(operation_id):
             raise OperationInterrupted("model download cancelled during assembly")
+        if not cache._publication_allowed(operation_id, set_digest, spec.sha256):
+            raise OperationInterrupted("model download was removed during assembly")
         with cache._lock:
-            if not cache._publication_allowed(operation_id, set_digest, spec.sha256):
-                raise OperationInterrupted("model download was removed during assembly")
             cache._place_object(spec, assembled)
-            cache._mark_artifact_verified(set_digest)
+        cache._mark_artifact_verified(set_digest)
 
     @staticmethod
     def _rehash_prefix(path: Path, length: int, digest: hashlib._Hash) -> bool:
@@ -427,15 +427,13 @@ class SplitTransferMixin:
         if fetch_only and offset == spec.expected_bytes:
             return
         if offset == spec.expected_bytes and cache._verify_file(part, spec):
+            if not cache._publication_allowed(operation_id, set_digest, spec.sha256):
+                raise OperationInterrupted(
+                    "model download was removed during verification"
+                )
             with cache._lock:
-                if not cache._publication_allowed(
-                    operation_id, set_digest, spec.sha256
-                ):
-                    raise OperationInterrupted(
-                        "model download was removed during verification"
-                    )
                 cache._publish_object(spec, part)
-                cache._mark_artifact_verified(set_digest)
+            cache._mark_artifact_verified(set_digest)
             return
         if offset == spec.expected_bytes:
             part.unlink(missing_ok=True)

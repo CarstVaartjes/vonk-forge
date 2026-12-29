@@ -208,6 +208,16 @@ class ModelCacheConflictUnknown(_CacheUnknown, ModelCacheConflict):
     code = WaitReason.OBSERVATION_UNAVAILABLE.value
 
 
+class ModelCacheContendedUnknown(_CacheUnknown, ModelCacheConflict):
+    """The exact operation changed under a request; read it again and retry."""
+
+    code = WaitReason.SCOPE_CHANGED.value
+    default_reason = WaitReason.SCOPE_CHANGED
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(self.code, detail)
+
+
 class ModelCacheNotFoundInvalid(_CacheInvalid, ModelCacheNotFound):
     default_reason = InvalidRequestReason.NOT_FOUND
 

@@ -53,6 +53,7 @@ from vonk_control.models.cache import (
     ModelCacheSet,
     ModelCacheSetArtifact,
 )
+from vonk_control.optimistic import Stale
 
 if TYPE_CHECKING:
     from vonk_control.model_cache.service import ModelCacheService
@@ -226,10 +227,10 @@ class TransferMixin:
         """
         cache = cast("ModelCacheService", self)
 
-        with cache._session(write=True) as session:
-            operation = session.get(
-                ModelCacheOperation, operation_id, with_for_update=True
-            )
+        def decide(
+            session: Session,
+        ) -> tuple[ArtifactSetManifest, str, bool, ModelCacheTransfer] | None:
+            operation = session.get(ModelCacheOperation, operation_id)
             if operation is None:
                 return None
             payload = cache._transfer_or_retire(operation)
@@ -244,6 +245,9 @@ class TransferMixin:
                 payload.force_refresh or force,
                 payload.transfer,
             )
+
+        outcome = cache._transition(decide)
+        return None if isinstance(outcome, Stale) else outcome.value
 
     def _operation_transfer_snapshot(self, operation_id: str) -> tuple[int | None, int]:
         """The ledger's planned total and received bytes; unknown when unreadable."""
@@ -415,13 +419,12 @@ class TransferMixin:
             return
         completed = 0
         try:
-            with cache._lock:
-                if not cache._publication_allowed(operation_id, set_digest):
-                    raise OperationInterrupted(
-                        "model download was removed before publication"
-                    )
-                with cache._session(write=True) as session:
-                    cache._ensure_set(session, manifest)
+            if not cache._publication_allowed(operation_id, set_digest):
+                raise OperationInterrupted(
+                    "model download was removed before publication"
+                )
+            with cache._session(write=True) as session:
+                cache._ensure_set(session, manifest)
             unique_specs = list(_unique_artifacts(manifest.artifacts).values())
             cache._set_operation_progress(
                 operation_id,
@@ -606,10 +609,9 @@ class TransferMixin:
                 interrupt_after_bytes=interrupt_after_bytes,
             )
         if is_repair:
-            with cache._session(write=True) as session:
-                operation = session.get(
-                    ModelCacheOperation, operation_id, with_for_update=True
-                )
+
+            def record_object(session: Session) -> None:
+                operation = session.get(ModelCacheOperation, operation_id)
                 assert operation is not None
                 payload = cache._payload_or_none(operation)
                 if not isinstance(payload, ModelCacheRepairPayload):
@@ -631,3 +633,5 @@ class TransferMixin:
                         }
                     ),
                 )
+
+            cache._transition(record_object)
