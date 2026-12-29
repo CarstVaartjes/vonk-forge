@@ -134,12 +134,7 @@ impl AgentHttpClient {
         package_sha256: &str,
         package_signature: &str,
     ) -> Result<SignedHostHelperGrant, ClientError> {
-        if !valid_sha256(package_sha256)
-            || package_signature.len() != 128
-            || !package_signature
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-        {
+        if !valid_sha256(package_sha256) || !lower_hex(package_signature, 128) {
             return Err(ClientError::Protocol);
         }
         let body = canonical_generated_json(&AgentUpgradeGrantRequest {

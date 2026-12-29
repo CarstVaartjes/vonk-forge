@@ -13,7 +13,7 @@ from pydantic import (
     model_validator,
 )
 
-from vonk_agent_protocol.identifiers import Digest, NodeId
+from vonk_agent_protocol.identifiers import Digest, NodeId, PrefixedDigest
 from vonk_agent_protocol.integer_domains import MAX_DATABASE_INTEGER
 from vonk_agent_protocol.wire_model import OperationProgress, canonical_message
 from vonk_control.identifiers import UuidId
@@ -51,7 +51,7 @@ class RunSwitchRuntimeImageReferenceIntent(StrictModel):
     recipe_revision_id: UuidId
     profile_application_id: UuidId | None = None
     execution_keys: list[Digest] = Field(min_length=1)
-    image_digest: Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
+    image_digest: PrefixedDigest
     archive_sha256: Digest
     image_bytes: int = Field(strict=True, ge=1, le=16 * 1024**4)
     build_id: Annotated[str, StringConstraints(min_length=1, max_length=128)]

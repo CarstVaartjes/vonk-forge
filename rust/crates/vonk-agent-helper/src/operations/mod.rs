@@ -488,7 +488,8 @@ mod arguments;
 use arguments::{
     lower_hex, numeric_non_root_user, parse_local_image_reference, parse_numeric_user,
     parse_publication, runtime_generation_fence_filename, valid_artifact_id, valid_entrypoint,
-    valid_environment, valid_local_image_reference, valid_loopback_registry, valid_oci_digest,
+    valid_environment, valid_hex, valid_local_image_reference, valid_loopback_registry,
+    valid_oci_digest, valid_sha256,
 };
 mod commands;
 mod compile_cache;

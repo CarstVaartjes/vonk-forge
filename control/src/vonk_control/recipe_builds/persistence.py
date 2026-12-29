@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from vonk_agent_protocol.identifiers import is_digest, is_prefixed_digest
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.reason_codes.recipes import RecipeBuildCode
 from vonk_agent_protocol.state_machines import ReservationState
@@ -28,8 +29,6 @@ from vonk_control.models.execution import ResourceReservation
 from vonk_control.models.fleet import AgentNode
 from vonk_control.recipe_builds.common import (
     _BUILD_OBSERVATION_DELAYS,
-    _OCI_DIGEST,
-    _SHA256,
     BUILD_ARTIFACT_FORMAT,
     RecipeBuildAdmissionBusy,
     RecipeBuildInvalid,
@@ -285,9 +284,9 @@ def _record_success_once(
     now: datetime,
 ) -> CompletedRecipeBuild:
     if (
-        _SHA256.fullmatch(build_input_sha256) is None
-        or _OCI_DIGEST.fullmatch(image_digest) is None
-        or _SHA256.fullmatch(oci_layout_sha256) is None
+        not is_digest(build_input_sha256)
+        or not is_prefixed_digest(image_digest)
+        or not is_digest(oci_layout_sha256)
         or not isinstance(image_bytes, int)
         or isinstance(image_bytes, bool)
         or image_bytes < 1

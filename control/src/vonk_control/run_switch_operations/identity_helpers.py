@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from typing import (
     TypeGuard,
@@ -11,6 +10,7 @@ from typing import (
 from vonk_forge_contracts import read_recipe
 from vonk_forge_contracts.recipe import RecipeDefinition
 
+from vonk_agent_protocol.identifiers import is_digest, is_prefixed_digest
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_control.cluster_mappings import ClusterMappingPlacement
 from vonk_control.recipe_operations.interfaces import RecipeOperationView
@@ -29,20 +29,11 @@ def _string_or_none(value: object) -> str | None:
 
 
 def _is_hex_digest(value: object) -> TypeGuard[str]:
-    return (
-        isinstance(value, str)
-        and len(value) == 64
-        and value == value.lower()
-        and all(character in "0123456789abcdef" for character in value)
-    )
+    return is_digest(value)
 
 
 def _is_oci_digest(value: object) -> TypeGuard[str]:
-    return (
-        isinstance(value, str)
-        and value.startswith("sha256:")
-        and _is_hex_digest(value[7:])
-    )
+    return is_prefixed_digest(value)
 
 
 def _recipe_definition(document: object) -> RecipeDefinition | None:
@@ -129,6 +120,3 @@ def _mapping_node(node: SparkGroupNode) -> ClusterMappingPlacement:
         role=node.role,
         endpoint_owner=node.endpoint_owner,
     )
-
-
-_DIGEST = re.compile(r"[0-9a-f]{64}")

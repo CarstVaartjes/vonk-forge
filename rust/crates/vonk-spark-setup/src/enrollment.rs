@@ -156,12 +156,7 @@ pub(super) fn validate_enrollment_bootstrap(
     }
     let ca = bootstrap.ca_pem.into_bytes();
     verify_ca(&ca, expected_ca_sha256).map_err(|_| SetupError::EnrollmentBootstrap)?;
-    if bootstrap.host_helper_authority_public_key.len() != 64
-        || !bootstrap
-            .host_helper_authority_public_key
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-    {
+    if !valid_sha256(&bootstrap.host_helper_authority_public_key) {
         return Err(SetupError::EnrollmentBootstrap);
     }
     let helper_authority = hex::decode(bootstrap.host_helper_authority_public_key)

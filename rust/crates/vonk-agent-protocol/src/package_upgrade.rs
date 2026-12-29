@@ -5,17 +5,11 @@ pub use crate::generated::{
 
 impl PackageRollbackAuthority {
     pub fn valid(&self) -> bool {
-        let hex = |value: &str, length| {
-            value.len() == length
-                && value
-                    .bytes()
-                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-        };
-        hex(&self.source.package_sha256, 64)
-            && hex(&self.source.package_signature, 128)
-            && hex(&self.source.binary_sha256, 64)
-            && hex(&self.source.helper_sha256, 64)
-            && hex(&self.attempt_nonce, 64)
+        crate::valid_sha256(&self.source.package_sha256)
+            && crate::lower_hex(&self.source.package_signature, 128)
+            && crate::valid_sha256(&self.source.binary_sha256)
+            && crate::valid_sha256(&self.source.helper_sha256)
+            && crate::valid_sha256(&self.attempt_nonce)
             && self.activation_deadline > 0
             && self
                 .source

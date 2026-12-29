@@ -5,6 +5,7 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
+from vonk_agent_protocol.identifiers import Digest
 from vonk_agent_protocol.lifecycle_vocabulary import OperatorActionName
 from vonk_control.identifiers import UuidId
 from vonk_control.strict_json import StrictModel
@@ -75,7 +76,7 @@ class AcceptanceReceipt(StrictModel):
     href: str = Field(pattern=r"^/(?:api|agent)/[^\x00-\x20\x7f]*$", max_length=2048)
     request_id: str | None = Field(default=None, min_length=1, max_length=128)
     revision: int | None = Field(default=None, ge=1)
-    content_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    content_digest: Digest | None = None
 
 
 class JobOperatorDecision(StrictModel):
@@ -98,7 +99,7 @@ class JobOperatorDecisions(StrictModel):
 
 class JobOperatorReceipt(JobOperatorDecision):
     job_id: str
-    content_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    content_digest: Digest
 
 
 class SecurityEdge(StrEnum):

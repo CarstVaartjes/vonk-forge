@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from vonk_agent_protocol.claims import ClaimRequest
 from vonk_agent_protocol.contracts import AgentClaim
 from vonk_agent_protocol.http_failure import TransientReason
+from vonk_agent_protocol.identifiers import is_digest
 from vonk_agent_protocol.inventory import InventoryRequest, InventoryVerdict
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.outcome import SecurityRefusalError, UnknownOutcomeError
@@ -29,7 +30,6 @@ from vonk_agent_protocol.telemetry import TelemetryRequest
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.agent_api.common import (
     _CANONICAL_UUID,
-    _DIGEST,
     _LOGGER,
     RANK_UNREADY_GRACE,
     RECIPE_RUN_DISPOSITION_HEADER,
@@ -656,7 +656,7 @@ def install_observations_routes(
     )
     def source_bundle(source_sha256: str, request: Request) -> Response:
         identity = _authenticated_identity(request)
-        if _DIGEST.fullmatch(source_sha256) is None:
+        if not is_digest(source_sha256):
             raise HTTPException(status_code=404, detail="source bundle does not exist")
         with required.sessions() as session:
             authorized = session.scalar(

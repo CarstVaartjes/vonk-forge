@@ -49,5 +49,6 @@ RUN python /opt/vonk-litellm/patch-vllm-passthrough.py
 
 COPY --chmod=0444 agent_protocol/src/vonk_agent_protocol/route_activation.py /opt/vonk-litellm/route_activation.py
 COPY --chmod=0444 agent_protocol/src/vonk_agent_protocol/route_activation_words.py /opt/vonk-litellm/route_activation_words.py
+COPY --chmod=0444 agent_protocol/src/vonk_agent_protocol/identifiers.py /opt/vonk-litellm/identifiers.py
 
 USER 10002:10001

@@ -441,12 +441,7 @@ impl<R: ProcessRunner + ?Sized> RecipeBuilder<'_, R> {
             ));
         }
         let image_digest = fs::read_to_string(&digest_file)?.trim().to_owned();
-        if image_digest.strip_prefix("sha256:").is_none_or(|digest| {
-            digest.len() != 64
-                || !digest
-                    .bytes()
-                    .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-        }) {
+        if !valid_oci_digest(&image_digest) {
             return Err(RecipeBuildError::Evidence);
         }
         let image_metadata = fs::symlink_metadata(&layout)?;

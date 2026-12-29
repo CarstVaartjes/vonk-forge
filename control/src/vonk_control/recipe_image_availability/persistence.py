@@ -32,7 +32,6 @@ from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.jobs import Job
 from vonk_control.recipe_image_availability.contracts import (
     _ACTIVE,
-    _SHA256,
     _WAITING,
     REMOVE_OPERATION_KIND,
     SCHEMA_VERSION,
@@ -187,7 +186,7 @@ def _resolve_recipe_selector(
 def _resolve_recipe_selector_in_session(session: Session, selector: str) -> str:
     """Resolve one already-normalized recipe selector in its SQL snapshot."""
 
-    if _SHA256.fullmatch(selector):
+    if _is_digest(selector):
         rows = list(
             session.scalars(
                 select(CatalogDocumentRevision).where(

@@ -12,6 +12,8 @@ from importlib import metadata
 from importlib.resources import files
 from zipfile import ZipFile
 
+from cluster_profiles.digests import is_sha256_digest
+
 
 def contract_fingerprint(document: object) -> str:
     return hashlib.sha256(
@@ -58,7 +60,7 @@ def verified_wheel_identity(
     except KeyError, ValueError, OSError:
         value = None
     worker = value.get("worker_contract_sha256") if isinstance(value, dict) else None
-    if not isinstance(worker, str) or re.fullmatch(r"[0-9a-f]{64}", worker) is None:
+    if not isinstance(worker, str) or not is_sha256_digest(worker):
         worker = None
     source = value.get("source_sha") if isinstance(value, dict) else None
     if not isinstance(source, str) or re.fullmatch(r"[0-9a-f]{40}", source) is None:

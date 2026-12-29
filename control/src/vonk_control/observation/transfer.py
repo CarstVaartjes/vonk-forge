@@ -17,6 +17,7 @@ from typing import Annotated, Literal
 from pydantic import Field, RootModel, field_validator
 from starlette.responses import StreamingResponse
 
+from vonk_agent_protocol.identifiers import DIGEST_PATTERN
 from vonk_agent_protocol.reason_codes.profiles import ProjectionCode
 from vonk_control.control_limits import MAX_CONTROL_DOCUMENT_BYTES
 from vonk_control.strict_json import StrictModel, serialize_json_value
@@ -76,7 +77,7 @@ class ObservationTransferComplete(StrictModel):
     sha256: Annotated[
         str,
         Field(
-            pattern=r"^[0-9a-f]{64}$",
+            pattern=DIGEST_PATTERN,
             json_schema_extra={"not": {"pattern": r"[^0-9a-f]"}},
         ),
     ]

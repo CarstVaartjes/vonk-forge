@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.contracts import AgentClaim
+from vonk_agent_protocol.identifiers import is_digest
 from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason, WaitReason
 from vonk_agent_protocol.state_machines import CertificateRecordState
 from vonk_control import agent_operation_states
@@ -81,10 +82,7 @@ def claim_next_operation(
                 is None
             )
         )
-        or (
-            preflight_fingerprint is not None
-            and re.fullmatch(r"[0-9a-f]{64}", preflight_fingerprint) is None
-        )
+        or (preflight_fingerprint is not None and not is_digest(preflight_fingerprint))
     ):
         raise InvalidValue(
             "node and certificate are required",

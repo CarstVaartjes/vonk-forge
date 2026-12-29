@@ -11,14 +11,13 @@ import base64
 import hashlib
 import hmac
 import json
-import re
 from dataclasses import dataclass
 
+from vonk_agent_protocol.identifiers import is_digest
 from vonk_agent_protocol.job_limits import SIGNED_DOWNLOAD_LINK_TTL_SECONDS
 
 _DOWNLOAD_DOMAIN = b"vonk-forge/artifact-download/v1\0"
 _MAX_TOKEN_LENGTH = 1024
-_SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
 
 
 class InvalidDownloadLinkError(ValueError):
@@ -70,7 +69,7 @@ class ArtifactDownloadLinkCodec:
         now: int,
         ttl_seconds: int = SIGNED_DOWNLOAD_LINK_TTL_SECONDS,
     ) -> str:
-        if not job_id or not name or _SHA256_RE.fullmatch(sha256) is None:
+        if not job_id or not name or not is_digest(sha256):
             raise ValueError("invalid download link target")
         if ttl_seconds < 1:
             raise ValueError("download link ttl must be positive")
@@ -128,7 +127,7 @@ class ArtifactDownloadLinkCodec:
             or not isinstance(name, str)
             or not name
             or not isinstance(sha256, str)
-            or _SHA256_RE.fullmatch(sha256) is None
+            or not is_digest(sha256)
             or type(exp) is not int
         ):
             raise InvalidDownloadLinkError("download link target mismatch")

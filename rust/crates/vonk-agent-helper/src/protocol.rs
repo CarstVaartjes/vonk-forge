@@ -4,7 +4,7 @@ use ring::signature;
 use thiserror::Error;
 use vonk_agent_protocol::{
     HOST_HELPER_AUTHORITY, RecipeRunInspectionRequest, canonical_json, hex_sha256,
-    host_helper_grant_signing_bytes,
+    host_helper_grant_signing_bytes, lower_hex, valid_sha256,
 };
 pub use vonk_agent_protocol::{
     HostHelperContainerRuntimeAction as ContainerRuntimeAction,
@@ -201,15 +201,9 @@ pub fn write_frame(writer: &mut impl Write, body: &[u8]) -> Result<(), HelperErr
 }
 
 fn valid_digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    valid_sha256(value)
 }
 
 fn valid_signature(value: &str) -> bool {
-    value.len() == 128
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    lower_hex(value, 128)
 }

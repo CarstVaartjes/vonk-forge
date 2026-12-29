@@ -22,6 +22,7 @@ from sigstore.errors import Error as SigstoreError
 from sigstore.models import Bundle, TrustedRoot
 from sigstore.verify import Verifier, policy
 
+from vonk_agent_protocol.identifiers import DIGEST_BODY_PATTERN
 from vonk_agent_protocol.reason_codes.catalog import CatalogCode
 from vonk_control.recipe_packages.library_types import RecipeLibraryError
 
@@ -47,7 +48,9 @@ _IN_TOTO_PAYLOAD_TYPE = "application/vnd.in-toto+json"
 _IN_TOTO_STATEMENT = "https://in-toto.io/Statement/v1"
 _SLSA_PROVENANCE = "https://slsa.dev/provenance/v1"
 _SOURCE_DEPENDENCY = f"git+{RELEASE_REPOSITORY_URI}@{RELEASE_WORKFLOW_REF}"
-_CHECKSUM_LINE = re.compile(r"([0-9a-f]{64})  ([A-Za-z0-9][A-Za-z0-9._-]{0,127})")
+_CHECKSUM_LINE = re.compile(
+    rf"({DIGEST_BODY_PATTERN})  ([A-Za-z0-9][A-Za-z0-9._-]{{0,127}})"
+)
 _SHA1 = re.compile(r"[0-9a-f]{40}")
 
 

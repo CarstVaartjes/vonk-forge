@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from pathlib import PurePosixPath
 
 from vonk_agent_protocol.document_limits import MAX_ARGV_BYTES
+from vonk_agent_protocol.identifiers import DIGEST_BODY_PATTERN, is_digest
 from vonk_control.harnesses.contracts import (
     HarnessBinding,
     HarnessMount,
@@ -19,7 +20,7 @@ _SHELL_EXECUTABLES = frozenset(
     {"sh", "bash", "dash", "ash", "zsh", "ksh", "csh", "tcsh", "fish", "busybox"}
 )
 _SHELL_LAUNCHERS = frozenset({"env", "busybox", "sudo", "doas"})
-_IMAGE = re.compile(r"^[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}$")
+_IMAGE = re.compile(rf"^[a-z0-9][a-z0-9._:/-]*@sha256:{DIGEST_BODY_PATTERN}$")
 _SOCKET_NAMES = ("docker.sock", "podman.sock", "containerd.sock", "cri-dockerd.sock")
 
 
@@ -115,8 +116,8 @@ def validate_projection(projection: HarnessProjection) -> None:
         type(binding) is not HarnessBinding
         or type(binding.harness_content_sha256) is not str
         or type(binding.execution_content_sha256) is not str
-        or not re.fullmatch(r"[a-f0-9]{64}", binding.harness_content_sha256)
-        or not re.fullmatch(r"[a-f0-9]{64}", binding.execution_content_sha256)
+        or not is_digest(binding.harness_content_sha256)
+        or not is_digest(binding.execution_content_sha256)
         or type(binding.topology_node_count) is not int
         or binding.topology_node_count < 1
         or type(binding.role) is not str

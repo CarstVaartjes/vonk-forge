@@ -35,6 +35,7 @@ from vonk_forge_contracts import (
 from vonk_forge_contracts.catalog_reader import CatalogSection, RefusalReason
 from vonk_forge_contracts.resolver import validate_recipe_models
 
+from vonk_agent_protocol.identifiers import DIGEST_BODY_PATTERN, is_digest
 from vonk_agent_protocol.reason_codes.recipes import RecipePackageCode
 from vonk_control.catalog.sync_contract import ManagedCatalogSyncProblem
 from vonk_control.recipe_packages import catalog_read
@@ -132,9 +133,6 @@ _ORPHAN_AGE_SECONDS = 24 * 60 * 60
 
 
 _LOGGER = logging.getLogger(__name__)
-
-
-_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
 _REDIRECTS = {301, 302, 303, 307, 308}
@@ -1050,7 +1048,7 @@ class RecipePackageClient:
 
     def fetch(self, uri: str) -> RecipeLibraryItem:
         match = re.fullmatch(
-            r"vonk://catalog/([a-z0-9][a-z0-9-]{1,62})/([a-z0-9][a-z0-9-]{1,62})@sha256:([0-9a-f]{64})",
+            rf"vonk://catalog/([a-z0-9][a-z0-9-]{{1,62}})/([a-z0-9][a-z0-9-]{{1,62}})@sha256:({DIGEST_BODY_PATTERN})",
             uri,
         )
         if match is None:
@@ -1166,7 +1164,7 @@ class RecipePackageClient:
                 if (
                     not isinstance(entry, Mapping)
                     or not isinstance(entry.get("path"), str)
-                    or not _SHA256.fullmatch(str(entry.get("sha256")))
+                    or not is_digest(entry.get("sha256"))
                     or entry.get("size") != len(files[entry["path"]])
                     or _sha256(files[entry["path"]]) != entry["sha256"]
                 ):
@@ -1579,7 +1577,7 @@ def load_recipe_package(
             RecipePackageCode.UNAVAILABLE, "offline recipe package is unavailable"
         ) from error
     if (
-        not _SHA256.fullmatch(package_sha256)
+        not is_digest(package_sha256)
         or len(archive) > MAX_PACKAGE_BYTES
         or _sha256(archive) != package_sha256
     ):

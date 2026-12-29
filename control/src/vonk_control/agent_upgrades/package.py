@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 import httpx2
 
+from vonk_agent_protocol.identifiers import is_digest
 from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason, WaitReason
 from vonk_control.agent_upgrades.contract import AgentUpgradePackage
 from vonk_control.bounded_retry import bounded_attempts
@@ -16,7 +17,6 @@ from vonk_control.categorized_errors import InvalidType
 if TYPE_CHECKING:
     from vonk_control.agent_upgrades.service import AgentUpgradeService
 
-from vonk_control.agent_upgrades.constants import _SHA256
 from vonk_control.agent_upgrades.errors import (
     _RELEASE_PAUSES,
     AgentUpgradeRetryLater,
@@ -58,7 +58,7 @@ class PackageMixin:
             release_path = manifest.get("release_path", "")
             generation = manifest.get("generation", "")
             if (
-                _SHA256.fullmatch(generation) is None
+                not is_digest(generation)
                 or release_path
                 != f"artifacts/{service._channel}/releases/{generation}/release.json"
             ):

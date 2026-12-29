@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import BeforeValidator, Field, field_validator
 
+from vonk_agent_protocol.identifiers import Digest
 from vonk_agent_protocol.state_machines import CatalogSyncState, machine_adopter
 from vonk_agent_protocol.wire_model import WireEnum
 from vonk_control.identifiers import UuidId
@@ -30,7 +31,7 @@ class ManagedCatalogSyncRequest(StrictModel):
         CatalogSyncTrigger, BeforeValidator(machine_adopter(CatalogSyncTrigger))
     ]
     actor: str = Field(min_length=1, max_length=200)
-    reviewed_content_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    reviewed_content_sha256: Digest | None = None
 
     @field_validator("actor")
     @classmethod
@@ -84,7 +85,7 @@ _SyncResultState = Annotated[
 
 
 class ManagedCatalogSyncResult(StrictModel):
-    reviewed_content_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    reviewed_content_sha256: Digest | None = None
     schema_version: Literal[1]
     state: _SyncResultState
     imported_count: int = Field(ge=0)

@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field
 
+from vonk_agent_protocol.identifiers import DIGEST_BODY_PATTERN
 from vonk_agent_protocol.wire_model import StrictJSONModel
 
 
@@ -54,7 +55,7 @@ class RequestValidationProblem(BoundedErrorResponse):
             Annotated[
                 str,
                 Field(
-                    pattern=r"^(?:[0-9a-f]{64}|spk_[0-9a-f]{32}|[a-z0-9][a-z0-9._-]{0,62}/[a-z0-9][a-z0-9._-]{0,62})$",
+                    pattern=rf"^(?:{DIGEST_BODY_PATTERN}|spk_[0-9a-f]{{32}}|[a-z0-9][a-z0-9._-]{{0,62}}/[a-z0-9][a-z0-9._-]{{0,62}})$",
                     max_length=127,
                 ),
             ]

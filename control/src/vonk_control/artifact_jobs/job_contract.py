@@ -20,6 +20,7 @@ from pydantic import Field, model_validator
 from sqlalchemy.orm import Session
 from vonk_forge_contracts import EndpointAlias
 
+from vonk_agent_protocol.identifiers import Digest
 from vonk_agent_protocol.state_machines import RunState
 from vonk_control.artifact_jobs.contracts import (
     ArtifactJobContractModel,
@@ -75,7 +76,7 @@ class ArtifactJobContractResponse(ArtifactJobContractModel):
     alias: EndpointAlias | None = None
     #: The run's observed state; absent when read by revision.
     run_state: RunState | None = None
-    contract_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    contract_sha256: Digest | None = None
     contract: CompiledArtifactContract | None = None
 
     @model_validator(mode="after")

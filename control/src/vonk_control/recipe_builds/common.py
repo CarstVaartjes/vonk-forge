@@ -6,7 +6,6 @@ import copy
 import hashlib
 import json
 import logging
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -21,6 +20,7 @@ from vonk_forge_contracts.recipe import RecipeSetting, RecipeSettings
 
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.build_import import RecipeBuildOptions
+from vonk_agent_protocol.identifiers import is_digest, is_prefixed_digest
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
     SecurityRefusalReason,
@@ -78,12 +78,6 @@ from vonk_control.stored.states import RecipeBuildState
 
 
 _LOGGER = logging.getLogger("vonk_control.recipe_builds")
-
-
-_OCI_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
-
-
-_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
 BUILD_ARTIFACT_FORMAT = "docker-archive-v1"
@@ -324,7 +318,7 @@ def _source_bundle_handle(revision: CatalogDocumentRevision) -> str:
     cannot smuggle source bytes or an arbitrary URL into the builder.
     """
     candidate = revision.source_bundle_sha256
-    if candidate is None or _SHA256.fullmatch(candidate) is None:
+    if candidate is None or not is_digest(candidate):
         raise RecipeBuildUnknown(
             RecipeBuildCode.SOURCE_UNAVAILABLE,
             "catalog package handle is unavailable",
@@ -556,7 +550,7 @@ class RecipeBuildResolution:
 
     def build_input_for_builder(self, binary_digest: str) -> str | None:
         """Bind canonical executable intent to an accepted builder identity."""
-        if _SHA256.fullmatch(binary_digest) is None:
+        if not is_digest(binary_digest):
             # A damaged cached receipt is not a reusable content identity.
             # No effect was accepted: resolution can examine the next receipt
             # or prepare a fresh build without retaining a claim.
@@ -743,8 +737,8 @@ def _valid_succeeded_receipt(build: RecipeBuild) -> bool:
 def _has_build_receipt(build: RecipeBuild) -> bool:
     """Recorded result identity may survive a running or failed replacement."""
     return (
-        _OCI_DIGEST.fullmatch(build.image_digest or "") is not None
-        and _SHA256.fullmatch(build.oci_layout_sha256 or "") is not None
+        is_prefixed_digest(build.image_digest or "")
+        and is_digest(build.oci_layout_sha256 or "")
         and isinstance(build.image_bytes, int)
         and not isinstance(build.image_bytes, bool)
         and build.image_bytes > 0

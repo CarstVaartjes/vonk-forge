@@ -33,7 +33,6 @@ import fcntl
 import json
 import logging
 import os
-import re
 import shutil
 import stat
 import subprocess
@@ -44,6 +43,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 
+from vonk_agent_protocol.identifiers import is_prefixed_digest
 from vonk_agent_protocol.reason_codes.images import ImageStoreCode
 from vonk_control.logging import log_event
 from vonk_control.stalled_process import run_until_stalled, tree_bytes
@@ -66,7 +66,6 @@ DAMAGED_MANIFEST_CODES = frozenset(
     }
 )
 _LOGGER = logging.getLogger(__name__)
-_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 #: A copy that writes no byte for this long has stalled (not a total bound).
 _COPY_STALL_WINDOW = timedelta(minutes=30)
 _COPY_RETRIES = 3
@@ -157,7 +156,7 @@ class OciImageStore:
         )
 
     def blob_path(self, digest: str) -> Path:
-        if _DIGEST.fullmatch(digest) is None:
+        if not is_prefixed_digest(digest):
             raise OciImageStoreError(ImageStoreCode.DIGEST_INVALID, "digest is invalid")
         return self.root / "blobs" / "sha256" / digest.removeprefix("sha256:")
 
@@ -212,7 +211,7 @@ class OciImageStore:
         """
 
         _, _, digest = reference.rpartition("@")
-        if _DIGEST.fullmatch(digest) is None:
+        if not is_prefixed_digest(digest):
             raise OciImageStoreError(
                 ImageStoreCode.REFERENCE_UNPINNED,
                 "image reference is not digest-pinned",
@@ -399,7 +398,7 @@ class OciImageStore:
 
     def _referenced_blobs(self, address: str) -> set[str] | StoreUnknown:
         digest = f"sha256:{address}"
-        if _DIGEST.fullmatch(digest) is None:
+        if not is_prefixed_digest(digest):
             # No stored manifest can have this name: a definite answer.
             return set()
         try:
@@ -479,9 +478,7 @@ def _stored_image(manifest_digest: str, manifest: object) -> StoredImage:
             for layer in layers
         ),
     ]
-    if not all(
-        isinstance(value, str) and _DIGEST.fullmatch(value) for value in digests
-    ):
+    if not all(is_prefixed_digest(value) for value in digests):
         raise OciImageStoreError(
             ImageStoreCode.MANIFEST_INVALID, "manifest descriptor digest is invalid"
         )

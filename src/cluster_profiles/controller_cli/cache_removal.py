@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import math
-import re
 import shlex
 import sys
 import time
@@ -34,6 +33,7 @@ from cluster_profiles.controller_cli.common import (
 from cluster_profiles.controller_cli.confirmation import _can_prompt, _confirm_action
 from cluster_profiles.controller_cli.observation import _poll_path
 from cluster_profiles.controller_cli.submission import _submit_idempotent_request
+from cluster_profiles.digests import is_sha256_digest
 from cluster_profiles.generated_control.models.cache_removal_review import (
     CacheRemovalReview,
 )
@@ -146,7 +146,7 @@ def _cache_removal_review(
         raise ControlMalformedResponse(
             f"{noun} removal review identifies another selector or resource"
         )
-    if noun == "model" and re.fullmatch(r"[0-9a-f]{64}", target_identity) is None:
+    if noun == "model" and not is_sha256_digest(target_identity):
         raise ControlMalformedResponse("model removal review has no content identity")
     if noun == "model" and (
         "with_model" not in review or review.get("with_model") is not None
