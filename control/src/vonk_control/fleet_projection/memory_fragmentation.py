@@ -11,6 +11,7 @@ refuses a load or acts on the Spark.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from vonk_agent_protocol.agent_words import ProfileReasonSeverity
@@ -43,6 +44,30 @@ def assess(readings: MemoryFragmentation) -> Fragmentation:
 
 def grows_past_margin(grown_bytes: int, page_size_bytes: int) -> bool:
     return grown_bytes // page_size_bytes > MARGIN_PAGES
+
+
+def host_memory_fragmented(host: HostSettings | None) -> bool:
+    """Whether a Spark's reported page tables cross the reboot margin.
+
+    Unknown readings are not fragmented: this is a preference signal and
+    never a reason to refuse a Spark.
+    """
+    if not isinstance(host, HostSettings) or host.memory_fragmentation is None:
+        return False
+    return assess(host.memory_fragmentation).reboot_advised
+
+
+def order_unfragmented_first(
+    node_ids: Sequence[str], hosts: Mapping[str, HostSettings | None]
+) -> tuple[str, ...]:
+    """Keep the given order, but put Sparks that fit without fragmentation first."""
+    return tuple(
+        node_id
+        for _, node_id in sorted(
+            enumerate(node_ids),
+            key=lambda item: (host_memory_fragmented(hosts.get(item[1])), item[0]),
+        )
+    )
 
 
 def memory_fragmentation_warning(host: HostSettings) -> ProjectionReason | None:

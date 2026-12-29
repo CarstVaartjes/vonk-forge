@@ -21,6 +21,7 @@ from cluster_profiles.cli_render.dispatch import render_payload
 from cluster_profiles.control_client.transfers import ControlClient
 from tests.token_support import TokenCodec
 from vonk_agent_protocol.claims import AgentRuntimeIdentity
+from vonk_agent_protocol.inventory import HostSettings
 from vonk_agent_protocol.reason_codes.catalog import LibraryAssessmentCode
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.auth import Actor
@@ -298,7 +299,32 @@ def test_ready_uses_actual_nas_files_and_does_not_require_spark_copies(
     assert missing.readiness.state == "blocked"
 
 
-def _add_fitting_spark(sessions, node_id: str) -> None:
+def _host_settings(fragmented: bool) -> dict[str, object]:
+    return {
+        "display_manager_active": False,
+        "graphical_default_target": False,
+        "memory_fragmentation": {
+            "boot_id": "6f1c1d8e-0000-4000-8000-000000000001",
+            "page_size_bytes": 4096,
+            "idle_stop_first_bytes": 251658240,
+            "idle_stop_latest_bytes": 257949696 if fragmented else 251658240,
+        },
+    }
+
+
+def _mark_fragmented(sessions, node_id: str) -> None:
+    with sessions.begin() as session:
+        snapshot = session.scalar(
+            select(NodeInventorySnapshot)
+            .where(NodeInventorySnapshot.node_id == node_id)
+            .order_by(NodeInventorySnapshot.observed_at.desc())
+            .limit(1)
+        )
+        assert snapshot is not None
+        snapshot.host_settings = HostSettings.model_validate(_host_settings(True))
+
+
+def _add_fitting_spark(sessions, node_id: str, *, fragmented: bool = False) -> None:
     """Enroll one more active Spark with fresh, ample capacity."""
 
     with sessions.begin() as session:
@@ -338,6 +364,7 @@ def _add_fitting_spark(sessions, node_id: str) -> None:
                     "schema_version": 1,
                     "nvidia_driver_version": "unknown",
                     "container_runtime_version": "unknown",
+                    "host_settings": _host_settings(fragmented),
                 }
             )
         )
@@ -359,6 +386,101 @@ def test_fit_search_continues_after_an_ineligible_first_group(assessed_library):
     assert assessment is not None
     assert assessment.group is not None
     assert [node.node_id for node in assessment.group.nodes] == [later]
+
+
+def test_admission_prefers_an_unfragmented_spark_that_fits(assessed_library):
+    projection, sessions, _, _, _, _, _, _, nodes, _ = assessed_library
+    fragmented = nodes[0]
+    healthy = "spk_" + "f" * 32
+    _mark_fragmented(sessions, fragmented)
+    _add_fitting_spark(sessions, healthy)
+
+    assessment = projection.recipe_library(fits_fleet=True).recipes[0].assessment
+
+    assert assessment is not None
+    assert assessment.group is not None
+    assert [node.node_id for node in assessment.group.nodes] == [healthy]
+
+
+def test_a_fragmented_spark_still_admits_when_no_unfragmented_spark_fits(
+    assessed_library,
+):
+    projection, sessions, _, _, _, _, _, _, nodes, _ = assessed_library
+    fragmented = nodes[0]
+    healthy = "spk_" + "f" * 32
+    _mark_fragmented(sessions, fragmented)
+    _add_fitting_spark(sessions, healthy)
+    with sessions.begin() as session:
+        snapshot = session.scalar(
+            select(NodeInventorySnapshot).where(
+                NodeInventorySnapshot.node_id == healthy
+            )
+        )
+        assert snapshot is not None
+        snapshot.host_memory_free_bytes = 0
+        snapshot.gpu_memory_free_bytes = 0
+
+    assessment = projection.recipe_library(fits_fleet=True).recipes[0].assessment
+
+    assert assessment is not None
+    assert assessment.fleet_fit.state == "ready"
+    assert assessment.group is not None
+    assert [node.node_id for node in assessment.group.nodes] == [fragmented]
+
+
+def test_fragmentation_preference_outranks_holding_the_model(assessed_library):
+    projection, sessions, cache, _, _, _, _, _, nodes, _ = assessed_library
+    fragmented = nodes[0]
+    healthy = "spk_" + "f" * 32
+    recipe = projection.recipe_library(assess=False).recipes[0]
+    manifest = cache.resolve_artifact_set(
+        recipe_revision_id=recipe.identity.recipe_revision_id
+    )
+    _publish_model_fixture(cache, sessions, manifest)
+    _hold_model(sessions, cache, projection, fragmented)
+    _mark_fragmented(sessions, fragmented)
+    _add_fitting_spark(sessions, healthy)
+
+    assessment = projection.recipe_library(fits_fleet=True).recipes[0].assessment
+
+    assert assessment is not None
+    assert assessment.readiness.state == "ready"
+    assert assessment.group is not None
+    assert [node.node_id for node in assessment.group.nodes] == [healthy]
+
+
+def test_nas_evicted_model_held_only_on_fragmented_spark_stays_ready(
+    assessed_library, monkeypatch
+):
+    """Preferring an unfragmented Spark never hides a ready fragmented Spark."""
+    projection, sessions, cache, service, _, _, _, _, nodes, _ = assessed_library
+    fragmented = nodes[0]
+    healthy = "spk_" + "f" * 32
+    _hold_model(sessions, cache, projection, fragmented)
+    _mark_fragmented(sessions, fragmented)
+    _add_fitting_spark(sessions, healthy)
+
+    inspect = service.inspect_candidate
+
+    def image_held_on_fragmented(revision_id, group, **kwargs):
+        plan = inspect(revision_id, group, **kwargs)
+        if tuple(group) != (fragmented,):
+            return plan
+        held = plan.runtime_storage.model_copy(
+            update={"missing_image_distribution_bytes": 0}
+        )
+        return plan.model_copy(update={"runtime_storage": held})
+
+    monkeypatch.setattr(service, "inspect_candidate", image_held_on_fragmented)
+
+    assessment = projection.recipe_library(assess=True).recipes[0].assessment
+
+    assert assessment is not None
+    assert assessment.group is not None
+    assert assessment.cache.state == "blocked"
+    assert assessment.readiness.state == "ready", assessment.readiness
+    assert [node.node_id for node in assessment.group.nodes] == [fragmented]
+    assert len(projection.recipe_library(ready=True).recipes) == 1
 
 
 def test_a_later_spark_holding_what_the_nas_evicted_is_ready(

@@ -15,6 +15,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from vonk_agent_protocol.inventory import (
+    HostSettings,
     InventoryRequest,
     ModelStoreObject,
 )
@@ -102,6 +103,22 @@ def newest_snapshot_ids(node_ids: Sequence[str]) -> Select[Any]:
         .scalar_subquery()
     )
     return select(newest).where(AgentNode.node_id.in_(node_ids))
+
+
+def latest_host_settings(
+    session: Session, node_ids: Sequence[str]
+) -> dict[str, HostSettings | None]:
+    """Each node's newest reported host settings; absent or unreadable is None."""
+    if not node_ids:
+        return {}
+    found: dict[str, HostSettings | None] = dict.fromkeys(node_ids)
+    for node_id, host in session.execute(
+        select(
+            NodeInventorySnapshot.node_id, NodeInventorySnapshot.host_settings
+        ).where(NodeInventorySnapshot.id.in_(newest_snapshot_ids(node_ids)))
+    ):
+        found[node_id] = host if isinstance(host, HostSettings) else None
+    return found
 
 
 def spark_model_objects(

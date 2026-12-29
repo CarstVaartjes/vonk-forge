@@ -1,36 +1,39 @@
-"""A process still running for a run the Controller ended is never kept unowned.
+"""A process still running for a run the Controller ended is stopped by its Spark.
 
-The Spark's report that it still runs reopens the run as ``lost`` (stoppable),
-so the next load on that Spark stops it; every other report about an ended run
-changes nothing.
+The Spark's report about an ended run changes nothing: the run is never
+reopened. After delivering the page the agent asks the Controller's
+disposition, and a container the Controller does not want is stopped under an
+orphan stop grant.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 from datetime import timedelta
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ed25519
 from sqlalchemy import select
 
-from vonk_control.agent_api import ended_runs, observations
+from vonk_control.agent_api import observations
+from vonk_control.agent_api.common import (
+    RECIPE_RUN_DISPOSITION_HEADER,
+    RECIPE_RUN_GENERATION_HEADER,
+    RECIPE_RUN_UNOWNED,
+)
+from vonk_control.host_authority.helper import (
+    HostHelperGrantIssuer,
+    HostRuntimeAuthorityService,
+)
 from vonk_control.models.execution import RecipeRun, RunNode
 
 from .agent_api_support import NODE_A, NODE_B, agent_headers, agent_system  # noqa: F401
 
 # The run rows carry only the plan fields this boundary reads.
 pytestmark = pytest.mark.usefixtures("damaged_json_rows")
-
-
-@pytest.fixture
-def stop_buildable(monkeypatch) -> None:
-    """These runs have no installation rows; their exact Stop is assumed."""
-
-    monkeypatch.setattr(
-        ended_runs, "durable_run_stop_payloads", lambda *_args, **_kwargs: {}
-    )
 
 
 def _ended_run(services, clock, *, state: str, node_id: str = NODE_A) -> str:
@@ -107,81 +110,71 @@ def _state(services, run_id: str) -> tuple[str, str]:
         return run.state, node.state
 
 
-@pytest.mark.usefixtures("stop_buildable")
+def _host_authority(services, clock) -> None:
+    signer = HostHelperGrantIssuer(ed25519.Ed25519PrivateKey.generate(), clock=clock)
+    object.__setattr__(
+        services,
+        "host_runtime_authority",
+        HostRuntimeAuthorityService(services.sessions, signer, clock=clock),
+    )
+
+
 @pytest.mark.parametrize("ended", ["failed", "stopped"])
-def test_running_process_of_ended_run_reopens_it_as_lost(
+def test_running_process_of_ended_run_is_not_reopened_and_a_stop_is_granted(
     agent_system,  # noqa: F811
     ended: str,
 ) -> None:
     client, services, _, clock = agent_system
+    _host_authority(services, clock)
     run_id = _ended_run(services, clock, state=ended)
+    with services.sessions() as session:
+        run = session.get(RecipeRun, run_id)
+        assert run is not None
+        installation_id = run.installation_id
+    before = _state(services, run_id)
 
     assert _report(client, clock, run_id, running=True).status_code == 204
 
+    # The report never reopens an ended run, nor records evidence against it.
     with services.sessions() as session:
         run = session.get(RecipeRun, run_id)
         node = session.scalar(select(RunNode).where(RunNode.run_id == run_id))
         assert run is not None
         assert node is not None
-        assert run.state == "lost"
-        assert run.stopped_at is None
-        assert run.route_error is not None
-        assert node.state == "running"
-        assert node.observed_run_generation == 3
-        assert node.observation_process_running is True
-    # The agent now keeps reporting the run instead of dropping it unowned.
+        assert run.state == ended
+        assert run.route_error is None
+        assert node.state == ("failed" if ended == "failed" else "stopped")
+        assert node.observation_process_running is None
+    assert _state(services, run_id) == before
+
+    # The Controller names the run unowned and grants the Spark the exact stop
+    # of the container it inspected, so it never stays unowned and running.
     disposition = client.get(
         f"/agent/recipe-runs/{run_id}/disposition",
         headers=agent_headers(NODE_A, "serial-a"),
     )
-    assert "x-vonk-recipe-run-disposition" not in disposition.headers
-    assert disposition.headers["x-vonk-recipe-run-generation"] == "3"
-
-
-@pytest.mark.usefixtures("stop_buildable")
-def test_slow_spark_clock_still_reopens_an_ended_run_using_receive_time(
-    agent_system,  # noqa: F811
-) -> None:
-    """A Spark clock five minutes behind must not make fresh evidence look
-    older than the run's end: the Controller's receive time decides freshness."""
-
-    client, services, _, clock = agent_system
-    run_id = _ended_run(services, clock, state="failed")
-    response = client.post(
-        "/agent/recipe-runs/observations",
+    assert disposition.status_code == 204
+    assert disposition.headers[RECIPE_RUN_DISPOSITION_HEADER] == RECIPE_RUN_UNOWNED
+    assert RECIPE_RUN_GENERATION_HEADER not in disposition.headers
+    grant = client.post(
+        f"/agent/recipe-runs/{run_id}/orphan-stop-grant",
         headers=agent_headers(NODE_A, "serial-a"),
         json={
-            "observed_at": (clock.now - timedelta(minutes=5)).isoformat(),
-            "runs": [
-                {
-                    "run_id": run_id,
-                    "run_generation": 3,
-                    "process_running": True,
-                    "endpoint_ready": None,
-                }
-            ],
+            "fence": str(uuid.uuid4()),
+            "expires_in_seconds": 30,
+            "action": "stop",
+            "request_sha256": hashlib.sha256(b"request").hexdigest(),
+            "stop_plan_sha256": hashlib.sha256(b"stop").hexdigest(),
+            "run_generation": 3,
+            "runtime_run_id": run_id,
+            "runtime_target_id": run_id,
+            "runtime_installation_id": installation_id,
         },
     )
-    assert response.status_code == 204
-
-    with services.sessions() as session:
-        run = session.get(RecipeRun, run_id)
-        node = session.scalar(select(RunNode).where(RunNode.run_id == run_id))
-        assert run is not None
-        assert node is not None
-        assert run.state == "lost"
-        assert node.state == "running"
-        assert node.observation_observed_at is not None
-        assert node.observation_received_at is not None
-        assert node.observation_observed_at.replace(tzinfo=clock.now.tzinfo) == (
-            clock.now - timedelta(minutes=5)
-        )
-        assert node.observation_received_at.replace(tzinfo=clock.now.tzinfo) == (
-            clock.now
-        )
+    assert grant.status_code == 200, grant.text
+    assert "grant" in grant.json()
 
 
-@pytest.mark.usefixtures("stop_buildable")
 def test_other_reports_about_an_ended_run_change_nothing(
     agent_system,  # noqa: F811
 ) -> None:
@@ -207,17 +200,6 @@ def test_other_reports_about_an_ended_run_change_nothing(
         assert run is not None
         run.updated_at = clock.now
     assert unchanged(crossed, running=True)
-
-
-def test_ended_run_without_an_exact_stop_is_not_reopened(
-    agent_system,  # noqa: F811
-) -> None:
-    # Reopened, a run no plan can stop would block every later load there.
-    client, services, _, clock = agent_system
-    run_id = _ended_run(services, clock, state="failed")
-    before = _state(services, run_id)
-    assert _report(client, clock, run_id, running=True).status_code == 204
-    assert _state(services, run_id) == before
 
 
 def _body(

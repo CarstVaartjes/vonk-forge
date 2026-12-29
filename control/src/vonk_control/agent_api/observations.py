@@ -42,7 +42,6 @@ from vonk_control.agent_api.common import (
     _validated_authenticated_source,
     contract_verdict_or_wait,
 )
-from vonk_control.agent_api.ended_runs import reopen_ended_runs_still_running
 from vonk_control.agent_jobs.contracts import StaleAgentAttempt
 from vonk_control.auth import AgentIdentity
 from vonk_control.download_contract import download_responses
@@ -349,28 +348,12 @@ def install_observations_routes(
                 included = set(by_run)
                 if included:
                     current = set(session.scalars(wanted_run_ids(identity.node_id)))
-                    # An ended run's process that is still running is the
-                    # Spark's evidence that reopens the run, never dropped.
-                    reopened = reopen_ended_runs_still_running(
-                        session,
-                        identity.node_id,
-                        observed_at,
-                        now,
-                        {run_id: by_run[run_id] for run_id in included - current},
-                    )
-                    accepted += len(reopened)
-                    if reopened:
-                        observed_nodes.extend(
-                            session.scalars(
-                                select(RunNode.id).where(
-                                    RunNode.node_id == identity.node_id,
-                                    RunNode.run_id.in_(reopened),
-                                )
-                            )
-                        )
+                    # An ended run's running process is stopped by this Spark
+                    # under an orphan stop grant after the page is delivered;
+                    # the report is not evidence for a run no plan wants.
                     rejected.extend(
                         f"recipe run {run_id} observation is not assigned"
-                        for run_id in sorted(included - current - reopened)
+                        for run_id in sorted(included - current)
                     )
                     included &= current
                 # Only runs no longer here: the report crossed their stop.
