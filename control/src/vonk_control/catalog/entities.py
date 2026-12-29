@@ -18,6 +18,7 @@ from vonk_forge_contracts import (
     ModelDefinition,
     ModelDisplay,
     PrebuiltImage,
+    PublishedQuickProbe,
     RecipeApi,
     RecipeDefinition,
     RecipeDisplay,
@@ -76,6 +77,7 @@ class PublishedFacts(TypedDict, total=False):
     prebuilt_image: PrebuiltImage | None
     qualification: PublishedQualificationStatusView | None
     measured_memory: PublishedMeasuredMemory | None
+    quick_probe: PublishedQuickProbe | None
     api: RecipeApi | None
     served_capabilities: list[str] | None
     creator: str | None
@@ -316,13 +318,17 @@ class CatalogEntityService:
             {}
         ),
         creators: Mapping[RevisionKey, str | None] = MappingProxyType({}),
+        quick_probes: Mapping[
+            RevisionKey, PublishedQuickProbe | None
+        ] = MappingProxyType({}),
     ) -> None:
         """Record what the signed catalog publishes beside each active revision.
 
         Every map is keyed by ``(publisher, slug, content digest)``: a
-        prebuilt image, a qualification status, the API facts and the measured
-        memory belong to one exact revision. In each map, omitted keys are unknown and keep their last
-        recorded value; an observed key with None explicitly withdraws it.
+        prebuilt image, a qualification status, the API facts, the measured
+        memory and the quick probe belong to one exact revision. In each map,
+        omitted keys are unknown and keep their last recorded value; an
+        observed key with None explicitly withdraws it.
 
         As in ``refresh_build_policy``, only a revision whose recorded facts
         change is locked, in its own short transaction; a busy row is recorded
@@ -341,6 +347,8 @@ class CatalogEntityService:
                 facts["api"] = apis[key]
             if key in measured_memories:
                 facts["measured_memory"] = measured_memories[key]
+            if key in quick_probes:
+                facts["quick_probe"] = quick_probes[key]
             if key in served_capabilities:
                 facts["served_capabilities"] = served_capabilities[key]
             if key in creators:

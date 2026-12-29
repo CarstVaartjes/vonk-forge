@@ -183,6 +183,7 @@ function viewRecipeDetail(detail: RecipeDetail): LibraryViewRecipeDetail {
     generated_at: detail.updated_at,
     definition: detail.document,
     recipe,
+    quick_probe: detail.quick_probe,
     model_documents: detail.model_documents,
     operational_state: { builds: [], installations: [], mappings: [], runs: [] },
     placement: [],

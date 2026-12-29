@@ -67,6 +67,8 @@ export type LibrarySort = NonNullable<
 export type LibraryViewRecipeModel = components["schemas"]["LibraryRecipeModel"];
 // The signed catalog's hardware qualification of one exact recipe revision.
 export type RecipeQualification = components["schemas"]["PublishedQualificationStatusView"];
+// The signed catalog's own quick speed and behaviour probe of one exact recipe revision.
+export type RecipeQuickProbe = components["schemas"]["PublishedQuickProbe"];
 // The three verdict states of a readiness check, as the contract spells them.
 export type RecipeReadinessState = components["schemas"]["RecipeReadinessCheck"]["state"];
 
@@ -160,6 +162,8 @@ export type LibraryViewRecipeDetail = {
   generated_at: string;
   definition: RecipeDefinition;
   recipe: LibraryViewRecipe;
+  // The optional quick probe published beside this exact revision.
+  quick_probe?: RecipeQuickProbe | null | undefined;
   model_documents: LibraryViewRecipeModel[];
   operational_state: {
     builds: unknown[];

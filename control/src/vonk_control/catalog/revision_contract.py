@@ -13,6 +13,7 @@ from pydantic import ConfigDict, Field, ValidationError
 from vonk_forge_contracts import (
     ModelDefinition,
     PrebuiltImage,
+    PublishedQuickProbe,
     RecipeApi,
     RecipeDefinition,
     document_sha256,
@@ -161,6 +162,9 @@ class RecipeRevisionProjection(_CatalogRevisionProjection):
     # What each role of this exact content measured on hardware (the steady peak
     # admission reads); none when the signed catalog publishes none.
     measured_memory: PublishedMeasuredMemory | None = None
+    # The current suite's quick probe of this exact content, as the signed catalog
+    # publishes it; informative only. None when it publishes none.
+    quick_probe: PublishedQuickProbe | None = None
     # The signed catalog's gateway API facts for this revision (a sibling of the
     # recipe, never part of its content identity); none when it publishes none.
     api: RecipeApi | None = None
