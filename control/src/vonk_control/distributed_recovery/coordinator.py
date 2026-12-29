@@ -50,6 +50,10 @@ from vonk_control.distributed_recovery.run_reaper import (
 )
 from vonk_control.distributed_recovery.singleton import _singleton_recovery_authority
 from vonk_control.failures.classification import is_definite
+from vonk_control.fleet_projection.memory_fragmentation import (
+    host_memory_fragmented,
+)
+from vonk_control.inventory.repository import latest_host_settings
 from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import DistributedRecoveryMarker
 from vonk_control.lifecycle.evidence import BookkeepingReason, Residue
@@ -220,6 +224,15 @@ class DistributedRecoveryCoordinator:
                     worked = True
                     continue
                 guarded = _guard_stopped_rank(failed)
+                if guarded is not None and host_memory_fragmented(
+                    latest_host_settings(session, (guarded.node_id,)).get(
+                        guarded.node_id
+                    )
+                ):
+                    # An exit on a Spark reporting fragmented memory is host
+                    # state, not a recipe strike: let ordinary recovery handle
+                    # it instead of settling the run as unrecoverable.
+                    guarded = None
                 if guarded is not None:
                     # The host memory guard stopped this run on hardware: an
                     # observed failure of this recipe at these settings, not a

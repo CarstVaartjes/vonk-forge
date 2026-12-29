@@ -7,6 +7,8 @@ import pytest
 from sqlalchemy import select
 
 from vonk_agent_protocol.contracts import AgentResult
+from vonk_agent_protocol.host_tuning import MemoryFragmentation
+from vonk_agent_protocol.inventory import HostSettings
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
     WaitResumeCondition,
@@ -25,6 +27,7 @@ from vonk_control.models.execution import RecipeRun, RunNode
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.models.telemetry import NodeInventorySnapshot
 from vonk_control.recovery_policy import DISTRIBUTED_RECOVERY
 from vonk_control.waits.persisted import read_wait
 
@@ -513,8 +516,13 @@ def _guard_diagnostics() -> dict[str, Any]:
     return guard_diagnostics(NOW.isoformat()).model_dump(mode="json")
 
 
-@pytest.mark.parametrize("guard_stopped", [True, False])
-def test_a_guard_stopped_rank_is_settled_not_relaunched(tmp_path, guard_stopped):
+@pytest.mark.parametrize(
+    ("guard_stopped", "fragmented"),
+    [(True, False), (True, True), (False, False)],
+)
+def test_a_guard_stopped_rank_is_settled_not_relaunched(
+    tmp_path, guard_stopped, fragmented
+):
     """Fault: an over-max try is stopped by the host memory guard on hardware.
 
     The guard stop is an observed failure of this recipe at these settings. The
@@ -546,6 +554,35 @@ def test_a_guard_stopped_rank_is_settled_not_relaunched(tmp_path, guard_stopped)
         starts = len(
             tuple(session.scalars(select(Job).where(Job.kind == "recipe.start")))
         )
+    if guard_stopped and fragmented:
+        with sessions.begin() as session:
+            snapshot = session.scalar(
+                select(NodeInventorySnapshot)
+                .where(NodeInventorySnapshot.node_id == nodes[0])
+                .order_by(NodeInventorySnapshot.observed_at.desc())
+                .limit(1)
+            )
+            assert snapshot is not None
+            host = (
+                snapshot.host_settings
+                if isinstance(snapshot.host_settings, HostSettings)
+                else HostSettings(
+                    display_manager_active=False,
+                    graphical_default_target=False,
+                )
+            )
+            snapshot.host_settings = host.model_copy(
+                update={
+                    "memory_fragmentation": MemoryFragmentation.model_validate(
+                        {
+                            "boot_id": "6f1c1d8e-0000-4000-8000-000000000001",
+                            "page_size_bytes": 4096,
+                            "idle_stop_first_bytes": 251658240,
+                            "idle_stop_latest_bytes": 257949696,
+                        }
+                    )
+                }
+            )
     recovery = DistributedRecoveryCoordinator(
         sessions, routes=routes, agent_jobs=queue, clock=lambda: NOW
     )
@@ -555,7 +592,7 @@ def test_a_guard_stopped_rank_is_settled_not_relaunched(tmp_path, guard_stopped)
         run = session.get(RecipeRun, started.owner_id)
         assert run is not None
         settled_reason = run.route_error or ""
-        if guard_stopped:
+        if guard_stopped and not fragmented:
             assert run.state != RunState.RUNNING
             assert run.run_generation == generation
             assert run.recovery_attempts == 0
@@ -569,8 +606,10 @@ def test_a_guard_stopped_rank_is_settled_not_relaunched(tmp_path, guard_stopped)
                 == starts
             )
         else:
+            # A fragmented Spark's guard stop is host state, not a recipe
+            # strike: ordinary recovery proceeds instead of settling the run.
             assert "host memory guard" not in settled_reason
-    if guard_stopped:
+    if guard_stopped and not fragmented:
         later = DistributedRecoveryCoordinator(
             sessions,
             routes=routes,

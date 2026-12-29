@@ -17,6 +17,11 @@ from vonk_agent_protocol.inventory import ModelStoreObject
 from vonk_agent_protocol.reason_codes.catalog import LibraryAssessmentCode
 from vonk_agent_protocol.state_machines import NodeIdentityState
 from vonk_control.fanout import fanout
+from vonk_control.fleet_projection.memory_fragmentation import (
+    host_memory_fragmented,
+    order_unfragmented_first,
+)
+from vonk_control.inventory.repository import latest_host_settings
 from vonk_control.library.contract import (
     LibraryRecipeProjection,
     RecipeReadiness,
@@ -67,9 +72,15 @@ READY, _BLOCKED, _UNAVAILABLE = get_args(
 class _HeldStores:
     """One lazily loaded, thread-safe Spark store scan for an assessment."""
 
-    def __init__(self, sessions: sessionmaker[Session], nodes: tuple[str, ...]) -> None:
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        nodes: tuple[str, ...],
+        fragmented: frozenset[str] = frozenset(),
+    ) -> None:
         self._sessions = sessions
         self._nodes = nodes
+        self.fragmented = fragmented
         self._stores: dict[str, Mapping[str, ModelStoreObject] | None] = {}
         self._loaded = False
         self._lock = threading.Lock()
@@ -163,9 +174,16 @@ class LibraryAssessment:
                             .order_by(AgentNode.node_id)
                         )
                     )
+                    hosts = latest_host_settings(session, nodes)
+                nodes = order_unfragmented_first(nodes, hosts)
+                fragmented = frozenset(
+                    node_id
+                    for node_id in nodes
+                    if host_memory_fragmented(hosts.get(node_id))
+                )
                 # The Sparks' store scans are read once for this whole assessment,
                 # and each exact artifact set is resolved once, not per placement.
-                held = _HeldStores(self._sessions, nodes)
+                held = _HeldStores(self._sessions, nodes, fragmented)
 
                 def assess_one(
                     item: tuple[int, LibraryRecipeProjection],
@@ -361,6 +379,7 @@ class LibraryAssessment:
         nodes: tuple[str, ...],
         held: _HeldStores,
         now: datetime,
+        fragmented: frozenset[str],
     ) -> list[tuple[tuple[str, ...], int | None]]:
         """Candidate groups with the model bytes their Sparks lack, least first.
 
@@ -385,7 +404,15 @@ class LibraryAssessment:
         ordered: list[tuple[tuple[str, ...], int | None]] = [
             (group, sum(missing[node] for node in group)) for group in groups
         ]
-        return sorted(ordered, key=lambda entry: entry[1] or 0)
+        # A group that fits without fragmented memory is preferred first, then
+        # the model bytes its Sparks lack.
+        return sorted(
+            ordered,
+            key=lambda entry: (
+                sum(node_id in fragmented for node_id in entry[0]),
+                entry[1] or 0,
+            ),
+        )
 
     def _assess(
         self,
@@ -394,6 +421,7 @@ class LibraryAssessment:
         held: _HeldStores,
         deadline: float,
     ) -> RecipeReadiness:
+        fragmented = held.fragmented
         observed = self._clock()
         cache, image_digest = self._cache(recipe)
         if len(nodes) < recipe.node_count:
@@ -419,11 +447,14 @@ class LibraryAssessment:
         fit_unknown: RecipeReadinessCheck | None = None
         any_fit = False
         if cache.state == READY:
-            candidates: list[tuple[tuple[str, ...], int | None]] = [
-                (group, None) for group in combinations(nodes, recipe.node_count)
-            ]
+            candidates: list[tuple[tuple[str, ...], int | None]] = sorted(
+                ((group, None) for group in combinations(nodes, recipe.node_count)),
+                key=lambda entry: sum(node_id in fragmented for node_id in entry[0]),
+            )
         else:
-            candidates = self._groups_holding_first(recipe, nodes, held, observed)
+            candidates = self._groups_holding_first(
+                recipe, nodes, held, observed, fragmented
+            )
         for group, missing_bytes in candidates:
             if time.monotonic() >= deadline:
                 unknown = unavailable(
@@ -468,8 +499,9 @@ class LibraryAssessment:
             if best is None or (fit.state == READY and best[1].state != READY):
                 best = (plan, fit, ready)
             # A ready group ends the search. Otherwise, with a cache that is
-            # not ready, groups are ordered by missing model bytes: once a
-            # fitting group lacks some, no later group can hold all of it.
+            # not ready, groups are ordered by fragmentation preference and
+            # missing model bytes: once a fitting group lacks some, no later
+            # group of the same preference can hold all of it.
             if ready.state == READY or (
                 fit.state == READY
                 and (
@@ -477,7 +509,6 @@ class LibraryAssessment:
                     or (missing_bytes is not None and missing_bytes > 0)
                 )
             ):
-                best = (plan, fit, ready)
                 break
         if best is None:
             missing = unknown or unavailable(
