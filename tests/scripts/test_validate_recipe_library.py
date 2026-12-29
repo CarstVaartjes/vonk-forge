@@ -346,6 +346,77 @@ def test_option_choices_are_checked_in_combination() -> None:
         )
 
 
+def test_worst_option_choice_ranks_argument_bytes_not_environment_count() -> None:
+    """Wrong implementation: ranking by environment count picks the env-heavy
+    choice, whose small argument list stays under the cap when combined with
+    the other option, and misses the argument-heavy combination the platform
+    refuses."""
+
+    path = Path("recipes/example.json")
+
+    def arguments(prefix: str, count: int) -> list[dict[str, str]]:
+        return [
+            {"name": f"{prefix}-{index:02}", "value": "1"} for index in range(count)
+        ]
+
+    document = json.loads(
+        files("vonk_forge_contracts")
+        .joinpath("examples", "recipe-source-build.json")
+        .read_text(encoding="utf-8")
+    )
+    document["runtime"]["arguments"].extend(arguments("base", 70))
+    document["runtime"]["environment"] = []
+    document["options"] = [
+        {
+            "name": "first",
+            "label": "First",
+            "help": "First option.",
+            "choices": [
+                {"value": "plain", "label": "Plain", "help": "Stock.", "default": True},
+                {
+                    "value": "env-heavy",
+                    "label": "Env heavy",
+                    "help": "Many environment entries.",
+                    "args": arguments("small", 1),
+                    "env": {
+                        "TUNED_MODE_0": "1",
+                        "TUNED_MODE_1": "2",
+                        "TUNED_MODE_2": "3",
+                    },
+                },
+                {
+                    "value": "arg-heavy",
+                    "label": "Argument heavy",
+                    "help": "Many argument bytes.",
+                    "args": arguments("big", 32),
+                },
+            ],
+        },
+        {
+            "name": "second",
+            "label": "Second",
+            "help": "Second option.",
+            "choices": [
+                {"value": "plain", "label": "Plain", "help": "Stock.", "default": True},
+                {
+                    "value": "tuned",
+                    "label": "Tuned",
+                    "help": "Many argument bytes.",
+                    "args": arguments("second", 32),
+                },
+            ],
+        },
+    ]
+    recipe = read_recipe(document)
+
+    with pytest.raises(_VALIDATOR.LibraryValidationError) as raised:
+        _VALIDATOR._validate_recipe_runtime(recipe, path, ROOT)
+
+    message = str(raised.value)
+    assert "first=arg-heavy" in message
+    assert "second=tuned" in message
+
+
 def test_a_launcher_under_another_name_fails_validation_with_the_fix() -> None:
     wrapper = "/opt/vonk/bin/vllm"
 

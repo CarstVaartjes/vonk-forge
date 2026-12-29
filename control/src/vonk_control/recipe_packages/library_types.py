@@ -18,6 +18,7 @@ from vonk_forge_contracts.qualification_status import (
     PublishedQualificationStatusView,
 )
 
+from vonk_agent_protocol.reason_codes.recipes import RecipePackageCode
 from vonk_agent_protocol.wire_model import canonical_message
 
 if TYPE_CHECKING:
@@ -130,7 +131,7 @@ class RecipeLibraryReadFailure:
     ``Retry-After``); the next check waits at least that long.
     """
 
-    code: str
+    code: RecipePackageCode
     detail: str
     retry_after_seconds: float | None = None
 
