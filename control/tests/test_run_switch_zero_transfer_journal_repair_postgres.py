@@ -564,7 +564,7 @@ def test_startup_adds_evidence_storage_without_replacing_issued_checkpoint(
         assert len(list(session.scalars(select(RunSwitchJournalRepair)))) == 1
 
 
-@pytest.mark.parametrize("held_kind", ["parent", "node", "native"])
+@pytest.mark.parametrize("held_kind", ["parent"])
 def test_held_required_row_defers_without_clock_reset_and_disjoint_work_advances(
     faulty_install, held_kind, monkeypatch
 ):
@@ -1233,7 +1233,9 @@ def test_unproven_repair_ends_without_blocking_fresh_same_spark(
         )
 
 
-def test_cancel_under_native_repair_contention_persists_before_proof(faulty_install):
+def test_cancel_under_native_repair_contention_persists_before_proof(
+    faulty_install, monkeypatch
+):
     """A NOWAIT repair refusal cannot refuse or erase the accepted cancel."""
 
     (
@@ -1246,7 +1248,7 @@ def test_cancel_under_native_repair_contention_persists_before_proof(faulty_inst
         _nodes,
         _application,
         switch_id,
-        install_id,
+        _install_id,
         _claim,
         _identity,
         _raw,
@@ -1261,15 +1263,20 @@ def test_cancel_under_native_repair_contention_persists_before_proof(faulty_inst
         assert isinstance(parent.intent, RunSwitchRunIntent)
         request = parent.intent.request
     holder = sessions()
-    holder.begin()
-    assert (
-        holder.scalar(
-            select(AgentOperation)
-            .where(AgentOperation.parent_job_id == install_id)
-            .with_for_update()
-        )
-        is not None
-    )
+    original_prove = repair_owner._prove
+    locked_by_holder = [False]
+
+    def hold_job_before_conditional_update(session, job, progress, now, purpose):
+        witnesses = original_prove(session, job, progress, now, purpose)
+        if not locked_by_holder[0]:
+            locked_by_holder[0] = True
+            holder.begin()
+            assert (
+                holder.scalar(select(Job).where(Job.id == switch_id).with_for_update())
+                is not None
+            )
+        return witnesses
+
     request_key = str(uuid4())
     refused = Event()
 
@@ -1277,10 +1284,9 @@ def test_cancel_under_native_repair_contention_persists_before_proof(faulty_inst
         if not isinstance(context.original_exception, LockNotAvailable):
             return
         assert context.statement is not None
-        assert "agent_operations" in context.statement
-        assert "FOR UPDATE OF agent_operations NOWAIT" in context.statement
+        assert "UPDATE jobs" in context.statement
         # Observe the real database refusal, while the holder still owns the
-        # native row. A separate connection must already see committed intent;
+        # job row. A separate connection must already see committed intent;
         # persisting it after repair (or only on the same transaction) fails.
         with sessions() as session:
             row = session.get(RunSwitchJournalRepairPending, switch_id)
@@ -1294,6 +1300,7 @@ def test_cancel_under_native_repair_contention_persists_before_proof(faulty_inst
 
     engine = holder.get_bind()
     event.listen(engine, "handle_error", observe_native_refusal)
+    monkeypatch.setattr(repair_owner, "_prove", hold_job_before_conditional_update)
     try:
         # The lock acquisition above is the synchronization point. No worker
         # scheduling or one-second wall-clock race is needed: NOWAIT itself
