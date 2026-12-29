@@ -135,6 +135,55 @@ def defect_waits(patch: str, root: Path = ROOT) -> list[str]:
     return [f"{path}:{number}" for path, number in sorted(found)]
 
 
+def _call_chain(node: ast.Call) -> list[ast.Call]:
+    chain: list[ast.Call] = []
+    current: ast.AST = node
+    while isinstance(current, ast.Call):
+        chain.append(current)
+        if isinstance(current.func, ast.Attribute):
+            current = current.func.value
+        else:
+            break
+    return chain
+
+
+def _is_order_by_case(call: ast.Call) -> bool:
+    if not (isinstance(call.func, ast.Attribute) and call.func.attr == "order_by"):
+        return False
+    return any(
+        _called(sub, "case") is not None for arg in call.args for sub in ast.walk(arg)
+    )
+
+
+def _is_limit_call(call: ast.Call) -> bool:
+    return isinstance(call.func, ast.Attribute) and call.func.attr == "limit"
+
+
+def case_order_limits(patch: str, root: Path = ROOT) -> list[str]:
+    """``path:line`` of each added ``order_by(case(...))`` combined with ``.limit(...)`` in ``control/src/``."""
+    found: set[tuple[str, int]] = set()
+    for path, numbers in added_lines(patch).items():
+        file = root / path
+        if not path.startswith(SCOPE) or not numbers or not file.is_file():
+            continue
+        tree = ast.parse(file.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            chain = _call_chain(node)
+            case_calls = [c for c in chain if _is_order_by_case(c)]
+            if not case_calls or not any(_is_limit_call(c) for c in chain):
+                continue
+            touched = {
+                line
+                for c in chain
+                for line in range(c.lineno, (c.end_lineno or c.lineno) + 1)
+            }
+            if touched & numbers:
+                found.add((path, case_calls[0].lineno))
+    return [f"{path}:{number}" for path, number in sorted(found)]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("patch", help="unified diff file")
@@ -147,6 +196,13 @@ def main() -> int:
             " `if is_definite(error): raise ...`",
             file=sys.stderr,
         )
+    case_limits = case_order_limits(patch)
+    for site in case_limits:
+        print(
+            f"{site}: order_by(case(...)).limit(...) cannot use an index and sorts"
+            " every candidate row; use two index-range queries (> cursor, then <= cursor)",
+            file=sys.stderr,
+        )
     found = violations(patch)
     for site in found:
         print(
@@ -154,7 +210,7 @@ def main() -> int:
             f" keep them, or mark an output-only dump with '{MARKER}'",
             file=sys.stderr,
         )
-    return 1 if found or waits else 0
+    return 1 if found or waits or case_limits else 0
 
 
 if __name__ == "__main__":

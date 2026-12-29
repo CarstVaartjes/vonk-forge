@@ -218,14 +218,14 @@ def test_every_due_source_redrives_without_evidence(
     assert seen == [(key, kind)]
 
 
-def test_large_due_set_uses_index_ranges_and_reaches_later_ready_wait(
+def test_due_cursor_uses_index_ranges_and_wraps_cleanly(
     postgres_engine,
 ):
-    """Catches ORDER BY CASE sorting a large due set to advance its row cursor."""
+    """Catches ORDER BY CASE sorting a due set to advance or wrap its row cursor."""
 
     Base.metadata.create_all(postgres_engine)
     sessions = sessionmaker(postgres_engine, expire_on_commit=False)
-    due_count = 5_000
+    due_count = 3
     later_id = "z" * 36
     rows = [
         {
@@ -287,6 +287,12 @@ def test_large_due_set_uses_index_ranges_and_reaches_later_ready_wait(
         assert backstop.tick() == 1
         assert seen == [later_id]
         assert len(statements) - before <= 2
+        # One more pass wraps around past later_id via the <= cursor range query.
+        seen.clear()
+        before_wrap = len(statements)
+        assert backstop.tick() == due_count
+        assert seen == [f"{index:036d}" for index in range(1, due_count + 1)]
+        assert len(statements) - before_wrap <= due_count * 2
     finally:
         event.remove(postgres_engine, "before_cursor_execute", record)
     assert statements

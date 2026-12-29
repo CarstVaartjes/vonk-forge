@@ -1,98 +1,43 @@
-"""Cursor selection must use index-friendly ranges, not ``ORDER BY CASE``.
-
-A case ordering across the cursor prevents the database from using the primary
-key index for both the range and the order, so a pass can sort the whole due
-set before taking one row.
-"""
+"""Added-line guard tests for ``order_by(case(...)).limit(...)`` across ``control/src/``."""
 
 from __future__ import annotations
 
-import ast
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-SRC = ROOT / "control/src/vonk_control/waits"
+from tools.added_line_guards import case_order_limits
 
 
-def _mentions_case(expression: ast.AST) -> bool:
-    return any(
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "case"
-        for node in ast.walk(expression)
+def _patch(rel_path: str, added_lines_text: list[str], start_line: int = 1) -> str:
+    body = "\n".join(f"+{line}" for line in added_lines_text)
+    return (
+        f"--- a/{rel_path}\n"
+        f"+++ b/{rel_path}\n"
+        f"@@ -0,0 +{start_line},{len(added_lines_text)} @@\n"
+        f"{body}\n"
     )
 
 
-def _has_case_order_by(expression: ast.AST) -> bool:
-    return any(
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "order_by"
-        and any(_mentions_case(argument) for argument in node.args)
-        for node in ast.walk(expression)
-    )
-
-
-def case_ordered_limits(source: str) -> list[int]:
-    """Lines selecting with ``order_by(case(...))`` and ``limit(...)``."""
-
-    tree = ast.parse(source)
-    tainted = {
-        target.id
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.Assign, ast.AnnAssign))
-        and node.value is not None
-        and _has_case_order_by(node.value)
-        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
-        if isinstance(target, ast.Name)
-    }
-    lines: set[int] = set()
-    for node in ast.walk(tree):
-        if not (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "limit"
-        ):
-            continue
-        receiver = node.func.value
-        names = {
-            inner.id for inner in ast.walk(receiver) if isinstance(inner, ast.Name)
-        }
-        if _has_case_order_by(receiver) or names & tainted:
-            lines.add(node.lineno)
-    return sorted(lines)
-
-
-def test_due_wait_selection_never_orders_by_case_with_limit() -> None:
-    found = [
-        f"{path.relative_to(SRC)}:{line}"
-        for path in sorted(SRC.rglob("*.py"))
-        for line in case_ordered_limits(path.read_text(encoding="utf-8"))
+def test_added_line_guard_catches_order_by_case_limit_anywhere_in_control_src(
+    tmp_path: Path,
+) -> None:
+    rel = "control/src/vonk_control/jobs/example.py"
+    target = tmp_path / rel
+    target.parent.mkdir(parents=True)
+    lines = [
+        "def pick(statement, key, cursor):",
+        "    return statement.order_by(case((key > cursor, 0), else_=1)).limit(1)",
     ]
-    assert found == [], (
-        "Select the next due wait with range predicates on the key instead of "
-        "order_by(case(...)).limit(...)"
-    )
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert case_order_limits(_patch(rel, lines), root=tmp_path) == [f"{rel}:2"]
 
 
-def test_case_ordered_limit_is_found() -> None:
-    source = (
-        "def f(session, statement, keys, cursor):\n"
-        "    statement = statement.order_by(\n"
-        "        case((tuple_(*keys) > tuple_(*cursor), 0), else_=1)\n"
-        "    )\n"
-        "    return session.execute(\n"
-        "        statement.order_by(*keys).limit(1)\n"
-        "    ).one_or_none()\n"
-    )
-    assert case_ordered_limits(source) == [6]
-
-
-def test_plain_order_by_limit_and_case_without_limit_are_allowed() -> None:
-    source = (
-        "def f(session, statement, keys):\n"
-        "    ordered = session.execute(statement.order_by(*keys).limit(1))\n"
-        "    labelled = select(case((keys[0] > 1, 0), else_=1))\n"
-        "    return ordered, labelled\n"
-    )
-    assert case_ordered_limits(source) == []
+def test_added_line_guard_allows_index_range_queries(tmp_path: Path) -> None:
+    rel = "control/src/vonk_control/waits/example.py"
+    target = tmp_path / rel
+    target.parent.mkdir(parents=True)
+    lines = [
+        "def pick(statement, key, cursor):",
+        "    return statement.where(key > cursor).order_by(key).limit(1)",
+    ]
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert case_order_limits(_patch(rel, lines), root=tmp_path) == []
