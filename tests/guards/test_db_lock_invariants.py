@@ -103,7 +103,11 @@ def test_agent_facing_modules_never_lock_agent_nodes() -> None:
     assert agent_node_locks("s.execute(text('SELECT 1 FROM agent_nodes FOR UPDATE'))")
 
 
-FLEET_PROFILE_MODULES = tuple(sorted((SRC / "fleet_profiles").glob("*.py")))
+_RAW_FLEET_PROFILE_APPLICATION_LOCK = re.compile(
+    r"fleet_profile_applications.*\bFOR\s+(NO\s+KEY\s+)?UPDATE\b"
+    r"|\bLOCK\s+TABLE\s+fleet_profile_applications\b",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 def _names_fleet_profile_application(node: ast.AST) -> bool:
@@ -130,16 +134,29 @@ def fleet_profile_application_locks(source: str) -> list[int]:
             and node.args
             and _names_fleet_profile_application(node.args[0])
             and any(k.arg == "with_for_update" for k in node.keywords)
+        ) or (
+            (
+                (isinstance(func, ast.Name) and func.id == "AdmissionRowLock")
+                or (isinstance(func, ast.Attribute) and func.attr == "AdmissionRowLock")
+            )
+            and any(
+                _names_fleet_profile_application(arg)
+                for arg in (*node.args, *(kw.value for kw in node.keywords))
+            )
         ):
             found.append(node.lineno)
+    found += [
+        node.lineno
+        for node in _sql_strings(tree)
+        if _RAW_FLEET_PROFILE_APPLICATION_LOCK.search(ast.unparse(node))
+    ]
     return sorted(found)
 
 
 def test_fleet_profile_applications_use_optimistic_writes_not_row_locks() -> None:
-    assert all(path.is_file() for path in FLEET_PROFILE_MODULES)
     locks = {
         path.relative_to(ROOT).as_posix(): lines
-        for path in FLEET_PROFILE_MODULES
+        for path in sorted(SRC.rglob("*.py"))
         if (lines := fleet_profile_application_locks(path.read_text(encoding="utf-8")))
     }
     assert locks == {}
@@ -148,6 +165,12 @@ def test_fleet_profile_applications_use_optimistic_writes_not_row_locks() -> Non
     )
     assert fleet_profile_application_locks(
         "s.get(FleetProfileApplication, application_id, with_for_update=True)"
+    )
+    assert fleet_profile_application_locks(
+        'AdmissionRowLock("prior", FleetProfileApplication, select(FleetProfileApplication))'
+    )
+    assert fleet_profile_application_locks(
+        "s.execute(text('SELECT 1 FROM fleet_profile_applications FOR UPDATE'))"
     )
 
 

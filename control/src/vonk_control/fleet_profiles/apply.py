@@ -183,21 +183,14 @@ class FleetProfileService:
             # plan adopts its effects, and retiring it would make this
             # load's own plan stale (admission hands those lanes over).
             adopted_owners = {effect.application_id for effect in plan.effects.adopted}
-            for prior in lock_admission_rows(
-                session,
-                (
-                    AdmissionRowLock(
-                        "prior-applications",
-                        FleetProfileApplication,
-                        select(FleetProfileApplication).where(
-                            FleetProfileApplication.id != application_id,
-                            FleetProfileApplication.state.in_(
-                                fleet_profile_states.LIVE
-                            ),
-                        ),
-                    ),
-                ),
-            )["prior-applications"]:
+            for prior in session.scalars(
+                select(FleetProfileApplication)
+                .where(
+                    FleetProfileApplication.id != application_id,
+                    FleetProfileApplication.state.in_(fleet_profile_states.LIVE),
+                )
+                .order_by(FleetProfileApplication.id)
+            ):
                 if prior.id in adopted_owners:
                     continue
                 prior_progress = _persisted_profile_progress(prior)

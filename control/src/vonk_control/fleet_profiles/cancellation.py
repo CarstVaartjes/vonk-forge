@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 from typing import cast as _typing_cast
 
 from sqlalchemy import select, true, update
-from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_words import (
     ProfileCancellationCause,
@@ -79,6 +78,7 @@ from vonk_control.models.fleet import (
     FleetProfileSelection,
 )
 from vonk_control.operations.blockers import OperationBlocker, make_blocker
+from vonk_control.optimistic import Stale, transition
 from vonk_control.settings import PROFILE_STALL_WINDOW_SECONDS
 from vonk_control.strict_json import read_stored_model
 from vonk_control.waits.contract import typed_wait_reason
@@ -87,6 +87,8 @@ from vonk_control.waits.stall_window import stall_deadline
 from vonk_control.workload_intent import take_workload_intent
 
 if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
     from vonk_control.fleet_profiles.service import FleetProfileService
     from vonk_control.fleet_profiles.service import (
         FleetProfileService as _FleetProfileService,
@@ -357,48 +359,51 @@ class FleetProfileService:
                 request_key=intent.request_key,
                 actor=intent.actor,
             )
-        try:
-            with self._sessions.begin() as session:
-                row = session.scalar(
-                    select(FleetProfileApplication)
-                    .where(
-                        FleetProfileApplication.id == application_id
-                        if application_id is not None  # pyright: ignore[reportUnnecessaryComparison]  # a None check pyright narrows away is kept unchanged
-                        else true()
-                    )
-                    .where(eligible, FleetProfileApplication.id == application_id)
-                    .limit(1)
+
+        def _advance_observed(session: Session) -> bool:
+            row = session.scalar(
+                select(FleetProfileApplication)
+                .where(
+                    FleetProfileApplication.id == application_id
+                    if application_id is not None  # pyright: ignore[reportUnnecessaryComparison]  # a None check pyright narrows away is kept unchanged
+                    else true()
                 )
-                if row is None:
-                    return False
-                plan = _persisted_profile_plan(row)
-                current = _stored_progress(row)
-                if isinstance(current, Residue):
-                    # A cancel always completes: evidence that cannot be read is an
-                    # unknown effect, recorded as such (the document is retained
-                    # untouched), not a reason to park the load for a person.  (An
-                    # unreadable *plan* is not needed to drive the cancel.)
-                    self._lifecycle.cancelled(
-                        row,
-                        "Profile application cancelled; its persisted effect evidence "
-                        f"could not be read, so its effect is unknown: {current.note[:300]}",
-                        now,
-                        effect=_LifecycleEffect.UNKNOWN,
-                        session=session,
-                    )
-                    return True
-                intent = current.cancellation
-                if intent is None or intent.state != LifecycleState.OBSERVING:
-                    return False
-                if row.next_action_at is not None and _aware(row.next_action_at) > now:
-                    return False
-                return self._advance_cancellation_in_session(
-                    session, row, plan, current, now
+                .where(eligible, FleetProfileApplication.id == application_id)
+                .limit(1)
+            )
+            if row is None:
+                return False
+            plan = _persisted_profile_plan(row)
+            current = _stored_progress(row)
+            if isinstance(current, Residue):
+                # A cancel always completes: evidence that cannot be read is an
+                # unknown effect, recorded as such (the document is retained
+                # untouched), not a reason to park the load for a person.  (An
+                # unreadable *plan* is not needed to drive the cancel.)
+                self._lifecycle.cancelled(
+                    row,
+                    "Profile application cancelled; its persisted effect evidence "
+                    f"could not be read, so its effect is unknown: {current.note[:300]}",
+                    now,
+                    effect=_LifecycleEffect.UNKNOWN,
+                    session=session,
                 )
-        except StaleDataError:
-            # Another writer changed the application while this observation
-            # prepared its advance; the next reconcile tick observes it again.
+                return True
+            intent = current.cancellation
+            if intent is None or intent.state != LifecycleState.OBSERVING:
+                return False
+            if row.next_action_at is not None and _aware(row.next_action_at) > now:
+                return False
+            return self._advance_cancellation_in_session(
+                session, row, plan, current, now
+            )
+
+        outcome = transition(self._sessions, _advance_observed)
+        if isinstance(outcome, Stale):
+            # Another writer changed or held the application row; yield and let
+            # the next reconcile tick observe it again.
             return False
+        return outcome.value
 
     def _wait_on_selection(
         self,
@@ -409,7 +414,8 @@ class FleetProfileService:
     ) -> None:
         """Show what the standing profile waits for, unless a newer one is selected."""
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
-        with self._sessions.begin() as session:
+
+        def _record_wait(session: Session) -> None:
             selection = session.scalar(
                 select(FleetProfileSelection).where(
                     FleetProfileSelection.singleton_id == 1
@@ -458,6 +464,10 @@ class FleetProfileService:
                         next_action_at=pending.next_action_at,
                     )
                 )
+
+        # Yield immediately on lock contention so a background wait update never
+        # stalls behind a concurrent profile selection write.
+        transition(self._sessions, _record_wait)
 
     def _reconcile_selected_roster(self, now: datetime) -> bool:
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
