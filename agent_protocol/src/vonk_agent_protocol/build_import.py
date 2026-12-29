@@ -261,15 +261,15 @@ class RecipeBuildRequest(WireModel):
     base_images: list[RecipeBuildBaseImage] = Field(max_length=8)
     capabilities: list[str] = Field(max_length=11)
     build_id: UuidId
-    build_input_sha256: Digest = Field(pattern=r"^[0-9a-f]{64}$")
+    build_input_sha256: Digest
     dockerfile: str = Field(min_length=1, max_length=512)
     limits: RecipeBuildLimits
     network: RecipeBuildNetwork
     options: RecipeBuildOptions
-    recipe_content_sha256: Digest = Field(pattern=r"^[0-9a-f]{64}$")
+    recipe_content_sha256: Digest
     recipe_revision_id: UuidId
     source_bundle_bytes: int = Field(ge=1, le=64 * 1024**2)
-    source_bundle_sha256: Digest = Field(pattern=r"^[0-9a-f]{64}$")
+    source_bundle_sha256: Digest
 
     @model_validator(mode="after")
     def validate_execution_policy(self) -> RecipeBuildRequest:
@@ -302,5 +302,5 @@ class RecipeBuildRequest(WireModel):
 
 class RecipeBuildEvidence(WireModel):
     image_bytes: int = Field(gt=0, le=16 * 1024**4)
-    image_digest: OciDigest = Field(pattern=r"^sha256:[0-9a-f]{64}$")
-    oci_layout_sha256: Digest = Field(pattern=r"^[0-9a-f]{64}$")
+    image_digest: OciDigest
+    oci_layout_sha256: Digest

@@ -13,7 +13,7 @@ from pydantic import (
 from vonk_forge_contracts import EndpointAlias
 
 from vonk_agent_protocol.gpu_clock import GpuClockRange
-from vonk_agent_protocol.identifiers import Digest
+from vonk_agent_protocol.identifiers import Digest, PrefixedDigest
 from vonk_control.identifiers import UuidId
 from vonk_control.preparation_contract import RolloutPreparation
 from vonk_control.run_switch_contract.evidence import (
@@ -139,9 +139,7 @@ class RunSwitchPlan(RunSwitchAssessment):
     cleanup_mode: Literal["uninstall", "reconcile"] = "uninstall"
     reconciliation_authority: RunSwitchReconciliationAuthority | None = None
     recipe_build_id: UuidId | None
-    image_digest: (
-        Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")] | None
-    )
+    image_digest: PrefixedDigest | None
     start_plan_digest: Digest | None
     # ``fit`` is the current admission view retained as a compact client
     # affordance; the two named views above make stop-before-prepare decisions

@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use url::Url;
-use vonk_agent_protocol::RecipeBuildBaseImage;
+use vonk_agent_protocol::{RecipeBuildBaseImage, valid_sha256};
 
 use crate::process::{ProcessError, ProcessRunner, Program};
 use vonk_host_util::HeldLock;
@@ -336,12 +336,7 @@ fn exact_manifest_digest(image: &RecipeBuildBaseImage) -> Result<&str, BaseImage
         .rsplit_once('@')
         .map(|(_, value)| value)
         .ok_or(BaseImageError::Invalid)?;
-    if reference_digest != image.manifest_digest
-        || digest.len() != 64
-        || !digest
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-    {
+    if reference_digest != image.manifest_digest || !valid_sha256(digest) {
         return Err(BaseImageError::Invalid);
     }
     Ok(digest)
@@ -1105,11 +1100,7 @@ fn hex_digest(value: &[u8]) -> String {
 
 fn digest_hex(value: &str) -> Option<&str> {
     let digest = value.strip_prefix("sha256:")?;
-    (digest.len() == 64
-        && digest
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()))
-    .then_some(digest)
+    valid_sha256(digest).then_some(digest)
 }
 
 fn blob_path(digest: &str) -> Result<String, BaseImageError> {

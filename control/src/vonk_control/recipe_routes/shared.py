@@ -36,7 +36,6 @@ from vonk_control.stored.states import RouteHold
 
 _NODE_ID = TypeAdapter(NodeId)
 _UPSTREAM_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/+-]{0,119}\Z")
-_DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 # A serving route is kept while its Sparks keep talking to the Controller,
 # even when their rank reports are missing; a Spark silent this long is gone.
 _LOGGER = logging.getLogger(__name__)

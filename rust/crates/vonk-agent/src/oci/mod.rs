@@ -39,6 +39,7 @@ use vonk_agent_protocol::{
     compiled_oci::{
         CompiledOciPaths, start_arguments_for_paths as projected_start_arguments_for_paths,
     },
+    valid_sha256,
 };
 
 pub(crate) use custody::read_persisted_plan;

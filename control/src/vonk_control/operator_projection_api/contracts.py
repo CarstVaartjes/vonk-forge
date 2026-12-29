@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import ConfigDict, Field, model_serializer
 
-from vonk_agent_protocol.identifiers import NODE_PATTERN
+from vonk_agent_protocol.identifiers import NODE_PATTERN, Digest
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.state_machines import (
     EnrollmentGrantState,
@@ -78,7 +78,7 @@ class FleetActionResponse(StrictJSONModel):
     operation_id: str | None = Field(default=None, max_length=128)
     node_id: str | None = Field(default=None, pattern=NODE_PATTERN)
     display_name: str | None = Field(default=None, max_length=80)
-    plan_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    plan_digest: Digest | None = None
     request_key: EnrollmentId | None = None
     observation: EnrollmentObservationOutcome | None = None
     targets: list[str] = Field(default_factory=list, max_length=64)

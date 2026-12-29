@@ -199,7 +199,7 @@ pub(super) async fn sync_parent(parent: &Path) -> Result<(), ClientError> {
     Ok(())
 }
 
-pub(super) use vonk_agent_protocol::{valid_oci_digest, valid_sha256};
+pub(super) use vonk_agent_protocol::{lower_hex, valid_oci_digest, valid_sha256};
 
 pub(super) async fn isolate_managed_entry(path: &Path) -> Result<(), ClientError> {
     let isolated = path.with_extension(format!("{}.damaged", uuid::Uuid::new_v4()));

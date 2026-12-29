@@ -6,13 +6,17 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, RootModel
 
-from vonk_agent_protocol.identifiers import Digest
+from vonk_agent_protocol.identifiers import (
+    DIGEST_BODY_PATTERN,
+    Digest,
+    PrefixedDigest,
+)
 from vonk_agent_protocol.wire_model import WireModel
 
 InstallerImage = Annotated[
     str,
     Field(
-        pattern=r"^[a-z0-9][a-z0-9./_-]*:[A-Za-z0-9][A-Za-z0-9._-]*@sha256:[0-9a-f]{64}$"
+        pattern=rf"^[a-z0-9][a-z0-9./_-]*:[A-Za-z0-9][A-Za-z0-9._-]*@sha256:{DIGEST_BODY_PATTERN}$"
     ),
 ]
 InstallerVersion = Annotated[
@@ -31,7 +35,7 @@ class InstallerPackageArtifact(InstallerReleaseObject):
     host_signature: str = Field(pattern=r"^[0-9a-f]{128}$")
     package_version: InstallerVersion
     target_binary_digest: Digest
-    target_build_digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    target_build_digest: PrefixedDigest
 
 
 class InstallerReleaseImages(WireModel):

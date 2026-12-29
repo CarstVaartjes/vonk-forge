@@ -40,6 +40,7 @@ from cluster_profiles.controller_cli.selection import (
     _selection_remaining,
     _skipped_read,
 )
+from cluster_profiles.digests import is_sha256_digest
 from cluster_profiles.generated_control.models.fleet_profile_effects import (
     FleetProfileEffects,
 )
@@ -295,7 +296,9 @@ def _resolve_run_recipe(
     if not needle:
         raise SelectorError("model or recipe name cannot be empty")
 
-    if re.fullmatch(r"[0-9a-f]{64}|[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", requested):
+    if is_sha256_digest(requested) or re.fullmatch(
+        r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", requested
+    ):
         return _resolve_recipe_selector(client, requested, deadline=deadline)
     matches: set[str] = set()
     model_matches: set[str] = set()

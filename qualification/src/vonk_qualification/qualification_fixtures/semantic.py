@@ -180,7 +180,7 @@ def _validate_synchronized_media_receipt(
     ):
         raise FixtureError("synchronized media receipt output digest is invalid")
     prompt_digest = document.get("prompt_sha256")
-    if not isinstance(prompt_digest, str) or not _DIGEST.fullmatch(prompt_digest):
+    if not isinstance(prompt_digest, str) or not _DIGEST(prompt_digest):
         raise FixtureError("synchronized media receipt prompt digest is invalid")
     allowed_profiles = _string_list_value(
         assertion, "allowed_profiles", "synchronized media receipt"
@@ -272,7 +272,7 @@ def _validate_synchronized_media_receipt(
                 for value in shape
             )
             or not isinstance(digest, str)
-            or not _DIGEST.fullmatch(digest)
+            or not _DIGEST(digest)
         ):
             raise FixtureError(f"synchronized media {name} tensor metadata is invalid")
         if expected_shape is not None and shape != expected_shape:

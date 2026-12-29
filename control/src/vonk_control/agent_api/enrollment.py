@@ -15,6 +15,7 @@ from vonk_agent_protocol.enrollment import (
     EnrollmentSubmitRequest,
     IssuedCertificateResponse,
 )
+from vonk_agent_protocol.identifiers import is_digest
 from vonk_agent_protocol.outcome import UnknownError
 from vonk_control.agent_api.common import (
     AgentApiServices,
@@ -66,10 +67,7 @@ def install_enrollment_routes(
         helper_public_key = required.host_runtime_authority.public_key_document.get(
             "public_key"
         )
-        if (
-            not isinstance(helper_public_key, str)
-            or re.fullmatch(r"[0-9a-f]{64}", helper_public_key) is None
-        ):
+        if not isinstance(helper_public_key, str) or not is_digest(helper_public_key):
             raise HTTPException(
                 status_code=503,
                 detail="host runtime authority is unavailable",

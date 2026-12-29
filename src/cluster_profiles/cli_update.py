@@ -34,6 +34,7 @@ from cluster_profiles.build_identity import current_build
 from cluster_profiles.control_client.errors import ControlClientError
 from cluster_profiles.control_client.transfers import ControlClient
 from cluster_profiles.control_transport import open_https
+from cluster_profiles.digests import is_sha256_digest
 from cluster_profiles.generated_control.models.cli_update_contract import (
     CliUpdateContract,
 )
@@ -45,9 +46,7 @@ from cluster_profiles.runtime_identity import (
 )
 from cluster_profiles.stall_window import stall_deadline
 
-_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _SOURCE = re.compile(r"[0-9a-f]{40}\Z")
-_GENERATION = _SHA256
 _WHEEL = re.compile(
     r"vonk_cluster_profiles-[0-9]+\.[0-9]+\.[0-9]+-py3-none-any[.]whl\Z"
 )
@@ -231,14 +230,14 @@ def _signed_release(
             or fields["channel"] != channel
         ):
             raise CliUpdateError("current release manifest is invalid")
-        if not _GENERATION.fullmatch(fields["generation"]) or not _SOURCE.fullmatch(
+        if not is_sha256_digest(fields["generation"]) or not _SOURCE.fullmatch(
             fields["source_sha"]
         ):
             raise CliUpdateError("current release identity is invalid")
         if int(fields["expires_at"]) <= int(time.time()):
             raise CliUpdateError("current release manifest has expired")
         for name in ("release_sha256", "release_signature_sha256"):
-            if not _SHA256.fullmatch(fields[name]):
+            if not is_sha256_digest(fields[name]):
                 raise CliUpdateError("current release digest is invalid")
     except (UnicodeDecodeError, ValueError) as error:
         raise CliUpdateError("current release manifest is invalid") from error
@@ -283,7 +282,7 @@ def _signed_release(
         or not path.startswith(f"{prefix}/cli/")
         or not _WHEEL.fullmatch(suffix)
         or not isinstance(digest, str)
-        or not _SHA256.fullmatch(digest)
+        or not is_sha256_digest(digest)
         or type(size) is not int
         or not 0 < size <= 1024 * 1024 * 1024
     ):

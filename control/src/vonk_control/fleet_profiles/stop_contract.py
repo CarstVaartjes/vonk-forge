@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from vonk_agent_protocol.identifiers import NodeId
+from vonk_agent_protocol.identifiers import DIGEST_PATTERN, NodeId
 from vonk_agent_protocol.integer_domains import (
     MAX_DATABASE_BIGINT,
     MAX_DATABASE_INTEGER,
@@ -24,9 +24,6 @@ _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 
 _NODE_ID = re.compile(r"^spk_[0-9a-f]{32}$")
-
-
-_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
 class OfflineStopIntent(StrictJSONModel):
@@ -46,7 +43,7 @@ class ProfileJobRunStopTarget(StrictJSONModel):
     )
     node_id: str = Field(min_length=36, max_length=36, pattern=_NODE_ID.pattern)
     stop_payload_sha256: str = Field(
-        min_length=64, max_length=64, pattern=_SHA256.pattern
+        min_length=64, max_length=64, pattern=DIGEST_PATTERN
     )
 
     @property
@@ -75,12 +72,12 @@ class RunStopScope(StrictJSONModel):
     mapping_id: str = Field(min_length=36, max_length=36, pattern=_UUID.pattern)
     mapping_generation: int = Field(le=MAX_DATABASE_INTEGER, ge=1)
     run_generation: int = Field(le=MAX_DATABASE_BIGINT, ge=1)
-    plan_digest: str = Field(min_length=64, max_length=64, pattern=_SHA256.pattern)
+    plan_digest: str = Field(min_length=64, max_length=64, pattern=DIGEST_PATTERN)
     workload_intent_ordinal: int = Field(le=MAX_DATABASE_INTEGER, ge=1)
     run_node_ids: list[str] = Field(min_length=1, max_length=32)
     reachable_node_ids: list[str] = Field(min_length=1, max_length=32)
     missing_node_ids: list[str] = Field(default_factory=list, max_length=31)
-    stop_plan_digest: str = Field(min_length=64, max_length=64, pattern=_SHA256.pattern)
+    stop_plan_digest: str = Field(min_length=64, max_length=64, pattern=DIGEST_PATTERN)
 
     @model_validator(mode="after")
     def membership_is_exact(self) -> RunStopScope:
@@ -135,9 +132,9 @@ class ProfileStopOwnerBinding(RunStopScope):
     profile_operation_id: str = Field(
         min_length=36, max_length=36, pattern=_UUID.pattern
     )
-    profile_digest: str = Field(min_length=64, max_length=64, pattern=_SHA256.pattern)
+    profile_digest: str = Field(min_length=64, max_length=64, pattern=DIGEST_PATTERN)
     profile_plan_digest: str = Field(
-        min_length=64, max_length=64, pattern=_SHA256.pattern
+        min_length=64, max_length=64, pattern=DIGEST_PATTERN
     )
     profile_step: int = Field(ge=0)
 
@@ -158,7 +155,7 @@ class ProfileJobRunStopJob(StrictJSONModel):
     schema_version: Literal[1]
     owner_kind: Literal["run"]
     owner_id: str = Field(min_length=36, max_length=36, pattern=_UUID.pattern)
-    plan_digest: str = Field(min_length=64, max_length=64, pattern=_SHA256.pattern)
+    plan_digest: str = Field(min_length=64, max_length=64, pattern=DIGEST_PATTERN)
     workload_intent_ordinal: int = Field(le=MAX_DATABASE_INTEGER, ge=1)
     offline_stop_intent: OfflineStopIntent | None = None
     execution_mode: Literal["profile-jobrun-stop"]

@@ -31,6 +31,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from vonk_agent_protocol.identifiers import DIGEST_BODY_PATTERN, is_digest
 from vonk_agent_protocol.reason_codes.images import ImageStoreCode
 from vonk_agent_protocol.state_machines import DistributionAssignmentState
 from vonk_control.artifact_jobs.lifecycle import (
@@ -60,12 +61,11 @@ from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImag
 from vonk_control.stored.states import RecipeBuildState
 
 _LOGGER = logging.getLogger(__name__)
-_ADDRESS = re.compile(r"^[0-9a-f]{64}$")
 # A partial upload, written by ``agent_api.common._prepare_recipe_image_upload``
 # while it holds an exclusive ``flock`` on the file.
 # Its publisher lock (``_commit_recipe_image_upload``) is a zero-byte sibling.
-_PARTIAL_UPLOAD = re.compile(r"^\.[0-9a-f]{64}\.(upload|publish)$")
-_RECEIPT = re.compile(r"^([0-9a-f]{64})\.receipt\.json$")
+_PARTIAL_UPLOAD = re.compile(rf"^\.{DIGEST_BODY_PATTERN}\.(upload|publish)$")
+_RECEIPT = re.compile(rf"^({DIGEST_BODY_PATTERN})\.receipt\.json$")
 # Damaged receipted images evicted by one pass; the rest follow next interval.
 _MAX_REPAIRS = 64
 GRACE = timedelta(hours=24)
@@ -276,7 +276,7 @@ class ImageStoreCollector:
                     removed += 1
                     reclaimed += size
                 continue
-            if _ADDRESS.fullmatch(upload.name) is None or upload.name in waiting:
+            if not is_digest(upload.name) or upload.name in waiting:
                 continue
             try:
                 status = upload.lstat()

@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from vonk_agent_protocol.identifiers import PrefixedDigest
 from vonk_agent_protocol.package_upgrade import PackageRollbackSource
 from vonk_agent_protocol.wire_model import WireModel
 
@@ -11,7 +12,7 @@ from vonk_agent_protocol.wire_model import WireModel
 class AgentPackageSource(WireModel):
     schema_version: Literal[2]
     architecture: Literal["linux-arm64"]
-    build_digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    build_digest: PrefixedDigest
     package: PackageRollbackSource
     package_bytes: int = Field(strict=True, ge=1, le=1024**3)
     package_url: str = Field(

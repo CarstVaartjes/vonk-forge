@@ -87,6 +87,7 @@ from sqlalchemy.orm import Session, aliased, sessionmaker
 from vonk_forge_contracts import ModelDefinition
 
 from vonk_agent_protocol.agent_words import RunSwitchReasonScopeName
+from vonk_agent_protocol.identifiers import DIGEST_BODY_PATTERN
 from vonk_agent_protocol.lifecycle_vocabulary import (
     TERMINAL_LIFECYCLE_STATES,
     LifecycleSubject,
@@ -147,7 +148,8 @@ _BATCH = 50
 _LOCK_TIMEOUT_MS = 250
 # A uuid (a revision, installation or run id) or a sha256 (a source bundle).
 _TOKEN = re.compile(
-    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{64}"
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|"
+    + DIGEST_BODY_PATTERN
 )
 
 

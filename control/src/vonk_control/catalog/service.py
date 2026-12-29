@@ -31,6 +31,7 @@ from vonk_forge_contracts.qualification_status import (
 )
 
 from vonk_agent_protocol.agent_words import RunSwitchReasonScopeName
+from vonk_agent_protocol.identifiers import is_digest
 from vonk_agent_protocol.reason_codes.catalog import CatalogCode
 from vonk_agent_protocol.reason_codes.sources import SourceBundleCode
 from vonk_agent_protocol.wire_model import canonical_message
@@ -81,7 +82,6 @@ if TYPE_CHECKING:
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 _SHA1 = re.compile(r"^[0-9a-f]{40}$")
-_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _RELEASE_VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$")
 
 
@@ -511,9 +511,7 @@ class CatalogService:
                 CatalogCode.SOURCE_INVALID,
                 "recipe library publication identity is invalid",
             )
-        if source_bundle_sha256 is not None and not _SHA256.fullmatch(
-            source_bundle_sha256
-        ):
+        if source_bundle_sha256 is not None and not is_digest(source_bundle_sha256):
             raise CatalogValidationError(
                 CatalogCode.SOURCE_INVALID,
                 "recipe source bundle digest is invalid",
@@ -868,9 +866,8 @@ def _package_handle_metadata(
             CatalogCode.PACKAGE_HANDLE_INVALID,
             "recipe package handle digest is invalid",
         )
-    if (
-        not isinstance(values["package_sha256"], str)
-        or _SHA256.fullmatch(values["package_sha256"]) is None
+    if not isinstance(values["package_sha256"], str) or not is_digest(
+        values["package_sha256"]
     ):
         raise CatalogValidationError(
             CatalogCode.PACKAGE_HANDLE_INVALID,

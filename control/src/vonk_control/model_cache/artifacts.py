@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace
 from pydantic import ValidationError
 from vonk_forge_contracts.model import ModelReference
 
+from vonk_agent_protocol.identifiers import is_digest
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.bounded_json import require_integer, require_mapping
@@ -308,12 +309,7 @@ def _sha256_json(value: object) -> str:
 def _is_digest(value: object) -> bool:
     """Whether ``value`` is a lowercase hex digest (no raise: a damaged one is skipped)."""
 
-    return (
-        isinstance(value, str)
-        and len(value) == _DIGEST_LENGTH
-        and value == value.lower()
-        and _is_hex(value)
-    )
+    return is_digest(value)
 
 
 def _optional_digest(value: object) -> str | None:

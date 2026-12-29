@@ -17,6 +17,7 @@ from vonk_agent_protocol.host_tuning import (
     Mbps,
     MemoryFragmentation,
 )
+from vonk_agent_protocol.identifiers import Digest
 from vonk_agent_protocol.optional_evidence import (
     EvidenceGroup,
     OptionalEvidenceModel,
@@ -203,7 +204,7 @@ class HostSettings(WireModel):
 class ModelStoreObject(WireModel):
     """Measured object identity in the Spark model store; absence needs a full scan."""
 
-    sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    sha256: Digest
     bytes: int = Field(ge=0, le=16 * 1024**4)
     # Counted in the same report's ``unused_model_bytes``: the agent removes it
     # when space is needed. None: unknown (an older agent, or the agent could
@@ -361,12 +362,10 @@ class StoreRetentionRequest(WireModel):
     issued_at: int = Field(ge=0, le=2**53 - 1)
     expires_at: int = Field(ge=0, le=2**53 - 1)
     required_free_bytes: int = Field(ge=0, le=16 * 1024**4)
-    protected_model_objects: list[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]]
-    protected_image_addresses: list[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]]
+    protected_model_objects: list[Digest]
+    protected_image_addresses: list[Digest]
 
-    remove_model_objects: list[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]] = (
-        Field(default_factory=list)
-    )
+    remove_model_objects: list[Digest] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def bounded_reference_scan(self) -> StoreRetentionRequest:

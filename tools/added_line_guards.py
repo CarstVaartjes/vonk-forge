@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import re
 import sys
 from pathlib import Path
 
@@ -239,6 +240,55 @@ def case_order_limits(patch: str, root: Path = ROOT) -> list[str]:
     return [f"{path}:{number}" for path, number in sorted(found)]
 
 
+DIGEST_SCOPE = (
+    "agent_protocol/src/",
+    "control/src/",
+    "src/",
+    "nas_setup/src/",
+    "qualification/src/",
+    "rust/crates/",
+)
+DIGEST_OWNERS = {
+    "agent_protocol/src/vonk_agent_protocol/identifiers.py",
+    "rust/crates/vonk-agent-protocol/src/canonical.rs",
+}
+_DIGEST_LITERAL = re.compile(r"\[[^\]]*(?:0-9|a-f|A-F)[^\]]*\]\{64\}")
+
+
+def _test_source(path: str) -> bool:
+    name = Path(path).name
+    return (
+        "/tests/" in f"/{path}"
+        or name.startswith("test_")
+        or name.endswith("_tests.rs")
+        or name in {"tests.rs", "test_support.rs"}
+    )
+
+
+def inline_digest_patterns(patch: str, root: Path = ROOT) -> list[str]:
+    """``path:line`` of each added inline 64-hex digest regex/pattern literal."""
+    found = []
+    for path, numbers in added_lines(patch).items():
+        if (
+            path in DIGEST_OWNERS
+            or not path.startswith(DIGEST_SCOPE)
+            or _test_source(path)
+            or Path(path).suffix not in {".py", ".rs"}
+            or not numbers
+        ):
+            continue
+        file = root / path
+        if not file.is_file():
+            continue
+        lines = file.read_text(encoding="utf-8").splitlines()
+        found.extend(
+            f"{path}:{number}"
+            for number in sorted(numbers)
+            if number <= len(lines) and _DIGEST_LITERAL.search(lines[number - 1])
+        )
+    return found
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("patch", help="unified diff file")
@@ -265,7 +315,14 @@ def main() -> int:
             f" keep them, or mark an output-only dump with '{MARKER}'",
             file=sys.stderr,
         )
-    return 1 if found or waits or case_limits else 0
+    digests = inline_digest_patterns(patch)
+    for site in digests:
+        print(
+            f"{site}: inline 64-hex digest pattern; use identifiers.py"
+            " (Python) or the digest helper in vonk-agent-protocol/src/canonical.rs (Rust)",
+            file=sys.stderr,
+        )
+    return 1 if found or waits or case_limits or digests else 0
 
 
 if __name__ == "__main__":

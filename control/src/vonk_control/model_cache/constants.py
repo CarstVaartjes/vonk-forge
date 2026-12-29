@@ -22,9 +22,6 @@ SOURCE_POLICY = "nas-first"
 _DIGEST_LENGTH = 64
 
 
-_DIGEST_PATTERN = r"[0-9a-f]{64}"
-
-
 _REVISION_PATTERN = r"[0-9a-f]{40,64}"
 
 

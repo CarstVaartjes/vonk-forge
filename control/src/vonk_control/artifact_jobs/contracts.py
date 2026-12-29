@@ -17,6 +17,7 @@ from vonk_agent_protocol.compiled_execution_plan import (
     CompiledExecutionPlan as WireCompiledExecutionPlan,
 )
 from vonk_agent_protocol.compiled_execution_plan import MemoryKind
+from vonk_agent_protocol.identifiers import Digest
 from vonk_agent_protocol.job_inputs import (
     RecipeJobInputFile,
     RecipeJobInputManifest,
@@ -216,7 +217,7 @@ class ArtifactFileDeclaration(ArtifactJobContractModel):
         r"[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$"
     )
     size_bytes: int = Field(ge=0, le=MAX_INPUT_FILE_BYTES)
-    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    sha256: Digest
 
 
 class ArtifactOutputFile(ArtifactJobContractModel):
@@ -226,7 +227,7 @@ class ArtifactOutputFile(ArtifactJobContractModel):
         r"[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$"
     )
     size_bytes: int = Field(ge=0, le=MAX_OUTPUT_FILE_BYTES)
-    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    sha256: Digest
 
 
 class OutputLimits(ArtifactJobContractModel):
@@ -284,14 +285,14 @@ class ArtifactJobResponse(ArtifactJobContractModel):
     preparation: ArtifactPreparationStage | None = None
     #: When a cancel was requested; the state stays the core's (it completes by itself).
     cancel_requested_at: datetime | None = None
-    contract_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    contract_sha256: Digest
     compiled_contract: CompiledArtifactContract | None
-    input_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    input_manifest_sha256: Digest
     input_total_bytes: int = Field(ge=0)
     input_declarations: tuple[ArtifactFileDeclaration, ...] | None
     input_files: tuple[ArtifactFileDeclaration, ...]
     output_limits: OutputLimits | None
-    output_manifest_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    output_manifest_sha256: Digest | None = None
     output_files: tuple[ArtifactOutputFile, ...]
     result_evidence: ArtifactJobResultEvidence | None = None
     status_reason: str | None = Field(default=None, max_length=512)

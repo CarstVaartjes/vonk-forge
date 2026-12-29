@@ -20,7 +20,7 @@ use vonk_agent_protocol::{
     AgentClaim, HostRuntimeAction, HostRuntimeRequest, HostRuntimeRequestRule, RecipeJobRunRequest,
     RecipeReconciliationIdentity, RecipeRunInspectionRequest, RecipeStartRequest,
     RecipeStopRequest, RunInspectTarget, canonical_generated_json, canonical_json, hex_sha256,
-    parse_strict,
+    parse_strict, valid_sha256,
 };
 
 use crate::client::{AgentHttpClient, ClientError};
@@ -899,12 +899,7 @@ impl HostRuntimeBoundary<'_> {
                     )
                 {
                     nonce.clone_from(&response.installation_intent_nonce);
-                    if nonce.as_deref().is_none_or(|value| {
-                        value.len() != 64
-                            || !value
-                                .bytes()
-                                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-                    }) {
+                    if nonce.as_deref().is_none_or(|value| !valid_sha256(value)) {
                         return Err(runtime_rejection(&response, action));
                     }
                     continue;

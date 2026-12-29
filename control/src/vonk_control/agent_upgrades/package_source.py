@@ -1,9 +1,8 @@
 """Exact published source package resolution; no version or current-release fallback."""
 
-import re
-
 import httpx2
 
+from vonk_agent_protocol.identifiers import is_digest, is_prefixed_digest
 from vonk_agent_protocol.package_source import AgentPackageSource
 
 
@@ -13,8 +12,8 @@ def load_package_source(
 
     if (
         channel not in {"dev", "stable"}
-        or re.fullmatch(r"sha256:[0-9a-f]{64}", build_digest) is None
-        or re.fullmatch(r"[0-9a-f]{64}", binary_digest) is None
+        or not is_prefixed_digest(build_digest)
+        or not is_digest(binary_digest)
     ):
         raise ValueError("installed agent identity is invalid")
     # The installed package is identified by its digests; the channel is only

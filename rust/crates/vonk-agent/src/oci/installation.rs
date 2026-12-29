@@ -169,11 +169,7 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         progress: &mut dyn FnMut(u64, u64),
         cancelled: &dyn Fn() -> bool,
     ) -> Result<(), OciError> {
-        if recipe_content_sha256.len() != 64
-            || !recipe_content_sha256
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-        {
+        if !valid_sha256(recipe_content_sha256) {
             return Err(OciError::Artifact);
         }
         let encoded_spec = serde_json::to_vec(spec)

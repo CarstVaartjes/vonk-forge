@@ -11,7 +11,7 @@ use thiserror::Error;
 use vonk_agent_protocol::{
     canonical_json,
     generated::{SourceBundleDigestManifest, SourceBundleFile},
-    hex_sha256,
+    hex_sha256, valid_sha256,
 };
 
 const MAX_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
@@ -53,11 +53,7 @@ pub fn materialize_source_bundle(
     expected_sha256: &str,
     root: &Path,
 ) -> Result<MaterializedSource, BuildSourceError> {
-    if expected_sha256.len() != 64
-        || !expected_sha256
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-    {
+    if !valid_sha256(expected_sha256) {
         return Err(BuildSourceError::Digest);
     }
     let scanned = scan(payload)?;

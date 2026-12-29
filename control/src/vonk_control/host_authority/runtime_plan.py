@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
@@ -12,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation as AgentOperationKind
 from vonk_agent_protocol.host_helper import ContainerRuntimeAction
+from vonk_agent_protocol.identifiers import is_digest
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
     SecurityRefusalReason,
@@ -180,9 +180,6 @@ def derive_runtime_plan_binding(
     )
 
 
-_DIGEST = re.compile(r"[0-9a-f]{64}")
-
-
 def _own_stop_binding(
     parent: Job, operation: AgentOperation, stop_plan_sha256: str | None
 ) -> RuntimePlanBinding:
@@ -212,7 +209,7 @@ def _own_stop_binding(
             "the order is not its parent's own",
             reason=InvalidRequestReason.MALFORMED,
         )
-    if stop_plan_sha256 is None or not _DIGEST.fullmatch(stop_plan_sha256):
+    if stop_plan_sha256 is None or not is_digest(stop_plan_sha256):
         raise RuntimePlanUnsatisfiable(
             "the Stop document digest is missing",
             reason=InvalidRequestReason.MALFORMED,

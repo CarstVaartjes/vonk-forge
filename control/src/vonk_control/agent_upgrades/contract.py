@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
-from vonk_agent_protocol.identifiers import Digest
+from vonk_agent_protocol.identifiers import Digest, PrefixedDigest
 from vonk_agent_protocol.package_source import AgentPackageSource
 from vonk_control.identifiers import UuidId
 from vonk_control.strict_json import StrictJSONModel
@@ -42,9 +42,7 @@ class AgentUpgradePackage(_UpgradeDocument):
     ]
     schema_version: Literal[1]
     target_binary_digest: Digest
-    target_build_digest: Annotated[
-        str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")
-    ]
+    target_build_digest: PrefixedDigest
 
 
 class AgentUpgradeRequestIntent(_UpgradeDocument):

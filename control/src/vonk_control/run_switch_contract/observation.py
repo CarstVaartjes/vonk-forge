@@ -12,7 +12,7 @@ from pydantic import (
     TypeAdapter,
 )
 
-from vonk_agent_protocol.identifiers import Digest
+from vonk_agent_protocol.identifiers import Digest, PrefixedDigest
 from vonk_agent_protocol.wire_model import OperationProgress
 from vonk_control.recipe_image_availability.clocks_contract import readable_or_none
 from vonk_control.recipe_operations.lifecycle_contract import LifecycleNodeResult
@@ -54,11 +54,9 @@ class RunSwitchEffectiveBuildReceipt(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
     build_id: str | None
-    build_input_sha256: (
-        Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None
-    )
-    image_digest: Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
-    oci_layout_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+    build_input_sha256: Digest | None
+    image_digest: PrefixedDigest
+    oci_layout_sha256: Digest
     image_bytes: int = Field(gt=0)
 
 
@@ -76,7 +74,7 @@ class RunSwitchStoredIdentity(BaseModel):
     plan_digest: Annotated[
         str | None,
         readable_or_none(
-            TypeAdapter(Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]),
+            TypeAdapter(Digest),
             strict=True,
         ),
     ] = None
@@ -158,9 +156,7 @@ class RuntimeImageBuildInput(BaseModel):
     """The content inputs used to compile a runtime image's execution spec."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    image_digest: Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
+    image_digest: PrefixedDigest
     image_reference: str
-    build_input_sha256: (
-        Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None
-    )
+    build_input_sha256: Digest | None
     platform: str

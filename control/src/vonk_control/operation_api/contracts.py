@@ -17,7 +17,12 @@ from vonk_agent_protocol.error_response import (
     RequestValidationProblem,
 )
 from vonk_agent_protocol.http_failure import HttpTransient
-from vonk_agent_protocol.identifiers import DIGEST_PATTERN, NODE_PATTERN, NodeId
+from vonk_agent_protocol.identifiers import (
+    DIGEST_PATTERN,
+    NODE_PATTERN,
+    NodeId,
+    PrefixedDigest,
+)
 from vonk_agent_protocol.integer_domains import MAX_DATABASE_INTEGER
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.outcome import UnknownOutcomeError
@@ -99,7 +104,7 @@ class AgentSummary(StrictModel):
         default=None,
         pattern=r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$",
     )
-    build_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
+    build_digest: PrefixedDigest | None = None
     binary_digest: str | None = Field(default=None, pattern=DIGEST_PATTERN)
     last_seen_at: str | None = Field(default=None, max_length=64)
     last_seen_age_seconds: float | None = Field(default=None, ge=0)
@@ -234,7 +239,7 @@ class JobProgress(StrictModel):
 class AgentUpgradeIdentityResponse(StrictModel):
     version: str | None = Field(default=None, max_length=128)
     binary_digest: str | None = Field(default=None, pattern=DIGEST_PATTERN)
-    build_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
+    build_digest: PrefixedDigest | None = None
 
 
 class AgentUpgradeTargetDiagnosticsResponse(StrictModel):

@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import stat
 import time
 import uuid
@@ -36,6 +35,7 @@ from sqlalchemy import Nullable, case, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from vonk_agent_protocol.identifiers import is_digest
 from vonk_control.catalog.revision_collection import GRACE, INTERVAL
 from vonk_control.categorized_errors import InvalidValue
 from vonk_control.logging import log_event
@@ -53,13 +53,12 @@ if TYPE_CHECKING:
     from vonk_control.model_cache.service import ModelCacheService
 
 _LOGGER = logging.getLogger(__name__)
-_DIGEST = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _is_owner(name: str) -> bool:
     """Whether the name is one a transfer writes: a set digest or a repair."""
 
-    if _DIGEST.match(name):
+    if is_digest(name):
         return True
     suffix = name.removeprefix(REPAIR_PARTIALS_PREFIX)
     if suffix == name:
@@ -234,7 +233,7 @@ class ModelPartialsCollector:
 
         live = func.sum(case((ModelCacheOperation.state.in_(LIVE), 1), else_=0))
         query = select(live, Nullable(func.max(ModelCacheOperation.updated_at)))
-        if _DIGEST.match(name):
+        if is_digest(name):
             query = query.where(ModelCacheOperation.artifact_set_sha256 == name)
         elif name.startswith(REPAIR_PARTIALS_PREFIX):
             transfer = ModelCacheOperation.payload["repair_checkpoint"]["transfer_id"]

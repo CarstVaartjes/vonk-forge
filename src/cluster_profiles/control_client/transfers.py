@@ -6,7 +6,6 @@ import contextlib
 import hashlib
 import math
 import os
-import re
 import stat
 import tempfile
 import time
@@ -31,6 +30,7 @@ from cluster_profiles.control_client.errors import (
     ControlTransportError,
     LocalFilesystemError,
 )
+from cluster_profiles.digests import is_sha256_digest
 from cluster_profiles.error_reporting import (
     local_io_context,
     protocol_context,
@@ -70,7 +70,7 @@ class ControlClient(HTTPControlClient):
             raise ValueError("artifact transfer timeout must be finite and positive")
         if not path.startswith("/api/") or ".." in path:
             raise ControlClientError("control API path is invalid")
-        if not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
+        if not is_sha256_digest(expected_sha256):
             raise ControlClientError("artifact input SHA-256 is invalid")
         if not 0 <= expected_size <= _MAX_ARTIFACT_INPUT:
             raise ControlClientError("artifact input size is invalid")
@@ -190,7 +190,7 @@ class ControlClient(HTTPControlClient):
             raise ValueError("artifact transfer timeout must be finite and positive")
         if not path.startswith("/api/") or ".." in path:
             raise ControlClientError("control API path is invalid")
-        if not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
+        if not is_sha256_digest(expected_sha256):
             raise ControlClientError("artifact output SHA-256 is invalid")
         if not 0 <= expected_size <= _MAX_ARTIFACT_OUTPUT:
             raise ControlClientError("artifact output size is invalid")

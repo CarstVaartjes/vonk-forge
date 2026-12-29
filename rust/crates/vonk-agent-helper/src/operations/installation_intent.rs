@@ -53,11 +53,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
             (record.installation_id == installation_id
                 && record.schema_version == 2
                 && i64::try_from(record.highest_ordinal).is_ok()
-                && record.nonce.len() == 64
-                && record
-                    .nonce
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                && valid_sha256(&record.nonce)
                 && canonical_json(&record).ok()? == bytes)
                 .then_some(record)
         })();

@@ -204,7 +204,7 @@ use response::{
 };
 use storage::{
     ensure_managed_directory, ensure_private_parent, inspect_trusted_final, isolate_managed_entry,
-    mark_claimed, open_trusted_partial, partial_path, same_file_content_identity,
+    lower_hex, mark_claimed, open_trusted_partial, partial_path, same_file_content_identity,
     same_file_metadata, sync_parent, valid_oci_digest, valid_sha256,
     validate_trusted_final_metadata, validate_trusted_metadata,
 };

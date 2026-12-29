@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import threading
 import time
 from collections.abc import Callable
@@ -11,6 +10,7 @@ from typing import Any
 
 from sqlalchemy import select, text, update
 
+from vonk_agent_protocol.identifiers import is_digest
 from vonk_control import build_identity
 from vonk_control.identity_insert import insert_identity
 from vonk_control.logging import log_event
@@ -20,9 +20,6 @@ from vonk_control.worker_healthcheck import (
     WORKER_READINESS_WINDOW_SECONDS,
     WORKER_STEP_WINDOW_SECONDS,
 )
-
-_PROCESS_INSTANCE = re.compile(r"[0-9a-f]{64}\Z")
-
 
 _LOGGER = logging.getLogger("vonk-control-worker")
 
@@ -186,7 +183,7 @@ class WorkerHeartbeatRecorder:
         process_instance_id: str,
         clock: Callable[[], datetime],
     ) -> None:
-        if _PROCESS_INSTANCE.fullmatch(process_instance_id) is None:
+        if not is_digest(process_instance_id):
             raise ValueError("worker process instance ID is invalid")
         self._sessions = sessions
         self._process_instance_id = process_instance_id

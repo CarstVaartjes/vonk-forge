@@ -123,7 +123,7 @@ def _parse_service_recipe(
     alias = item.get("alias")
     smoke_cases = item.get("smoke_cases")
     higher = _object(item.get("higher_tiers", {}), f"service recipe {key} tiers")
-    if not isinstance(digest, str) or not _DIGEST.fullmatch(digest):
+    if not isinstance(digest, str) or not _DIGEST(digest):
         raise FixtureError(f"service recipe {key} digest is invalid")
     # The Controller's alias contract and the recipes ingress check own the
     # alias rule; a profile save refuses an invalid one with a typed 422.

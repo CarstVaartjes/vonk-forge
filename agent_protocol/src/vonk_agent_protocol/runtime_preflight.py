@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from vonk_agent_protocol.identifiers import Uuid4Text
+from vonk_agent_protocol.identifiers import Digest, Uuid4Text
 from vonk_agent_protocol.reason_codes.runtime import RuntimePreflightFindingCode
 from vonk_agent_protocol.reason_codes.vocabulary import adopt_preflight_finding_code
 from vonk_agent_protocol.wire_model import WireModel
@@ -42,7 +42,7 @@ class RuntimePreflightFinding(WireModel):
 
 
 class RuntimePreflightResult(WireModel):
-    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    fingerprint: Digest
     observed_at: int = Field(ge=0, le=2**64 - 1)
     findings: list[RuntimePreflightFinding] = Field(max_length=96)
 

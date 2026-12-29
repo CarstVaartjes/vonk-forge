@@ -12,7 +12,7 @@ from pydantic import (
 )
 
 from vonk_agent_protocol.agent_words import ProfileChildPhase
-from vonk_agent_protocol.identifiers import Digest, NodeId
+from vonk_agent_protocol.identifiers import Digest, NodeId, PrefixedDigest
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.reason_codes.fleet import DistributionCode
 from vonk_control.distribution.assignment_contract import NodeDistributionAssignment
@@ -43,9 +43,7 @@ class ArtifactVerificationResult(StrictModel):
     # leave it empty and nothing reads it (delete once in-flight work has turned over).
     verified_digests: list[Digest] = Field(default_factory=list)
     verified_build_id: UuidId | None
-    verified_image_digest: Annotated[
-        str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")
-    ]
+    verified_image_digest: PrefixedDigest
     verified_oci_layout_sha256: Digest
     cached_nodes: list[NodeId] = Field(default_factory=list, max_length=32)
     cached_target_totals: dict[NodeId, int] = Field(default_factory=dict)
@@ -58,9 +56,7 @@ class RunSwitchContainerBuildResult(StrictModel):
     build_id: UuidId
     build_input_sha256: Digest
     state: RunSwitchContainerBuildState
-    image_digest: (
-        Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")] | None
-    ) = None
+    image_digest: PrefixedDigest | None = None
     oci_layout_sha256: Digest | None = None
     image_bytes: int | None = Field(default=None, ge=1)
 
@@ -80,7 +76,7 @@ class RunSwitchRuntimeImageResult(StrictModel):
     subphase: Literal["runtime-image"]
     runtime_image: RuntimeImageReceipt
     effective_execution_key: Digest | None = None
-    image_digest: Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
+    image_digest: PrefixedDigest
     oci_layout_sha256: Digest
     image_bytes: int = Field(ge=1)
     build_id: UuidId | None = None
@@ -155,9 +151,7 @@ class RunSwitchCachedTransferResult(StrictModel):
     # leave it empty and nothing reads it (delete once in-flight work has turned over).
     verified_digests: list[Digest] = Field(default_factory=list)
     verified_build_id: UuidId | None
-    verified_image_digest: Annotated[
-        str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")
-    ]
+    verified_image_digest: PrefixedDigest
     verified_oci_layout_sha256: Digest
     cached_nodes: list[NodeId] = Field(min_length=1, max_length=32)
     cached_target_totals: dict[NodeId, int]

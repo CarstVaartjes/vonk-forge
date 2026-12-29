@@ -485,11 +485,7 @@ impl<R: ProcessRunner> OciRuntime<'_, R> {
         .join("recipe-content.sha256");
         let value =
             String::from_utf8(read_regular_file(&path, 64)?).map_err(|_| OciError::Artifact)?;
-        if value.len() != 64
-            || !value
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-        {
+        if !valid_sha256(&value) {
             return Err(OciError::Artifact);
         }
         Ok(value)

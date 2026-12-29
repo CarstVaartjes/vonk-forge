@@ -10,6 +10,7 @@ from collections.abc import Generator, Iterable
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
+from vonk_agent_protocol.identifiers import is_digest, is_prefixed_digest
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.reason_codes.runtime import RuntimeImageCode
 from vonk_control.content_identity import (
@@ -29,10 +30,8 @@ from vonk_control.image_store.oci import (
 from vonk_control.lifecycle.evidence import BookkeepingReason, retire_as_unknown
 from vonk_control.operations.contract import AvailabilityRecoveryAction
 from vonk_control.runtime_image_preparation.contracts import (
-    _IMAGE_DIGEST,
     _LOGGER,
     _MAX_RECEIPT_REJECTION_DETAIL,
-    _SHA256,
     RuntimeImagePreparationError,
     RuntimeImagePreparationUnknown,
     RuntimeImageReceipt,
@@ -66,7 +65,7 @@ class FilesystemRuntimeImageStorage:
         self._reported_damaged: set[str] = set()
 
     def _acquire_publication_lock(self, archive_sha256: str) -> int:
-        if _SHA256.fullmatch(archive_sha256) is None:
+        if not is_digest(archive_sha256):
             raise RuntimeImagePreparationUnknown(
                 RuntimeImageCode.IDENTITY_INVALID,
                 "publication lock requires an exact archive SHA-256",
@@ -242,7 +241,7 @@ class FilesystemRuntimeImageStorage:
         return None
 
     def _observe_stored_image(self, archive_sha256: str) -> StoredImage | None:
-        if _SHA256.fullmatch(archive_sha256) is None:
+        if not is_digest(archive_sha256):
             raise RuntimeImagePreparationUnknown(
                 RuntimeImageCode.ARCHIVE_INVALID, "runtime image address is invalid"
             )
@@ -281,7 +280,7 @@ class FilesystemRuntimeImageStorage:
     def published_archive_bytes(self, archive_sha256: str) -> int:
         """The stored size of one image (shared layers included), or 0."""
 
-        if _SHA256.fullmatch(archive_sha256) is None:
+        if not is_digest(archive_sha256):
             return 0
         image = self._stored_image(archive_sha256)
         if image is not None:
@@ -303,7 +302,7 @@ class FilesystemRuntimeImageStorage:
         references, so this reclaims no bytes itself. Repeating it is safe.
         """
 
-        if _SHA256.fullmatch(archive_sha256) is None:
+        if not is_digest(archive_sha256):
             raise RuntimeImagePreparationUnknown(
                 RuntimeImageCode.IDENTITY_INVALID,
                 "image removal requires an exact SHA-256",
@@ -323,7 +322,7 @@ class FilesystemRuntimeImageStorage:
         """Whether the whole image is in the layered store, by name and size."""
 
         if (
-            _SHA256.fullmatch(archive_sha256) is None
+            not is_digest(archive_sha256)
             or type(expected_bytes) is not int
             or not 1 <= expected_bytes <= self.maximum_bytes
         ):
@@ -363,7 +362,7 @@ class FilesystemRuntimeImageStorage:
         re-prepares rather than surfacing an integrity error.
         """
 
-        if _IMAGE_DIGEST.fullmatch(image_digest) is None:
+        if not is_prefixed_digest(image_digest):
             return None
         expected = ImageContent(
             image_digest=image_digest,
@@ -401,7 +400,7 @@ class FilesystemRuntimeImageStorage:
         selects a receipt; a receipt that cannot prove its inputs is not reused.
         """
 
-        if _SHA256.fullmatch(build_input_sha256) is None:
+        if not is_digest(build_input_sha256):
             return None
         expected = ImageContent(
             architecture=_wire_architecture(expected_architecture),
@@ -461,7 +460,7 @@ class FilesystemRuntimeImageStorage:
         """
 
         archive_sha256 = receipt_path.name.removesuffix(".receipt.json")
-        if _SHA256.fullmatch(archive_sha256) is None:
+        if not is_digest(archive_sha256):
             if self._first_report(receipt_path):
                 _log_rejected_receipt(receipt_path, rejection)
             return
@@ -537,7 +536,7 @@ class FilesystemRuntimeImageStorage:
         "no receipt".
         """
 
-        if _SHA256.fullmatch(archive_sha256) is None:
+        if not is_digest(archive_sha256):
             raise RuntimeImagePreparationUnknown(
                 RuntimeImageCode.IDENTITY_INVALID,
                 "exact receipt identity observation is unavailable",

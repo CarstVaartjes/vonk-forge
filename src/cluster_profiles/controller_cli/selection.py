@@ -23,6 +23,7 @@ from cluster_profiles.controller_cli.common import (
     _known_http_refusal_status,
     _quoted,
 )
+from cluster_profiles.digests import is_sha256_digest
 from cluster_profiles.generated_control.models.library_recipe_projection import (
     LibraryRecipeProjection,
 )
@@ -259,9 +260,10 @@ def _resolve_recipe_selector(
         raise SelectorError("recipe selector cannot be empty")
     if deadline is None:
         deadline = time.monotonic() + 30
-    if re.fullmatch(
-        r"[0-9a-f]{64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[A-Za-z0-9._-]+/[A-Za-z0-9._-]+",
-        requested,
+    if (
+        is_sha256_digest(requested)
+        or re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", requested)
+        or re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", requested)
     ):
         return requested
     identities: set[str] = set()

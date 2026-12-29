@@ -13,9 +13,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 try:
     from vonk_agent_protocol.route_activation_words import ActivationState
 except ImportError:  # loaded standalone by the LiteLLM supervisor, beside its words
-    from route_activation_words import ActivationState  # type: ignore[no-redef]
+    from route_activation_words import ActivationState
 
-Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+try:
+    from vonk_agent_protocol.identifiers import DIGEST_BODY_PATTERN, Digest
+except ImportError:  # loaded standalone by the LiteLLM supervisor, beside identifiers
+    from identifiers import DIGEST_BODY_PATTERN, Digest
 
 
 # One route transition includes old-child shutdown, all new-child startup work,
@@ -133,7 +136,7 @@ class ActivationManifest(BaseModel):
 
 
 class ActivationMarker(ActivationManifest):
-    directory: Annotated[str, Field(pattern=r"^[0-9]{8}-[0-9a-f]{64}$")]
+    directory: Annotated[str, Field(pattern=rf"^[0-9]{{8}}-{DIGEST_BODY_PATTERN}$")]
     manifest_sha256: Digest
 
     def manifest_document(self) -> ActivationManifest:

@@ -15,7 +15,6 @@ from cluster_profiles.cli_artifact_jobs.client import (
 )
 from cluster_profiles.cli_artifact_jobs.responses import _job
 from cluster_profiles.cli_artifact_jobs.values import (
-    _DIGEST,
     _MEDIA_TYPE,
     _NAME,
     _integer,
@@ -38,6 +37,7 @@ from cluster_profiles.control_client.transfers import local_filesystem_error
 from cluster_profiles.control_client.transfers import (
     verified_output as _existing_verified_file,
 )
+from cluster_profiles.digests import is_sha256_digest
 from cluster_profiles.generated_control.models.artifact_job_response import (
     ArtifactJobResponse,
 )
@@ -97,7 +97,7 @@ def _download(
         )
     digest = result.get("output_manifest_sha256")
     outputs = result.get("output_files")
-    if not isinstance(digest, str) or _DIGEST.fullmatch(digest) is None:
+    if not isinstance(digest, str) or not is_sha256_digest(digest):
         raise ControlMalformedResponse("artifact result manifest digest is invalid")
     if not isinstance(outputs, list):
         raise ControlMalformedResponse("artifact job result files are invalid")
@@ -138,7 +138,7 @@ def _download(
             or type(size_bytes) is not int
             or not 0 <= size_bytes <= maximum_file_bytes
             or not isinstance(sha256, str)
-            or _DIGEST.fullmatch(sha256) is None
+            or not is_sha256_digest(sha256)
             or name in names
         ):
             raise ControlMalformedResponse("artifact result file metadata is invalid")

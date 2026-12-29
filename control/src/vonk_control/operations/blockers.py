@@ -23,7 +23,7 @@ from pydantic import (
     model_serializer,
 )
 
-from vonk_agent_protocol.identifiers import NodeId
+from vonk_agent_protocol.identifiers import Digest, NodeId
 from vonk_agent_protocol.integer_domains import MAX_DATABASE_BIGINT
 from vonk_agent_protocol.lifecycle_vocabulary import ProgressAlarmCode
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
@@ -155,7 +155,7 @@ class StallWait(StrictJSONModel):
 class ProgressStall(StrictJSONModel):
     """The wait an operation keeps repeating, and how often it was seen."""
 
-    signature: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+    signature: Digest
     #: The leading blocker of the repeated wait, as the operation recorded it.
     detail: Annotated[str, StringConstraints(min_length=1, max_length=512)]
     #: When the wait last moved forward (the stall window runs from here).

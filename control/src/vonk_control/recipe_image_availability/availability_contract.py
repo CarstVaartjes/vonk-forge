@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import ConfigDict, Field
 
 from vonk_agent_protocol.build_import import RecipeBuildEvidence
+from vonk_agent_protocol.identifiers import Digest
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_control.strict_json import StrictJSONModel
 
@@ -31,7 +32,7 @@ class RecipeImageAvailabilityArtifact(StrictJSONModel):
     repository: str | None = None
     source: str = Field(min_length=1, max_length=1024)
     revision: str | None = Field(default=None, max_length=256)
-    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    sha256: Digest
     download_bytes: int = Field(ge=0)
     roles: list[str]
     model_content_sha256: str | None = None
@@ -43,4 +44,4 @@ class AvailabilityBuildReceipt(RecipeBuildEvidence):
     state: Literal[LifecycleState.SUCCEEDED]
     build_id: str = Field(min_length=1, max_length=128)
     builder_node_id: str | None = Field(default=None, min_length=1, max_length=128)
-    build_input_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    build_input_sha256: Digest | None = None

@@ -95,8 +95,8 @@ mod validation;
 
 use build_validation::{link_local, valid_build_options, valid_fabric_address, valid_public_host};
 pub use canonical::{
-    canonical_generated_json, canonical_json, hex_sha256, lower_hex, parse_strict, valid_node_id,
-    valid_oci_digest, valid_sha256,
+    canonical_generated_json, canonical_json, hex_sha256, lower_hex, parse_strict, valid_hex,
+    valid_node_id, valid_oci_digest, valid_sha256,
 };
 use canonical::{
     empty_result, valid_build_environment_name, valid_build_metadata_name, valid_bundle_path,

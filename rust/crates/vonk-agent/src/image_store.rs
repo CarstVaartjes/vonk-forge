@@ -18,6 +18,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 use crate::client::{AgentHttpClient, ClientError, TRANSFER_INACTIVITY};
 use crate::stall_window::{Inactivity, Stalled};
+use vonk_agent_protocol::valid_sha256;
 
 /// Receives the bytes of each pulled blob as they reach Docker.
 pub type PullProgress<'a> = &'a (dyn Fn(u64) + Sync);
@@ -103,12 +104,7 @@ pub fn valid_store_path(path: &str) -> bool {
     };
     rest.strip_prefix("manifests/sha256:")
         .or_else(|| rest.strip_prefix("blobs/sha256:"))
-        .is_some_and(|digest| {
-            digest.len() == 64
-                && digest
-                    .bytes()
-                    .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-        })
+        .is_some_and(valid_sha256)
 }
 
 #[derive(Debug, PartialEq, Eq)]

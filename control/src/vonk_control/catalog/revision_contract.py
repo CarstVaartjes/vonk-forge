@@ -40,6 +40,7 @@ from vonk_forge_contracts.recipe import (
 )
 
 from vonk_agent_protocol.build_import import RecipeBuildOptions
+from vonk_agent_protocol.identifiers import Digest
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.wire_model import canonical_message
@@ -74,10 +75,10 @@ class RecipePackageHandleProjection(StrictJSONModel):
 
     publication_commit: str
     source_commit: str
-    package_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    package_sha256: Digest
     package_size: int = Field(gt=0)
     package_path: str
-    recipe_content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    recipe_content_sha256: Digest
     archive_path: str
     closure_path: str
 
@@ -88,10 +89,10 @@ class _CatalogRevisionProjection(StrictJSONModel):
     failure_reason: str | None = None
     publication_commit: str | None = None
     source_path: str | None = None
-    package_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    package_sha256: Digest | None = None
     # Response only: the revision column owns the digest, so a stored projection
     # never holds it (the writer drops it) and the library view fills it in.
-    source_bundle_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    source_bundle_sha256: Digest | None = None
     package_handle: RecipePackageHandleProjection | None = None
     release_version: str | None = None
     release_released_at: str | None = None
@@ -118,7 +119,7 @@ class BuildModelArtifactProjection(StrictJSONModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
     path: str
-    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    sha256: Digest
     size_bytes: int = Field(ge=0)
 
 

@@ -48,8 +48,8 @@ class RecipeImageAvailabilityChild(StrictJSONModel):
     id: str
     request_key: str | None = None
     state: RecipeImageAvailabilityState
-    artifact_set_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    plan_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    artifact_set_sha256: Digest | None = None
+    plan_digest: Digest | None = None
     model_content_digests: list[Digest]
     artifacts: list[RecipeImageAvailabilityArtifact] = Field(default_factory=list)
     progress: OperationProgress
@@ -76,15 +76,15 @@ class RecipeImageAvailabilityResult(StrictJSONModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     schema_version: Literal[2] = 2
-    recipe_content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    recipe_content_sha256: Digest
     model_digest: str | None = None
     model_child_id: str | None = None
-    artifact_set_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    artifact_set_sha256: Digest | None = None
     model_content_digests: list[Digest]
-    build_input_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    build_input_sha256: Digest | None = None
     image_digest: str = Field(min_length=1, max_length=256)
     local_image_config_id: str | None = None
-    oci_archive_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    oci_archive_sha256: Digest
     image_bytes: int = Field(ge=1)
     build_id: str | None = None
 
