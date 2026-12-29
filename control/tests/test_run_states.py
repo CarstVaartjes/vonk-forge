@@ -152,9 +152,10 @@ def test_transition_run_owns_route_and_stopped_at() -> None:
     transition_run(run, RunState.STOPPED, now=stopped_at + timedelta(seconds=1))
     assert run.stopped_at == stopped_at
 
-    # Reopening a stopped run as lost clears stopped_at.
-    transition_run(run, RunState.LOST, now=stopped_at + timedelta(seconds=2))
-    assert (run.state, run.stopped_at) == (RunState.LOST, None)
+    # An ended run is never reopened as lost; a new intent creates a new run.
+    with pytest.raises(ValueError, match="run transition stopped -> lost"):
+        transition_run(run, RunState.LOST, now=stopped_at + timedelta(seconds=2))
+    assert (run.state, run.stopped_at) == (RunState.STOPPED, stopped_at)
     assert run.route_state is RouteState.WITHDRAWN
 
 
@@ -209,9 +210,15 @@ def test_transition_rank_validates_edges_and_updates_time() -> None:
 def test_every_state_has_edges_and_rank_edges_match_run_vocabulary() -> None:
     assert set(RUN_EDGES) == set(RunState)
     assert set(RANK_EDGES) == set(RunState)
-    for targets in (*RUN_EDGES.values(), *RANK_EDGES.values()):
-        assert targets
+    # A stopped run is terminal: it has no run-state successor.
+    assert RUN_EDGES[RunState.STOPPED] == frozenset()
+    for state, targets in RUN_EDGES.items():
+        if state is not RunState.STOPPED:
+            assert targets
         assert targets <= set(RunState)
+    for targets in RANK_EDGES.values():
+        assert targets <= set(RunState)
+        assert targets
 
 
 def test_stopped_at_check_is_enforced_by_the_schema() -> None:
