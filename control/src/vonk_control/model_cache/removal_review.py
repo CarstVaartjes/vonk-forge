@@ -259,6 +259,7 @@ class RemovalReviewMixin:
         if not requested:
             return {}
         result: dict[str, int | None] = {}
+        pending_disk: list[tuple[str, ModelCacheRemovalScope, set[str]]] = []
         with cache._session() as session:
             rows = {
                 row.artifact_set_sha256: row
@@ -362,40 +363,40 @@ class RemovalReviewMixin:
                         if member[1] != digest
                     ),
                 )
-                assets = cache.removal_asset_status(scope)
-                available = [
-                    asset.available_bytes
-                    for asset in assets
-                    if asset.kind == "model-set"
-                ]
-                if any(value is None for value in available):
-                    result[digest] = None
+                pending_disk.append((digest, scope, deleted_set))
+        for digest, scope, deleted_set in pending_disk:
+            assets = cache.removal_asset_status(scope)
+            available = [
+                asset.available_bytes for asset in assets if asset.kind == "model-set"
+            ]
+            if any(value is None for value in available):
+                result[digest] = None
+                continue
+            kept = {
+                obj
+                for values in dict(scope.memberships).values()
+                for obj in values
+                if obj not in deleted_set
+            }
+            shared_bytes = 0
+            unknown = False
+            for obj in kept:
+                try:
+                    shared_bytes += cache._object_path(obj).lstat().st_size
+                except FileNotFoundError:
                     continue
-                kept = {
-                    obj
-                    for values in dict(scope.memberships).values()
-                    for obj in values
-                    if obj not in deleted_set
-                }
-                shared_bytes = 0
-                unknown = False
-                for obj in kept:
-                    try:
-                        shared_bytes += cache._object_path(obj).lstat().st_size
-                    except FileNotFoundError:
-                        continue
-                    except OSError:
-                        unknown = True
-                        break
-                result[digest] = (
-                    None
-                    if unknown
-                    else max(
-                        0,
-                        sum(value for value in available if value is not None)
-                        - shared_bytes,
-                    )
+                except OSError:
+                    unknown = True
+                    break
+            result[digest] = (
+                None
+                if unknown
+                else max(
+                    0,
+                    sum(value for value in available if value is not None)
+                    - shared_bytes,
                 )
+            )
         return result
 
     def _cancel_superseded_downloads(
