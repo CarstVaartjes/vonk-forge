@@ -6,6 +6,7 @@ import pytest
 
 from vonk_agent_protocol.lifecycle_vocabulary import (
     TERMINAL_LIFECYCLE_STATES,
+    AgentResultState,
     LifecycleState,
     LifecycleSubject,
     adopt_state,
@@ -18,7 +19,14 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 )
 
 #: Words older builds stored; nothing writes them now.
-RETIRED = ("cancelling", "waiting", "partial", "expired")
+RETIRED = (
+    "cancelling",
+    "waiting",
+    "partial",
+    "expired",
+    "needs-operator",
+    "waiting-for-operator",
+)
 
 
 def test_the_core_vocabulary_has_eight_states_and_superseded_is_terminal() -> None:
@@ -33,6 +41,18 @@ def test_the_core_vocabulary_has_eight_states_and_superseded_is_terminal() -> No
         "superseded",
     ]
     assert LifecycleState.SUPERSEDED in TERMINAL_LIFECYCLE_STATES
+
+
+def test_agent_result_state_refuses_retired_operator_wait_spellings() -> None:
+    assert [state.value for state in AgentResultState] == [
+        "succeeded",
+        "failed",
+        "cancelled",
+        "observing",
+    ]
+    for word in ("waiting-for-operator", "needs-operator"):
+        with pytest.raises(ValueError):
+            AgentResultState(word)
 
 
 @pytest.mark.parametrize("subject", list(LifecycleSubject))

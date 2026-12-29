@@ -91,10 +91,7 @@ def test_enrollment_and_error_producers_reach_generated_http_consumer() -> None:
         assert received.to_dict() == payload
 
 
-def test_generated_run_switch_clients_accept_auto_wait_and_preserve_manual_wait() -> (
-    None
-):
-
+def test_generated_run_switch_clients_accept_observing_wait() -> None:
     node_id = f"spk_{'1' * 32}"
     progress = {
         "phase": "final_verify",
@@ -119,15 +116,6 @@ def test_generated_run_switch_clients_accept_auto_wait_and_preserve_manual_wait(
     operation = RunSwitchOperation.from_dict(payload)
     assert operation.state == "observing"
     assert operation.progress.state == "observing"
-
-    manual_wait = {
-        **payload,
-        "state": "observing",
-        "progress": {**progress, "state": "observing"},
-    }
-    projected = RunSwitchOperation.from_dict(manual_wait)
-    assert projected.state == "observing"
-    assert projected.progress.state == "observing"
 
 
 def test_library_contract_uses_typed_projections_without_full_documents() -> None:
