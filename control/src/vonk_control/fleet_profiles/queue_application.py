@@ -246,9 +246,7 @@ class FleetProfileService:
                         retry_of_application_id=retry_of_application_id,
                     )
             if selected_application:
-                selection = session.get(
-                    FleetProfileSelection, 1, with_for_update={"nowait": True}
-                )
+                selection = session.get(FleetProfileSelection, 1)
                 selection_source = (
                     session.get(FleetProfileApplication, selection.application_id)
                     if pending_roster_reconciliation
@@ -526,9 +524,7 @@ class FleetProfileService:
                 else (_aware(created_at), application_id)
             )
             if not selected_application:
-                current_selection = session.get(
-                    FleetProfileSelection, 1, with_for_update={"nowait": True}
-                )
+                current_selection = session.get(FleetProfileSelection, 1)
                 current_selected_application = (
                     session.get(
                         FleetProfileApplication, current_selection.application_id
