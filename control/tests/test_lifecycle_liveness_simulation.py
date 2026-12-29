@@ -73,7 +73,9 @@ KNOWN_BUGS = {
 FIXED_SAMPLE_FAILURES: dict[int, str] = {}
 
 _LONG_RUN = "VONK_LIFECYCLE_SIM_SEEDS" in os.environ
-SEEDS = int(os.environ.get("VONK_LIFECYCLE_SIM_SEEDS", "12"))
+# Nightly runs 200 seeds (nightly-lifecycle-simulation.yml); PRs run a small
+# smoke sample plus all targeted regression tests below.
+SEEDS = int(os.environ.get("VONK_LIFECYCLE_SIM_SEEDS", "2"))
 FIRST_SEED = int(os.environ.get("VONK_LIFECYCLE_SIM_FIRST_SEED", "0"))
 STEPS = int(os.environ.get("VONK_LIFECYCLE_SIM_STEPS", "30"))
 
