@@ -36,7 +36,7 @@ number belongs to the document kind, not to the vonkctl release.
 | `profile-list` | `profile list` | `FleetProfileList` | 2 | `profile-list-v2.schema.json` |
 | `profile` | `profile --profile N` | `FleetProfileReadView` | 2 | `profile-v2.schema.json` |
 | `profile-review` | `profile load --review`, and `profile load` when nothing changes | `FleetProfilePreviewResponse` | 3 | `profile-review-v3.schema.json` |
-| `profile-application` | `profile load`, `progress`, `cancel` | `FleetProfileApplicationView` | 2 | `profile-application-v2.schema.json` |
+| `profile-application` | `profile load`, `progress`, `cancel` | `FleetProfileApplicationView` | 3 | `profile-application-v3.schema.json` |
 | `profile-endpoints` | `profile endpoint` | `FleetProfileEndpointsView` | 1 | `profile-endpoints-v1.schema.json` |
 | `recipe-library` | `recipe`, `recipe library` | `RecipeLibraryResponse` | 4 | `recipe-library-v4.schema.json` |
 | `recipe-detail` | `recipe detail` | `RecipeDetailResponse` | 5 | `recipe-detail-v5.schema.json` |

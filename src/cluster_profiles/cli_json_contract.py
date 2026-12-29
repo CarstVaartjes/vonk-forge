@@ -121,7 +121,7 @@ DOCUMENT_VERSIONS: Mapping[DocumentKind, int] = {
     DocumentKind.FLEET: 1,
     DocumentKind.PROFILE_LIST: 2,
     DocumentKind.PROFILE: 2,
-    DocumentKind.PROFILE_APPLICATION: 2,
+    DocumentKind.PROFILE_APPLICATION: 3,
     DocumentKind.PROFILE_ENDPOINTS: 1,
     DocumentKind.RECIPE_LIBRARY: 4,
     DocumentKind.RECIPE_DETAIL: 5,
