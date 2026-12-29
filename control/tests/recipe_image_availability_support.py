@@ -56,6 +56,7 @@ from vonk_control.runtime_image_preparation.contracts import (
     RuntimeImageReceipt,
 )
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.strict_json import serialize_json_value
 
 from .display_fixtures import reworded
@@ -302,24 +303,25 @@ def _add_revision(
     session.add(revision)
     if built:
         _ensure_builder_node(session)
-        session.add(
-            RecipeBuild(
-                id=_build_id(revision_id),
-                recipe_revision_id=revision_id,
-                builder_node_id="spark-builder",
-                source_bundle_sha256="b" * 64,
-                build_input_sha256="f" * 64,
-                state="succeeded",
-                policy_report={},
-                plan={},
-                image_digest=IMAGE_DIGEST,
-                oci_layout_sha256=hashlib.sha256(archive).hexdigest(),
-                image_bytes=len(archive),
-                error=None,
-                created_at=datetime.now(UTC),
-                updated_at=datetime.now(UTC),
+        with write_guard_mode(strict=False):
+            session.add(
+                RecipeBuild(
+                    id=_build_id(revision_id),
+                    recipe_revision_id=revision_id,
+                    builder_node_id="spark-builder",
+                    source_bundle_sha256="b" * 64,
+                    build_input_sha256="f" * 64,
+                    state="succeeded",
+                    policy_report={},
+                    plan={},
+                    image_digest=IMAGE_DIGEST,
+                    oci_layout_sha256=hashlib.sha256(archive).hexdigest(),
+                    image_bytes=len(archive),
+                    error=None,
+                    created_at=datetime.now(UTC),
+                    updated_at=datetime.now(UTC),
+                )
             )
-        )
     return revision
 
 
@@ -449,7 +451,8 @@ def _add_head(
         updated_at=datetime.now(UTC),
     )
     session.add(document)
-    session.flush()
+    with write_guard_mode(strict=False):
+        session.flush()
     head = CatalogDocumentHead(
         kind="recipe",
         publisher=revision.publisher,

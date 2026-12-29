@@ -44,6 +44,7 @@ from vonk_control.operator_acceptance.receipt_contract import (
 from vonk_control.presence import AgentPresenceService, ManagementAddressPolicy
 from vonk_control.security.browser_auth import BrowserAuthService
 from vonk_control.source_bundles import SourceBundleStore
+from vonk_control.stored.json_values import write_guard_mode
 
 from .agent_api_support import (
     NODE_A,
@@ -417,7 +418,7 @@ def test_image_upload_commits_binding_after_publication_and_recovers(
     world = Catalog(postgres_engine)
     revision_id = world.revision("receipt-upload", 1)
     build_id = str(uuid4())
-    with services.sessions.begin() as session:
+    with write_guard_mode(strict=False), services.sessions.begin() as session:
         session.add(
             RecipeBuild(
                 id=build_id,

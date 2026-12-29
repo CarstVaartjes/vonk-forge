@@ -29,6 +29,7 @@ from vonk_control.recipe_image_availability.view_contract import (
     RecipeImageAvailabilityView,
 )
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 
 from .recipe_image_availability_support import _add_revision, _recipe, _runtime
 from .test_fleet_profile_api import _headers
@@ -54,7 +55,7 @@ def test_installed_recipe_cancel_recovers_dropped_acceptance_and_settles(
     recipe = _recipe("recipe-source-build.json")
     revision_id = uuid.uuid4().hex[:24]
     now = datetime.now(UTC)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             CatalogDocument(
                 id="document-" + revision_id,

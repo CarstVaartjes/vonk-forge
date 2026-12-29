@@ -29,6 +29,7 @@ from vonk_control.recipe_operations.execution_contract import (
     StoredRunNodePlan,
     StoredRunPlan,
 )
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.terminal_history_collection import (
     BACKLOG_PAUSE,
     TerminalHistoryCollector,
@@ -605,7 +606,7 @@ def test_an_ended_order_whose_last_attempt_lapsed_is_collected(
     operation_id = str(uuid.uuid4())
     node_id = "spk_" + uuid.uuid4().hex
     serial = str(uuid.uuid4())
-    with history_sessions.begin() as session:
+    with write_guard_mode(strict=False), history_sessions.begin() as session:
         session.add_all((job, AgentNode(node_id=node_id, state="active")))
         session.flush()
         session.add(

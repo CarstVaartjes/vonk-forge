@@ -24,6 +24,7 @@ from vonk_control.recipe_image_availability.service import (
     RecipeImageAvailabilityService,
 )
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 
 from .model_cache_support import _artifact, _canonical_model, _download
 from .recipe_image_availability_support import _add_revision, _recipe, _runtime
@@ -195,7 +196,7 @@ def test_pending_recipe_child_cancellation_fences_model_removal_and_preserves_pe
 
     recipe_revision_id = uuid.uuid4().hex[:24]
     now = datetime.now(UTC)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             CatalogDocument(
                 id="document-" + recipe_revision_id,

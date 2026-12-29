@@ -81,6 +81,7 @@ from vonk_control.operation_api.responses import (
 )
 from vonk_control.operations.item_contract import operation_item
 from vonk_control.recovery_policy import RecoveryPolicy
+from vonk_control.stored.json_values import write_guard_mode
 
 from .agent_fences import fenced_attempt, fenced_operation, park_for_operator
 from .observation_transfer_peer import fleet_authority, observation_document
@@ -956,7 +957,7 @@ def test_durable_retire_retains_uncertain_run_capacity(tmp_path) -> None:
         tmp_path, clock=clock
     )
     owner_id = str(uuid.uuid4())
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         parent = session.get(Job, job_id)
         assert parent is not None
         parent.payload = {
@@ -1126,7 +1127,7 @@ def test_durable_operation_keyset_pages_are_complete_and_aggregated(tmp_path) ->
         created_at=now,
         updated_at=now,
     )
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(AgentNode(node_id=NODE_ID, state="active"))
         session.add(job)
         session.flush()
@@ -1196,7 +1197,7 @@ def test_activity_sql_pages_equal_timestamps_and_binds_request_filter(tmp_path) 
         created_at=now,
         updated_at=now,
     )
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(AgentNode(node_id=NODE_ID, state="active"))
         session.add(job)
         session.add(
@@ -1540,7 +1541,7 @@ def test_durable_operation_cursor_rejects_cross_job_replay_and_tampering(
         )
         for index in (1, 2)
     ]
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(AgentNode(node_id=NODE_ID, state="active"))
         session.add_all(jobs)
         session.flush()
@@ -1672,7 +1673,7 @@ def test_parallel_job_byte_aggregate_is_independent_of_operation_page(tmp_path) 
         created_at=now,
         updated_at=now,
     )
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(job)
         session.flush()
         for index, target in enumerate(job.targets, 1):
@@ -2178,7 +2179,7 @@ def test_durable_retire_fails_the_order_but_retains_uncertain_capacity(
         tmp_path, clock=clock
     )
     owner_id = str(uuid.uuid4())
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         parent = session.get(Job, job_id)
         assert parent is not None
         parent.payload = {

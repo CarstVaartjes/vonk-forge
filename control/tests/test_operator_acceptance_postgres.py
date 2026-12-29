@@ -38,6 +38,7 @@ from vonk_control.recipe_image_availability.service import (
     RecipeImageAvailabilityService,
 )
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 
 from .agent_fences import park_for_operator
 from .artifact_jobs_support import artifact_create_request, running_artifact_service
@@ -282,7 +283,7 @@ def test_recipe_cancellation_receipt_survives_restart(tmp_path, postgres_engine)
     recipe = _recipe("recipe-source-build.json")
     revision = uuid4().hex[:24]
     now = datetime.now(UTC)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             CatalogDocument(
                 id="document-" + revision,

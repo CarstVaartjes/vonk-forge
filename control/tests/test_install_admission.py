@@ -58,6 +58,7 @@ from vonk_control.recipe_operations.runtime_specs import ResolvedRecipe
 from vonk_control.runtime_image_preparation.contracts import (
     RuntimeImagePreparationUnknown,
 )
+from vonk_control.stored.json_values import write_guard_mode
 
 from .display_fixtures import legacy_model_display, model_display_denying
 from .preflight_fixtures import record_passing_preflight
@@ -456,7 +457,7 @@ def setup(
     mappings = ClusterMappingService(sessions)
     mapping_plan = mappings.preview(resolved.id, (node_id,), {}, "admin")
     mapping_id = mappings.materialize(mapping_plan, actor="admin", now=now)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         build = RecipeBuild(
             recipe_revision_id=resolved.id,
             builder_node_id=node_id,
@@ -703,7 +704,7 @@ def test_a_model_the_spark_already_stores_through_an_installation_is_not_counted
     cold = service.plan_install(mapping, build, now=now)
     assert cold.allowed is False
 
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         installation = RecipeInstallation(
             recipe_revision_id=RECIPE_REVISION_ID,
             model_content_sha256="e" * 64,
@@ -1207,7 +1208,7 @@ def _name_image_on(sessions, node, mapping, now) -> str:
     """Another recipe that builds the same image is installed on the Spark, so
     its installed rank keeps that image there."""
 
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         other = copy_as_another_recipe(session, RECIPE_REVISION_ID)
         installation = RecipeInstallation(
             recipe_revision_id=other.id,

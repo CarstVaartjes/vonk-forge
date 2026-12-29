@@ -23,6 +23,7 @@ from vonk_control.recipe_image_availability.service import (
 from vonk_control.runtime_image_preparation.preparation import prepare_runtime_image
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
 from vonk_control.runtime_image_preparation.transport import OciLayoutImageTransport
+from vonk_control.stored.json_values import write_guard_mode
 
 from .recipe_image_availability_support import _add_revision, _recipe, _runtime
 from .test_oci_image_store import _docker_archive, _layer
@@ -39,7 +40,7 @@ def test_verified_ingress_repairs_metadata_and_bounded_storage_failure_allows_fr
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
     recipe = _recipe("recipe-source-build.json")
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "verified-ingress", recipe)
     storage = FilesystemRuntimeImageStorage(tmp_path / "images")
     storage.layout = OciImageStore(

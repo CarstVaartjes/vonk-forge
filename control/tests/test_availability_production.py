@@ -75,6 +75,7 @@ from vonk_control.revision_images import revision_images
 from vonk_control.runtime_image_preparation.contracts import PulledImageEvidence
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
 from vonk_control.source_policy import SourcePolicyFinding, SourcePolicyReport
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.waits.persisted import schedule_wait
 
 from .insert_collision_support import Rendezvous
@@ -1889,7 +1890,7 @@ def test_a_failed_build_step_keeps_its_own_error_lines_and_names_its_spark(
             }
         )
     ).model_dump(mode="json", exclude_none=True)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             AgentOperationRow(
                 id=str(uuid.uuid4()),

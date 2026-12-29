@@ -50,6 +50,7 @@ from vonk_control.models.fleet import (
 )
 from vonk_control.models.jobs import Job
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.waits.persisted import read_wait
 
 from .agent_jobs_support import canonical_start_payload
@@ -446,7 +447,7 @@ def test_postgres_completed_stop_does_not_block_adopting_the_solo(
     # The original also carries a dual Stop over Sparks 1 and 3 (one of them
     # the solo's Spark), whose run has stopped (child succeeded or skipped) or is still stopping.
     stop_run_id, stop_operation_id = _uuid(18410), _uuid(18411)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         row = session.get_one(FleetProfileApplication, original.id)
         plan = _persisted_profile_plan(row)
         assert isinstance(plan, FleetProfilePreview)

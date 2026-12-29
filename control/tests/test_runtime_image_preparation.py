@@ -28,6 +28,7 @@ from vonk_control.runtime_image_preparation.contracts import (
 from vonk_control.runtime_image_preparation.preparation import prepare_runtime_image
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
 from vonk_control.runtime_image_preparation.transport import OciLayoutImageTransport
+from vonk_control.stored.json_values import write_guard_mode
 
 from .runtime_image_fixtures import place_test_image, remove_test_image
 
@@ -576,7 +577,8 @@ def test_source_build_uses_same_normalized_receipt_and_preserves_provenance(
                 updated_at=datetime.now(UTC),
             )
         )
-        session.commit()
+        with write_guard_mode(strict=False):
+            session.commit()
         # The image the recipe can run is derived from its build row; no
         # per-revision record of the receipt exists.
         (image,) = revision_images(session, ["revision-source"])["revision-source"]

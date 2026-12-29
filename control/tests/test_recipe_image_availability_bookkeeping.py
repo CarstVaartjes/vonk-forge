@@ -50,6 +50,7 @@ from vonk_control.recipe_image_availability.view_contract import (
 )
 from vonk_control.recovery_policy import RecoveryPolicy
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import serialize_json_value
 
@@ -73,7 +74,7 @@ def _started(tmp_path: Path):
     engine = create_engine(f"sqlite:///{tmp_path / 'bookkeeping.sqlite'}")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "bookkeeping-revision", recipe)
         session.add(User(subject="operator", role="operator"))
     service = _service(

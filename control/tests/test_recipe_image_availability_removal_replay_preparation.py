@@ -46,6 +46,7 @@ from vonk_control.runtime_image_preparation.contracts import (
     RuntimeImagePreparationError,
 )
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.strict_json import serialize_json_value
 from vonk_control.waits.persisted import schedule_wait
 
@@ -226,7 +227,7 @@ def test_builder_dependency_wait_remains_durable_queue_after_automatic_limit(
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "revision-capacity-wait", recipe)
 
     def builder(*_: object, **__: object) -> dict[str, object]:
@@ -279,7 +280,7 @@ def test_failure_without_step_keeps_structured_retry_fields(tmp_path: Path) -> N
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "revision-no-step", recipe)
 
     def builder(*_: object, **__: object) -> dict[str, object]:
@@ -313,7 +314,7 @@ def test_expired_claim_is_reclaimable_after_restart(tmp_path: Path) -> None:
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "revision-image", recipe)
 
     service = _service(
@@ -344,7 +345,7 @@ def test_claim_skips_backoff_and_renews_live_lease(tmp_path: Path) -> None:
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "revision-backoff", recipe)
     now = datetime.now(UTC)
     service = _service(
@@ -386,7 +387,7 @@ def test_claim_identity_uses_authoritative_image_and_running_claim_is_not_repeat
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "revision-identity", recipe)
     service = _service(
         sessions,
@@ -410,7 +411,7 @@ def test_publication_contention_reschedules_without_spending_transfer_retry(
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
     now = [datetime.now(UTC)]
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "publication-contention", recipe)
         session.add(User(subject="operator", role="operator"))
     storage = FilesystemRuntimeImageStorage(tmp_path / "image-cache")
@@ -824,7 +825,7 @@ def test_resolved_preparation_keeps_its_consumer_when_same_input_intent_is_accep
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "revision-resolved", recipe)
     runtime = AvailabilityRuntime.model_validate(_runtime()).model_copy(
         update={"build_input_sha256": None, "input_intent_sha256": "a" * 64}
@@ -870,7 +871,7 @@ def test_request_replay_returns_original_before_metadata_refresh(
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "revision-replay", recipe)
     calls = 0
 
@@ -901,7 +902,7 @@ def test_same_work_identity_preserves_independent_authorization_operations(
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "revision-auth", recipe)
     transport = Transport()
     service = _service(

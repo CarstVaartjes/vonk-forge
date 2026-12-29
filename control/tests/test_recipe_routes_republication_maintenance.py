@@ -58,6 +58,7 @@ from vonk_control.recipe_routes.shared import (
     RecipeRouteSuperseded,
     _RecipeRunContended,
 )
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.stored.states import RouteHold
 
 from .recipe_routes_support import (
@@ -883,7 +884,7 @@ def test_normal_start_optional_recovery_does_not_block_route_publication(
     clock = MutableClock(NOW)
     base, _, _, run_id = setup(tmp_path / "database", clock=clock)
     service = atomic_service(base, tmp_path / "live", clock)
-    with service.sessions.begin() as session:
+    with write_guard_mode(strict=False), service.sessions.begin() as session:
         run = _recipe_run(session, run_id)
         payload = RecipeStartParent(
             schema_version=1,

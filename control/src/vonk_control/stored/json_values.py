@@ -201,7 +201,7 @@ class ContractJSON[T](TypeDecorator[T | Residue]):
     """A required JSON column returning its bound contract or a typed unknown.
 
     Contract identity remains in stored_columns. Malformed bookkeeping is
-    readable; writes follow the existing strict-test/warn-production policy.
+    readable; writes fail strictly unless a test opts into warn mode.
     The SQL storage type remains JSON.
     """
 
@@ -365,7 +365,7 @@ def dump_column(binding: JsonColumn, value: object, *, kind: str | None = None) 
 # --------------------------------------------------------------- write guard
 
 
-_GUARD_MODE: Literal["warn", "strict"] = "warn"
+_GUARD_MODE: Literal["warn", "strict"] = "strict"
 _REPORTED: set[tuple[str, str]] = set()
 
 
@@ -416,10 +416,6 @@ def validate_row_write(row: object) -> None:
         kind = _discriminator(row, binding)
         outcome = _check(binding, value, kind)
         if outcome is None:
-            continue
-        if _GUARD_MODE == "strict" and value in ({}, []):
-            # A fixture's empty placeholder carries no document to check; the
-            # Controller itself never writes one, and reports it below.
             continue
         if _GUARD_MODE == "strict":
             raise ValueError(f"{binding.key}: {outcome}")

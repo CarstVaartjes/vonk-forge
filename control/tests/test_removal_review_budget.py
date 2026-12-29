@@ -59,6 +59,7 @@ from vonk_control.recipe_operations.execution_contract import (
     parse_stored_installation_plan,
 )
 from vonk_control.spark_store_retention import store_retention_request
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.unused_storage_collection import evidence as collector_evidence
 
 from .recipe_image_availability_support import _availability_payload
@@ -337,7 +338,7 @@ def _unrelated_load(
     load: Load,
 ) -> None:
     """Profiles, installations and a day of finished jobs that do not name the target."""
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         for number in range(load.profiles):
             chosen = range(number, load.selectors, load.profiles)
             session.add(

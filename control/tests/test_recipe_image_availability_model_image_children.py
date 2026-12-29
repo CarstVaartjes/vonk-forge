@@ -58,6 +58,7 @@ from vonk_control.runtime_image_preparation.contracts import (
     read_runtime_image_reference_intent,
 )
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.strict_json import serialize_json_value
 from vonk_control.waits.persisted import schedule_wait
 
@@ -506,7 +507,7 @@ def test_accepted_cancellation_is_idempotent_and_prevents_queued_dispatch(
     engine = create_engine(f"sqlite:///{tmp_path / 'cancel-queued.sqlite'}")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "cancel-queued-revision", recipe)
         session.add(User(subject="operator", role="operator"))
     transport = Transport()
@@ -572,7 +573,7 @@ def test_late_verified_image_result_cannot_publish_after_cancellation(
     )
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "cancel-late-revision", recipe)
         session.add(User(subject="operator", role="operator"))
     now = datetime.now(UTC)
@@ -969,7 +970,7 @@ def test_forced_rebuild_is_a_distinct_operation_for_same_revision(
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "revision-force", recipe)
     transport = Transport()
     storage = FilesystemRuntimeImageStorage(tmp_path)

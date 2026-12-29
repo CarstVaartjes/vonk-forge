@@ -31,6 +31,7 @@ from vonk_control.runtime_image_preparation.contracts import (
     RuntimeImagePreparationUnknown,
 )
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.waits.persisted import schedule_wait
 
 from .non_blocking import assert_ended_without_blocking
@@ -130,7 +131,7 @@ def test_unknown_receipt_attempt_ends_without_blocking_fresh_preparation(
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
     recipe = _recipe("recipe-source-build.json")
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "receipt-recovery", recipe)
     storage = FilesystemRuntimeImageStorage(tmp_path / "images")
     transport = Transport()
