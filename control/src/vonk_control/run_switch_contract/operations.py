@@ -161,7 +161,7 @@ class RunSwitchOperation(StrictModel):
     installation_id: UuidId | None = None
     node_ids: list[NodeId] = Field(min_length=1)
     current_phase: RunSwitchPhaseKind | None = None
-    completed_phases: list[RunSwitchPhaseKind] = Field(default_factory=list)
+    completed_phases: list[RunSwitchPhaseKind]
     progress: RunSwitchProgress
     status_reason: Annotated[str, StringConstraints(max_length=512)] | None = None
     result: RunSwitchOperationResult | None = None

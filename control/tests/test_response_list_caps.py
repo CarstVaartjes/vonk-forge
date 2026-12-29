@@ -9,9 +9,11 @@ or catalog into a response validation failure.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Annotated, Any, Union, get_args, get_origin
+from types import UnionType
+from typing import Annotated, Any, TypeAliasType, Union, get_args, get_origin
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from pydantic.fields import FieldInfo
 
 from vonk_control.contract_graph import _routes, schema_application
 from vonk_control.model_cache.contract import (
@@ -308,40 +310,70 @@ _ALLOWED: dict[tuple[str, str, str], tuple[int, str]] = {
         "NodeDistributionAssignment",
         "objects",
     ): (4096, "fixed compiled distribution-object contract bound"),
+    # Fixed recipe-declared parameter enum bounds inside CompiledArtifactContract.
+    (
+        "vonk_control.compiled_artifact_contract",
+        "BooleanParameter",
+        "allowed_values",
+    ): (128, "fixed recipe-declared parameter enum bound"),
+    (
+        "vonk_control.compiled_artifact_contract",
+        "EnumParameter",
+        "allowed_values",
+    ): (128, "fixed recipe-declared parameter enum bound"),
+    (
+        "vonk_control.compiled_artifact_contract",
+        "FloatParameter",
+        "allowed_values",
+    ): (128, "fixed recipe-declared parameter enum bound"),
+    (
+        "vonk_control.compiled_artifact_contract",
+        "IntegerParameter",
+        "allowed_values",
+    ): (128, "fixed recipe-declared parameter enum bound"),
+    (
+        "vonk_control.compiled_artifact_contract",
+        "StringParameter",
+        "allowed_values",
+    ): (128, "fixed recipe-declared parameter enum bound"),
 }
 
 
-def _unwrap(annotation: Any) -> Any:
+def _collect(
+    annotation: Any,
+    models: set[type[BaseModel]],
+    seen_aliases: set[TypeAliasType] | None = None,
+) -> None:
+    if seen_aliases is None:
+        seen_aliases = set()
     while True:
+        if isinstance(annotation, TypeAliasType):
+            if annotation in seen_aliases:
+                return
+            seen_aliases.add(annotation)
+            annotation = annotation.__value__
+            continue
         origin = get_origin(annotation)
         if origin is Annotated:
             annotation = get_args(annotation)[0]
             continue
-        if origin is Union and type(None) in get_args(annotation):
-            annotation = next(
-                item for item in get_args(annotation) if item is not type(None)
-            )
-            continue
-        return annotation
-
-
-def _collect(annotation: Any, models: set[type[BaseModel]]) -> None:
-    annotation = _unwrap(annotation)
+        break
     origin = get_origin(annotation)
-    if origin is Union:
+    if origin in (Union, UnionType):
         for item in get_args(annotation):
-            _collect(item, models)
+            if item is not type(None):
+                _collect(item, models, seen_aliases)
         return
     if origin in (list, tuple, dict):
         for item in get_args(annotation):
-            _collect(item, models)
+            _collect(item, models, seen_aliases)
         return
     if isinstance(annotation, type) and hasattr(annotation, "model_fields"):
         if annotation in models:
             return
         models.add(annotation)
         for field in annotation.model_fields.values():
-            _collect(field.annotation, models)
+            _collect(field.annotation, models, seen_aliases)
 
 
 def _response_models() -> set[type[BaseModel]]:
@@ -363,22 +395,100 @@ def _response_models() -> set[type[BaseModel]]:
     return models
 
 
-def _list_caps() -> Iterator[tuple[tuple[str, str, str], int]]:
-    for model in sorted(
-        _response_models(), key=lambda item: (item.__module__, item.__name__)
-    ):
+def _max_lengths_from_metadata(metadata: tuple[Any, ...] | list[Any]) -> Iterator[int]:
+    for constraint in metadata:
+        if isinstance(constraint, FieldInfo):
+            yield from _max_lengths_from_metadata(constraint.metadata)
+        max_length = getattr(constraint, "max_length", None)
+        if isinstance(max_length, int):
+            yield max_length
+
+
+def _annotation_list_caps(
+    annotation: Any,
+    extra_metadata: tuple[Any, ...] | list[Any] = (),
+    seen_aliases: set[TypeAliasType] | None = None,
+) -> Iterator[int]:
+    if seen_aliases is None:
+        seen_aliases = set()
+    if isinstance(annotation, TypeAliasType):
+        if annotation in seen_aliases:
+            return
+        seen_aliases.add(annotation)
+        yield from _annotation_list_caps(
+            annotation.__value__, extra_metadata, seen_aliases
+        )
+        return
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        args = get_args(annotation)
+        yield from _annotation_list_caps(
+            args[0], (*extra_metadata, *args[1:]), seen_aliases
+        )
+        return
+    if origin in (Union, UnionType):
+        for item in get_args(annotation):
+            if item is not type(None):
+                yield from _annotation_list_caps(item, extra_metadata, seen_aliases)
+        return
+    if origin in (list, tuple):
+        yield from _max_lengths_from_metadata(extra_metadata)
+
+
+def _model_list_caps(
+    models: set[type[BaseModel]],
+) -> Iterator[tuple[tuple[str, str, str], int]]:
+    for model in sorted(models, key=lambda item: (item.__module__, item.__name__)):
         if not model.__module__.startswith("vonk_control."):
             continue
         for name, field in model.model_fields.items():
-            if get_origin(_unwrap(field.annotation)) not in (list, tuple):
-                continue
-            for constraint in field.metadata:
-                max_length = getattr(constraint, "max_length", None)
-                if max_length is not None:
-                    yield (
-                        (model.__module__, model.__name__, name),
-                        max_length,
-                    )
+            for max_length in _annotation_list_caps(field.annotation, field.metadata):
+                yield ((model.__module__, model.__name__, name), max_length)
+
+
+def _list_caps() -> Iterator[tuple[tuple[str, str, str], int]]:
+    yield from _model_list_caps(_response_models())
+
+
+class _SelfCheckFirst(BaseModel):
+    items: list[str]
+
+
+class _SelfCheckSecond(BaseModel):
+    capped: list[str] = Field(max_length=4)
+
+
+class _SelfCheckAliased(BaseModel):
+    aliased_cap: tuple[int, ...] = Field(max_length=8)
+
+
+type _SelfCheckNestedAlias = Annotated[_SelfCheckAliased, Field()]
+
+
+class _SelfCheckRoot(BaseModel):
+    union_field: _SelfCheckFirst | _SelfCheckSecond | None = None
+    alias_field: _SelfCheckNestedAlias | None = None
+    annotated_optional: Annotated[list[int], Field(max_length=12)] | None = None
+
+
+def test_guard_catches_multi_member_unions_type_aliases_and_annotated_optionals() -> (
+    None
+):
+    models: set[type[BaseModel]] = set()
+    _collect(_SelfCheckRoot, models)
+    assert _SelfCheckSecond in models
+    assert _SelfCheckAliased in models
+    found = {
+        (model.__name__, name): cap
+        for model in models
+        for name, field in model.model_fields.items()
+        for cap in _annotation_list_caps(field.annotation, field.metadata)
+    }
+    assert found == {
+        ("_SelfCheckSecond", "capped"): 4,
+        ("_SelfCheckAliased", "aliased_cap"): 8,
+        ("_SelfCheckRoot", "annotated_optional"): 12,
+    }
 
 
 def test_response_list_count_caps_are_only_paginated_or_fixed_cardinality() -> None:
