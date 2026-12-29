@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from typing import cast as _typing_cast
 
-from sqlalchemy import case, func, select, true
+from sqlalchemy import func, select, true
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -237,7 +237,7 @@ class FleetProfileService:
             False,
         )
         with self._sessions() as session:
-            candidate = session.scalar(
+            eligible = (
                 select(FleetProfileApplication)
                 .where(
                     FleetProfileApplication.id == requested_id
@@ -245,22 +245,32 @@ class FleetProfileService:
                     else true()
                 )
                 .where(
-                    FleetProfileApplication.state.in_(
-                        (LifecycleState.QUEUED.value, LifecycleState.RUNNING.value)
-                    ),
+                    FleetProfileApplication.state.in_(fleet_profile_states.IN_FLIGHT),
                     cancellation_state.not_in(fleet_profile_states.CANCEL_IN_FLIGHT),
                     admission_pending.is_(False),
                 )
-                .order_by(
-                    case(
-                        (FleetProfileApplication.id > self._ordinary_cursor, 0), else_=1
-                    )
-                    if self._ordinary_cursor is not None
-                    else FleetProfileApplication.updated_at,
-                    FleetProfileApplication.id,
-                )
-                .limit(1)
             )
+            if self._ordinary_cursor is None:
+                candidate = session.scalar(
+                    eligible.order_by(
+                        FleetProfileApplication.updated_at,
+                        FleetProfileApplication.id,
+                    ).limit(1)
+                )
+            else:
+                candidate = session.scalar(
+                    eligible.where(FleetProfileApplication.id > self._ordinary_cursor)
+                    .order_by(FleetProfileApplication.id)
+                    .limit(1)
+                )
+                if candidate is None:
+                    candidate = session.scalar(
+                        eligible.where(
+                            FleetProfileApplication.id <= self._ordinary_cursor
+                        )
+                        .order_by(FleetProfileApplication.id)
+                        .limit(1)
+                    )
         if candidate is None:
             return fallback
         candidate_id = candidate.id
@@ -774,10 +784,10 @@ class FleetProfileService:
 
             def record_failure(session: Session) -> bool:
                 failed = session.get(FleetProfileApplication, start.application_id)
-                if failed is not None and failed.state in {
-                    LifecycleState.QUEUED.value,
-                    LifecycleState.RUNNING.value,
-                }:
+                if (
+                    failed is not None
+                    and failed.state in fleet_profile_states.IN_FLIGHT
+                ):
                     try:
                         cancellation = _persisted_profile_progress(failed).cancellation
                     except FleetProfileConflict:
@@ -845,10 +855,7 @@ class FleetProfileService:
 
         def record_started(session: Session) -> bool:
             current = session.get(FleetProfileApplication, start.application_id)
-            if current is None or current.state not in {
-                LifecycleState.QUEUED.value,
-                LifecycleState.RUNNING.value,
-            }:
+            if current is None or current.state not in fleet_profile_states.IN_FLIGHT:
                 return True
             try:
                 current_progress = _persisted_profile_progress(current)

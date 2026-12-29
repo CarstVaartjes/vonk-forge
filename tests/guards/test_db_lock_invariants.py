@@ -103,6 +103,77 @@ def test_agent_facing_modules_never_lock_agent_nodes() -> None:
     assert agent_node_locks("s.execute(text('SELECT 1 FROM agent_nodes FOR UPDATE'))")
 
 
+_RAW_FLEET_PROFILE_APPLICATION_LOCK = re.compile(
+    r"fleet_profile_applications.*\bFOR\s+(NO\s+KEY\s+)?UPDATE\b"
+    r"|\bLOCK\s+TABLE\s+fleet_profile_applications\b",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _names_fleet_profile_application(node: ast.AST) -> bool:
+    return any(
+        isinstance(child, ast.Name) and child.id == "FleetProfileApplication"
+        for child in ast.walk(node)
+    )
+
+
+def fleet_profile_application_locks(source: str) -> list[int]:
+    tree = ast.parse(source)
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr == "with_for_update":
+            targets = [k.value for k in node.keywords if k.arg == "of"] or [func.value]
+            if any(_names_fleet_profile_application(target) for target in targets):
+                found.append(node.lineno)
+        elif (
+            isinstance(func, ast.Attribute)
+            and func.attr == "get"
+            and node.args
+            and _names_fleet_profile_application(node.args[0])
+            and any(k.arg == "with_for_update" for k in node.keywords)
+        ) or (
+            (
+                (isinstance(func, ast.Name) and func.id == "AdmissionRowLock")
+                or (isinstance(func, ast.Attribute) and func.attr == "AdmissionRowLock")
+            )
+            and any(
+                _names_fleet_profile_application(arg)
+                for arg in (*node.args, *(kw.value for kw in node.keywords))
+            )
+        ):
+            found.append(node.lineno)
+    found += [
+        node.lineno
+        for node in _sql_strings(tree)
+        if _RAW_FLEET_PROFILE_APPLICATION_LOCK.search(ast.unparse(node))
+    ]
+    return sorted(found)
+
+
+def test_fleet_profile_applications_use_optimistic_writes_not_row_locks() -> None:
+    locks = {
+        path.relative_to(ROOT).as_posix(): lines
+        for path in sorted(SRC.rglob("*.py"))
+        if (lines := fleet_profile_application_locks(path.read_text(encoding="utf-8")))
+    }
+    assert locks == {}
+    assert fleet_profile_application_locks(
+        "s.scalar(select(FleetProfileApplication).with_for_update())"
+    )
+    assert fleet_profile_application_locks(
+        "s.get(FleetProfileApplication, application_id, with_for_update=True)"
+    )
+    assert fleet_profile_application_locks(
+        'AdmissionRowLock("prior", FleetProfileApplication, select(FleetProfileApplication))'
+    )
+    assert fleet_profile_application_locks(
+        "s.execute(text('SELECT 1 FROM fleet_profile_applications FOR UPDATE'))"
+    )
+
+
 def test_whole_table_locks_only_at_their_reviewed_owners() -> None:
     table_lock = re.compile(r"\bLOCK\s+TABLE\b")
     owners = {

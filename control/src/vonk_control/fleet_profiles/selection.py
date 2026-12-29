@@ -10,6 +10,7 @@ from typing import cast as _typing_cast
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_control.admission_locking import (
     AdmissionLockBusy,
@@ -60,6 +61,15 @@ def _admission_wait(error: BaseException) -> str:
         f"Profile admission is busy ({busy_detail(error)}); the Controller will "
         "retry automatically after the current fleet, catalog, workload or "
         "capacity change completes."
+    )
+
+
+def _application_conflict_wait() -> str:
+    """An optimistic application update lost its version race; retry later."""
+
+    return (
+        "Profile application changed concurrently while admission was committing; "
+        "the Controller will retry automatically."
     )
 
 
@@ -199,6 +209,14 @@ class FleetProfileService:
             raise FleetProfilePortPromiseConflict(str(error)) from error
         except (ConstraintReplay, ConstraintDefect) as error:
             raise FleetProfileAdmissionDefect(str(error)) from error
+        except StaleDataError as error:
+            raise FleetProfileAdmissionEffectBusy(
+                _application_conflict_wait()
+            ) from error
+        except OperationalError as error:
+            if is_admission_contention(error):
+                raise FleetProfileAdmissionEffectBusy(_admission_wait(error)) from None
+            raise
 
 
 def _user_has_profile_authority(user: User | None, *, mutation: bool) -> bool:

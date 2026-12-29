@@ -10,7 +10,7 @@ from typing import cast as _typing_cast
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import object_session
+from sqlalchemy.orm import Session, object_session
 
 from vonk_agent_protocol.agent_words import (
     Disposition,
@@ -64,6 +64,7 @@ from vonk_control.operations.blockers import (
     bound_blockers,
     make_blocker,
 )
+from vonk_control.optimistic import Applied, transition
 from vonk_control.waits.persisted import schedule_wait
 
 if TYPE_CHECKING:
@@ -191,15 +192,25 @@ class FleetProfileService:
         blockers: Sequence[OperationBlocker] = (),
     ) -> FleetProfileApplicationView:
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
-        with self._sessions.begin() as session:
-            row = session.get(
-                FleetProfileApplication, application_id, with_for_update=True
-            )
+
+        def decline_retry(session: Session) -> FleetProfileApplicationView:
+            row = session.get(FleetProfileApplication, application_id)
             if row is None:
                 raise MissingRecord(
                     application_id, reason=InvalidRequestReason.NOT_FOUND
                 )
             return self._decline_retry(row, code, detail, blockers)
+
+        declined = transition(self._sessions, decline_retry)
+        if isinstance(declined, Applied):
+            return declined.value
+        with self._sessions() as session:
+            row = session.get(FleetProfileApplication, application_id)
+            if row is None:
+                raise MissingRecord(
+                    application_id, reason=InvalidRequestReason.NOT_FOUND
+                )
+            return self._application_view(row)
 
     def _decline_stale_retry(
         self,
@@ -221,10 +232,9 @@ class FleetProfileService:
         Spark of the scope.
         """
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
-        with self._sessions.begin() as session:
-            row = session.get(
-                FleetProfileApplication, application_id, with_for_update=True
-            )
+
+        def decline_stale(session: Session) -> FleetProfileApplicationView:
+            row = session.get(FleetProfileApplication, application_id)
             if row is None:
                 raise MissingRecord(
                     application_id, reason=InvalidRequestReason.NOT_FOUND
@@ -265,6 +275,17 @@ class FleetProfileService:
                 by=adopter,
                 session=session,
             )
+            return self._application_view(row)
+
+        declined = transition(self._sessions, decline_stale)
+        if isinstance(declined, Applied):
+            return declined.value
+        with self._sessions() as session:
+            row = session.get(FleetProfileApplication, application_id)
+            if row is None:
+                raise MissingRecord(
+                    application_id, reason=InvalidRequestReason.NOT_FOUND
+                )
             return self._application_view(row)
 
     def retry(

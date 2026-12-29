@@ -30,9 +30,13 @@ from vonk_control.fleet_profile_contract.switch_state import (
     FleetProfileSwitchChildResult,
     FleetProfileSwitchQueueItem,
 )
+from vonk_control.fleet_profiles import states as fleet_profile_states
 from vonk_control.fleet_profiles.assessment_support import _operation_state
 from vonk_control.fleet_profiles.continuing_effects import _adopted_application_scope
-from vonk_control.fleet_profiles.contracts import FleetProfileInvalid
+from vonk_control.fleet_profiles.contracts import (
+    FleetProfileAdmissionEffectBusy,
+    FleetProfileInvalid,
+)
 from vonk_control.fleet_profiles.control_effects import _control_effects
 from vonk_control.fleet_profiles.dependencies import (
     _PROFILE_PHASE_ADAPTER,
@@ -51,6 +55,7 @@ from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.fleet_profile import doc_state
 from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.operations.blockers import PHASE_RETRY_CODE, STALL_RETRY_ATTEMPT
+from vonk_control.optimistic import Stale, transition
 from vonk_control.preparation_contract import RuntimeImageIdentity
 from vonk_control.run_switch_contract.operations import RunSwitchOperation
 from vonk_control.waits.persisted import read_wait
@@ -177,10 +182,9 @@ class RunSwitchFleetProfileAdapter:
         self, application_id: str, state: FleetProfileSwitchAdapterState
     ) -> None:
         self = _typing_cast("_RunSwitchFleetProfileAdapter", self)  # noqa: PLW0642 -- assembled mixin interface
-        with self._sessions.begin() as session:
-            application = session.get(
-                FleetProfileApplication, application_id, with_for_update=True
-            )
+
+        def save(session: Session) -> None:
+            application = session.get(FleetProfileApplication, application_id)
             if application is None:
                 raise MissingRecord(
                     application_id, reason=InvalidRequestReason.NOT_FOUND
@@ -191,7 +195,19 @@ class RunSwitchFleetProfileAdapter:
                     "Profile cancellation prevents child state creation",
                     reason=InvalidRequestReason.CONFLICT,
                 )
+            if application.state not in fleet_profile_states.IN_FLIGHT:
+                raise FleetProfileAdmissionEffectBusy(
+                    "Profile application ended before its switch state was created; "
+                    "the Controller will reconcile the child automatically."
+                )
             self._write_state(session, application, state)
+
+        saved = transition(self._sessions, save)
+        if isinstance(saved, Stale):
+            raise FleetProfileAdmissionEffectBusy(
+                "Profile switch state raced another application update; "
+                "the Controller will retry automatically."
+            )
 
     @staticmethod
     def _write_state(

@@ -54,6 +54,7 @@ from vonk_control.lifecycle.evidence import (
 from vonk_control.lifecycle.fleet_profile import FleetProfileAdapter
 from vonk_control.models.fleet import AgentNode, FleetProfileApplication
 from vonk_control.operations.blockers import OperationBlocker, make_blocker
+from vonk_control.optimistic import Applied, transition
 from vonk_control.waits.persisted import wait_due
 
 if TYPE_CHECKING:
@@ -222,25 +223,40 @@ class FleetProfileService:
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
 
         for application_id in ended:
-            with self._sessions.begin() as session:
-                row = session.get(
-                    FleetProfileApplication, application_id, with_for_update=True
+            ended_reason = self._settle_retry_candidate(application_id, now)
+            if ended_reason is not None:
+                _LOGGER.warning(
+                    "profile application %s is not retried: %s",
+                    application_id,
+                    ended_reason,
                 )
-                if row is None:
-                    continue
-                try:
-                    progress = _persisted_profile_progress(row)
-                    ending = self._retry_ending(session, row, progress)
-                except FleetProfileConflict, ValidationError, TypeError, ValueError:
-                    continue
-                if row.state == LifecycleState.BACKOFF.value and ending is not None:
-                    self._end_backoff(session, row, progress, now)
-                    _LOGGER.warning(
-                        "profile application %s is not retried: %s",
-                        application_id,
-                        "; ".join(f"{item.code}: {item.detail}" for item in ending)
-                        or row.status_reason,
-                    )
+
+    def _settle_retry_candidate(self, application_id: str, now: datetime) -> str | None:
+        """End one backoff and return its reason when this writer ended it."""
+        self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
+        ended_reason: list[str] = []
+
+        def settle(session: Session) -> None:
+            ended_reason.clear()
+            row = session.get(FleetProfileApplication, application_id)
+            if row is None:
+                return
+            try:
+                progress = _persisted_profile_progress(row)
+                ending = self._retry_ending(session, row, progress)
+            except FleetProfileConflict, ValidationError, TypeError, ValueError:
+                return
+            if row.state == LifecycleState.BACKOFF.value and ending is not None:
+                self._end_backoff(session, row, progress, now)
+                ended_reason.append(
+                    "; ".join(f"{item.code}: {item.detail}" for item in ending)
+                    or (row.status_reason or "")
+                )
+
+        settled = transition(self._sessions, settle)
+        if isinstance(settled, Applied) and ended_reason:
+            return ended_reason[0]
+        return None
 
     def _end_backoff(
         self,
@@ -279,11 +295,7 @@ class FleetProfileService:
         state = _OPERATION_STATE_ADAPTER.validate_python(row.state, strict=True)
         if progress.cancellation is not None:
             return state, None
-        if state in {
-            LifecycleState.QUEUED,
-            LifecycleState.RUNNING,
-            LifecycleState.BACKOFF,
-        }:
+        if state in fleet_profile_states.LIVE:
             return state, wait_due(row)
         return state, None
 
