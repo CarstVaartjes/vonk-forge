@@ -113,10 +113,9 @@ jobs:
       - name: Label integration pull requests
         # Visible marker only: acceptance is selected by the outputs above, not
         # by the label landing. Labels set with the workflow token start no run.
-        # A full pull request without the label is an integration PR.
         if: >-
           github.event_name == 'pull_request' &&
-          steps.areas.outputs.full == 'true' &&
+          steps.areas.outputs.lane == 'true' &&
           !contains(github.event.pull_request.labels.*.name, 'release-acceptance')
         shell: bash
         env:
@@ -234,7 +233,7 @@ jobs:
     # touches Rust or an input of the Rust build (rust_changed).
     name: Rust workspace lint
     needs: changes
-    if: needs.changes.outputs.full == 'true' || needs.changes.outputs.rust_changed == 'true'
+    if: (needs.changes.outputs.full == 'true' && needs.changes.outputs.rust == 'true') || needs.changes.outputs.rust_changed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -728,7 +727,7 @@ jobs:
       fail-fast: false
       matrix:
         # Timing-balanced shards; the job count is the only owner of the total.
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -802,7 +801,7 @@ jobs:
   web-suite:
     name: Admin web behavior
     needs: changes
-    if: needs.changes.outputs.full == 'true'
+    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # Match control/web/package-lock.json; browsers and system libraries are baked in.
@@ -1043,7 +1042,7 @@ jobs:
     # rootless Podman, a service user) run after the workspace tests.
     name: Rust integration
     needs: changes
-    if: needs.changes.outputs.full == 'true'
+    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

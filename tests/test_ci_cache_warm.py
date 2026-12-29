@@ -81,9 +81,25 @@ def test_warm_jobs_match_a_ci_job_for_every_cache_key_input() -> None:
 
 
 def test_ci_workflow_env_does_not_split_the_cache_key() -> None:
-    # Cargo network settings belong in .cargo/config.toml, which is a key input.
+    # Cargo network and profile settings belong in .cargo/config.toml, which is a
+    # key input; no workflow or job env may diverge from its warm job.
     assert _cache_env(CI, {}) == {}
     assert (ROOT / ".cargo/config.toml").is_file()
+    warm_envs = {
+        (warm["runs-on"], cache["with"]["shared-key"]): _cache_env(WARM, warm)
+        for warm in WARM["jobs"].values()
+        for cache in _steps(warm, RUST_CACHE)
+    }
+    for job_name, job in CI["jobs"].items():
+        if "steps" not in job:
+            continue
+        for key in _restored_keys(job):
+            pair = (job.get("runs-on"), key)
+            if pair in warm_envs:
+                assert _cache_env(CI, job) == warm_envs[pair], (
+                    f"{job_name}: cache env {_cache_env(CI, job)} splits warm key "
+                    f"{warm_envs[pair]} for {pair}"
+                )
 
 
 def test_warm_workflow_covers_both_architectures_and_saves_only_on_main() -> None:

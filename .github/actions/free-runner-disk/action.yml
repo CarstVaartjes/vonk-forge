@@ -31,20 +31,47 @@ runs:
         case "$PHASE" in
           run)
             df -h /
-            sudo rm -rf "${paths[@]}"
+            pids=()
+            for p in "${paths[@]}"; do
+              sudo rm -rf "$p" &
+              pids+=($!)
+            done
+            for pid in "${pids[@]}"; do
+              wait "$pid"
+            done
             report
             ;;
           start)
             df -h /
             rm -f "$marker" "$marker.err"
-            setsid nohup bash -c 'sudo rm -rf "${@:2}" 2> "$1.err" || echo failed >> "$1.err"; touch "$1"' _ "$marker" "${paths[@]}" > /dev/null 2>&1 &
+            setsid nohup bash -c '
+              marker=$1; shift
+              pids=()
+              for p in "$@"; do
+                sudo rm -rf "$p" 2>> "$marker.err" &
+                pids+=($!)
+              done
+              for pid in "${pids[@]}"; do
+                wait "$pid" || echo failed >> "$marker.err"
+              done
+              touch "$marker"
+            ' _ "$marker" "${paths[@]}" > /dev/null 2>&1 &
             ;;
           finish)
             for _ in $(seq 1 300); do
               [[ -e "$marker" ]] && break
+              free_kib=$(df --output=avail -k / | tail -1)
+              if ((free_kib >= 20 * 1024 * 1024)); then
+                break
+              fi
               sleep 1
             done
-            [[ -e "$marker" ]] || echo "::warning title=Runner disk::toolchain deletion still running after 300 s; building anyway"
+            if [[ ! -e "$marker" ]]; then
+              free_kib=$(df --output=avail -k / | tail -1)
+              if ((free_kib < 20 * 1024 * 1024)); then
+                echo "::warning title=Runner disk::toolchain deletion still running after 300 s; building anyway"
+              fi
+            fi
             if [[ -s "$marker.err" ]]; then
               cat "$marker.err"
               echo "::warning title=Runner disk::toolchain deletion reported errors; the margin below is what the build gets"

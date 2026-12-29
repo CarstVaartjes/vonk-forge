@@ -65,12 +65,9 @@ def test_missing_diff_is_conservative(event: str) -> None:
         "control/src/vonk_control/runtime_assets.py",
         "agent_protocol/src/vonk_agent_protocol/launch.py",
         "src/cluster_profiles/compiler.py",
-        "deploy/compose/tests/test_startup.py",
         "tests/conftest.py",
         "control/tests/conftest.py",
         "uv.lock",
-        "packaging/systemd/vonk-forge-agent.service",
-        "rust/deleted.rs",
         "scripts/ci/select-ci-areas",
         ".github/workflows/installer-publication.yml",
         "new-runtime/input.conf",
@@ -82,6 +79,55 @@ def test_transitive_or_unknown_inputs_run_all_integrations(
 ) -> None:
     # Deleted files are names from the diff too; no filesystem or Git lookup.
     assert all(_module().select([path], event).values())
+
+
+def test_python_only_control_change_skips_rust_web_and_nas_install() -> None:
+    selected = _module().select(
+        ["control/src/vonk_control/agent_jobs/reconcile.py"], "pull_request"
+    )
+    assert selected["control"] is True
+    assert selected["compose"] is True
+    assert selected["rust"] is False
+    assert selected["agent_package"] is False
+    assert selected["web"] is False
+    assert selected["nas_install"] is False
+
+
+def test_web_only_change_skips_rust_and_nas_install() -> None:
+    selected = _module().select(["control/web/src/app.tsx"], "pull_request")
+    assert selected["web"] is True
+    assert selected["rust"] is False
+    assert selected["agent_package"] is False
+    assert selected["nas_install"] is False
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "control/src/vonk_control/api/routes_jobs.py",
+        "control/src/vonk_control/auth_api.py",
+        "control/src/vonk_control/operation_api/routes.py",
+        "control/src/vonk_control/operator_projection_api/routes.py",
+        "control/src/vonk_control/artifact_jobs/api.py",
+    ],
+)
+def test_controller_api_changes_select_web_and_skip_rust(path: str) -> None:
+    selected = _module().select([path], "pull_request")
+    assert selected["web"] is True
+    assert selected["control"] is True
+    assert selected["compose"] is True
+    assert selected["rust"] is False
+    assert selected["agent_package"] is False
+    assert selected["nas_install"] is False
+
+
+def test_rust_only_change_selects_rust_and_skips_web_and_nas_install() -> None:
+    selected = _module().select(["rust/crates/vonk-agent/src/main.rs"], "pull_request")
+    assert selected["rust"] is True
+    assert selected["agent_package"] is True
+    assert selected["compose"] is True
+    assert selected["web"] is False
+    assert selected["nas_install"] is False
 
 
 @pytest.mark.parametrize("event", ["pull_request", "merge_group"])
@@ -337,7 +383,12 @@ def test_shared_and_acceptance_test_inputs_keep_their_integrations(path: str) ->
     # Wrong implementation: exempting the tests/ trees also exempts fixtures
     # and programs invoked by installer, Compose and native package consumers.
     module = _module()
-    assert all(module.select([path], "pull_request").values())
+    selected = module.select([path], "pull_request")
+    if path.startswith("deploy/compose/"):
+        assert selected["compose"] is True
+        assert selected["nas_install"] is True
+    else:
+        assert all(selected.values())
     # Acceptance programs accept their own candidate; shared helpers and
     # fixtures leave acceptance to the integration PR or main's Release.
     assert module.lane_selected([path], "pull_request") is path.startswith(
@@ -355,7 +406,11 @@ def test_product_change_alongside_ordinary_tests_leaves_acceptance_to_release() 
         "control/src/vonk_control/catalog.py",
     ]
     module = _module()
-    assert all(module.select(paths, "pull_request").values())
+    selected = module.select(paths, "pull_request")
+    assert selected["control"] is True
+    assert selected["compose"] is True
+    assert selected["rust"] is False
+    assert selected["agent_package"] is False
     assert module.lane_selected(paths, "pull_request") is False
 
 
@@ -461,13 +516,20 @@ def test_main_and_unknown_inputs_always_carry() -> None:
 
 
 @pytest.mark.parametrize(
-    ("head", "accepts"), [("member-branch", "false"), ("integration/batch", "true")]
+    ("head", "labels", "accepts"),
+    [
+        ("member-branch", [], "false"),
+        ("integration/batch", [], "false"),
+        ("integration/batch", ["release-acceptance"], "true"),
+    ],
 )
-def test_selector_folds_the_scope_into_lane_and_carry(tmp_path, head, accepts) -> None:
-    """Catches a member PR that starts candidate acceptance, or an integration
-    PR whose Controller-only change leaves its acceptance or carry out."""
+def test_selector_folds_the_scope_into_lane_and_carry(
+    tmp_path, head, labels, accepts
+) -> None:
+    """Candidate acceptance runs on explicit release-acceptance label or
+    upgrade-sensitive paths, not on Controller-only integration PRs."""
     payload = tmp_path / "event.json"
-    payload.write_text(json.dumps(_pull(head)))
+    payload.write_text(json.dumps(_pull(head, labels=labels)))
     result = subprocess.run(
         [
             sys.executable,
