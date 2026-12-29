@@ -379,28 +379,36 @@ def test_capacity_admission_succeeds_while_reconcile_orders_advances_upgrade(
         },
     }
     rollout_payload = {
-        "node_order": [UPGRADE_NODE],
+        "node_order": [UPGRADE_NODE, ORDER_NODE],
         "package": package,
-        "request_intent": {"all": False, "selectors": [UPGRADE_NODE]},
-        "sources": {UPGRADE_NODE: source},
+        "request_intent": {"all": False, "selectors": [UPGRADE_NODE, ORDER_NODE]},
+        "sources": {UPGRADE_NODE: source, ORDER_NODE: source},
     }
+    old_identity_model = AgentRuntimeIdentity.model_validate(
+        {
+            **PACKAGED_RUNTIME_IDENTITY,
+            "architecture": "linux-arm64",
+            "semantic_version": "0.1.0",
+            "binary_digest": "f" * 64,
+            "build_digest": "sha256:" + "f" * 64,
+        }
+    )
     with sessions.begin() as session:
-        node = session.get(AgentNode, UPGRADE_NODE)
-        assert node is not None
-        assert node.contact is not None
-        node.contact.last_seen_at = NOW
-        node.inventory_snapshot = inventory_items_fixture(
-            UPGRADE_NODE,
-            observed_at=NOW,
-            identity=AgentRuntimeIdentity.model_validate(
-                {
-                    **PACKAGED_RUNTIME_IDENTITY,
-                    "architecture": "linux-arm64",
-                    "semantic_version": "0.1.0",
-                    "binary_digest": "f" * 64,
-                    "build_digest": "sha256:" + "f" * 64,
-                }
-            ),
+        upgrade_node = session.get(AgentNode, UPGRADE_NODE)
+        order_node = session.get(AgentNode, ORDER_NODE)
+        assert upgrade_node is not None
+        assert upgrade_node.contact is not None
+        assert order_node is not None
+        assert order_node.contact is not None
+        upgrade_node.contact.last_seen_at = NOW
+        upgrade_node.inventory_snapshot = inventory_items_fixture(
+            UPGRADE_NODE, observed_at=NOW, identity=old_identity_model
+        )
+        # Keep ORDER_NODE offline during heal_rollouts so only UPGRADE_NODE is
+        # materialized; ORDER_NODE is deferred until reconcile_orders advances.
+        order_node.contact.last_seen_at = NOW - timedelta(hours=1)
+        order_node.inventory_snapshot = inventory_items_fixture(
+            ORDER_NODE, observed_at=NOW, identity=old_identity_model
         )
         parent = Job(
             request_id=str(uuid.uuid4()),
@@ -408,7 +416,7 @@ def test_capacity_admission_succeeds_while_reconcile_orders_advances_upgrade(
             state="queued",
             actor="admin",
             authority_revision=package["package_sha256"],
-            targets=[UPGRADE_NODE],
+            targets=[UPGRADE_NODE, ORDER_NODE],
             payload_digest=hashlib.sha256(
                 canonical_message(rollout_payload)
             ).hexdigest(),
@@ -433,10 +441,27 @@ def test_capacity_admission_succeeds_while_reconcile_orders_advances_upgrade(
     )
     assert claim is not None
     clock.now += timedelta(seconds=45)
+    # Bring ORDER_NODE online so reconcile_orders -> _aggregate_parent ->
+    # _advance_rollout actually dispatches ORDER_NODE's upgrade order.
+    with sessions.begin() as session:
+        order_node = session.get(AgentNode, ORDER_NODE)
+        assert order_node is not None
+        assert order_node.contact is not None
+        order_node.contact.last_seen_at = clock.now
 
     held = _held_reconciler(
-        postgres_engine, "UPDATE agent_operations", service.reconcile_orders
+        postgres_engine, "INSERT INTO agent_operations", service.reconcile_orders
     )
     with held as future:
-        _capacity_admission(sessions, UPGRADE_NODE)
+        _capacity_admission(sessions, ORDER_NODE)
     assert future.result(timeout=30) is True
+    with sessions() as session:
+        order_ops = list(
+            session.scalars(
+                select(AgentOperation).where(
+                    AgentOperation.parent_job_id == parent_id,
+                    AgentOperation.node_id == ORDER_NODE,
+                )
+            )
+        )
+        assert len(order_ops) == 1
