@@ -23,9 +23,7 @@ from vonk_agent_protocol.state_machines import RunState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.admission_locking import (
     AdmissionLockBusy,
-    acquire_admission_keys,
     is_admission_contention,
-    node_admission_key,
 )
 from vonk_control.agent_contacts import last_seen
 from vonk_control.cancelled_runtime import reconcile_cancelled_runtime
@@ -41,6 +39,7 @@ from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
 from vonk_control.offline_stops import deferred_stop_nodes
+from vonk_control.optimistic import Applied, transition
 from vonk_control.owner_liveness import OwnerKind
 from vonk_control.recipe_operations.intent import _bound_workload_intent
 from vonk_control.recipe_operations.interfaces import (
@@ -213,93 +212,70 @@ class OfflineStopMixin:
                     .order_by(Job.updated_at, Job.id)
                 )
             )
-        changed = False
-        for identity, target_snapshot in candidates:
-            try:
-                with service._sessions.begin() as session:
-                    acquire_admission_keys(
-                        session,
-                        tuple(
-                            node_admission_key(node_id) for node_id in target_snapshot
-                        ),
-                        holder="offline-stop-reconciliation",
-                    )
-                    job = session.get(Job, identity, with_for_update={"nowait": True})
-                    if job is None or job.targets != target_snapshot:
-                        continue
-                    parent = _recorded_parent(job)
-                    if (
-                        not isinstance(parent, (RecipeStopParent, ProfileJobRunStopJob))
-                        or not parent.phases
-                    ):
-                        continue
-                    nodes = {
-                        node.node_id: node
-                        for node in session.scalars(
-                            select(AgentNode).where(AgentNode.node_id.in_(job.targets))
-                        )
+
+        def reconcile_candidate(identity: str, target_snapshot: list[str]) -> bool:
+            def decide(session: Session) -> bool:
+                job = session.get(Job, identity)
+                if (
+                    job is None
+                    or job.targets != target_snapshot
+                    or job.kind != WireAgentOperation.RECIPE_STOP.value
+                    or job.owner_kind != OwnerKind.RUN
+                    or job.state
+                    not in {
+                        LifecycleState.QUEUED,
+                        LifecycleState.RUNNING,
+                        LifecycleState.OBSERVING,
+                        LifecycleState.BACKOFF,
                     }
-                    offline = deferred_stop_nodes(job) | frozenset(
-                        node_id
-                        for node_id in job.targets
-                        if node_id in nodes
-                        and nodes[node_id].revoked_at is None
-                        and (
-                            (seen := last_seen(nodes[node_id])) is None
-                            or _aware(now) - _aware(seen) > timedelta(seconds=150)
+                ):
+                    return False
+                parent = _recorded_parent(job)
+                if (
+                    not isinstance(parent, (RecipeStopParent, ProfileJobRunStopJob))
+                    or not parent.phases
+                ):
+                    return False
+                nodes = {
+                    node.node_id: node
+                    for node in session.scalars(
+                        select(AgentNode).where(AgentNode.node_id.in_(job.targets))
+                    )
+                }
+                offline = deferred_stop_nodes(job) | frozenset(
+                    node_id
+                    for node_id in job.targets
+                    if node_id in nodes
+                    and nodes[node_id].revoked_at is None
+                    and (
+                        (seen := last_seen(nodes[node_id])) is None
+                        or _aware(now) - _aware(seen) > timedelta(seconds=150)
+                    )
+                )
+                if not offline:
+                    return False
+                decision_now = now
+                if _aware(job.updated_at) >= _aware(decision_now):
+                    decision_now = _aware(job.updated_at) + timedelta(microseconds=1)
+                parent.offline_stop_intent = OfflineStopIntent(node_ids=sorted(offline))
+                service._write_stop_parent(job, parent, now=decision_now)
+                children = {
+                    child.id: child
+                    for child in session.scalars(
+                        select(AgentOperation).where(
+                            AgentOperation.parent_job_id == job.id
                         )
                     )
-                    if not offline:
-                        continue
-                    parent.offline_stop_intent = OfflineStopIntent(
-                        node_ids=sorted(offline)
-                    )
-                    service._write_stop_parent(job, parent, now=now)
-                    children = {
-                        child.id: child
-                        for child in session.scalars(
-                            select(AgentOperation).where(
-                                AgentOperation.parent_job_id == job.id
-                            )
-                        )
-                    }
-                    # Retain future offline phases too: completion must not lose
-                    # an exact Stop that was behind a different rank's phase.
-                    online_pending = False
-                    online_failed = False
-                    for phase in parent.phases:
-                        online = [item for item in phase if item.node_id not in offline]
-                        if not online_pending and not online_failed:
-                            for item in online:
-                                if item.operation_id not in children:
-                                    service._agent_jobs.enqueue_in_session(
-                                        session,
-                                        job.id,
-                                        item.node_id,
-                                        job.kind,
-                                        job.authority_revision,
-                                        json.loads(canonical_message(item.payload)),
-                                        operation_id=item.operation_id,
-                                    )
-                            online_pending = any(
-                                item.operation_id not in children
-                                or children[item.operation_id].state
-                                not in _TERMINAL_JOB_STATES
-                                for item in online
-                            )
-                            online_failed |= any(
-                                item.operation_id in children
-                                and children[item.operation_id].state
-                                != LifecycleState.SUCCEEDED
-                                and children[item.operation_id].state
-                                in _TERMINAL_JOB_STATES
-                                for item in online
-                            )
-                        for item in phase:
-                            if (
-                                item.node_id in offline
-                                and item.operation_id not in children
-                            ):
+                }
+                # Retain future offline phases too: completion must not lose
+                # an exact Stop that was behind a different rank's phase.
+                online_pending = False
+                online_failed = False
+                for phase in parent.phases:
+                    online = [item for item in phase if item.node_id not in offline]
+                    if not online_pending and not online_failed:
+                        for item in online:
+                            if item.operation_id not in children:
                                 service._agent_jobs.enqueue_in_session(
                                     session,
                                     job.id,
@@ -309,17 +285,54 @@ class OfflineStopMixin:
                                     json.loads(canonical_message(item.payload)),
                                     operation_id=item.operation_id,
                                 )
-                    if not online_pending:
-                        service._finish_offline_stop(
-                            session, job, now, failed=online_failed
+                        online_pending = any(
+                            item.operation_id not in children
+                            or children[item.operation_id].state
+                            not in _TERMINAL_JOB_STATES
+                            for item in online
                         )
-                    changed = True
+                        online_failed |= any(
+                            item.operation_id in children
+                            and children[item.operation_id].state
+                            != LifecycleState.SUCCEEDED
+                            and children[item.operation_id].state
+                            in _TERMINAL_JOB_STATES
+                            for item in online
+                        )
+                    for item in phase:
+                        if (
+                            item.node_id in offline
+                            and item.operation_id not in children
+                        ):
+                            service._agent_jobs.enqueue_in_session(
+                                session,
+                                job.id,
+                                item.node_id,
+                                job.kind,
+                                job.authority_revision,
+                                json.loads(canonical_message(item.payload)),
+                                operation_id=item.operation_id,
+                            )
+                if not online_pending:
+                    service._finish_offline_stop(
+                        session, job, decision_now, failed=online_failed
+                    )
+                return True
+
+            try:
+                outcome = transition(service._sessions, decide)
             except AdmissionLockBusy:
-                continue
+                return False
             except OperationalError as error:
                 if not is_admission_contention(error):
                     raise
-                continue
+                return False
+            return isinstance(outcome, Applied) and outcome.value
+
+        changed = False
+        for identity, target_snapshot in candidates:
+            if reconcile_candidate(identity, target_snapshot):
+                changed = True
         return changed
 
     def _finish_offline_stop(

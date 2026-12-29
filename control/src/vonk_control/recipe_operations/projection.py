@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import (
@@ -25,12 +26,7 @@ from vonk_agent_protocol.recipe_operations import (
 )
 from vonk_agent_protocol.state_machines import InstallationNodeState, RunState
 from vonk_agent_protocol.wire_model import canonical_message
-from vonk_control.admission_locking import (
-    AdmissionLockBusy,
-    AdmissionRowLock,
-    label_transaction,
-    lock_admission_rows,
-)
+from vonk_control.admission_locking import AdmissionLockBusy, is_admission_contention
 from vonk_control.agent_operation_facts import aware
 from vonk_control.distributed_recovery.common import enforce_recovery_deadline
 from vonk_control.distributed_recovery.lifecycle import DistributedLifecycleError
@@ -53,9 +49,11 @@ from vonk_control.models.execution import (
     RecipeRun,
     RunNode,
 )
+from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
 from vonk_control.offline_stops import deferred_stop_nodes
+from vonk_control.optimistic import Applied, transition
 from vonk_control.recipe_builds.cancellation import build_cancellation
 from vonk_control.recipe_operations.constants import (
     _INITIAL_OBSERVATION_GRACE_SECONDS,
@@ -551,7 +549,6 @@ class ProjectionMixin:
 
     def redrive_parent(self, job_id: str, queue: AgentJobService) -> bool:
         service = typing_cast("RecipeOperationService", self)
-        now = service._clock()
         with service._sessions() as session:
             hint = session.execute(
                 select(AgentOperation.id, AgentOperation.node_id)
@@ -561,116 +558,126 @@ class ProjectionMixin:
             ).one_or_none()
         if hint is None:
             return False  # pending Stop/prebuilt owners have their own advancement
-        try:
-            with service._sessions.begin() as session:
-                label_transaction(session, "recipe-parent-redrive")
-                scopes = queue._lock_operation_scopes(
-                    session, (hint.id,), hint.node_id, nowait=True
+
+        def decide(session: Session) -> bool:
+            job = session.get(Job, job_id)
+            if job is None:
+                return False
+            scope = queue._target_scope(read_row_column(job, "targets"))
+            operation = session.get(AgentOperation, hint.id)
+            if (
+                scope is None
+                or operation is None
+                or operation.parent_job_id != job_id
+                or operation.node_id != hint.node_id
+                or hint.node_id not in scope
+            ):
+                return False
+            nodes = sorted({hint.node_id, *scope})
+            present = set(
+                session.scalars(
+                    select(AgentNode.node_id).where(AgentNode.node_id.in_(nodes))
                 )
-                if scopes is None or scopes[hint.id][0] != job_id:
-                    return False
-                locked = lock_admission_rows(
-                    session,
-                    (
-                        AdmissionRowLock(
-                            "recipe-parent-orders",
-                            AgentOperation,
-                            select(AgentOperation).where(
-                                AgentOperation.parent_job_id == job_id
-                            ),
-                        ),
-                    ),
-                )
-                children = locked["recipe-parent-orders"]
-                now = service._clock()
-                job = session.get(Job, job_id)
-                if (
-                    job is None
-                    or job.state in _TERMINAL_JOB_STATES
-                    or cancel_flagged(job)
-                ):
-                    return False
-                if job.next_action_at is not None and aware(job.next_action_at) > aware(
-                    now
-                ):
-                    return False
-                owner_id = _parent_identity(job, "owner_id")
-                if owner_id is None:
+            )
+            if present != set(nodes):
+                return False
+            if job.state in _TERMINAL_JOB_STATES or cancel_flagged(job):
+                return False
+            now = service._clock()
+            if aware(job.updated_at) >= aware(now):
+                now = aware(job.updated_at) + timedelta(microseconds=1)
+            if job.next_action_at is not None and aware(job.next_action_at) > aware(
+                now
+            ):
+                return False
+            owner_id = _parent_identity(job, "owner_id")
+            if owner_id is None:
+                raise RecipeRequestInvalid("recipe parent has no exact accepted owner")
+            if (
+                job.kind in _WORKLOAD_INTENT_KINDS
+                and job.kind != WireAgentOperation.RECIPE_STOP
+            ):
+                ordinal = _job_workload_intent(session, job)
+                if ordinal is None:
                     raise RecipeRequestInvalid(
-                        "recipe parent has no exact accepted owner"
+                        "recipe parent workload authority is unavailable"
                     )
-                if (
-                    job.kind in _WORKLOAD_INTENT_KINDS
-                    and job.kind != WireAgentOperation.RECIPE_STOP
-                ):
-                    ordinal = _job_workload_intent(session, job)
-                    if ordinal is None:
-                        raise RecipeRequestInvalid(
-                            "recipe parent workload authority is unavailable"
-                        )
-                    if not _intent_is_current(session, ordinal, job.targets):
-                        RecipeOperationAdapter().cancelled(
-                            job,
-                            now,
-                            reason=SupersedeCode.SUPERSEDED_BY_INTENT,
-                            keep=False,
-                        )
-                        return True
-                stored_result = read_row_column(job, "result")
-                if isinstance(stored_result, Residue):
-                    schedule_wait(
+                if not _intent_is_current(session, ordinal, job.targets):
+                    RecipeOperationAdapter().cancelled(
                         job,
-                        now + timedelta(seconds=5),
-                        now=now,
-                        reason=WaitReason.RECEIPT_MISSING,
-                        detail=stored_result.note,
+                        now,
+                        reason=SupersedeCode.SUPERSEDED_BY_INTENT,
+                        keep=False,
                     )
-                    return False
-                recorded = _recorded_result(job.kind, stored_result, subject=job.id)
-                before = (job.state, job.result, tuple(child.id for child in children))
-                receipts = (
-                    recorded.node_evidence or recorded.launch_evidence
-                    if isinstance(
-                        recorded,
-                        (
-                            RecipeOperationResult,
-                            RecipeOperationProgressResult,
-                            RecipeOperationCancellationResult,
-                        ),
-                    )
-                    else None
+                    return True
+            stored_result = read_row_column(job, "result")
+            if isinstance(stored_result, Residue):
+                schedule_wait(
+                    job,
+                    now + timedelta(seconds=5),
+                    now=now,
+                    reason=WaitReason.RECEIPT_MISSING,
+                    detail=stored_result.note,
                 )
-                if (
-                    all(child.state in _TERMINAL_JOB_STATES for child in children)
-                    and not receipts
-                ):
-                    schedule_wait(
-                        job,
-                        now + timedelta(seconds=5),
-                        now=now,
-                        reason=WaitReason.RECEIPT_MISSING,
-                    )
-                    return False
-                service._advance_parent_in_session(session, job, owner_id, now)
-                if job.state not in _TERMINAL_JOB_STATES:
-                    schedule_wait(job, now + timedelta(seconds=5), now=now)
-                after = (
-                    job.state,
-                    job.result,
-                    tuple(
-                        session.scalars(
-                            select(AgentOperation.id)
-                            .where(AgentOperation.parent_job_id == job_id)
-                            .order_by(AgentOperation.id)
-                        )
+                return False
+            children = tuple(
+                session.scalars(
+                    select(AgentOperation).where(AgentOperation.parent_job_id == job_id)
+                )
+            )
+            recorded = _recorded_result(job.kind, stored_result, subject=job.id)
+            before = (job.state, job.result, tuple(child.id for child in children))
+            receipts = (
+                recorded.node_evidence or recorded.launch_evidence
+                if isinstance(
+                    recorded,
+                    (
+                        RecipeOperationResult,
+                        RecipeOperationProgressResult,
+                        RecipeOperationCancellationResult,
                     ),
                 )
-                progressed = before != after
+                else None
+            )
+            if (
+                all(child.state in _TERMINAL_JOB_STATES for child in children)
+                and not receipts
+            ):
+                schedule_wait(
+                    job,
+                    now + timedelta(seconds=5),
+                    now=now,
+                    reason=WaitReason.RECEIPT_MISSING,
+                )
+                return False
+            service._advance_parent_in_session(session, job, owner_id, now)
+            if job.state not in _TERMINAL_JOB_STATES:
+                schedule_wait(job, now + timedelta(seconds=5), now=now)
+            after = (
+                job.state,
+                job.result,
+                tuple(
+                    session.scalars(
+                        select(AgentOperation.id)
+                        .where(AgentOperation.parent_job_id == job_id)
+                        .order_by(AgentOperation.id)
+                    )
+                ),
+            )
+            return before != after
+
+        try:
+            outcome = transition(service._sessions, decide)
         except AdmissionLockBusy:
             return False
-        if progressed:
-            queue.notify_available()
-        return progressed
+        except OperationalError as error:
+            if not is_admission_contention(error):
+                raise
+            return False
+        if not isinstance(outcome, Applied) or not outcome.value:
+            return False
+        queue.notify_available()
+        return True
 
     def _advance_parent_in_session(
         self,
