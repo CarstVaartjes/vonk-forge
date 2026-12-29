@@ -14,7 +14,11 @@ from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.outcome import SecurityRefusalError, UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.state_machines import NodeIdentityState
+from vonk_control.fleet_projection.memory_fragmentation import (
+    host_memory_fragmented,
+)
 from vonk_control.inventory.items import runtime_value
+from vonk_control.inventory.repository import latest_host_settings
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.fleet import AgentNode
@@ -217,7 +221,10 @@ class BuildSelectionMixin:
         )
         # A builder may be a member of the selected group, but a separate
         # active worker is preferred so build memory cannot contend with the
-        # inference admission.  Both choices remain deterministic.
+        # inference admission.  A Spark whose memory is unfragmented is
+        # preferred over one that reports fragmentation; the order remains
+        # deterministic and never filters a builder out.
+        hosts = latest_host_settings(session, tuple(node.node_id for node in nodes))
         return tuple(
             sorted(
                 (
@@ -226,7 +233,11 @@ class BuildSelectionMixin:
                     if runtime_value(node, lambda identity: identity.architecture)
                     == "linux-arm64"
                 ),
-                key=lambda node: (node.node_id in group_ids, node.node_id),
+                key=lambda node: (
+                    host_memory_fragmented(hosts.get(node.node_id)),
+                    node.node_id in group_ids,
+                    node.node_id,
+                ),
             )
         )
 

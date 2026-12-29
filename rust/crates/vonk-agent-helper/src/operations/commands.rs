@@ -171,6 +171,20 @@ pub enum CommandFailure {
     StartFenced,
 }
 
+/// Stable, timestamp-free failure signature for compile-cache recovery.
+pub(super) fn failure_signature(cause: &CommandFailure) -> String {
+    match cause {
+        CommandFailure::Exit {
+            code: Some(code), ..
+        } => format!("exit:{code}"),
+        CommandFailure::Exit { code: None, .. } => "exit:signal".to_owned(),
+        CommandFailure::Runner(_) => "command:runner".to_owned(),
+        CommandFailure::UnexpectedAnswer => "command:unexpected-answer".to_owned(),
+        CommandFailure::FabricUnobserved => "command:fabric-unobserved".to_owned(),
+        CommandFailure::StartFenced => "command:start-fenced".to_owned(),
+    }
+}
+
 impl CommandFailure {
     pub(super) fn exit(output: &CommandOutput) -> Self {
         let stderr = &output.stderr;

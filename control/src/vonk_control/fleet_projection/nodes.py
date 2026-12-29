@@ -13,7 +13,7 @@ from vonk_agent_protocol.gpu_clock import (
     GpuClockApplyState,
     GpuClockRange,
 )
-from vonk_agent_protocol.inventory import HostSettings, ModelStoreObject
+from vonk_agent_protocol.inventory import HostSettings
 from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.evidence import NodeOfflineReason
 from vonk_agent_protocol.reason_codes.profiles import ProjectionCode
@@ -437,16 +437,8 @@ def _storage_inventory_warning(
         missing.append("unused model bytes")
     if inventory.unused_compile_cache_bytes is None:
         missing.append("freeable compile-cache bytes")
-    objects: list[object] = (
-        list(inventory.model_objects)
-        if isinstance(inventory.model_objects, list)
-        else []
-    )
-    if any(
-        item.unused is None
-        if isinstance(item, ModelStoreObject)
-        else isinstance(item, Mapping) and item.get("unused") is None
-        for item in objects
+    if isinstance(inventory.model_objects, list) and any(
+        item.unused is None for item in inventory.model_objects
     ):
         missing.append("model-store object unused state")
     if not missing:

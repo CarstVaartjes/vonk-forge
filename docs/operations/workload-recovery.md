@@ -265,7 +265,9 @@ the claims of any other run (failed, stopped, or missing), so such a run can
 never block a load. Whatever it may still occupy on a Spark is what that
 Spark's next inventory reports. A run whose stored plan the Controller can
 no longer read (an older contract), or whose Sparks a newer workload intent now
-owns, is settled as failed with its reason instead of being recovered.
+owns, is settled as failed with its reason instead of being recovered. The
+Controller never reopens a stopped or failed run: a Spark that still reports
+such a run's process running stops its container under an orphan stop grant.
 
 ## Runs whose local metadata is unreadable
 

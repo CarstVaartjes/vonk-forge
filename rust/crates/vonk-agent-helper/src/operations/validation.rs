@@ -686,6 +686,8 @@ fn docker_run_arguments(
         native_fabric,
         launch_hca: None,
         job_timeout_seconds,
+        compile_cache_key: None,
+        compile_cache_run_generation: None,
     })
 }
 

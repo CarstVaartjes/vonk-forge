@@ -93,9 +93,9 @@ def untracked_runs(
 
     A scope (``runs/<id>``, ``run-metadata/<id>``) is a run's or an artifact
     job's. It is untracked when no run and no job has the id, or its run is
-    stopped or failed: a new start plans a new run,
-    and a Spark that still reports its process turns it lost again, which
-    tracks it. Only nonterminal jobs keep their scratch; published outputs live
+    stopped or failed: a new start plans a new run, and a Spark that still
+    reports its running process stops it under an orphan stop grant. Only
+    nonterminal jobs keep their scratch; published outputs live
     in the Controller artifact store. The agent retains local lifecycle claims
     until its runtime inspection proves the process gone. A run or job assigned
     elsewhere holds no scope on this Spark, including after identity changes.

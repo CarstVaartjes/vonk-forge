@@ -1276,10 +1276,9 @@ def test_a_run_reopened_after_the_check_keeps_its_revision_on_postgres(
 ) -> None:
     """Catches deleting dead rows by id after their state was checked.
 
-    A Spark offline for over a day comes back and reports a stopped run's
-    process still running, so the run is reopened as ``lost`` between the
-    collector's check and its delete. The delete no longer matches the run,
-    and the revision, run and installation all stay.
+    A run becomes ``lost`` between the collector's check and its delete. The
+    delete no longer matches the run, and the revision, run and installation
+    all stay.
     """
 
     Base.metadata.create_all(postgres_engine)

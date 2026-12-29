@@ -359,11 +359,11 @@ def _stop_unproven() -> ColumnElement[bool]:
     """A failed run stays until each of its Sparks delivered a report after it.
 
     A Spark reports every run it still holds. A process still running for an
-    ended run reopens it as ``lost`` (or is stopped under an orphan stop
-    grant), so a report the Controller accepted after the run ended, with the
-    run still failed, is the Spark's word that nothing of it runs. Job claims
-    and other contact prove nothing about processes. A Spark without a contact
-    row (retired) can report nothing.
+    ended run is stopped by that Spark under an orphan stop grant, so a report
+    the Controller accepted after the run ended, with the run still failed, is
+    the Spark's word that nothing of it runs. Job claims and other contact
+    prove nothing about processes. A Spark without a contact row (retired) can
+    report nothing.
     """
 
     status = AgentNodeContact.recipe_observation_http_status

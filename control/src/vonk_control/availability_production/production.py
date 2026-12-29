@@ -42,7 +42,11 @@ from vonk_control.bounded_json import require_mapping
 from vonk_control.catalog.revision_contract import read_catalog_document
 from vonk_control.categorized_errors import InvalidValue
 from vonk_control.failures.classification import error_code
+from vonk_control.fleet_projection.memory_fragmentation import (
+    order_unfragmented_first,
+)
 from vonk_control.inventory.items import runtime_value
+from vonk_control.inventory.repository import latest_host_settings
 from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import AvailabilityJobPayload, AvailabilityRuntime
 from vonk_control.models.cache import RecipeBuild
@@ -595,7 +599,13 @@ class _ImageAvailabilitySteps:
                         )
                         == "linux-arm64"
                     )
-                    candidate_ids = tuple(candidate.node_id for candidate in candidates)
+                    hosts = latest_host_settings(
+                        session,
+                        tuple(candidate.node_id for candidate in candidates),
+                    )
+                    candidate_ids = order_unfragmented_first(
+                        tuple(candidate.node_id for candidate in candidates), hosts
+                    )
                     occupied: list[str] = []
 
                     for candidate_id in candidate_ids:

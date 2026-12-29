@@ -27,10 +27,9 @@ if TYPE_CHECKING:
     from vonk_control.models.execution import RecipeRun, RunNode
     from vonk_control.stored.states import RouteHold
 
-# Terminal states are candidates only: an ended run can be reopened by a Spark
-# that still reports its process, and may still hold reservations. Exact
-# current-generation absence is independently required before releasing claims
-# and discarding recovery rows.
+# Terminal states are candidates only: an ended run may still hold reservations
+# until its Spark proves its process gone. Exact current-generation absence is
+# independently required before releasing claims and discarding recovery rows.
 ENDED_RUN_STATES = frozenset({RunState.FAILED, RunState.STOPPED})
 
 #: A failure or lost run nothing wants whose process only its Spark's Stop proves gone.
@@ -212,8 +211,8 @@ RUN_EDGES: Mapping[RunState, frozenset[RunState]] = {
             RunState.LOST,
         }
     ),
-    RunState.STOPPED: frozenset({RunState.LOST}),
-    RunState.FAILED: frozenset({RunState.STOPPING, RunState.STOPPED, RunState.LOST}),
+    RunState.STOPPED: frozenset(),
+    RunState.FAILED: frozenset({RunState.STOPPING, RunState.STOPPED}),
     RunState.LOST: frozenset(
         {
             RunState.STOPPING,
