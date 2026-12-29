@@ -987,11 +987,11 @@ jobs:
       # Shows, before the deploy, every response shape the published vonkctl
       # would refuse. Against a stable release of 1.0 or later a break fails
       # the job: the stable channel supports the previous stable vonkctl for
-      # one minor. Dev and a 0.x stable are only reported; an unpublished or
-      # unreachable channel does not fail it. The `vonkctl --json` schemas are
-      # generated, not committed: each tested commit is compared with its
-      # first parent's own export, so release-to-release compatibility holds
-      # by induction.
+      # Report breaking changes against the published dev and stable vonkctl
+      # in the job summary without gating intentional route removals (the owner
+      # updates vonkctl alongside Controller deploys). The `vonkctl --json`
+      # schemas are generated, not committed: each tested commit is compared
+      # with its first parent's own export.
       - name: Report against the published dev and stable vonkctl
         shell: bash
         run: |
@@ -1000,7 +1000,7 @@ jobs:
           # (prepared once by python-env), not vonkctl's opened copy.
           uv run --project control --frozen python tools/client_compatibility_report.py \
             --candidate control/openapi.json \
-            --channel dev --channel stable --gate-channel stable \
+            --channel dev --channel stable \
             | tee -a "$GITHUB_STEP_SUMMARY"
       # A stable Controller serves agents of the previous stable release, and
       # the agent refuses unknown members: no message may carry what the last
