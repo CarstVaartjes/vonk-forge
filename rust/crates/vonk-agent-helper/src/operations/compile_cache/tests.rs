@@ -598,6 +598,8 @@ fn a_single_start_failure_does_not_clear_the_compile_cache() {
     let data = source(&run);
     fs::write(data.join("compiled"), b"kernel").unwrap();
     executor.record_compile_cache_start_failure(&key, "exit:1");
+    run.cache_root = data.clone();
+    executor.bind_compile_cache(&mut run).unwrap();
     assert!(data.join("compiled").exists());
 }
 
@@ -609,13 +611,19 @@ fn a_normal_stop_resets_the_failure_count_without_clearing_the_cache() {
     let data = source(&run);
     fs::write(data.join("compiled"), b"kernel").unwrap();
     executor.record_compile_cache_start_failure(&key, "exit:1");
-    executor.record_compile_cache_normal_stop(&key);
+    run.cache_root = data.clone();
+    executor.bind_compile_cache(&mut run).unwrap();
+    executor.record_compile_cache_normal_stop(&key, true);
     assert!(
         data.join("compiled").exists(),
         "normal stop discarded bytes"
     );
     // The streak restarted: one more identical failure is still only one.
+    run.cache_root = data.clone();
+    executor.bind_compile_cache(&mut run).unwrap();
     executor.record_compile_cache_start_failure(&key, "exit:1");
+    run.cache_root = data.clone();
+    executor.bind_compile_cache(&mut run).unwrap();
     assert!(data.join("compiled").exists());
 }
 
@@ -628,11 +636,13 @@ fn two_different_consecutive_start_failures_do_not_clear_the_compile_cache() {
     fs::write(data.join("compiled"), b"kernel").unwrap();
     executor.record_compile_cache_start_failure(&key, "exit:1");
     executor.record_compile_cache_start_failure(&key, "exit:2");
+    run.cache_root = data.clone();
+    executor.bind_compile_cache(&mut run).unwrap();
     assert!(data.join("compiled").exists());
 }
 
 #[test]
-fn two_identical_start_failures_clear_the_cache_once_for_a_fresh_next_start() {
+fn two_identical_start_failures_clear_the_cache_once_on_the_next_start() {
     let (_root, executor, mut run) = fixture();
     executor.bind_compile_cache(&mut run).unwrap();
     let key = executor.compile_cache_identity(&run).unwrap();
@@ -640,10 +650,9 @@ fn two_identical_start_failures_clear_the_cache_once_for_a_fresh_next_start() {
     fs::write(data.join("compiled"), b"damaged kernel").unwrap();
     executor.record_compile_cache_start_failure(&key, "exit:1");
     executor.record_compile_cache_start_failure(&key, "exit:1");
-    assert!(
-        !data.exists(),
-        "second identical failure kept the damaged bytes"
-    );
+    // RunInspect/failure recording never deletes `data` out from under a run;
+    // the heal executes under the launch lock on the next `bind_compile_cache`.
+    assert!(data.join("compiled").exists());
     run.cache_root = data.clone();
     executor.bind_compile_cache(&mut run).unwrap();
     let fresh = source(&run);
@@ -664,13 +673,15 @@ fn repeated_identical_failures_do_not_thrash_the_cache_after_one_heal() {
     fs::write(data.join("compiled"), b"damaged kernel").unwrap();
     executor.record_compile_cache_start_failure(&key, "exit:1");
     executor.record_compile_cache_start_failure(&key, "exit:1");
-    assert!(!data.exists());
     run.cache_root = data.clone();
     executor.bind_compile_cache(&mut run).unwrap();
     let fresh = source(&run);
+    assert!(!fresh.join("compiled").exists());
     fs::write(fresh.join("compiled"), b"fresh but recipe broken").unwrap();
     executor.record_compile_cache_start_failure(&key, "exit:1");
     executor.record_compile_cache_start_failure(&key, "exit:1");
+    run.cache_root = fresh.clone();
+    executor.bind_compile_cache(&mut run).unwrap();
     assert!(
         fresh.join("compiled").exists(),
         "a second heal cleared the cache before a start succeeded"
@@ -686,18 +697,119 @@ fn a_successful_start_resets_the_failure_count_and_healed_marker() {
     fs::write(data.join("compiled"), b"damaged kernel").unwrap();
     executor.record_compile_cache_start_failure(&key, "exit:1");
     executor.record_compile_cache_start_failure(&key, "exit:1");
-    assert!(!data.exists());
-    executor.record_compile_cache_start_success(&key);
     run.cache_root = data.clone();
     executor.bind_compile_cache(&mut run).unwrap();
     let fresh = source(&run);
+    assert!(!fresh.join("compiled").exists());
+    executor.record_compile_cache_start_success(&key);
     fs::write(fresh.join("compiled"), b"second damage").unwrap();
     // The failure streak was reset: one failure keeps the cache.
     executor.record_compile_cache_start_failure(&key, "exit:1");
+    run.cache_root = fresh.clone();
+    executor.bind_compile_cache(&mut run).unwrap();
     assert!(fresh.join("compiled").exists());
-    // The healed marker was reset: the second identical failure heals again.
+    // The healed marker was reset: a second identical failure heals again on the next start.
     executor.record_compile_cache_start_failure(&key, "exit:1");
-    assert!(!fresh.exists());
+    run.cache_root = fresh.clone();
+    executor.bind_compile_cache(&mut run).unwrap();
+    assert!(!fresh.join("compiled").exists());
+}
+
+#[test]
+fn a_serving_run_normal_stop_resets_the_healed_marker_only_when_it_was_running() {
+    let (_root, executor, mut run) = fixture();
+    executor.bind_compile_cache(&mut run).unwrap();
+    let key = executor.compile_cache_identity(&run).unwrap();
+    let data = source(&run);
+    fs::write(data.join("compiled"), b"damaged kernel").unwrap();
+    executor.record_compile_cache_start_failure(&key, "exit:1");
+    executor.record_compile_cache_start_failure(&key, "exit:1");
+    // Next start executes the heal and enters `Healed`.
+    run.cache_root = data.clone();
+    run.compile_cache_run_generation = Some(2);
+    executor.bind_compile_cache(&mut run).unwrap();
+    assert!(!data.join("compiled").exists());
+    // Stopping an absent/non-running container does NOT reset `Healed`.
+    executor.record_compile_cache_run_normal_stop(&run.run_id, Some(2), false);
+    run.cache_root = data.clone();
+    run.compile_cache_run_generation = Some(3);
+    executor.bind_compile_cache(&mut run).unwrap();
+    fs::write(data.join("compiled"), b"rebuilt").unwrap();
+    executor.record_compile_cache_start_failure(&key, "exit:1");
+    executor.record_compile_cache_start_failure(&key, "exit:1");
+    run.cache_root = data.clone();
+    run.compile_cache_run_generation = Some(4);
+    executor.bind_compile_cache(&mut run).unwrap();
+    assert!(
+        data.join("compiled").exists(),
+        "non-running stop should not have reset the healed latch"
+    );
+    // Stopping a running serving container resets `Healed` so future damage can heal again.
+    executor.record_compile_cache_run_normal_stop(&run.run_id, Some(4), true);
+    run.cache_root = data.clone();
+    run.compile_cache_run_generation = Some(5);
+    executor.bind_compile_cache(&mut run).unwrap();
+    executor.record_compile_cache_start_failure(&key, "exit:1");
+    executor.record_compile_cache_start_failure(&key, "exit:1");
+    run.cache_root = data.clone();
+    run.compile_cache_run_generation = Some(6);
+    executor.bind_compile_cache(&mut run).unwrap();
+    assert!(
+        !data.join("compiled").exists(),
+        "normal stop of a running serving container should have reset the healed latch"
+    );
+}
+
+#[test]
+fn two_failures_on_a_fresh_empty_cache_do_not_consume_the_one_heal() {
+    let (_root, executor, mut run) = fixture();
+    executor.bind_compile_cache(&mut run).unwrap();
+    let key = executor.compile_cache_identity(&run).unwrap();
+    let data = source(&run);
+    // Only the empty `data/home` skeleton exists (nothing compiled yet).
+    assert!(data.join("home").is_dir());
+    executor.record_compile_cache_start_failure(&key, "exit:1");
+    executor.record_compile_cache_start_failure(&key, "exit:1");
+    run.cache_root = data.clone();
+    executor.bind_compile_cache(&mut run).unwrap();
+    // Now the engine writes compiled bytes, then fails twice identically:
+    // the one-shot heal must still be available!
+    fs::write(data.join("compiled"), b"damaged kernel").unwrap();
+    executor.record_compile_cache_start_failure(&key, "exit:1");
+    executor.record_compile_cache_start_failure(&key, "exit:1");
+    run.cache_root = data.clone();
+    executor.bind_compile_cache(&mut run).unwrap();
+    assert!(
+        !data.join("compiled").exists(),
+        "empty-cache failures prematurely consumed the one-shot heal latch"
+    );
+}
+
+#[test]
+fn corrupt_or_symlinked_start_state_recovers_without_thrashing() {
+    let (_root, executor, mut run) = fixture();
+    executor.bind_compile_cache(&mut run).unwrap();
+    let data = source(&run);
+    let entry = data.parent().unwrap();
+    let state_path = entry.join(START_STATE_FILE);
+    fs::write(data.join("compiled"), b"kernel").unwrap();
+    // Corrupt JSON
+    fs::write(&state_path, b"{not json").unwrap();
+    run.cache_root = data.clone();
+    executor.bind_compile_cache(&mut run).unwrap();
+    assert!(data.join("compiled").exists());
+    // Symlinked start-state.json is refused on read and replaced atomically on write.
+    fs::remove_file(&state_path).unwrap();
+    symlink("/etc/passwd", &state_path).unwrap();
+    run.cache_root = data.clone();
+    executor.bind_compile_cache(&mut run).unwrap();
+    assert!(data.join("compiled").exists());
+    assert!(
+        !fs::symlink_metadata(&state_path)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
 }
 
 #[test]
@@ -709,6 +821,8 @@ fn repeated_observations_of_the_same_failed_attempt_count_once() {
     for _ in 0..3 {
         executor.record_compile_cache_run_failure(&run.run_id, Some(0), "exit:1");
     }
+    run.cache_root = data.clone();
+    executor.bind_compile_cache(&mut run).unwrap();
     assert!(
         data.join("compiled").exists(),
         "observing one failed start repeatedly was counted as consecutive starts"

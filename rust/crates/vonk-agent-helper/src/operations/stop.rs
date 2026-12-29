@@ -27,11 +27,13 @@ impl<R: CommandRunner> OperationExecutor<R> {
             if cancel_pending_start {
                 self.job_cancellation.cancel(identity)?;
             }
-            self.runtime_stop_once(identity, logical_run_id, timeout)?;
+            let was_running =
+                self.runtime_stop_once_with_state(identity, logical_run_id, timeout)?;
             if !cancel_pending_start {
                 self.record_compile_cache_run_normal_stop(
                     &identity.runtime_id.to_string(),
                     Some(identity.run_generation),
+                    was_running,
                 );
             }
         }
@@ -50,6 +52,16 @@ impl<R: CommandRunner> OperationExecutor<R> {
         logical_run_id: uuid::Uuid,
         timeout: u16,
     ) -> Result<(), OperationError> {
+        self.runtime_stop_once_with_state(identity, logical_run_id, timeout)
+            .map(|_| ())
+    }
+
+    fn runtime_stop_once_with_state(
+        &self,
+        identity: RuntimeEffectIdentity,
+        logical_run_id: uuid::Uuid,
+        timeout: u16,
+    ) -> Result<bool, OperationError> {
         if identity.run_generation == 0 || identity.run_generation > i64::MAX as u64 {
             return Err(OperationError::InvalidOperation);
         }
@@ -59,7 +71,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
             "container".to_owned(),
             "inspect".to_owned(),
             "--format".to_owned(),
-            "{{index .Config.Labels \"ai.vonkforge.managed\"}}\t{{index .Config.Labels \"ai.vonkforge.run-id\"}}\t{{index .Config.Labels \"ai.vonkforge.target-id\"}}\t{{index .Config.Labels \"ai.vonkforge.installation-id\"}}\t{{index .Config.Labels \"ai.vonkforge.run-generation\"}}\t{{index .Config.Labels \"ai.vonkforge.plan-digest\"}}".to_owned(),
+            "{{index .Config.Labels \"ai.vonkforge.managed\"}}\t{{index .Config.Labels \"ai.vonkforge.run-id\"}}\t{{index .Config.Labels \"ai.vonkforge.target-id\"}}\t{{index .Config.Labels \"ai.vonkforge.installation-id\"}}\t{{index .Config.Labels \"ai.vonkforge.run-generation\"}}\t{{index .Config.Labels \"ai.vonkforge.plan-digest\"}}\t{{.State.Running}}".to_owned(),
             name.clone(),
             ],
             Duration::from_secs(15),
@@ -69,12 +81,18 @@ impl<R: CommandRunner> OperationExecutor<R> {
             // daemon errors can share its exit code, so require an independent
             // exact empty listing before acknowledging a repeated stop.
             return if self.prove_container_absent(&name, &existing)? {
-                Ok(())
+                Ok(false)
             } else {
                 Err(CommandFailure::exit(&existing).into())
             };
         }
-        let labels = std::str::from_utf8(&existing.stdout).unwrap_or("");
+        let raw = std::str::from_utf8(&existing.stdout).unwrap_or("");
+        let trimmed = raw.strip_suffix('\n').unwrap_or(raw);
+        let (labels, was_running) = match trimmed.rsplit_once('\t') {
+            Some((prefix, "true")) => (prefix, true),
+            Some((prefix, "false")) => (prefix, false),
+            _ => (trimmed, false),
+        };
         if !may_stop(labels, identity, logical_run_id) {
             return Err(OperationError::InvalidArtifact);
         }
@@ -97,7 +115,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         if !removed.success {
             return Err(CommandFailure::exit(&removed).into());
         }
-        Ok(())
+        Ok(was_running)
     }
 }
 
