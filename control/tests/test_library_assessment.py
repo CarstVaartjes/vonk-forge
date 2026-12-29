@@ -432,6 +432,11 @@ def test_fragmentation_preference_outranks_holding_the_model(assessed_library):
     projection, sessions, cache, _, _, _, _, _, nodes, _ = assessed_library
     fragmented = nodes[0]
     healthy = "spk_" + "f" * 32
+    recipe = projection.recipe_library(assess=False).recipes[0]
+    manifest = cache.resolve_artifact_set(
+        recipe_revision_id=recipe.identity.recipe_revision_id
+    )
+    _publish_model_fixture(cache, sessions, manifest)
     _hold_model(sessions, cache, projection, fragmented)
     _mark_fragmented(sessions, fragmented)
     _add_fitting_spark(sessions, healthy)
@@ -439,6 +444,7 @@ def test_fragmentation_preference_outranks_holding_the_model(assessed_library):
     assessment = projection.recipe_library(fits_fleet=True).recipes[0].assessment
 
     assert assessment is not None
+    assert assessment.readiness.state == "ready"
     assert assessment.group is not None
     assert [node.node_id for node in assessment.group.nodes] == [healthy]
 
