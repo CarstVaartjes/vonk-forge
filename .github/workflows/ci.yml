@@ -22,9 +22,10 @@ env:
   UV_HTTP_TIMEOUT: "60"
   UV_HTTP_RETRIES: "5"
   npm_config_fetch_retries: "5"
-  # Exhaustive sweeps run a fixed share on pull-request and merge-queue runs;
-  # main's release run and every other caller sweep the full corpus.
-  VONK_TEST_TIER: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'pr' || 'full' }}
+  # Exhaustive sweeps run a fixed share on merge-queue runs; integration pull
+  # requests (selected by scripts/ci/select-ci-areas), main's release run, and
+  # every other caller sweep the full corpus.
+  VONK_TEST_TIER: ${{ github.event_name == 'merge_group' && 'pr' || 'full' }}
 
 # A new commit supersedes an older PR check. Every other run, including a
 # release workflow call, has its own group: the caller owns its cancellation.

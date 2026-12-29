@@ -45,6 +45,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 from vonk_agent_protocol.outcome import UnknownError, UnknownOutcomeError
 from vonk_control.auth import MUTATION_ROLES, Actor
 from vonk_control.capabilities import CapabilityUnavailableError
+from vonk_control.fanout import fanout
 from vonk_control.gateway.keys_contract import (
     GatewayKeyCreated,
     GatewayKeyRevoked,
@@ -79,6 +80,7 @@ _JOB_KEY_CACHE_MAX_ENTRIES = 1024
 _JOB_ACTOR_PREFIX = "app:"
 _PAGE_SIZE = 100
 _KEY_ROUTES = list(BASE_KEY_ROUTES)
+_ROUTE_GRANT_FANOUT_LIMIT = 4
 
 
 class JobKeyUnauthorizedError(Exception):
@@ -436,7 +438,7 @@ class GatewayKeyService:
             raise GatewayKeyError("gateway recipe route grants are unconfirmed")
 
     def _reconcile_route_grants(self, run_ids: frozenset[str] = frozenset()) -> bool:
-        changed = False
+        names: list[str] = []
         for item in self._gateway_raw_keys():
             if (
                 item.metadata is None
@@ -446,20 +448,23 @@ class GatewayKeyService:
             name = item.key_alias
             if name is None:
                 continue
+            names.append(name)
+
+        def reconcile_one(name: str) -> bool:
             with self._mutation_claim(name) as acquired:
                 if not acquired:
                     raise GatewayKeyError("gateway mutation claim is busy")
                 current = self._gateway_alias_info(name)
                 if current is None or current.token is None:
-                    continue  # A concurrent revoke wins; never recreate the key.
+                    return False  # A concurrent revoke wins; never recreate the key.
                 if (
                     current.metadata is None
                     or current.metadata.managed_by != _KeyMetadata().managed_by
                 ):
-                    continue
+                    return False
                 routes = self._routes_for(current.models, run_ids)
                 if current.allowed_routes == routes:
-                    continue
+                    return False
                 code, _ = self._gateway_request(
                     "POST",
                     "/key/update",
@@ -475,7 +480,14 @@ class GatewayKeyService:
                     or observed.models != current.models
                 ):
                     raise GatewayKeyError("gateway route grant effect is unconfirmed")
-                changed = True
+                return True
+
+        outcomes = fanout(names, reconcile_one, limit=_ROUTE_GRANT_FANOUT_LIMIT)
+        changed = False
+        for outcome in outcomes:
+            if outcome.error is not None:
+                raise outcome.error
+            changed = changed or bool(outcome.value)
         return changed
 
     def check_health(self) -> bool:
