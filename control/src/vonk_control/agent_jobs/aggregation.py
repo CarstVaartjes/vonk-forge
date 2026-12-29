@@ -116,7 +116,7 @@ def _aggregate_parent_state(
         )
         return
     if job.kind == "agent-upgrade" and self._advance_rollout is not None:
-        self._advance_rollout(session, job)
+        self._advance_rollout(session, job, lock_rows=lock_parent)
         return
     operations = list(
         session.scalars(

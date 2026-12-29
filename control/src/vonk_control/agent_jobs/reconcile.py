@@ -215,13 +215,43 @@ def _sweep_lapsed_attempts(
                 if scopes is None or scopes[operation_id][0] != parent_job_id:
                     continue
                 parent = session.get(Job, parent_job_id)
-                if parent is None or not guard_job(session, parent):
-                    continue
-                parent = session.get(Job, parent_job_id, populate_existing=True)
                 operation = session.get(StoredOperation, operation_id)
-                if operation is None:
+                node = session.get(AgentNode, node_id)
+                if (
+                    parent is None
+                    or operation is None
+                    or node is None
+                    or operation.state not in aos.LIVE
+                    or operation.parent_job_id != parent_job_id
+                    or self._target_scope(column_value(parent, "targets"))
+                    != scopes[operation_id][1]
+                ):
                     continue
                 attempt = current_attempt(session, operation)
+                now = self._clock()
+                needs_action = (
+                    not cancellation_stop_current(session, parent, operation)
+                    or retained_observation_receipt(operation, attempt) is not None
+                    or (
+                        operation.state in aos.PARKED
+                        and operation.recovery_deadline is not None
+                        and _aware(operation.recovery_deadline) <= _aware(now)
+                    )
+                    or (
+                        operation.state not in aos.PARKED
+                        and not _attempt_holds_order(
+                            operation,
+                            attempt,
+                            now,
+                            superseded=_superseding_intent(operation, node) is not None,
+                        )
+                    )
+                )
+                if not needs_action:
+                    continue
+                if not guard_job(session, parent):
+                    continue
+                parent = session.get(Job, parent_job_id, populate_existing=True)
                 if not guard_operation(session, operation, attempt):
                     continue
                 operation = session.get(

@@ -6,6 +6,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from datetime import datetime
+from typing import Protocol
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
@@ -139,6 +140,12 @@ from vonk_control.own_cleanup import CLEANUP_KINDS
 from vonk_control.settings import DATABASE_WAIT_BUDGETS
 
 
+class _RolloutAdvancer(Protocol):
+    def __call__(
+        self, session: Session, parent: Job, *, lock_rows: bool = True
+    ) -> None: ...
+
+
 class AgentJobService:
     """Transactional queue with focused persistence and orchestration modules."""
 
@@ -159,7 +166,7 @@ class AgentJobService:
         self._clock = clock
         self._monotonic = monotonic
         self._result_consumer = result_consumer
-        self._advance_rollout: Callable[[Session, Job], None] | None = None
+        self._advance_rollout: _RolloutAdvancer | None = None
         self._reconcile_rollouts: Callable[[int], bool] | None = None
         self._advance_node: Callable[[str], None] | None = None
         self._configuration_lock = threading.Lock()
@@ -284,7 +291,7 @@ class AgentJobService:
 
     def set_rollout_owner(
         self,
-        advance: Callable[[Session, Job], None],
+        advance: _RolloutAdvancer,
         advance_node: Callable[[str], None],
         *,
         reconcile: Callable[[int], bool] | None = None,

@@ -19,9 +19,11 @@ import pytest
 from sqlalchemy import event, select
 from sqlalchemy.orm import sessionmaker
 
+from vonk_agent_protocol.claims import AgentRuntimeIdentity
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control import agent_operation_states as aos
 from vonk_control.admission_locking import (
+    AdmissionLockBusy,
     AdmissionRowLock,
     acquire_admission_keys,
     lock_admission_rows,
@@ -29,14 +31,22 @@ from vonk_control.admission_locking import (
     set_admission_timeout,
 )
 from vonk_control.agent_jobs.service import AgentJobService
+from vonk_control.agent_jobs.supersession import (
+    request_superseded_workload_cancellation_in_session,
+)
 from vonk_control.agent_upgrades.service import AgentUpgradeService
 from vonk_control.model_primitives import Base
 from vonk_control.models.fleet import AgentCertificate, AgentNode, AgentNodeContact
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
 
+from .agent_jobs_support import canonical_start_payload
 from .recipe_stop_fixtures import recipe_stop_payload
-from .runtime_identity_support import claim_agent
+from .runtime_identity_support import (
+    PACKAGED_RUNTIME_IDENTITY,
+    claim_agent,
+    inventory_items_fixture,
+)
 
 NOW = datetime(2026, 9, 7, tzinfo=UTC)
 REVISION = "a" * 64
@@ -223,3 +233,210 @@ def test_capacity_admission_succeeds_while_a_rollout_heal_is_held_open(
         stored = session.get(Job, job_id)
         assert stored is not None
         assert stored.state == "failed"
+
+
+def test_supersession_raises_admission_lock_busy_on_row_lock_contention(
+    sessions, postgres_engine
+):
+    clock = _Clock(NOW)
+    service = AgentJobService(sessions, clock=clock)
+    with sessions.begin() as session:
+        payload = {"workload_intent_ordinal": 1}
+        parent = Job(
+            request_id=str(uuid.uuid4()),
+            kind="agent.operations",
+            state="queued",
+            actor="operator",
+            authority_revision=REVISION,
+            targets=[ORDER_NODE],
+            payload_digest=hashlib.sha256(canonical_message(payload)).hexdigest(),
+            payload=payload,
+            current_attempt=0,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+        session.add(parent)
+        session.flush()
+        parent_id = parent.id
+    service.enqueue(
+        parent_id,
+        ORDER_NODE,
+        "recipe.start",
+        REVISION,
+        canonical_start_payload(start_deadline=NOW + timedelta(seconds=30)),
+    )
+    claim = claim_agent(service, ORDER_NODE, "reconciler-serial-0")
+    assert claim is not None
+    clock.now += timedelta(seconds=45)
+
+    held = _held_reconciler(postgres_engine, "UPDATE jobs", service.reconcile_orders)
+    with (
+        held as future,
+        pytest.raises(AdmissionLockBusy),
+        sessions.begin() as session,
+    ):
+        request_superseded_workload_cancellation_in_session(
+            session, (ORDER_NODE,), 2, clock.now
+        )
+    assert future.result(timeout=30) is True
+
+
+def test_supersession_raises_admission_lock_busy_on_concurrent_version_change(
+    sessions, postgres_engine
+):
+    clock = _Clock(NOW)
+    service = AgentJobService(sessions, clock=clock)
+    with sessions.begin() as session:
+        payload = {"workload_intent_ordinal": 1}
+        parent = Job(
+            request_id=str(uuid.uuid4()),
+            kind="agent.operations",
+            state="queued",
+            actor="operator",
+            authority_revision=REVISION,
+            targets=[ORDER_NODE],
+            payload_digest=hashlib.sha256(canonical_message(payload)).hexdigest(),
+            payload=payload,
+            current_attempt=0,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+        session.add(parent)
+        session.flush()
+        parent_id = parent.id
+    service.enqueue(
+        parent_id,
+        ORDER_NODE,
+        "recipe.start",
+        REVISION,
+        canonical_start_payload(start_deadline=NOW + timedelta(seconds=30)),
+    )
+
+    bumped = [False]
+    caller = threading.local()
+
+    def bump_before_update(
+        _connection, _cursor, statement, _parameters, _context, _many
+    ) -> None:
+        if (
+            getattr(caller, "active", False)
+            and not bumped[0]
+            and statement.lstrip().startswith("UPDATE jobs")
+        ):
+            bumped[0] = True
+            with sessions.begin() as other:
+                job = other.get(Job, parent_id)
+                assert job is not None
+                job.status_reason = "concurrent-touch"
+
+    event.listen(postgres_engine, "before_cursor_execute", bump_before_update)
+    try:
+        caller.active = True
+        with pytest.raises(AdmissionLockBusy), sessions.begin() as session:
+            request_superseded_workload_cancellation_in_session(
+                session, (ORDER_NODE,), 2, clock.now
+            )
+    finally:
+        caller.active = False
+        event.remove(postgres_engine, "before_cursor_execute", bump_before_update)
+    assert bumped[0] is True
+
+
+def test_capacity_admission_succeeds_while_reconcile_orders_advances_upgrade(
+    sessions, postgres_engine
+):
+    clock = _Clock(NOW)
+    service = AgentJobService(sessions, clock=clock)
+    upgrades = AgentUpgradeService(sessions, service, clock=clock)
+    package = {
+        "architecture": "linux-arm64",
+        "package_bytes": 1234,
+        "package_sha256": "d" * 64,
+        "package_signature": "e" * 128,
+        "package_url": (
+            "https://install.vonkforge.ai/dev/releases/example/"
+            "spark/current/linux-arm64/vonk-forge-agent.deb"
+        ),
+        "package_version": "0.1.0~dev.330+g0123456789ab",
+        "schema_version": 1,
+        "target_binary_digest": "a" * 64,
+        "target_build_digest": "sha256:" + "b" * 64,
+    }
+    source = {
+        "schema_version": 2,
+        "architecture": "linux-arm64",
+        "build_digest": "sha256:" + "f" * 64,
+        "package_bytes": 1000,
+        "package_url": "https://install.vonkforge.ai/artifacts/agent-packages/"
+        + "7" * 64
+        + "/vonk-forge-agent.deb",
+        "package": {
+            "package_sha256": "7" * 64,
+            "package_signature": "8" * 128,
+            "package_version": "0.1.0",
+            "binary_sha256": "f" * 64,
+            "helper_sha256": "6" * 64,
+        },
+    }
+    rollout_payload = {
+        "node_order": [UPGRADE_NODE],
+        "package": package,
+        "request_intent": {"all": False, "selectors": [UPGRADE_NODE]},
+        "sources": {UPGRADE_NODE: source},
+    }
+    with sessions.begin() as session:
+        node = session.get(AgentNode, UPGRADE_NODE)
+        assert node is not None
+        assert node.contact is not None
+        node.contact.last_seen_at = NOW
+        node.inventory_snapshot = inventory_items_fixture(
+            UPGRADE_NODE,
+            observed_at=NOW,
+            identity=AgentRuntimeIdentity.model_validate(
+                {
+                    **PACKAGED_RUNTIME_IDENTITY,
+                    "architecture": "linux-arm64",
+                    "semantic_version": "0.1.0",
+                    "binary_digest": "f" * 64,
+                    "build_digest": "sha256:" + "f" * 64,
+                }
+            ),
+        )
+        parent = Job(
+            request_id=str(uuid.uuid4()),
+            kind="agent-upgrade",
+            state="queued",
+            actor="admin",
+            authority_revision=package["package_sha256"],
+            targets=[UPGRADE_NODE],
+            payload_digest=hashlib.sha256(
+                canonical_message(rollout_payload)
+            ).hexdigest(),
+            payload=rollout_payload,
+            current_attempt=0,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+        session.add(parent)
+        session.flush()
+        parent_id = parent.id
+    assert upgrades.heal_rollouts(requested_id=parent_id) is True
+    old_identity = {
+        **PACKAGED_RUNTIME_IDENTITY,
+        "architecture": "linux-arm64",
+        "binary_digest": "f" * 64,
+        "build_digest": "sha256:" + "f" * 64,
+        "semantic_version": "0.1.0",
+    }
+    claim = claim_agent(
+        service, UPGRADE_NODE, "reconciler-serial-1", runtime_identity=old_identity
+    )
+    assert claim is not None
+    clock.now += timedelta(seconds=45)
+
+    held = _held_reconciler(
+        postgres_engine, "UPDATE agent_operations", service.reconcile_orders
+    )
+    with held as future:
+        _capacity_admission(sessions, UPGRADE_NODE)
+    assert future.result(timeout=30) is True

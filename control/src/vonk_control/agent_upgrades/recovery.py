@@ -135,12 +135,28 @@ class RecoveryMixin:
                     label_transaction(session, "upgrade-redrive")
                     limit_lock_wait(session)
                     parent = session.get(Job, job_id)
-                    if parent is None or not guard_job(session, parent):
+                    if (
+                        parent is None
+                        or parent.targets != targets
+                        or parent.kind != KIND
+                    ):
+                        continue
+                    if parent.state == LifecycleState.FAILED:
+                        if parent.status_reason != UNSUPPORTED_DISPATCH:
+                            continue
+                    elif parent.state not in _ACTIVE_ROLLOUT_STATES or (
+                        parent.state == LifecycleState.RUNNING
+                        and service._dispatch_is_live(session, parent, now)
+                    ):
+                        continue
+                    if not guard_job(session, parent):
                         continue
                     parent = session.get(Job, job_id, populate_existing=True)
-                    if parent is None or parent.targets != targets:
-                        continue
-                    if parent.kind != KIND:
+                    if (
+                        parent is None
+                        or parent.targets != targets
+                        or parent.kind != KIND
+                    ):
                         continue
                     before = (
                         parent.state,
