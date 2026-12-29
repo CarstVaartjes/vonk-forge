@@ -1,6 +1,7 @@
 //! Wrong implementations caught: snapshotting the first lease and observing
 //! only byte progress for cancellation.
 use super::*;
+use std::sync::Arc;
 use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 
 #[tokio::test(start_paused = true)]
@@ -86,4 +87,125 @@ async fn a_reissued_distribution_drops_the_old_counter_baseline_before_copying()
         current.checkpoint.unwrap().key,
         previous.checkpoint.unwrap().key
     );
+}
+
+#[tokio::test]
+async fn model_download_and_image_pull_overlap() {
+    let barrier = Arc::new(tokio::sync::Barrier::new(2));
+    let evidence = DistributionDownloadEvidence {
+        model_digests: Vec::new(),
+        model_paths: Vec::new(),
+        oci_image_digest: "sha256:".to_owned() + &"c".repeat(64),
+        oci_image_config_digest: "sha256:".to_owned() + &"d".repeat(64),
+        downloaded_bytes: 3,
+    };
+    let download = {
+        let barrier = Arc::clone(&barrier);
+        let evidence = evidence.clone();
+        async move {
+            barrier.wait().await;
+            Some(Ok(evidence))
+        }
+    };
+    let pull = {
+        let barrier = Arc::clone(&barrier);
+        async move {
+            barrier.wait().await;
+            Some(Ok(()))
+        }
+    };
+    let (download, pull) = tokio::time::timeout(
+        Duration::from_secs(2),
+        run_distribution_transfers(download, pull),
+    )
+    .await
+    .expect("both independent transfers must start before either completes");
+    assert_eq!(download.unwrap().unwrap().downloaded_bytes, 3);
+    assert_eq!(pull.unwrap().unwrap(), ());
+}
+
+#[tokio::test]
+async fn download_failure_drops_an_unfinished_pull() {
+    struct DropFlag(Arc<std::sync::atomic::AtomicBool>);
+    impl Drop for DropFlag {
+        fn drop(&mut self) {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    let dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (started, observed) = tokio::sync::oneshot::channel();
+    let pull = {
+        let dropped = Arc::clone(&dropped);
+        async move {
+            let _guard = DropFlag(dropped);
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the download waits for this signal before failing"
+            )]
+            let _ = started.send(());
+            std::future::pending::<Option<Result<(), crate::host_runtime::HostRuntimeError>>>()
+                .await
+        }
+    };
+    let download = async move {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the pull signals that its future ran before the download fails"
+        )]
+        let _ = observed.await;
+        Some(Err::<DistributionDownloadEvidence, ClientError>(
+            ClientError::Protocol,
+        ))
+    };
+    let (download, pull) = tokio::time::timeout(
+        Duration::from_secs(2),
+        run_distribution_transfers(download, pull),
+    )
+    .await
+    .expect("download failure must not wait for the unfinished pull");
+    assert!(matches!(download, Some(Err(ClientError::Protocol))));
+    assert!(pull.is_none());
+    assert!(dropped.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn pull_failure_still_waits_for_download_precedence() {
+    let (failed, observed) = tokio::sync::oneshot::channel();
+    let pull = async move {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the download waits for the pull's failure before settling"
+        )]
+        let _ = failed.send(());
+        Some(Err::<(), crate::host_runtime::HostRuntimeError>(
+            crate::host_runtime::HostRuntimeError::StopUncertain,
+        ))
+    };
+    let download = async move {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the pull signals that it failed before the download settles"
+        )]
+        let _ = observed.await;
+        Some(Ok::<DistributionDownloadEvidence, ClientError>(
+            DistributionDownloadEvidence {
+                model_digests: Vec::new(),
+                model_paths: Vec::new(),
+                oci_image_digest: "sha256:".to_owned() + &"c".repeat(64),
+                oci_image_config_digest: "sha256:".to_owned() + &"d".repeat(64),
+                downloaded_bytes: 3,
+            },
+        ))
+    };
+    let (download, pull) = tokio::time::timeout(
+        Duration::from_secs(2),
+        run_distribution_transfers(download, pull),
+    )
+    .await
+    .expect("a failed pull still lets the download settle");
+    assert!(matches!(download, Some(Ok(_))));
+    assert!(matches!(
+        pull,
+        Some(Err(crate::host_runtime::HostRuntimeError::StopUncertain))
+    ));
 }

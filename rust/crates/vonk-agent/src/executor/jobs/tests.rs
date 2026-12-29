@@ -1085,3 +1085,160 @@ async fn a_job_holds_hygiene_drops_until_it_exits() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(asked.lock().unwrap().len(), made, "no drop after the exit");
 }
+
+#[tokio::test]
+async fn job_transfers_run_four_at_once_and_keep_input_order() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let active = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let (release, released) = tokio::sync::watch::channel(false);
+    let transfers = (0..8).map(|index| {
+        let active = Arc::clone(&active);
+        let peak = Arc::clone(&peak);
+        let released = released.clone();
+        move || {
+            let active = active;
+            let peak = peak;
+            let mut released = released.clone();
+            async move {
+                let current = active.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(current, Ordering::SeqCst);
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the release sender lives until the transfer has completed"
+                )]
+                let _ = released.wait_for(|value| *value).await;
+                active.fetch_sub(1, Ordering::SeqCst);
+                Some(Ok::<usize, ()>(index))
+            }
+        }
+    });
+    let drive = async {
+        while active.load(Ordering::SeqCst) < JOB_TRANSFER_CONCURRENCY {
+            tokio::task::yield_now().await;
+        }
+        release.send_replace(true);
+    };
+    let (outcomes, ()) = tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::join!(
+            run_job_transfers(transfers, |outcome| !matches!(outcome, Some(Ok(_)))),
+            drive
+        )
+    })
+    .await
+    .expect("four independent transfers must run at once");
+    assert_eq!(peak.load(Ordering::SeqCst), JOB_TRANSFER_CONCURRENCY);
+    assert_eq!(active.load(Ordering::SeqCst), 0);
+    let ordered = outcomes
+        .into_iter()
+        .map(|(index, outcome)| (index, outcome.unwrap().unwrap()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        ordered,
+        (0..8).map(|index| (index, index)).collect::<Vec<_>>()
+    );
+}
+
+#[tokio::test]
+async fn job_transfers_keep_the_earliest_failed_index_when_a_later_one_completes_first() {
+    let (failed_three, observed_by_two) = tokio::sync::watch::channel(false);
+    let transfers = (0..4).map(|index| {
+        let failed_three = failed_three.clone();
+        let observed_by_two = observed_by_two.clone();
+        move || {
+            let failed_three = failed_three;
+            let mut observed_by_two = observed_by_two.clone();
+            async move {
+                match index {
+                    0 | 1 => Some(Ok(index)),
+                    2 => {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the channel stays alive until the earlier failure is observed"
+                        )]
+                        let _ = observed_by_two.wait_for(|value| *value).await;
+                        Some(Err(index))
+                    }
+                    3 => {
+                        failed_three.send_replace(true);
+                        Some(Err(index))
+                    }
+                    _ => unreachable!(),
+                }
+            }
+        }
+    });
+    let outcomes = tokio::time::timeout(
+        Duration::from_secs(2),
+        run_job_transfers(transfers, |outcome| !matches!(outcome, Some(Ok(_)))),
+    )
+    .await
+    .expect("all four transfers settle");
+    assert_eq!(
+        outcomes,
+        vec![
+            (0, Some(Ok(0))),
+            (1, Some(Ok(1))),
+            (2, Some(Err(2))),
+            (3, Some(Err(3))),
+        ]
+    );
+    assert_eq!(
+        outcomes
+            .iter()
+            .find(|(_, outcome)| !matches!(outcome, Some(Ok(_))))
+            .map(|(index, _)| *index),
+        Some(2),
+        "the earliest indexed failure decides the reported failure"
+    );
+}
+
+#[tokio::test]
+async fn failed_job_transfer_stops_starting_more_work() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let started = Arc::new(Mutex::new(Vec::new()));
+    let active = Arc::new(AtomicUsize::new(0));
+    let (release, released) = tokio::sync::watch::channel(false);
+    let transfers = (0..8).map(|index| {
+        let started = Arc::clone(&started);
+        let active = Arc::clone(&active);
+        let released = released.clone();
+        move || {
+            let started = started;
+            let active = active;
+            let mut released = released.clone();
+            async move {
+                started.lock().unwrap().push(index);
+                active.fetch_add(1, Ordering::SeqCst);
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the release sender lives until the transfer has completed"
+                )]
+                let _ = released.wait_for(|value| *value).await;
+                active.fetch_sub(1, Ordering::SeqCst);
+                Some(Err::<usize, usize>(index))
+            }
+        }
+    });
+    let drive = async {
+        while active.load(Ordering::SeqCst) < JOB_TRANSFER_CONCURRENCY {
+            tokio::task::yield_now().await;
+        }
+        release.send_replace(true);
+    };
+    let (outcomes, ()) = tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::join!(
+            run_job_transfers(transfers, |outcome| !matches!(outcome, Some(Ok(_)))),
+            drive
+        )
+    })
+    .await
+    .expect("the first four transfers must start");
+    assert_eq!(*started.lock().unwrap(), vec![0, 1, 2, 3]);
+    assert_eq!(
+        outcomes,
+        (0..4)
+            .map(|index| (index, Some(Err(index))))
+            .collect::<Vec<_>>()
+    );
+}
