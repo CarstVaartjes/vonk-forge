@@ -62,6 +62,7 @@ from vonk_control.recipe_image_availability.view_contract import (
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import serialize_json_value
 from vonk_control.waits.persisted import read_wait, schedule_wait
+from vonk_control.waits.progress_stall import wait_stalled_blocker
 
 if TYPE_CHECKING:
     from vonk_control.recipe_image_availability.service import (
@@ -406,8 +407,26 @@ def _view(
         and state in job_states.words(LifecycleState.QUEUED, LifecycleState.BACKOFF)
         else None
     )
+    wait = read_wait(operation)
+    blockers = (
+        tuple(wait.blockers)
+        if wait is not None
+        else tuple(payload.blockers or [])
+        if state
+        in job_states.words(
+            LifecycleState.QUEUED, LifecycleState.BACKOFF, LifecycleState.FAILED
+        )
+        else ()
+    )
+    alarm = (
+        wait_stalled_blocker(wait, now=self._clock())
+        if wait is not None and state in job_states.LIVE
+        else None
+    )
+    if alarm is not None and not any(item.code is alarm.code for item in blockers):
+        blockers = (*blockers, alarm)
     return RecipeImageAvailabilityView(
-        wait=read_wait(operation),
+        wait=wait,
         id=operation.id,
         request_id=operation.request_id,
         request=payload.request,
@@ -431,14 +450,7 @@ def _view(
         updated_at=_iso(operation.updated_at),
         model_child=model_child,
         cancellation=self._stored_cancellation(operation),
-        blockers=tuple(wait.blockers)
-        if (wait := read_wait(operation)) is not None
-        else tuple(payload.blockers or [])
-        if state
-        in job_states.words(
-            LifecycleState.QUEUED, LifecycleState.BACKOFF, LifecycleState.FAILED
-        )
-        else (),
+        blockers=blockers,
         next_attempt_at=next_attempt_at,
         residue=residue,
     )

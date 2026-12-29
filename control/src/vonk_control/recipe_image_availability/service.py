@@ -510,6 +510,7 @@ class RecipeImageAvailabilityService:
         effective_execution_key: str | None = None,
         force: bool = False,
         force_rebuild: bool = False,
+        profile_application_id: str | None = None,
     ) -> RecipeImageAvailabilityView:
         return requests.start(
             self,
@@ -521,6 +522,7 @@ class RecipeImageAvailabilityService:
             effective_execution_key=effective_execution_key,
             force=force,
             force_rebuild=force_rebuild,
+            profile_application_id=profile_application_id,
         )
 
     def cancel_profile_preparation(
@@ -565,9 +567,15 @@ class RecipeImageAvailabilityService:
         actor: str,
         request_id: str,
         update_claim: RecipeUpdateClaim | None = None,
+        profile_application_id: str | None = None,
     ) -> RecipeImageAvailabilityView:
         return requests._start_request(
-            self, intent, actor=actor, request_id=request_id, update_claim=update_claim
+            self,
+            intent,
+            actor=actor,
+            request_id=request_id,
+            update_claim=update_claim,
+            profile_application_id=profile_application_id,
         )
 
     @staticmethod

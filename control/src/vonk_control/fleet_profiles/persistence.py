@@ -23,6 +23,7 @@ from vonk_control.fleet_profile_contract.definitions import FleetProfileAssignme
 from vonk_control.fleet_profile_contract.effects import FleetProfileEffects
 from vonk_control.fleet_profile_contract.review import FleetProfilePreview
 from vonk_control.fleet_profile_contract.vocabulary import FLEET_PROFILE_ENDED_STATES
+from vonk_control.fleet_profiles import states
 from vonk_control.fleet_profiles.activity import _profile_activity_state
 from vonk_control.fleet_profiles.contracts import (
     FleetProfileConflict,
@@ -448,6 +449,31 @@ def _intent_scope(
     if progress.admission_pending and progress.intended_profile is not None:
         scope.update(progress.intended_profile.scope.node_ids)
     return scope
+
+
+def pending_profile_load_for_node(
+    session: Session,
+    node_id: str,
+) -> str | None:
+    """A live profile load whose reviewed scope targets this Spark, if any.
+
+    A background or prefetch build yields to the user's load. The frozen
+    reviewed scope is the load's target set; a damaged plan is read through
+    its independently typed scope and never hides the load's claim on the Spark.
+    """
+
+    for row in session.scalars(
+        select(FleetProfileApplication)
+        .where(FleetProfileApplication.state.in_(states.LIVE))
+        .order_by(FleetProfileApplication.created_at, FleetProfileApplication.id)
+    ):
+        nodes = set(_persisted_profile_scope(row) or ())
+        intended = _persisted_profile_progress(row).intended_profile
+        if intended is not None:
+            nodes.update(intended.scope.node_ids)
+        if node_id in nodes:
+            return row.id
+    return None
 
 
 def _newer_profile_intent_overlaps(
