@@ -274,7 +274,7 @@ class FleetProfileService:
         action = prepared.value
         if isinstance(action, _Advance):
             try:
-                child = self._switch_adapter.advance(action.operation_id)
+                child = self._switch_adapter.advance(action.operation_id, session=None)
             except StaleDataError:
                 return False
             except (
