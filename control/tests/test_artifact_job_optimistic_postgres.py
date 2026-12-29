@@ -220,7 +220,8 @@ def test_submit_under_row_contention_returns_scope_changed_without_failing_job(
         stored = session.get(ArtifactJob, job.id)
         assert stored is not None
         assert stored.preparation == "ready"
-        assert stored.state == LifecycleState.QUEUED.value
+        assert stored.state is None
+        assert stored.operation_id is None
         assert stored.version == before_version
 
 
