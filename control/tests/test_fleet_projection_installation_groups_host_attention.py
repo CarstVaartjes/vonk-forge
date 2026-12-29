@@ -62,6 +62,7 @@ from vonk_control.models.telemetry import (
     NodeTelemetrySample,
 )
 from vonk_control.recipe_operations.execution_contract import installation_plan_document
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.telemetry.samples import TelemetrySampleView
 
 from .fleet_projection_support import (
@@ -90,7 +91,7 @@ def test_projection_preserves_all_current_installation_groups_beyond_512() -> No
     revision_id = "00000000-0000-4000-8000-000000000302"
     mapping_id = "00000000-0000-4000-8000-000000000303"
     build_id = "00000000-0000-4000-8000-000000000304"
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             AgentNode(
                 node_id=NODE_A,
@@ -306,7 +307,7 @@ def _installed_byte_group(
         node_id=NODE_A,
         node=node,
     )
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             AgentNode(
                 node_id=NODE_A,
@@ -839,7 +840,7 @@ def test_fleet_names_the_spark_that_copies_from_the_nas_far_slower(
     sessions = sessionmaker(engine, expire_on_commit=False)
     # spark-bbbb: 48.8 GB in 553 s; spark-aaaa: 25.8 GB in 7089 s (2026-10-17).
     transfers = {NODE_A: (48_755_056_484, 553.3), NODE_B: (25_800_000_000, 7089.0)}
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             Job(
                 id="job",

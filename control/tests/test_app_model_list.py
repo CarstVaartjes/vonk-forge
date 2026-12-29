@@ -33,6 +33,7 @@ from vonk_control.models.execution import RecipeInstallation, RecipeRun
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.gateway import GatewayExternalDeployment
 from vonk_control.models.mapping import ClusterMapping
+from vonk_control.stored.json_values import write_guard_mode
 
 from .test_app_job_keys import _RecordingLiteLlm, _service
 from .test_gateway_keys import _created
@@ -134,7 +135,8 @@ def _seed(
         updated_at=NOW,
     )
     session.add(installation)
-    session.flush()
+    with write_guard_mode(strict=False):
+        session.flush()
     session.add(
         RecipeRun(
             installation_id=installation.id,
@@ -149,6 +151,8 @@ def _seed(
             updated_at=NOW,
         )
     )
+    with write_guard_mode(strict=False):
+        session.flush()
 
 
 class _LiteLlm(_RecordingLiteLlm):

@@ -61,6 +61,7 @@ from vonk_control.operation_api.contracts import (
 from vonk_control.operations.contract import sanitize_failure_evidence
 from vonk_control.operations.item_contract import OperationResultFacts, operation_item
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
+from vonk_control.stored.json_values import write_guard_mode
 
 from .agent_fences import fenced_attempt
 from .agent_jobs_support import NODE_A, NODE_B, Clock, distribution_payload, parent
@@ -977,7 +978,7 @@ def test_superseded_lease_lapse_without_a_receipt_is_not_fabricated(tmp_path):
 
     sessions = _agent_sessions(tmp_path)
     operation_id = str(uuid4())
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             AgentOperation(
                 id=operation_id,
@@ -1031,7 +1032,7 @@ def test_a_parked_lease_lapse_is_retained_from_the_controllers_own_reason(tmp_pa
         "last accepted contact never observed; "
         "expired at 2026-09-08T12:01:00+00:00; the effect is unobserved"
     )
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             AgentOperation(
                 id=operation_id,
@@ -1094,7 +1095,7 @@ def test_a_failed_artifact_job_has_evidence_before_its_sibling_rank_stops(servic
     """
 
     job_id, artifact_job_id = str(uuid4()), str(uuid4())
-    with service.sessions.begin() as session:
+    with write_guard_mode(strict=False), service.sessions.begin() as session:
         session.add(
             Job(
                 id=job_id,
@@ -1210,7 +1211,7 @@ def test_a_failed_parent_job_carries_its_failed_childs_diagnostics(
     job_id = str(uuid4())
     child_id = str(uuid4())
     application_id = str(uuid4())
-    with service.sessions.begin() as session:
+    with write_guard_mode(strict=False), service.sessions.begin() as session:
         session.add(
             Job(
                 id=job_id,
@@ -1263,7 +1264,7 @@ def test_a_failed_parent_job_carries_its_failed_childs_diagnostics(
         )
     # Empty later receipts and unrelated later jobs must not hide the exact
     # parent's evidence through a global history-window cap.
-    with service.sessions.begin() as session:
+    with write_guard_mode(strict=False), service.sessions.begin() as session:
         for index in range(9):
             empty_child_id = str(uuid4())
             session.add(
@@ -1359,7 +1360,7 @@ def test_a_failed_run_switch_carries_the_stderr_of_its_phase_childs_spark_work(
         child_operation_id=start_job_id,
         profile_application_id=application_id,
     ).model_dump(mode="json")
-    with service.sessions.begin() as session:
+    with write_guard_mode(strict=False), service.sessions.begin() as session:
         for row_id, kind, reason, stored in (
             (
                 job_id,
@@ -1453,7 +1454,7 @@ def test_a_run_switch_download_names_the_rank_the_host_killed_not_its_newer_peer
         child_operation_id=start_job_id,
         profile_application_id=application_id,
     ).model_dump(mode="json")
-    with service.sessions.begin() as session:
+    with write_guard_mode(strict=False), service.sessions.begin() as session:
         for row_id, kind, stored in (
             (job_id, "recipe.run-switch.v2", result),
             (start_job_id, "recipe.start", None),
@@ -1597,7 +1598,7 @@ def test_subprocess_exit_and_final_stderr_survive_store_and_evidence_download(tm
     )
     sessions = _agent_sessions(tmp_path)
     operation_id = str(uuid4())
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             AgentOperation(
                 id=operation_id,

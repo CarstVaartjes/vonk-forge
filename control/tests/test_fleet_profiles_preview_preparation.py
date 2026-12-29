@@ -45,6 +45,7 @@ from vonk_control.preparation_contract import (
     RolloutPreparation,
 )
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
+from vonk_control.stored.json_values import write_guard_mode
 
 from .fleet_profiles_support import (
     NOW,
@@ -215,7 +216,7 @@ def test_all_idle_profile_stops_a_lost_run_that_still_has_residue(
 def test_profile_preparations_are_stably_ordered_and_reuse_identity() -> None:
     sessions = _database()
     _recipe_id, revision_id = _seed(sessions)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             AgentNode(
                 node_id=_node_id(2),
@@ -540,7 +541,7 @@ def test_profile_scope_reconciles_idle_member_and_retains_reusable_installation(
     ]
     RecipeDefinition.model_validate(dual_document)
     solo_revision_id = _uuid(5)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             AgentNode(
                 node_id=_node_id(2),

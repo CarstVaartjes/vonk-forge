@@ -54,6 +54,7 @@ from vonk_control.run_switch_contract.requests import (
 from vonk_control.run_switch_operations.errors import RunSwitchRetryLater
 from vonk_control.run_switch_operations.result_helpers import _phase_result
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
+from vonk_control.stored.json_values import write_guard_mode
 
 from .non_blocking import assert_ended_without_blocking
 from .recipe_operations_support import NOW, setup_services
@@ -570,7 +571,7 @@ def test_due_scheduler_reaches_work_past_a_full_parked_batch(
     )
     service = _service(sessions, NOW, lifecycle, RecordingArtifactExecutor())
     due_id = str(uuid.uuid4())
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         for index in range(17):
             job_id = f"00000000-0000-4000-8000-{index:012x}"
             session.add(

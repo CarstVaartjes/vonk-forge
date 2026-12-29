@@ -54,6 +54,7 @@ from vonk_control.runtime_image_preparation.contracts import (
     RuntimeImagePreparationError,
 )
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 
 from .non_blocking import assert_ended_without_blocking
 from .recipe_image_availability_support import (
@@ -121,7 +122,7 @@ def test_remove_recipe_does_not_cancel_accepted_build_or_preparation(
         actor="operator",
         request_id="a" * 36,
     )
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(AgentNode(node_id="spark-builder", state="active"))
         session.add(
             RecipeBuild(
@@ -645,7 +646,7 @@ def _seed_archives(
 
     first = ARCHIVE + salt
     archives = [first] + [first + b" %d" % number for number in range(1, count)]
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         revision = _add_revision(session, revision_id, recipe, archive=first)
         _add_head(session, revision)
         for number, archive in enumerate(archives[1:], start=1):

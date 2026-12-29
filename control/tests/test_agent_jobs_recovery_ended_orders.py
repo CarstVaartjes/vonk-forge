@@ -60,6 +60,7 @@ from vonk_control.runtime.preflight import (
     latest_result,
     request_digest,
 )
+from vonk_control.stored.json_values import write_guard_mode
 
 from .agent_fences import fenced_attempt, fenced_operation
 from .agent_jobs_support import (
@@ -459,7 +460,7 @@ def test_retiring_bookkeeping_preserves_a_working_route(service):
     _jobs, sessions, clock = service
     owner = parent(sessions, clock)
     run_id = str(uuid.uuid4())
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         run = RecipeRun(
             id=run_id,
             installation_id="installation",

@@ -45,6 +45,7 @@ from vonk_control.runs.admission import (
     require_admissible,
     run_port_demand,
 )
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.telemetry.samples import TelemetryRepository
 
 from .display_fixtures import legacy_model_display, model_display_denying
@@ -126,7 +127,7 @@ def setup(
             for choice in option["choices"]:
                 for block in choice.get("memory", {}).values():
                     block.update({"peak_bytes": choice_peak_bytes, "reserve_bytes": 0})
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             AgentNode(
                 node_id=node,
@@ -246,7 +247,7 @@ def setup(
         "admin",
     )
     mapping_id = mappings.materialize(mapping_plan, actor="admin", now=now)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         build = RecipeBuild(
             recipe_revision_id=revision_id,
             builder_node_id=node,

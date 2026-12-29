@@ -177,7 +177,7 @@ def _seed_varied(sessions: sessionmaker[Session]) -> dict[str, str]:
     ]
     rng = random.Random(1894)
     instants = [NOW - timedelta(minutes=minutes) for minutes in (0, 5, 5, 9, 30)]
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         for name, model, recipe, state, verified in sets:
             session.add(
                 _cache_set(
@@ -353,7 +353,7 @@ def test_damaged_manifest_text_does_not_hide_a_digest_latest_request(tmp_path):
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine, expire_on_commit=False)
     wanted, other = _digest("wanted"), _digest("other")
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             _cache_set(
                 _digest("good"),
@@ -419,7 +419,7 @@ def test_a_waiting_download_shows_its_typed_wait_in_the_preparation(tmp_path):
     wanted = _digest("wanted")
     url = "https://huggingface.co/org/gated"
     retry = NOW + timedelta(minutes=6)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             _cache_set(
                 _digest("good"),
@@ -460,7 +460,7 @@ def test_a_preparation_shows_the_fresh_rate_and_eta_but_not_a_stale_one(tmp_path
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine, expire_on_commit=False)
     wanted = _digest("wanted")
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             _cache_set(
                 _digest("good"),
@@ -529,7 +529,7 @@ def test_local_state_read_work_is_linear_in_history_sets_and_digests(
     digests = [_digest(f"model-{index}") for index in range(64)]
     history = 640
     rng = random.Random(7)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         for index, digest in enumerate(digests):
             # Half the sets are reached only through a verified alias.
             model = digest if index % 2 else _digest(f"unrequested-{index}")

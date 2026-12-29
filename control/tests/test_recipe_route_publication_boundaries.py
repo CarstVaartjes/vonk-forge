@@ -50,6 +50,7 @@ from vonk_control.recipe_operations.operation_worker import RecipeOperationWorke
 from vonk_control.recipe_routes.publisher import AtomicRecipeRoutePublisher
 from vonk_control.recipe_routes.service import RecipeRouteService
 from vonk_control.recipe_routes.shared import RecipeRouteNotReady
+from vonk_control.stored.json_values import write_guard_mode
 
 from .agent_api_support import agent_headers, make_agent_system
 from .observed_actions import observe_action
@@ -309,7 +310,7 @@ def test_damaged_plan_is_retryable_and_a_fresh_publication_is_admitted(tmp_path)
     """A damaged projection must not turn a recoverable publication into refusal."""
 
     base, _publisher, _applied, run_id = setup(tmp_path)
-    with base.sessions.begin() as session:
+    with write_guard_mode(strict=False), base.sessions.begin() as session:
         run = _recipe_run(session, run_id)
         plan = run.plan
         run.plan = {}
@@ -382,7 +383,7 @@ def test_unknown_evidence_has_durable_backoff_and_recovers_without_a_new_request
 
     clock = MutableClock(NOW)
     service, _publisher, _applied, run_id = setup(tmp_path, clock=clock)
-    with service.sessions.begin() as session:
+    with write_guard_mode(strict=False), service.sessions.begin() as session:
         run = _recipe_run(session, run_id)
         plan = run.plan
         run.plan = {}
@@ -461,7 +462,7 @@ def test_damaged_endpoint_projection_keeps_the_verified_serving_route(tmp_path):
     base, _publisher, _applied, run_id = setup(tmp_path / "database")
     service = _service(base, tmp_path / "live", lambda: NOW)
     service.publish_run(run_id)
-    with service.sessions.begin() as session:
+    with write_guard_mode(strict=False), service.sessions.begin() as session:
         node = session.query(RunNode).filter_by(run_id=run_id, rank=0).one()
         node.endpoint = {}
     service.maintain()
@@ -474,7 +475,7 @@ def test_publication_recovers_after_repeated_unknown_evidence_across_restart(tmp
 
     clock = MutableClock(NOW)
     base, _publisher, _applied, run_id = setup(tmp_path, clock=clock)
-    with base.sessions.begin() as session:
+    with write_guard_mode(strict=False), base.sessions.begin() as session:
         original_plan = _recipe_run(session, run_id).plan
         _recipe_run(session, run_id).plan = {}
         _recipe_run(session, run_id).route_state = RouteState.PENDING

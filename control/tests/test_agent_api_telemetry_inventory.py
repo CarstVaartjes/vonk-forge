@@ -53,6 +53,7 @@ from vonk_control.run_switch_contract.operations import (
 from vonk_control.run_switch_operations.errors import (
     RunSwitchPostStopEvidencePending,
 )
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.telemetry.samples import TelemetryRepository
 
 from .agent_api_support import (
@@ -1075,7 +1076,7 @@ def test_post_stop_inventory_makes_the_waiting_switch_due_on_arrival(
     client, services, _, clock = agent_system
     floor = clock.now
     held_until = floor + timedelta(seconds=300)
-    with services.sessions.begin() as session:
+    with write_guard_mode(strict=False), services.sessions.begin() as session:
         job = Job(
             id=str(uuid.uuid4()),
             request_id=str(uuid.uuid4()),

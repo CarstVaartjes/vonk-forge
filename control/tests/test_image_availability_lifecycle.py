@@ -59,6 +59,7 @@ from vonk_control.recipe_operations.lifecycle_contract import (
 )
 from vonk_control.recipe_update_batches.contract import UPDATE_KIND
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.strict_json import serialize_json_value
 
 from .recipe_image_availability_support import (
@@ -357,7 +358,7 @@ def _owned_service(tmp_path: Path, clock):
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
     recipe = _recipe("recipe-source-build.json")
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "revision-a", recipe)
         session.add(User(subject="operator", role="operator"))
     service: RecipeImageAvailabilityService = _service(

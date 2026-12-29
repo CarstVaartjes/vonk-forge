@@ -31,6 +31,7 @@ from vonk_control.recipe_image_availability.contracts import (
     BuildUnsettled,
 )
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.strict_json import serialize_json_value
 
 from .recipe_image_availability_support import (
@@ -53,7 +54,7 @@ def _owner(tmp_path: Path):
     sessions = sessionmaker(engine)
     now = [datetime.now(UTC)]
     recipe = _recipe("recipe-source-build.json")
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "request-revision", recipe)
         unrelated = recipe.model_copy(
             update={

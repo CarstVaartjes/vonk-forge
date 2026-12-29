@@ -38,6 +38,7 @@ from vonk_control.models.mapping import ClusterMapping, ClusterMappingNode
 from vonk_control.models.telemetry import (
     NodeTelemetryLatest,
 )
+from vonk_control.stored.json_values import write_guard_mode
 
 from .fleet_projection_support import (
     NODE_A,
@@ -71,7 +72,7 @@ def test_installed_and_loaded_groups_require_every_exact_current_rank(capsys) ->
     healthy_run_id = "00000000-0000-4000-8000-000000000107"
     degraded_run_id = "00000000-0000-4000-8000-000000000108"
     route_failed_run_id = "00000000-0000-4000-8000-000000000121"
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add_all(
             [
                 AgentNode(

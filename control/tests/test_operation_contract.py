@@ -31,6 +31,7 @@ from vonk_control.operations.contract import (
     validate_progress_update,
 )
 from vonk_control.operations.summary import operation_summary, workload_aliases
+from vonk_control.stored.json_values import write_guard_mode
 
 
 @pytest.mark.parametrize("phase", list(OperationPhase))
@@ -316,7 +317,7 @@ def test_workload_aliases_join_the_run_alias_in_one_select() -> None:
     Base.metadata.create_all(engine)
     run_id = "00000000-0000-4000-8000-000000000012"
     now = datetime.now(UTC)
-    with Session(engine) as session:
+    with write_guard_mode(strict=False), Session(engine) as session:
         session.add(
             RecipeRun(
                 id=run_id,

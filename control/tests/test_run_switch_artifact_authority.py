@@ -46,6 +46,7 @@ from vonk_control.run_switch_operations.planning_helpers import _stored_job_plan
 from vonk_control.run_switch_operations.result_helpers import _read_progress
 from vonk_control.run_switch_operations.results import _persisted_result
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
+from vonk_control.stored.json_values import write_guard_mode
 
 from .recipe_operations_support import NOW, installed_recipe, setup_services
 from .run_switch_operations_support import (
@@ -363,7 +364,7 @@ def test_covered_claims_read_each_newest_report_in_one_statement(tmp_path) -> No
     sessions, _lifecycle, _queue, _mapping_id, _build_id, nodes = setup_services(
         tmp_path, nodes=3
     )
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         for index, node_id in enumerate(nodes):
             installation = RecipeInstallation(
                 id=f"installation-{index}",

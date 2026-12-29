@@ -8,6 +8,7 @@ from pathlib import Path
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.owner_liveness import OwnerKind, OwnerRef, owner
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.waits.stall_window import (
     Verdict,
     Wait,
@@ -68,7 +69,7 @@ def test_time_waiting_is_not_charged_once_the_owner_ended():
 def test_owner_arms_name_live_and_ended_owners(tmp_path: Path):
     sessions, _service, _queue, _mapping, _build, nodes = setup_services(tmp_path)
     now = START
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         job = Job(
             kind="recipe.start",
             state="running",

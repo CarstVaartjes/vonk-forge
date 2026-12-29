@@ -75,6 +75,7 @@ from vonk_control.pki.issuance_contract import CertificateIssuanceBinding
 from vonk_control.pki.step_ca import StepCAIssuancePending
 from vonk_control.platform_ports import ENDPOINT_HOST_PORTS
 from vonk_control.recipe_operations.errors import RecipeRequestInvalid
+from vonk_control.stored.json_values import write_guard_mode
 
 from .agent_fences import fenced_operation
 from .claim_registry import CLAIMS, NOT_CLAIMS, claim_shaped_tables
@@ -249,7 +250,7 @@ def _removal_gate(tmp_path: Path, engine: Engine, ending: str) -> None:
     now = datetime.now(UTC)
     identity = ArtifactIdentity("model-set", uuid.uuid4().hex * 2)
     owner = str(uuid.uuid4())
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         if ending != _MISSING:
             session.add(
                 ModelCacheOperation(
@@ -513,7 +514,7 @@ def _live_removal_gate(tmp_path: Path, engine: Engine) -> None:
     now = datetime.now(UTC)
     identity = ArtifactIdentity("model-set", uuid.uuid4().hex * 2)
     owner_id = str(uuid.uuid4())
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             ModelCacheOperation(
                 id=owner_id,

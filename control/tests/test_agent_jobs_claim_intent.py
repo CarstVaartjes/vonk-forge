@@ -38,6 +38,7 @@ from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
 from vonk_control.recipe_operations.service import RecipeOperationService
 from vonk_control.runs.admission import RunAdmissionService
 from vonk_control.runtime.adapters import resolve_runtime_adapter
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.workload_intent import (
     allocate_workload_intent,
     take_workload_intent,
@@ -413,7 +414,7 @@ def test_new_intent_retires_stopped_legacy_parent_with_unissued_child(service) -
     )
     parked = jobs.enqueue(old_parent.id, NODE_B, "recipe.start", COMMIT, start_payload)
     run_id = str(uuid.uuid4())
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         parent_row = session.get(Job, old_parent.id)
         succeeded_row = session.get(AgentOperation, succeeded.id)
         parked_row = session.get(AgentOperation, parked.id)

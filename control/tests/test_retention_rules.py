@@ -64,6 +64,7 @@ from vonk_control.models.operations import (
     ArtifactDistributionAssignment,
 )
 from vonk_control.observation.delivery import ObservationDeliveryMiddleware
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.terminal_history_collection import (
     PASS_BUDGET_SECONDS,
     RETAINED,
@@ -388,7 +389,7 @@ def test_each_rule_removes_an_ended_row_past_its_window_and_keeps_a_recent_one(
     sessions: sessionmaker[Session], table: str
 ) -> None:
     rule = next(rule for rule in retention_rules() if rule.table == table)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         old = SEEDS[table](session, NOW - rule.window - timedelta(hours=1))
         recent = SEEDS[table](session, NOW - rule.window + timedelta(hours=1))
     removed = TerminalHistoryCollector(sessions, clock=lambda: NOW).collect()
@@ -402,7 +403,7 @@ def test_an_uninstalled_installation_goes_with_its_nodes_unless_a_run_or_live_jo
 ) -> None:
     """Catches uninstalled head-revision installations (and nodes) kept for ever."""
     old = NOW - timedelta(hours=25)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         free = _installation(session, old)
         with_run = _installation(session, old)
         named = _installation(session, old)
@@ -602,7 +603,7 @@ def test_rows_kept_without_a_release_cost_no_statement_per_pass(
         Base.metadata.create_all(engine)
         factory = sessionmaker(engine, expire_on_commit=False)
         old = NOW - timedelta(days=40)
-        with factory.begin() as session:
+        with write_guard_mode(strict=False), factory.begin() as session:
             session.add(AgentNode(node_id=NODE, state="active"))
             for index in range(kept):
                 digest = _cache_set(session, old)
@@ -656,7 +657,7 @@ def test_rows_kept_without_a_release_cost_no_statement_per_pass(
 def test_the_newest_sync_runs_stay_and_older_ones_go(
     sessions: sessionmaker[Session],
 ) -> None:
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _sync_run(session, NOW - timedelta(days=5))
         newest = _sync_run(session, NOW - timedelta(days=4))
         _sync_run(session, NOW - timedelta(days=4, hours=1), state="failed")
@@ -673,7 +674,7 @@ def test_a_cache_set_that_lists_its_own_object_is_never_removed(
     sessions: sessionmaker[Session],
 ) -> None:
     old = NOW - timedelta(days=2)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         own, shared, holder = (_cache_set(session, old) for _ in range(3))
         session.flush()
         session.add_all(

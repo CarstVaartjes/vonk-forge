@@ -21,6 +21,7 @@ from vonk_control.model_primitives import Base
 from vonk_control.models.fleet import AgentCertificate, AgentNode
 from vonk_control.models.jobs import Job, JobAttempt
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
+from vonk_control.stored.json_values import write_guard_mode
 
 from .test_catalog_revision_collection import Catalog
 
@@ -39,7 +40,7 @@ CHECKS = {
 
 def _seed(postgres_engine) -> None:
     sessions = sessionmaker(postgres_engine, expire_on_commit=False)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(AgentNode(node_id=NODE, state="active"))
         session.flush()
         session.add(

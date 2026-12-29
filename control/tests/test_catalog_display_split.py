@@ -44,6 +44,7 @@ from vonk_control.recipe_update_batches.notice import (
     newest_active_revisions,
     recipe_update_notice,
 )
+from vonk_control.stored.json_values import write_guard_mode
 
 from .display_fixtures import create_draft, display_of
 
@@ -144,7 +145,7 @@ def _store(
     sessions, document: dict[str, Any], kind: str, *, projected: dict[str, Any]
 ) -> str:
     """Insert a revision exactly as a 2.x Controller wrote it."""
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         root = CatalogDocument(
             kind=kind,
             publisher=document["identity"]["publisher"],

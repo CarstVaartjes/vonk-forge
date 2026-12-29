@@ -38,6 +38,7 @@ from vonk_control.revision_images import (
     revision_archives,
     revision_images,
 )
+from vonk_control.stored.json_values import write_guard_mode
 
 from .fleet_profiles_support import _seed
 from .recipe_image_availability_support import (
@@ -123,7 +124,7 @@ def _lineage(session: Session, *, successor_source: str | None = "b" * 64):
 
 
 def test_a_successor_runs_the_image_its_predecessor_built(sessions) -> None:
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         lineage = _lineage(session)
         _build(session, lineage.first, archive=ARCHIVE_SHA)
     with sessions() as session:
@@ -135,7 +136,7 @@ def test_a_successor_runs_the_image_its_predecessor_built(sessions) -> None:
 
 
 def test_a_changed_source_is_not_the_image_the_successor_would_run(sessions) -> None:
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         lineage = _lineage(session, successor_source="9" * 64)
         _build(session, lineage.first, archive=ARCHIVE_SHA)
     with sessions() as session:
@@ -155,7 +156,7 @@ def test_an_unstated_source_is_rebuilt_from_the_revisions_own_builds(
     predecessor's build of that bundle is an image it runs, and one of another
     bundle is not."""
 
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         lineage = _lineage(session, successor_source=None)
         _build(session, lineage.first, archive="1" * 64, updated=NOW)
         _build(session, lineage.first, archive="3" * 64, source="9" * 64)
@@ -171,7 +172,7 @@ def test_an_unstated_source_is_rebuilt_from_the_revisions_own_builds(
 
 
 def test_an_unknown_source_is_unknown_not_another_recipes_image(sessions) -> None:
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         lineage = _lineage(session, successor_source=None)
         _build(session, lineage.first, archive=ARCHIVE_SHA)
     with sessions() as session:
@@ -185,7 +186,7 @@ def test_an_unknown_source_is_unknown_not_another_recipes_image(sessions) -> Non
 
 
 def test_the_newest_build_of_the_same_source_comes_first(sessions) -> None:
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         lineage = _lineage(session)
         _build(
             session, lineage.first, archive="1" * 64, updated=NOW - timedelta(days=1)
@@ -201,7 +202,7 @@ def test_the_newest_build_of_the_same_source_comes_first(sessions) -> None:
 
 def test_another_recipes_builds_are_never_this_recipes_images(sessions) -> None:
     other = _recipe("recipe-job.json")
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         lineage = _lineage(session)
         mine = _add_revision(session, "revision-other", other, built=False).id
         _build(session, lineage.first, archive="1" * 64)
@@ -217,7 +218,7 @@ def test_an_active_operation_retains_the_archive_a_pinned_sibling_built(
 ) -> None:
     """The operation's revision pins the digest another recipe's build holds."""
 
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         built = _add_revision(session, "revision-built", _recipe("recipe-job.json"))
         mine = _add_revision(
             session, "revision-pinned", _recipe("recipe-source-build.json"), built=False
@@ -314,7 +315,7 @@ def _operation(session: Session, revision_id: str) -> None:
 def test_an_active_operation_retains_a_failed_builds_stored_archive(sessions) -> None:
     """A failed build keeps the verified archive the operation later adopts."""
 
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         lineage = _lineage(session)
         _build(session, lineage.first, archive=ARCHIVE_SHA, state="failed")
         session.execute(update(RecipeBuild).values(oci_layout_sha256=ARCHIVE_SHA))
@@ -328,7 +329,7 @@ def test_an_active_operation_retains_a_failed_builds_stored_archive(sessions) ->
 
 def test_the_scan_queries_once_however_many_operations_are_active(sessions) -> None:
     def count(operations: int) -> int:
-        with sessions.begin() as session:
+        with write_guard_mode(strict=False), sessions.begin() as session:
             for index in range(operations):
                 revision = _add_revision(
                     session,
@@ -359,7 +360,7 @@ def test_a_saved_profile_keeps_the_image_its_recipes_successor_reuses(
 ) -> None:
     """The reference scan finds the saved profile's image without a grant."""
 
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         lineage = _lineage(session)
         _build(session, lineage.first, archive=ARCHIVE_SHA)
         session.add(
@@ -395,7 +396,7 @@ def test_a_saved_profile_keeps_the_image_its_recipes_successor_reuses(
 def test_saved_profile_selector_remains_editable_during_image_removal(sessions) -> None:
     """Cache availability is enforced by apply; saving logical intent never waits."""
 
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         recipe_id, revision_id = _seed(sessions)
         _build(session, revision_id, archive=ARCHIVE_SHA)
     with sessions() as session:

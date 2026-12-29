@@ -43,6 +43,7 @@ from vonk_control.storage_demands import (
     StorageDemands,
     spark_scope,
 )
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.unused_storage_collection.common import ACTOR
 from vonk_control.unused_storage_collection.service import spark_eviction_capacity
 
@@ -74,7 +75,7 @@ from .unused_storage_collection_support import (
 def _unattended_uninstall(world: Catalog, *, state: str, updated: datetime) -> None:
     """An uninstall this collector queued earlier, as the real lifecycle records it."""
 
-    with world.sessions.begin() as session:
+    with write_guard_mode(strict=False), world.sessions.begin() as session:
         session.add(
             Job(
                 request_id=str(uuid.uuid4()),
