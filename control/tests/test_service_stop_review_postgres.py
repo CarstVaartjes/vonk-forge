@@ -462,6 +462,10 @@ def test_profile_adopts_exact_accepted_stop_before_native_dispatch(
     clock[0] += timedelta(minutes=6)
     mark_current_exact_observations(sessions, run_id, clock[0])
     [routes], [publisher] = route_owner, publishers
+    # Converge any switching-placeholder withdrawal after the replacement profile
+    # changed or cancelled, then verify a repeat maintain() is a no-op.
+    routes.maintain()
+    assert publisher.aliases[-1] == ()
     count = len(publisher.aliases)
     routes.maintain()
     with sessions() as session:
