@@ -73,8 +73,7 @@ KNOWN_BUGS = {
 FIXED_SAMPLE_FAILURES: dict[int, str] = {}
 
 _LONG_RUN = "VONK_LIFECYCLE_SIM_SEEDS" in os.environ
-_DEFAULT_SEEDS = "4" if os.environ.get("VONK_TEST_TIER") == "pr" else "12"
-SEEDS = int(os.environ.get("VONK_LIFECYCLE_SIM_SEEDS", _DEFAULT_SEEDS))
+SEEDS = int(os.environ.get("VONK_LIFECYCLE_SIM_SEEDS", "12"))
 FIRST_SEED = int(os.environ.get("VONK_LIFECYCLE_SIM_FIRST_SEED", "0"))
 STEPS = int(os.environ.get("VONK_LIFECYCLE_SIM_STEPS", "30"))
 
