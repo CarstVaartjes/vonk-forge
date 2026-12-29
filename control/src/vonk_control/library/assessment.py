@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from vonk_agent_protocol.inventory import ModelStoreObject
 from vonk_agent_protocol.reason_codes.catalog import LibraryAssessmentCode
 from vonk_agent_protocol.state_machines import NodeIdentityState
+from vonk_control.fanout import fanout
 from vonk_control.library.contract import (
     LibraryRecipeProjection,
     RecipeReadiness,
@@ -56,10 +57,35 @@ def unassessed(clock: Callable[[], datetime], detail: str) -> RecipeReadiness:
 
 
 ASSESSMENT_BUDGET_SECONDS = 5.0
+_ASSESSMENT_FANOUT_LIMIT = 4
 # The check states, as the contract names them.
 READY, _BLOCKED, _UNAVAILABLE = get_args(
     RecipeReadinessCheck.model_fields["state"].annotation
 )
+
+
+class _HeldStores:
+    """One lazily loaded, thread-safe Spark store scan for an assessment."""
+
+    def __init__(self, sessions: sessionmaker[Session], nodes: tuple[str, ...]) -> None:
+        self._sessions = sessions
+        self._nodes = nodes
+        self._stores: dict[str, Mapping[str, ModelStoreObject] | None] = {}
+        self._loaded = False
+        self._lock = threading.Lock()
+
+    def read(
+        self, now: datetime
+    ) -> Mapping[str, Mapping[str, ModelStoreObject] | None]:
+        self._lock.acquire()
+        try:
+            if not self._loaded:
+                with self._sessions() as session:
+                    self._stores.update(spark_stores(session, self._nodes, now=now))
+                self._loaded = True
+            return self._stores
+        finally:
+            self._lock.release()
 
 
 class LibraryAssessment:
@@ -123,9 +149,6 @@ class LibraryAssessment:
         stop = threading.Event()
 
         def assess_in_order() -> None:
-            # The Sparks' store scans are read once for this whole assessment,
-            # and each exact artifact set is resolved once, not per placement.
-            held: dict[str, Mapping[str, ModelStoreObject] | None] = {}
             try:
                 # Roster discovery shares the same observation deadline as cache
                 # and placement reads, rather than blocking before the timer.
@@ -140,11 +163,44 @@ class LibraryAssessment:
                             .order_by(AgentNode.node_id)
                         )
                     )
+                # The Sparks' store scans are read once for this whole assessment,
+                # and each exact artifact set is resolved once, not per placement.
+                held = _HeldStores(self._sessions, nodes)
+
+                def assess_one(
+                    item: tuple[int, LibraryRecipeProjection],
+                ) -> RecipeReadiness | None:
+                    index, recipe = item
+                    if stop.is_set() or time.monotonic() >= deadline:
+                        return None
+                    try:
+                        assessment = self._assess(recipe, nodes, held, deadline)
+                    except (
+                        SQLAlchemyError,
+                        OSError,
+                        RuntimeError,
+                        TypeError,
+                        ValueError,
+                    ):
+                        assessment = unassessed(
+                            self._clock,
+                            "The Controller could not assess this recipe; retry the read.",
+                        )
+                    assessments[index] = assessment
+                    return assessment
+
                 with artifact_sets_resolved_once(), failed_copies_read_once():
-                    for index, recipe in enumerate(recipes):
-                        if stop.is_set() or time.monotonic() >= deadline:
-                            return
-                        assessments[index] = self._assess(recipe, nodes, held, deadline)
+                    outcomes = fanout(
+                        tuple(enumerate(recipes)),
+                        assess_one,
+                        limit=_ASSESSMENT_FANOUT_LIMIT,
+                    )
+                    for index, outcome in enumerate(outcomes):
+                        if outcome.error is not None:
+                            assessments[index] = unassessed(
+                                self._clock,
+                                "The Controller could not assess this recipe; retry the read.",
+                            )
             except SQLAlchemyError, OSError, RuntimeError, TypeError, ValueError:
                 return
             finally:
@@ -303,7 +359,7 @@ class LibraryAssessment:
         self,
         recipe: LibraryRecipeProjection,
         nodes: tuple[str, ...],
-        held: dict[str, Mapping[str, ModelStoreObject] | None],
+        held: _HeldStores,
         now: datetime,
     ) -> list[tuple[tuple[str, ...], int | None]]:
         """Candidate groups with the model bytes their Sparks lack, least first.
@@ -316,10 +372,7 @@ class LibraryAssessment:
             manifest = self._model_cache.resolve_artifact_set(
                 recipe_revision_id=recipe.identity.recipe_revision_id
             )
-            if not held:
-                with self._sessions() as session:
-                    held.update(spark_stores(session, nodes, now=now))
-            missing = missing_spark_bytes(manifest, held)
+            missing = missing_spark_bytes(manifest, held.read(now))
         except (
             SQLAlchemyError,
             OSError,
@@ -338,7 +391,7 @@ class LibraryAssessment:
         self,
         recipe: LibraryRecipeProjection,
         nodes: tuple[str, ...],
-        held: dict[str, Mapping[str, ModelStoreObject] | None],
+        held: _HeldStores,
         deadline: float,
     ) -> RecipeReadiness:
         observed = self._clock()
