@@ -87,13 +87,16 @@ def type_checked(files: list[str]) -> list[str]:
     ]
 
 
-def main() -> int:
-    staged = subprocess.check_output(
-        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMRD", "-z"],
-        cwd=ROOT,
-        timeout=30,
-    )
-    paths = [os.fsdecode(path) for path in staged.split(b"\0") if path]
+def main(arguments: list[str] | None = None) -> int:
+    if arguments is None:
+        staged = subprocess.check_output(
+            ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMRD", "-z"],
+            cwd=ROOT,
+            timeout=30,
+        )
+        paths = [os.fsdecode(path) for path in staged.split(b"\0") if path]
+    else:
+        paths = list(arguments)
     candidates = [
         path
         for path in paths
@@ -109,7 +112,7 @@ def main() -> int:
     ensure_control(ROOT, environment)
     if Path(sys.prefix).resolve() != environment.resolve():
         return subprocess.run(
-            [str(python), str(Path(__file__).resolve())],
+            [str(python), str(Path(__file__).resolve()), *(arguments or [])],
             cwd=ROOT,
             check=False,
             timeout=600,
@@ -162,4 +165,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:] or None))

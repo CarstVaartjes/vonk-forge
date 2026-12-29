@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.machinery
 import importlib.util
 import io
@@ -25,19 +26,24 @@ def module():
     return result
 
 
-def git(root: Path, *args: str) -> str:
-    return subprocess.check_output(
-        ["git", *args], cwd=root, text=True, timeout=10
-    ).strip()
+def digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()[:40]
 
 
-def commit(root: Path, path: str, content: str) -> str:
-    destination = root / path
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(content)
-    git(root, "add", "--", path)
-    git(root, "commit", "-qm", path)
-    return git(root, "rev-parse", "HEAD")
+def tree_entries(files: dict[str, str]) -> list[dict[str, str]]:
+    return [
+        {
+            "path": path,
+            "mode": "100644",
+            "type": "blob",
+            "sha": digest(f"blob:{path}:{content}"),
+        }
+        for path, content in sorted(files.items())
+    ]
+
+
+def tree_identity(files: dict[str, str]) -> str:
+    return digest(f"tree:{sorted(files.items())}")
 
 
 def zipped(raw: bytes, *, name: str = "receipt.json") -> bytes:
@@ -49,28 +55,41 @@ def zipped(raw: bytes, *, name: str = "receipt.json") -> bytes:
 
 @pytest.fixture
 def proof(tmp_path, monkeypatch, request):
-    """A real PR synthetic merge and a squash have identical trees, not SHAs."""
+    """A PR synthetic merge and its squash have identical trees, not SHAs."""
     resolver = module()
-    monkeypatch.chdir(tmp_path)
-    git(tmp_path, "init", "-q", "-b", "main")
-    git(tmp_path, "config", "user.name", "CI test")
-    git(tmp_path, "config", "user.email", "ci@example.invalid")
-    git(tmp_path, "config", "commit.gpgsign", "false")
-    base = commit(tmp_path, "docs/base.md", "base\n")
-    git(tmp_path, "checkout", "-qb", "feature")
-    feature_path = (
-        "scripts/feature"
-        if getattr(request, "param", None) == "runtime"
-        else "docs/feature.md"
+    mode = getattr(request, "param", None)
+    base_files = {"docs/base.md": "base\n"}
+    feature_path = "scripts/feature" if mode == "runtime" else "docs/feature.md"
+    feature_files = {**base_files, feature_path: "feature\n"}
+    main_files = (
+        {**base_files, "docs/new-main.md": "main advanced before synthetic merge\n"}
+        if mode == "advanced-base"
+        else dict(base_files)
     )
-    head = commit(tmp_path, feature_path, "feature\n")
-    git(tmp_path, "checkout", "-q", "main")
-    if getattr(request, "param", None) == "advanced-base":
-        commit(tmp_path, "docs/new-main.md", "main advanced before synthetic merge\n")
-    git(tmp_path, "merge", "--no-ff", "-qm", "tested PR", "feature")
-    source = git(tmp_path, "rev-parse", "HEAD")
-    merge_base = git(tmp_path, "rev-parse", "HEAD^1")
-    tree = git(tmp_path, "rev-parse", "HEAD^{tree}")
+    merged_files = {**main_files, feature_path: "feature\n"}
+    base = digest("commit:base")
+    head = digest("commit:head")
+    merge_base = digest("commit:main")
+    source = digest("commit:source")
+    base_tree = tree_identity(base_files)
+    tree = tree_identity(merged_files)
+    target = digest(f"commit:target:{tree}:{base}")
+    commit_files = {
+        base: base_files,
+        head: feature_files,
+        merge_base: main_files,
+        source: merged_files,
+        target: merged_files,
+    }
+
+    def changed(before: str, after: str) -> list[str]:
+        before_files, after_files = commit_files[before], commit_files[after]
+        return sorted(
+            path
+            for path in before_files.keys() | after_files.keys()
+            if before_files.get(path) != after_files.get(path)
+        )
+
     event = {
         "number": 7,
         "pull_request": {
@@ -80,7 +99,7 @@ def proof(tmp_path, monkeypatch, request):
     }
     event_file = tmp_path / "event.json"
     event_file.write_text(json.dumps(event))
-    selected = resolver.selected_for(base, source)
+    selected = resolver.selected_for(base, source, changed=changed)
     for key, value in {
         "GITHUB_EVENT_PATH": str(event_file),
         "GITHUB_EVENT_NAME": "pull_request",
@@ -94,11 +113,14 @@ def proof(tmp_path, monkeypatch, request):
     }.items():
         monkeypatch.setenv(key, value)
     output = tmp_path / "proof" / "receipt.json"
-    resolver.write_receipt(output)
+    resolver.write_receipt(
+        output,
+        source_sha=source,
+        tree_sha=tree,
+        parents=[merge_base, head],
+        changed=changed,
+    )
     receipt = json.loads(output.read_bytes())
-    target = git(tmp_path, "commit-tree", tree, "-p", base, "-m", "squashed PR")
-    git(tmp_path, "checkout", "-q", "--detach", target)
-    git(tmp_path, "remote", "add", "origin", str(tmp_path))
     pull = {
         "number": 7,
         "merge_commit_sha": target,
@@ -130,16 +152,7 @@ def proof(tmp_path, monkeypatch, request):
         "tree": {"sha": tree},
         "parents": [{"sha": merge_base}, {"sha": head}],
     }
-    base_tree = git(tmp_path, "rev-parse", f"{base}^{{tree}}")
-
-    def git_tree(identity):
-        entries = []
-        for line in git(tmp_path, "ls-tree", "-r", identity).splitlines():
-            metadata, path = line.split("\t", 1)
-            mode, kind, sha = metadata.split()
-            entries.append({"path": path, "mode": mode, "type": kind, "sha": sha})
-        return {"sha": identity, "truncated": False, "tree": entries}
-
+    snapshots = {base_tree: base_files, tree: merged_files}
     state = {
         "resolver": resolver,
         "root": tmp_path,
@@ -154,8 +167,27 @@ def proof(tmp_path, monkeypatch, request):
         "runs": [record],
         "pulls": [pull],
         "zip_name": "receipt.json",
-        "trees": {base_tree: git_tree(base_tree), tree: git_tree(tree)},
+        "snapshots": snapshots,
+        "truncated": False,
+        "trees_by_commit": {base: base_tree, source: tree, target: tree},
+        "target_facts": {
+            "source_sha": target,
+            "tree_sha": tree,
+            "parents": [base],
+            "changed": changed,
+        },
     }
+
+    def add_main_change(path: str, content: str) -> str:
+        files = dict(state["snapshots"][state["trees_by_commit"][state["target"]]])
+        files[path] = content
+        new_tree = tree_identity(files)
+        new_target = digest(f"commit:main:{new_tree}:{path}")
+        state["snapshots"][new_tree] = files
+        state["trees_by_commit"][new_target] = new_tree
+        return new_target
+
+    state["add_main_change"] = add_main_change
 
     def api(endpoint, *, deadline=None):
         if "/commits/" in endpoint and "/pulls?" in endpoint:
@@ -171,7 +203,12 @@ def proof(tmp_path, monkeypatch, request):
                 return {"sha": base, "tree": {"sha": base_tree}}
             return state["commit"]
         if "/git/trees/" in endpoint:
-            return state["trees"][endpoint.split("/git/trees/")[1].split("?")[0]]
+            identity = endpoint.split("/git/trees/")[1].split("?")[0]
+            return {
+                "sha": identity,
+                "truncated": state["truncated"],
+                "tree": tree_entries(state["snapshots"][identity]),
+            }
         raise AssertionError(endpoint)
 
     original_command = resolver.command
@@ -194,6 +231,9 @@ def proof(tmp_path, monkeypatch, request):
     monkeypatch.setattr(resolver, "command", command)
     monkeypatch.setattr(resolver, "monotonic", lambda: clock["now"])
     monkeypatch.setattr(resolver, "sleep", pause)
+    monkeypatch.setattr(
+        resolver, "tree_sha_for_commit", lambda commit: state["trees_by_commit"][commit]
+    )
     return state
 
 
@@ -217,7 +257,7 @@ def test_producer_preserves_selector_base_when_synthetic_merge_parent_advances(p
 
 
 def test_intervening_main_change_runs_source_ci_again(proof):
-    target = commit(proof["root"], "docs/other.md", "another main change\n")
+    target = proof["add_main_change"]("docs/other.md", "another main change\n")
     proof["pull"]["merge_commit_sha"] = target
     assert proof["resolver"].resolve(target, REPO) == (2, None)
     # A differing tested tree is a definitive miss: nothing to wait for.
@@ -248,15 +288,10 @@ def test_evidence_github_lists_late_is_still_reused(
 
 def test_fallback_names_the_main_tree_and_the_trees_it_was_compared_with(proof, capsys):
     """Catches a silent fallback: the run summary must say which tree missed."""
-    target = commit(proof["root"], "docs/other.md", "another main change\n")
+    target = proof["add_main_change"]("docs/other.md", "another main change\n")
     proof["pull"]["merge_commit_sha"] = target
     assert proof["resolver"].resolve(target, REPO) == (2, None)
-    target_tree = subprocess.run(
-        ["git", "-C", str(proof["root"]), "rev-parse", f"{target}^{{tree}}"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
+    target_tree = proof["trees_by_commit"][target]
     diagnostic = capsys.readouterr().err
     assert f"main tree {target_tree} matched no successful PR check" in diagnostic
     assert f"tested tree {proof['receipt']['tree_sha']}" in diagnostic
@@ -416,14 +451,16 @@ def test_receipt_size_is_bounded_before_reading_zip(proof):
         proof["resolver"].resolve(proof["target"], REPO)
 
 
-def test_producer_refuses_a_checkout_other_than_the_ci_source(proof, monkeypatch):
-    # The fixture now checks out the squash; its event still names the PR merge.
+def test_producer_refuses_a_checkout_other_than_the_ci_source(proof):
+    # The squash is the checked-out commit; its event still names the PR merge.
     with pytest.raises(proof["resolver"].EvidenceError, match="tested merge"):
-        proof["resolver"].write_receipt(proof["root"] / "another.json")
+        proof["resolver"].write_receipt(
+            proof["root"] / "another.json", **proof["target_facts"]
+        )
 
 
 def test_truncated_remote_tree_runs_normal_ci(proof, monkeypatch):
-    proof["trees"][proof["receipt"]["tree_sha"]]["truncated"] = True
+    proof["truncated"] = True
     monkeypatch.setattr("sys.argv", ["resolve-tested-ci", proof["target"]])
     assert proof["resolver"].main() == 2
 
@@ -465,18 +502,19 @@ def test_github_absence_does_not_hide_access_denial(monkeypatch, status, error):
 def queue_proof(tmp_path, monkeypatch):
     """A merge-queue run tests the squash commit that then becomes main."""
     resolver = module()
-    monkeypatch.chdir(tmp_path)
-    git(tmp_path, "init", "-q", "-b", "main")
-    git(tmp_path, "config", "user.name", "CI test")
-    git(tmp_path, "config", "user.email", "ci@example.invalid")
-    git(tmp_path, "config", "commit.gpgsign", "false")
-    base = commit(tmp_path, "docs/base.md", "base\n")
-    git(tmp_path, "checkout", "-qb", "feature")
-    head = commit(tmp_path, "docs/feature.md", "feature\n")
-    git(tmp_path, "checkout", "-q", "main")
-    tree = git(tmp_path, "rev-parse", f"{head}^{{tree}}")
-    target = git(tmp_path, "commit-tree", tree, "-p", base, "-m", "queued squash")
-    git(tmp_path, "checkout", "-q", "--detach", target)
+    base_files = {"docs/base.md": "base\n"}
+    feature_files = {**base_files, "docs/feature.md": "feature\n"}
+    base = digest("commit:queue-base")
+    head = digest("commit:queue-head")
+    tree = tree_identity(feature_files)
+    target = digest(f"commit:queue-target:{tree}:{base}")
+    base_tree = tree_identity(base_files)
+
+    def changed(before: str, after: str) -> list[str]:
+        if (before, after) == (base, target):
+            return ["docs/feature.md"]
+        raise KeyError((before, after))
+
     event = {
         "merge_group": {
             "head_sha": target,
@@ -487,7 +525,7 @@ def queue_proof(tmp_path, monkeypatch):
     }
     event_file = tmp_path / "event.json"
     event_file.write_text(json.dumps(event))
-    selected = resolver.selected_for(base, target)
+    selected = resolver.selected_for(base, target, changed=changed)
     for key, value in {
         "GITHUB_EVENT_PATH": str(event_file),
         "GITHUB_EVENT_NAME": "merge_group",
@@ -500,9 +538,14 @@ def queue_proof(tmp_path, monkeypatch):
         ),
     }.items():
         monkeypatch.setenv(key, value)
+    facts = {
+        "source_sha": target,
+        "tree_sha": tree,
+        "parents": [base],
+        "changed": changed,
+    }
     output = tmp_path / "proof" / "receipt.json"
-    resolver.write_receipt(output)
-    git(tmp_path, "remote", "add", "origin", str(tmp_path))
+    resolver.write_receipt(output, **facts)
     pull = {
         "number": 7,
         "merge_commit_sha": target,
@@ -528,20 +571,13 @@ def queue_proof(tmp_path, monkeypatch):
         "size_in_bytes": len(zipped(output.read_bytes())),
         "workflow_run": {"id": 60, "head_sha": target},
     }
-    base_tree = git(tmp_path, "rev-parse", f"{base}^{{tree}}")
-
-    def git_tree(identity):
-        entries = []
-        for line in git(tmp_path, "ls-tree", "-r", identity).splitlines():
-            metadata, path = line.split("\t", 1)
-            mode, kind, sha = metadata.split()
-            entries.append({"path": path, "mode": mode, "type": kind, "sha": sha})
-        return {"sha": identity, "truncated": False, "tree": entries}
-
+    snapshots = {base_tree: base_files, tree: feature_files}
     state = {
         "resolver": resolver,
         "target": target,
         "base": base,
+        "tree": tree,
+        "facts": facts,
         "receipt": json.loads(output.read_bytes()),
         "raw": output.read_bytes(),
         "run": record,
@@ -568,7 +604,11 @@ def queue_proof(tmp_path, monkeypatch):
             return state["commit"]
         if "/git/trees/" in endpoint:
             identity = endpoint.split("/git/trees/")[1].split("?")[0]
-            return git_tree(identity)
+            return {
+                "sha": identity,
+                "truncated": False,
+                "tree": tree_entries(snapshots[identity]),
+            }
         raise AssertionError(endpoint)
 
     original_command = resolver.command
@@ -581,6 +621,7 @@ def queue_proof(tmp_path, monkeypatch):
 
     monkeypatch.setattr(resolver, "api", api)
     monkeypatch.setattr(resolver, "command", command)
+    monkeypatch.setattr(resolver, "tree_sha_for_commit", lambda commit: tree)
     return state
 
 
@@ -620,4 +661,6 @@ def test_queue_receipt_requires_the_main_queue_ref(queue_proof, monkeypatch, tmp
     )
     (tmp_path / "event.json").write_text(json.dumps(event))
     with pytest.raises(queue_proof["resolver"].EvidenceError):
-        queue_proof["resolver"].write_receipt(tmp_path / "other" / "receipt.json")
+        queue_proof["resolver"].write_receipt(
+            tmp_path / "other" / "receipt.json", **queue_proof["facts"]
+        )

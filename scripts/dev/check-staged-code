@@ -118,16 +118,26 @@ def run_vm_cargo(command: list[str], deadline: float) -> None:
         raise subprocess.CalledProcessError(result.returncode, invocation)
 
 
-def main() -> None:
-    changed = (
-        subprocess.check_output(
-            ["git", "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"],
-            cwd=ROOT,
-            timeout=30,
+def main(arguments: list[str] | None = None) -> None:
+    if arguments is None:
+        changed = (
+            subprocess.check_output(
+                [
+                    "git",
+                    "diff",
+                    "--cached",
+                    "--name-only",
+                    "-z",
+                    "--diff-filter=ACMR",
+                ],
+                cwd=ROOT,
+                timeout=30,
+            )
+            .decode()
+            .split("\0")
         )
-        .decode()
-        .split("\0")
-    )
+    else:
+        changed = list(arguments)
     # Biome gets every staged control/web path (CSS and its config included) and
     # applies its own file selection, so the hook checks what CI checks.
     web_paths = [file for file in changed if file.startswith("control/web/")]
@@ -148,7 +158,7 @@ def main() -> None:
         or (file.startswith("rust/") and file.endswith("Cargo.toml"))
         for file in changed
     )
-    run(["python3", "scripts/dev/check-staged-python"])
+    run(["python3", "scripts/dev/check-staged-python", *changed])
     directory = ROOT / "control/web"
     if web_paths:
         biome = directory / "node_modules/.bin/biome"
@@ -194,4 +204,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:] or None)

@@ -7,10 +7,14 @@
 # development version is above the one before it; any older ~dev.<run number>
 # is far below.
 set -euo pipefail
-if (($# != 1)) || [[ ! "$1" =~ ^[0-9a-f]{40}$ ]]; then
-  echo "usage: dev-publication-sequence COMMIT" >&2
+if (($# != 1 && $# != 2)) || [[ ! "$1" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "usage: dev-publication-sequence COMMIT [COMMITTER_TIME]" >&2
   exit 64
 fi
-sequence=$(git show -s --format=%ct "$1^{commit}")
+if (($# == 2)); then
+  sequence=$2
+else
+  sequence=$(git show -s --format=%ct "$1^{commit}")
+fi
 [[ "$sequence" =~ ^[1-9][0-9]*$ ]]
 printf '%s\n' "$sequence"

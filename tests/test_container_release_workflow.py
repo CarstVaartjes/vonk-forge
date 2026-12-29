@@ -1379,9 +1379,45 @@ def test_final_job_creates_checksum_protected_public_release_asset() -> None:
     assert "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}" in text
 
 
+class ImageRepo:
+    """A plain working tree with explicit snapshots; no Git repository."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.history = root.parent / "image-history"
+        self.history.mkdir()
+        self.snapshots: dict[str, Path] = {}
+        self.trees: dict[str, str] = {}
+
+    def commit(self) -> str:
+        digest = hashlib.sha256()
+        for path in sorted(self.root.rglob("*")):
+            relative = path.relative_to(self.root).as_posix()
+            if path.is_symlink():
+                data = b"L" + path.readlink().as_posix().encode()
+            elif path.is_dir():
+                continue
+            else:
+                mode = path.stat().st_mode & 0o777
+                data = f"F{mode:o}".encode() + path.read_bytes()
+            digest.update(relative.encode() + b"\0" + data + b"\0")
+        commit = digest.hexdigest()[:40]
+        snapshot = self.history / commit
+        if not snapshot.exists():
+            shutil.copytree(self.root, snapshot, symlinks=True)
+        self.snapshots[commit] = snapshot
+        self.trees[commit] = hashlib.sha256(f"tree:{commit}".encode()).hexdigest()[:40]
+        return commit
+
+    def snapshot(self, commit: str) -> Path:
+        return self.snapshots[commit]
+
+    def tree(self, commit: str) -> str:
+        return self.trees[commit]
+
+
 @pytest.fixture
 def reusable_image_repo(tmp_path):
-
     policy = runpy.run_path(str(ROOT / "scripts/images/dev-image-inputs"))
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -1396,30 +1432,13 @@ def reusable_image_repo(tmp_path):
             shutil.copytree(source, destination, dirs_exist_ok=True)
         else:
             shutil.copy2(source, destination)
-    subprocess.run(
-        ["git", "init", "-b", "main", str(repo)], check=True, capture_output=True
-    )
-    for key, value in (("user.email", "test@example.com"), ("user.name", "Test")):
-        subprocess.run(["git", "config", key, value], cwd=repo, check=True)
-    return repo
+    return ImageRepo(repo)
 
 
-def _image_commit(repo: Path) -> str:
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(
-        ["git", "-c", "commit.gpgsign=false", "commit", "-qm", "inputs"],
-        cwd=repo,
-        check=True,
-    )
-    return subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=repo, text=True
-    ).strip()
-
-
-def _image_inputs(repo: Path, *args: str):
+def _image_inputs(repo: ImageRepo, *args: str):
     return subprocess.run(
-        [repo / "scripts/images/dev-image-inputs", *args],
-        cwd=repo,
+        [repo.root / "scripts/images/dev-image-inputs", *args],
+        cwd=repo.root,
         check=False,
         capture_output=True,
         text=True,
@@ -1431,23 +1450,54 @@ def test_image_cache_inputs_are_the_actual_isolated_build_context(
     reusable_image_repo, tmp_path, role
 ):
     repo = reusable_image_repo
-    original = _image_commit(repo)
-    original_key = _image_inputs(repo, "key", role, original).stdout
-    (repo / "unrelated-controller.py").write_text("changed\n")
-    current = _image_commit(repo)
-    assert _image_inputs(repo, "key", role, current).stdout == original_key
-    assert _image_inputs(repo, "matches", role, original, current).returncode == 0
+    original = repo.commit()
+    original_key = _image_inputs(
+        repo, "key", role, original, str(repo.snapshot(original))
+    ).stdout
+    (repo.root / "unrelated-controller.py").write_text("changed\n")
+    current = repo.commit()
+    assert (
+        _image_inputs(repo, "key", role, current, str(repo.snapshot(current))).stdout
+        == original_key
+    )
+    assert (
+        _image_inputs(
+            repo,
+            "matches",
+            role,
+            original,
+            current,
+            str(repo.snapshot(original)),
+            str(repo.snapshot(current)),
+            "yes",
+        ).returncode
+        == 0
+    )
     context = tmp_path / "context"
-    result = _image_inputs(repo, "prepare", role, current, str(context))
+    result = _image_inputs(
+        repo, "prepare", role, current, str(context), str(repo.snapshot(current))
+    )
     assert result.returncode == 0, result.stderr
     assert not (context / "unrelated-controller.py").exists()
     copied = "agent_protocol/src/vonk_agent_protocol/route_activation.py"
-    source = repo / copied
+    source = repo.root / copied
     assert (context / copied).read_bytes() == source.read_bytes()
     assert (context / copied).stat().st_mode & 0o777 == source.stat().st_mode & 0o777
     source.write_text(source.read_text() + "\n# changed input\n")
-    changed = _image_commit(repo)
-    assert _image_inputs(repo, "matches", role, original, changed).returncode != 0
+    changed = repo.commit()
+    assert (
+        _image_inputs(
+            repo,
+            "matches",
+            role,
+            original,
+            changed,
+            str(repo.snapshot(original)),
+            str(repo.snapshot(changed)),
+            "yes",
+        ).returncode
+        != 0
+    )
 
 
 @pytest.mark.parametrize(
@@ -1461,15 +1511,29 @@ def test_bootstrap_lock_change_invalidates_reusable_image(
 ):
     # Wrong implementation: accepting a new wheel leaves a stale image reusable.
     repo = reusable_image_repo
-    owner = repo / "deploy/compose" / lock
-    original = _image_commit(repo)
+    owner = repo.root / "deploy/compose" / lock
+    original = repo.commit()
     context = tmp_path / "context"
-    prepared = _image_inputs(repo, "prepare", role, original, str(context))
+    prepared = _image_inputs(
+        repo, "prepare", role, original, str(context), str(repo.snapshot(original))
+    )
     assert prepared.returncode == 0, prepared.stderr
-    assert (context / owner.relative_to(repo)).read_bytes() == owner.read_bytes()
+    assert (context / owner.relative_to(repo.root)).read_bytes() == owner.read_bytes()
     owner.write_text(owner.read_text() + "\n# changed wheel identity\n")
-    changed = _image_commit(repo)
-    assert _image_inputs(repo, "matches", role, original, changed).returncode != 0
+    changed = repo.commit()
+    assert (
+        _image_inputs(
+            repo,
+            "matches",
+            role,
+            original,
+            changed,
+            str(repo.snapshot(original)),
+            str(repo.snapshot(changed)),
+            "yes",
+        ).returncode
+        != 0
+    )
 
 
 @pytest.mark.parametrize(
@@ -1479,8 +1543,8 @@ def test_image_reuse_rejects_changed_or_unrelated_source(
     reusable_image_repo, tmp_path, change
 ):
     repo = reusable_image_repo
-    original = _image_commit(repo)
-    source = repo / "deploy/compose/litellm/entrypoint.sh"
+    original = repo.commit()
+    source = repo.root / "deploy/compose/litellm/entrypoint.sh"
     if change == "mode":
         source.chmod(0o644)
     elif change == "delete":
@@ -1493,36 +1557,52 @@ def test_image_reuse_rejects_changed_or_unrelated_source(
     elif change == "dockerfile":
         source.with_name("Dockerfile").write_text("FROM scratch\n")
     elif change == "policy":
-        policy = repo / ".github/workflows/dev-images.yml"
+        policy = repo.root / ".github/workflows/dev-images.yml"
         policy.write_text(policy.read_text() + "\n# changed acceptance\n")
     else:
         # Identical inputs from a sibling branch are not accepted ancestors.
-        (repo / "first").write_text("one")
-        original = _image_commit(repo)
-        subprocess.run(
-            ["git", "checkout", "-b", "sibling", "HEAD~1"],
-            cwd=repo,
-            check=True,
-            capture_output=True,
-        )
-        (repo / "second").write_text("two")
-    current = _image_commit(repo)
-    assert _image_inputs(repo, "matches", "litellm", original, current).returncode != 0
-    trees = [
-        subprocess.check_output(
-            ["git", "rev-parse", f"{commit}^{{tree}}"], cwd=repo, text=True
-        ).strip()
-        for commit in (original, current)
-    ]
+        (repo.root / "first").write_text("one")
+        original = repo.commit()
+        (repo.root / "first").unlink()
+        (repo.root / "second").write_text("two")
+    current = repo.commit()
+    ancestor = "no" if change == "sibling" else "yes"
+    assert (
+        _image_inputs(
+            repo,
+            "matches",
+            "litellm",
+            original,
+            current,
+            str(repo.snapshot(original)),
+            str(repo.snapshot(current)),
+            ancestor,
+        ).returncode
+        != 0
+    )
     # Image labels name trees: equal isolated content is one image whatever
     # branch built it; any changed input still refuses.
-    assert (_image_inputs(repo, "same-inputs", "litellm", *trees).returncode == 0) == (
-        change == "sibling"
-    )
+    assert (
+        _image_inputs(
+            repo,
+            "same-inputs",
+            "litellm",
+            repo.tree(original),
+            repo.tree(current),
+            str(repo.snapshot(original)),
+            str(repo.snapshot(current)),
+        ).returncode
+        == 0
+    ) == (change == "sibling")
     if change == "symlink":
         assert (
             _image_inputs(
-                repo, "prepare", "litellm", current, str(tmp_path / "context")
+                repo,
+                "prepare",
+                "litellm",
+                current,
+                str(tmp_path / "context"),
+                str(repo.snapshot(current)),
             ).returncode
             != 0
         )
@@ -1545,21 +1625,21 @@ def test_cached_image_is_reverified_before_current_run_receipt(
 ):
     """A cached image names its build tree and is reused by content."""
     repo = reusable_image_repo
-    built = _image_commit(repo)
+    built = repo.commit()
+    built_tree = repo.tree(built)
     labels = {
         "org.opencontainers.image.revision": built,
         "org.opencontainers.image.source": "https://github.com/CarstVaartjes/vonk-forge",
     }
-    labels["ai.vonkforge.source.tree"] = subprocess.check_output(
-        ["git", "rev-parse", f"{built}^{{tree}}"], cwd=repo, text=True
-    ).strip()
+    labels["ai.vonkforge.source.tree"] = built_tree
     if fault == "changed":
-        (repo / "deploy/compose/litellm/config_supervisor.py").write_text(
+        (repo.root / "deploy/compose/litellm/config_supervisor.py").write_text(
             "changed smoke input\n"
         )
     else:
-        (repo / "controller-change").write_text("unrelated\n")
-    accepted = _image_commit(repo)
+        (repo.root / "controller-change").write_text("unrelated\n")
+    accepted = repo.commit()
+    accepted_tree = repo.tree(accepted)
     digest = "sha256:" + "b" * 64
     cache = tmp_path / "cache"
     if fault != "missing":
@@ -1612,15 +1692,23 @@ else:
     receipt = tmp_path / "litellm.role-receipt.json"
     result = subprocess.run(
         [
-            repo / "scripts/images/reuse-development-image",
+            repo.root / "scripts/images/reuse-development-image",
             "litellm",
             accepted,
             str(cache),
             str(receipt),
             "123",
             "2",
+            "--tree",
+            built_tree,
+            "--built-root",
+            str(repo.snapshot(built)),
+            "--accepted-root",
+            str(repo.snapshot(accepted)),
+            "--ancestor",
+            "yes",
         ],
-        cwd=repo,
+        cwd=repo.root,
         env=environment,
         capture_output=True,
         text=True,
@@ -1636,16 +1724,16 @@ else:
         # while still demanding exact current-source inputs on every architecture.
         checked = subprocess.run(
             [
-                repo / "scripts/images/verify-published-image",
+                repo.root / "scripts/images/verify-published-image",
                 "litellm",
                 "ghcr.io/carstvaartjes/vonk-forge-litellm",
                 digest,
                 "dev-sha-" + accepted,
-                subprocess.check_output(
-                    ["git", "rev-parse", f"{accepted}^{{tree}}"], cwd=repo, text=True
-                ).strip(),
+                accepted_tree,
+                str(repo.snapshot(built)),
+                str(repo.snapshot(accepted)),
             ],
-            cwd=repo,
+            cwd=repo.root,
             env=environment,
             capture_output=True,
             text=True,
@@ -1658,7 +1746,7 @@ else:
                 "-c",
                 step_run("validate-release-images", "Validate accepted LiteLLM image"),
             ],
-            cwd=repo,
+            cwd=repo.root,
             env={
                 **environment,
                 "LITELLM_IMAGE": "ghcr.io/carstvaartjes/vonk-forge-litellm",
@@ -1667,6 +1755,7 @@ else:
                 "GITHUB_SHA": accepted,
                 "GITHUB_REPOSITORY": "CarstVaartjes/vonk-forge",
                 "IMAGE_VERSION_TAG": "v0.1.1",
+                "SOURCE_TREE": built_tree,
                 "GITHUB_OUTPUT": str(tmp_path / "stable-output"),
             },
             capture_output=True,

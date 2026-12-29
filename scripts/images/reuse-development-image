@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Revalidate a cached accepted digest and bind it to this acceptance run."""
+
 from __future__ import annotations
 
 import json
@@ -9,9 +10,28 @@ import sys
 from pathlib import Path
 
 
+def _options(arguments: list[str]) -> dict[str, str]:
+    flags = {
+        "--tree": "tree",
+        "--built-root": "built_root",
+        "--accepted-root": "accepted_root",
+        "--ancestor": "ancestor",
+    }
+    options: dict[str, str] = {}
+    remaining = list(arguments)
+    while remaining:
+        flag = remaining.pop(0)
+        name = flags.get(flag)
+        if name is None or not remaining or name in options:
+            raise ValueError("invalid reuse options")
+        options[name] = remaining.pop(0)
+    return options
+
+
 def main() -> int:
     try:
-        role, commit, cache_root, receipt, run_id, attempt = sys.argv[1:]
+        role, commit, cache_root, receipt, run_id, attempt = sys.argv[1:7]
+        options = _options(sys.argv[7:])
         if role != "litellm":
             raise ValueError("only isolated component images can be reused")
         root = Path(cache_root)
@@ -19,31 +39,83 @@ def main() -> int:
             return 0  # Exact-key cache miss: the normal build/scan path runs.
         metadata = root / "image.json"
         bundle = root / "provenance.json"
-        if root.is_symlink() or any(p.is_symlink() or not p.is_file() for p in (metadata, bundle)):
+        if root.is_symlink() or any(
+            p.is_symlink() or not p.is_file() for p in (metadata, bundle)
+        ):
             raise ValueError("cached image evidence is incomplete")
         document = json.loads(metadata.read_text())
-        if not isinstance(document, dict) or set(document) != {"digest", "build_commit"}:
+        if not isinstance(document, dict) or set(document) != {
+            "digest",
+            "build_commit",
+        }:
             raise ValueError("invalid cached image evidence")
         digest, built = document["digest"], document["build_commit"]
-        if not isinstance(digest, str) or re.fullmatch(r"sha256:[a-f0-9]{64}", digest) is None:
+        if (
+            not isinstance(digest, str)
+            or re.fullmatch(r"sha256:[a-f0-9]{64}", digest) is None
+        ):
             raise ValueError("invalid cached image digest")
         if not isinstance(built, str) or re.fullmatch(r"[a-f0-9]{40}", built) is None:
             raise ValueError("invalid cached image source")
         image = f"ghcr.io/carstvaartjes/vonk-forge-{role}"
-        tree = subprocess.run(
-            ["git", "rev-parse", "--verify", f"{built}^{{tree}}"],
-            check=True, capture_output=True, text=True, timeout=30,
-        ).stdout.strip()
+        tree = options.get("tree")
+        if tree is None:
+            tree = subprocess.run(
+                ["git", "rev-parse", "--verify", f"{built}^{{tree}}"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            ).stdout.strip()
+        match_command = [
+            "scripts/images/dev-image-inputs",
+            "matches",
+            role,
+            built,
+            commit,
+        ]
+        explicit = ("built_root", "accepted_root", "ancestor")
+        if any(name in options for name in explicit):
+            if not all(name in options for name in explicit):
+                raise ValueError(
+                    "explicit reuse inputs require --built-root, --accepted-root and --ancestor"
+                )
+            match_command.extend(
+                [options["built_root"], options["accepted_root"], options["ancestor"]]
+            )
         commands = [
-            ["scripts/images/dev-image-inputs", "matches", role, built, commit],
-            ["gh", "attestation", "verify", f"oci://{image}@{digest}",
-             "--bundle", str(bundle), "--repo", "CarstVaartjes/vonk-forge",
-             "--signer-workflow", "CarstVaartjes/vonk-forge/.github/workflows/dev-images.yml",
-             "--signer-digest", built, "--source-digest", built,
-             "--source-ref", "refs/heads/main", "--deny-self-hosted-runners"],
+            match_command,
+            [
+                "gh",
+                "attestation",
+                "verify",
+                f"oci://{image}@{digest}",
+                "--bundle",
+                str(bundle),
+                "--repo",
+                "CarstVaartjes/vonk-forge",
+                "--signer-workflow",
+                "CarstVaartjes/vonk-forge/.github/workflows/dev-images.yml",
+                "--signer-digest",
+                built,
+                "--source-digest",
+                built,
+                "--source-ref",
+                "refs/heads/main",
+                "--deny-self-hosted-runners",
+            ],
             ["scripts/images/verify-published-image", role, image, digest, "-", tree],
-            ["scripts/images/dev-image-acceptance-receipt", "create-role", receipt,
-             commit, run_id, attempt, role, image, digest],
+            [
+                "scripts/images/dev-image-acceptance-receipt",
+                "create-role",
+                receipt,
+                commit,
+                run_id,
+                attempt,
+                role,
+                image,
+                digest,
+            ],
         ]
         for command in commands:
             subprocess.run(command, check=True, stdout=sys.stderr, timeout=180)

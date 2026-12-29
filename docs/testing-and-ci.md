@@ -490,11 +490,12 @@ also marked `lane`, so `-m "not lane"` stays honest. Investigate every
 failure. Distinguish a reproduced defect from a missing lane dependency; neither
 a skip nor an unavailable environment proves the behavior.
 
-The fast tier is also hermetic about the developer's environment. The root and
-control `conftest.py` files configure `git` to ignore global and system
-configuration, so a test that creates a throwaway repository cannot be broken by
-a personal `commit.gpgsign`, a signing agent, a hook, or `init.defaultBranch`.
-Keep that isolation: a fixture that only passes on one machine is not evidence.
+Tests never invoke `git` or create temporary Git repositories. Scripts that need
+repository facts take the changed paths, commit ancestry, tree identities,
+committer times or version data as explicit arguments or function parameters;
+Git runs only in the thin workflow and pre-commit CLI edges. A test that needs a
+repository fact passes plain values, so it cannot depend on a developer's Git
+configuration or signing agent.
 
 Run the two trees in separate pytest invocations. Both contain modules with the
 same basename, so a single invocation over `tests control/tests` mis-collects
@@ -1082,8 +1083,8 @@ wrapped, so a retry cannot turn a failing test into a passing job.
 ## Reusing accepted component images
 
 Development publication reuses LiteLLM by their exact build inputs.
-`scripts/images/dev-image-inputs` hashes Git paths, file modes and blob identities for
-an isolated build context plus the complete build/acceptance policy. BuildKit
+`scripts/images/dev-image-inputs` hashes the isolated input paths, file modes and
+blob identities plus the complete build/acceptance policy. BuildKit
 receives only that context: a new `COPY` cannot silently depend on an unhashed
 Controller file. Dockerfile/base-image pins, copied protocol code, mounted
 LiteLLM smoke inputs and acceptance-tool changes invalidate the relevant key.

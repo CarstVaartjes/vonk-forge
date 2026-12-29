@@ -176,9 +176,6 @@ def test_darwin_dispatch_locks_both_checks_under_one_budget(
     """Catches a future cargo dispatch bypassing serialization or resetting time."""
     module = hook()
     monkeypatch.setattr(module.platform, "system", lambda: "Darwin")
-    monkeypatch.setattr(
-        module.subprocess, "check_output", lambda *a, **k: b"rust/probe.rs\0"
-    )
     monkeypatch.setattr(module, "run", lambda *a, **k: None)
     calls = []
     monkeypatch.setattr(
@@ -186,7 +183,7 @@ def test_darwin_dispatch_locks_both_checks_under_one_budget(
         "run_vm_cargo",
         lambda command, deadline: calls.append((command, deadline)),
     )
-    module.main()
+    module.main(["rust/probe.rs"])
     assert [call[0][4] for call in calls] == ["fmt", "clippy"]
     assert calls[0][1] == calls[1][1]
 

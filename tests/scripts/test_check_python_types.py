@@ -75,6 +75,8 @@ def test_real_hook_checks_whitespace_paths_with_prepared_environment(
         ROOT / "scripts/dev/hook_words_generated.py",
         tmp_path / "scripts/dev/hook_words_generated.py",
     )
+    (tmp_path / ".githooks").mkdir()
+    shutil.copy2(ROOT / ".githooks/pre-commit", tmp_path / ".githooks/pre-commit")
     # This fixture tests check dispatch, not dependency acquisition.
     helper = tmp_path / "scripts/dev/check_environment.py"
     helper.write_text(
@@ -83,10 +85,6 @@ def test_real_hook_checks_whitespace_paths_with_prepared_environment(
     )
     probe = tmp_path / 'probe with space and "quote".py'
     probe.write_text(source)
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, timeout=30)
-    subprocess.run(
-        ["git", "add", "--", probe.name], cwd=tmp_path, check=True, timeout=30
-    )
 
     def authored_paths() -> set[Path]:
         return {
@@ -97,7 +95,7 @@ def test_real_hook_checks_whitespace_paths_with_prepared_environment(
 
     before = authored_paths()
     completed = subprocess.run(
-        ["bash", str(ROOT / ".githooks/pre-commit")],
+        ["bash", str(tmp_path / ".githooks/pre-commit"), probe.name],
         cwd=tmp_path,
         env={
             **os.environ,
@@ -123,9 +121,6 @@ def test_non_python_check_failure_still_blocks_the_commit(
     """A Python-only early return must not silently accept other languages."""
     module = _module(ROOT / "scripts/dev/check-staged-code")
     monkeypatch.setattr(module, "ROOT", tmp_path)
-    monkeypatch.setattr(
-        module.subprocess, "check_output", lambda *a, **k: (file + "\0").encode()
-    )
     shutil.copy2(ROOT / "rust-toolchain.toml", tmp_path / "rust-toolchain.toml")
     tools = tmp_path / "control/web/node_modules/.bin"
     tools.mkdir(parents=True)
@@ -133,7 +128,7 @@ def test_non_python_check_failure_still_blocks_the_commit(
     (tools / "tsc").touch()
 
     def refuse(command: list[str], **kwargs: object) -> None:
-        if command == ["python3", "scripts/dev/check-staged-python"]:
+        if command == ["python3", "scripts/dev/check-staged-python", file]:
             return
         raise subprocess.CalledProcessError(1, command)
 
@@ -143,7 +138,7 @@ def test_non_python_check_failure_still_blocks_the_commit(
         module, "run_vm_cargo", lambda command, deadline: refuse(command)
     )
     with pytest.raises(subprocess.CalledProcessError):
-        module.main()
+        module.main([file])
 
 
 def _hook_module() -> ModuleType:
@@ -162,10 +157,7 @@ def test_documentation_commit_needs_no_environment(
 ) -> None:
     module = _hook_module()
     monkeypatch.setattr(module, "ROOT", tmp_path)
-    monkeypatch.setattr(
-        module.subprocess, "check_output", lambda *args, **kwargs: b"docs/example.md\0"
-    )
-    assert module.main() == 0
+    assert module.main(["docs/example.md"]) == 0
 
 
 def test_python_commit_requests_environment_preparation(
@@ -175,9 +167,6 @@ def test_python_commit_requests_environment_preparation(
     (tmp_path / "example.py").touch()
     monkeypatch.setattr(module, "ROOT", tmp_path)
     monkeypatch.delenv("UV_PROJECT_ENVIRONMENT", raising=False)
-    monkeypatch.setattr(
-        module.subprocess, "check_output", lambda *args, **kwargs: b"example.py\0"
-    )
     prepared = []
     monkeypatch.setattr(
         module, "ensure_control", lambda root, env: prepared.append((root, env))
@@ -185,7 +174,7 @@ def test_python_commit_requests_environment_preparation(
     monkeypatch.setattr(
         module.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0)
     )
-    assert module.main() == 0
+    assert module.main(["example.py"]) == 0
     assert prepared == [(tmp_path, tmp_path / ".venv")]
 
 
@@ -201,11 +190,6 @@ def test_hook_preserves_nul_filenames_and_only_runs_checks(
     monkeypatch.setattr(module, "ROOT", tmp_path)
     monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", str(environment))
     monkeypatch.setattr(module.sys, "prefix", str(environment))
-    monkeypatch.setattr(
-        module.subprocess,
-        "check_output",
-        lambda *args, **kwargs: (filename + "\0").encode(),
-    )
     monkeypatch.setattr(module, "ensure_control", lambda root, env: None)
     commands: list[list[str]] = []
 
@@ -214,7 +198,7 @@ def test_hook_preserves_nul_filenames_and_only_runs_checks(
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(module.subprocess, "run", run)
-    assert module.main() == 0
+    assert module.main([filename]) == 0
     assert commands == [
         [
             module.sys.executable,

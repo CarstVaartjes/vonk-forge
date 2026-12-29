@@ -991,29 +991,8 @@ def test_main_reuses_each_spark_step_independently(
     irrelevant refresh running on main, and errors accidentally granting reuse."""
     jobs = load(ACCEPTANCE)["jobs"]
     steps = {step["id"]: step for step in jobs["match-pr-acceptance"]["steps"]}
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.org"]
-    subprocess.run([*git, "init", "-q"], cwd=repo, check=True, capture_output=True)
-    subprocess.run(
-        [*git, "commit", "-qm", "base", "--allow-empty"],
-        cwd=repo,
-        check=True,
-        capture_output=True,
-    )
-    changed = repo / changed_path
-    changed.parent.mkdir(parents=True, exist_ok=True)
-    changed.write_text("changed\n")
-    subprocess.run([*git, "add", "."], cwd=repo, check=True)
-    subprocess.run(
-        [*git, "commit", "-qm", "change"],
-        cwd=repo,
-        check=True,
-        capture_output=True,
-    )
-    scripts = repo / "scripts/ci"
-    scripts.mkdir(parents=True, exist_ok=True)
-    (scripts / "select-ci-areas").symlink_to(ROOT / "scripts/ci/select-ci-areas")
+    changed_paths = tmp_path / "changed-paths"
+    changed_paths.write_text(changed_path + "\n")
     binaries = tmp_path / "bin"
     binaries.mkdir()
     generation = "a" * 64
@@ -1062,6 +1041,7 @@ def test_main_reuses_each_spark_step_independently(
     env = {
         **os.environ,
         "PATH": f"{binaries}:{os.environ['PATH']}",
+        "CHANGED_PATHS_FILE": str(changed_paths),
         "CHANNEL": "dev",
         "RUN_ID": "42",
         "GITHUB_REPOSITORY": "o/r",
@@ -1085,7 +1065,7 @@ def test_main_reuses_each_spark_step_independently(
             env["PR_REFRESH"] = context.get("steps.find.outputs.refresh", "")
         result = subprocess.run(
             ["bash", "-c", steps[step_id]["run"]],
-            cwd=repo,
+            cwd=ROOT,
             env=env,
             capture_output=True,
             text=True,
