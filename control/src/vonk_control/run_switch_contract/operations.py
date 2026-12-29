@@ -50,7 +50,7 @@ class RunSwitchRuntimeImageReferenceIntent(StrictModel):
     workload_intent_ordinal: int = Field(le=MAX_DATABASE_INTEGER, ge=1)
     recipe_revision_id: UuidId
     profile_application_id: UuidId | None = None
-    execution_keys: list[Digest] = Field(min_length=1, max_length=32)
+    execution_keys: list[Digest] = Field(min_length=1)
     image_digest: Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
     archive_sha256: Digest
     image_bytes: int = Field(strict=True, ge=1, le=16 * 1024**4)
@@ -102,7 +102,7 @@ class RunSwitchOperationResult(StrictModel):
     completed_bytes: int = Field(default=0, ge=0)
     total_bytes: int | None = Field(default=None, ge=0)
     total_bytes_known: bool = False
-    members: list[RunSwitchMemberReceipt] = Field(default_factory=list, max_length=32)
+    members: list[RunSwitchMemberReceipt] = Field(default_factory=list)
     retryable: bool = False
     phase_retry_generation: int = Field(default=0, ge=0)
     force_replan: bool = False
@@ -159,9 +159,9 @@ class RunSwitchOperation(StrictModel):
     request_key: UuidId
     cleanup_mode: Literal["uninstall", "reconcile"] | None = None
     installation_id: UuidId | None = None
-    node_ids: list[NodeId] = Field(min_length=1, max_length=32)
+    node_ids: list[NodeId] = Field(min_length=1)
     current_phase: RunSwitchPhaseKind | None = None
-    completed_phases: list[RunSwitchPhaseKind] = Field(max_length=16)
+    completed_phases: list[RunSwitchPhaseKind] = Field(default_factory=list)
     progress: RunSwitchProgress
     status_reason: Annotated[str, StringConstraints(max_length=512)] | None = None
     result: RunSwitchOperationResult | None = None

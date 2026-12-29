@@ -209,8 +209,8 @@ class RecipeStartParent(_RecipeParent):
 class ProfilePartialStop(_Document):
     """The reachable ranks a profile Stop reaches and the ranks it cannot."""
 
-    target_node_ids: list[NodeText] = Field(min_length=1, max_length=32)
-    missing_node_ids: list[NodeText] = Field(min_length=1, max_length=31)
+    target_node_ids: list[NodeText] = Field(min_length=1)
+    missing_node_ids: list[NodeText] = Field(min_length=1)
 
 
 class ServiceRunStopReview(_Document):
@@ -219,17 +219,15 @@ class ServiceRunStopReview(_Document):
     stage: Literal["accepted", "withdrawal-claimed", "dispatched"]
     route_state: RouteState
     run_generation: int = Field(ge=1, le=MAX_DATABASE_BIGINT)
-    target_node_ids: list[NodeText] = Field(min_length=1, max_length=32)
-    missing_node_ids: list[NodeText] = Field(max_length=31)
-    profile_target_node_ids: list[NodeText] | None = Field(
-        default=None, min_length=1, max_length=32
-    )
+    target_node_ids: list[NodeText] = Field(min_length=1)
+    missing_node_ids: list[NodeText]
+    profile_target_node_ids: list[NodeText] | None = Field(default=None, min_length=1)
     profile_application_id: UuidId | None = None
     profile_stop_owner: ProfileStopOwnerBinding | None = None
     exact_payloads: dict[NodeText, RecipeStopPayload] | None = Field(
-        default=None, min_length=1, max_length=32
+        default=None, min_length=1
     )
-    stop_order: list[NodeText] | None = Field(default=None, min_length=1, max_length=32)
+    stop_order: list[NodeText] | None = Field(default=None, min_length=1)
 
 
 class RecipeStopParent(_RecipeParent):

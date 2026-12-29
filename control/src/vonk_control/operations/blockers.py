@@ -97,7 +97,7 @@ class OperationBlocker(StrictJSONModel):
     code: OperationReason | ProgressAlarmCode
     detail: Annotated[str, StringConstraints(min_length=1, max_length=512)]
     severity: Literal["info", "warning", "error"]
-    node_ids: list[NodeId] = Field(default_factory=list, max_length=32)
+    node_ids: list[NodeId] = Field(default_factory=list)
     identity_conflict: IdentityConflict | None = None
     #: The operation this wait is behind, when one is known.
     operation: BlockingOperation | None = None
@@ -149,7 +149,7 @@ class StallWait(StrictJSONModel):
     """One wait seen during the stall: its code and the Sparks it concerns."""
 
     code: OperationReason | ProgressAlarmCode
-    node_ids: list[NodeId] = Field(default_factory=list, max_length=32)
+    node_ids: list[NodeId] = Field(default_factory=list)
 
 
 class ProgressStall(StrictJSONModel):

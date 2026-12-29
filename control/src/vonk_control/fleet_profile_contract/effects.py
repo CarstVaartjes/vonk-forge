@@ -34,7 +34,7 @@ class FleetProfileRunEffect(StrictModel):
     # node_ids always names the full stored topology.  For a profile-owned
     # cleanup after fleet removal, this separately binds the live Stop targets
     # and missing ranks; ordinary Stops keep this field absent.
-    node_ids: list[NodeId] = Field(min_length=1, max_length=32)
+    node_ids: list[NodeId] = Field(min_length=1)
     action: Literal["keep", "stop"]
     profile_stop_scope: RunSwitchProfileStopScope | None = None
 
@@ -58,14 +58,14 @@ class FleetProfileRunEffect(StrictModel):
 
 class FleetProfileInstallationEffect(StrictModel):
     installation_id: UuidId
-    node_ids: list[NodeId] = Field(min_length=1, max_length=32)
+    node_ids: list[NodeId] = Field(min_length=1)
     action: Literal["keep", "remove"]
 
 
 class FleetProfilePendingEffect(StrictModel):
     kind: Literal["job", "profile-application"]
     id: UuidId
-    node_ids: list[NodeId] = Field(min_length=1, max_length=32)
+    node_ids: list[NodeId] = Field(min_length=1)
 
 
 class FleetProfileAdoptedStopEffect(StrictModel):
@@ -89,8 +89,8 @@ class FleetProfileAdoptedApplicationEffect(StrictModel):
     application_id: UuidId
     plan_digest: Digest
     workload_intent_ordinal: int = Field(le=MAX_DATABASE_INTEGER, ge=1)
-    node_ids: list[NodeId] = Field(min_length=1, max_length=32)
-    assignment_ids: list[UuidId] = Field(default_factory=list, max_length=64)
+    node_ids: list[NodeId] = Field(min_length=1)
+    assignment_ids: list[UuidId] = Field(default_factory=list)
     # No cleanup adoption has the same canonical wire as before this optional
     # effect was introduced; accepted assignment-only review digests stay exact.
     stops: list[FleetProfileAdoptedStopEffect] = Field(
@@ -129,9 +129,7 @@ class FleetProfileEffects(StrictModel):
     runs: list[FleetProfileRunEffect]
     installations: list[FleetProfileInstallationEffect]
     superseded: list[FleetProfilePendingEffect]
-    adopted: list[FleetProfileAdoptedApplicationEffect] = Field(
-        default_factory=list, max_length=64
-    )
+    adopted: list[FleetProfileAdoptedApplicationEffect] = Field(default_factory=list)
 
 
 class FleetProfileChildProgress(StrictModel):
@@ -142,7 +140,7 @@ class FleetProfileChildProgress(StrictModel):
     start_deadline: datetime | None = None
 
     phase: FleetProfileChildPhase
-    node_ids: list[NodeId] = Field(default_factory=list, max_length=32)
+    node_ids: list[NodeId] = Field(default_factory=list)
     bytes: int | None = Field(default=None, ge=0)
     total_bytes: int | None = Field(default=None, ge=0)
     #: The child's own next retry of its current phase (``None`` while it is not

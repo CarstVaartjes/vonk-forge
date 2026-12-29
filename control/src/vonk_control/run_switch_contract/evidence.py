@@ -44,7 +44,7 @@ class RunSwitchReason(StrictModel):
     detail: Annotated[str, StringConstraints(min_length=1, max_length=512)]
     severity: RunSwitchReasonSeverity
     scope: RunSwitchReasonScope
-    node_ids: list[NodeId] = Field(default_factory=list, max_length=32)
+    node_ids: list[NodeId] = Field(default_factory=list)
     stale: bool = False
     swap: SwapShortfallEvidence | None = None
 
@@ -127,15 +127,15 @@ class SparkFitNode(StrictModel):
     memory_free_after_bytes: int | None = None
     memory_usage_uncertainty: MemoryUsageUncertainty | None = None
     resource_demand: ResourceDemandEvidence | None = None
-    blockers: list[RunSwitchReason] = Field(default_factory=list, max_length=32)
-    warnings: list[RunSwitchReason] = Field(default_factory=list, max_length=32)
+    blockers: list[RunSwitchReason] = Field(default_factory=list)
+    warnings: list[RunSwitchReason] = Field(default_factory=list)
 
 
 class SparkFit(StrictModel):
     allowed: bool
-    nodes: list[SparkFitNode] = Field(min_length=1, max_length=32)
-    blockers: list[RunSwitchReason] = Field(default_factory=list, max_length=64)
-    warnings: list[RunSwitchReason] = Field(default_factory=list, max_length=64)
+    nodes: list[SparkFitNode] = Field(min_length=1)
+    blockers: list[RunSwitchReason] = Field(default_factory=list)
+    warnings: list[RunSwitchReason] = Field(default_factory=list)
 
 
 class ArtifactStorageImpact(StrictModel):
@@ -227,7 +227,7 @@ class MappingSelection(StrictModel):
     option_choices: dict[str, str] = Field(default_factory=dict, max_length=16)
     placement_digest: Digest
     action: Literal["reuse", "create"]
-    nodes: list[SparkGroupNode] = Field(min_length=1, max_length=32)
+    nodes: list[SparkGroupNode] = Field(min_length=1)
 
 
 class StopImpact(StrictModel):
@@ -235,7 +235,7 @@ class StopImpact(StrictModel):
     run_plan_digest: Digest
     alias: EndpointAlias
     state: Annotated[str, StringConstraints(min_length=1, max_length=24)]
-    node_ids: list[NodeId] = Field(min_length=1, max_length=32)
+    node_ids: list[NodeId] = Field(min_length=1)
     reserved_bytes: int = Field(ge=0)
     plan_digest: Digest
 
@@ -243,7 +243,7 @@ class StopImpact(StrictModel):
 class ConditionalPostStopMemoryCheck(StrictModel):
     """Fresh inventory and ordinary memory admission required after stops."""
 
-    stop_run_ids: list[UuidId] = Field(min_length=1, max_length=128)
+    stop_run_ids: list[UuidId] = Field(min_length=1)
 
     @model_validator(mode="after")
     def ordered_unique_stops(self) -> ConditionalPostStopMemoryCheck:
@@ -262,6 +262,6 @@ class RunSwitchPhase(StrictModel):
     # while keeping Activity's generic phase enum stable.
     subphase: RunSwitchSubphase | None = None
     state: Literal["planned", "retained", "skipped", "blocked"]
-    node_ids: list[NodeId] = Field(default_factory=list, max_length=32)
+    node_ids: list[NodeId] = Field(default_factory=list)
     operation_digest: Digest | None = None
     detail: Annotated[str, StringConstraints(min_length=1, max_length=256)]

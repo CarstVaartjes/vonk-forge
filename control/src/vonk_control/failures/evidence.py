@@ -158,7 +158,7 @@ class EvidenceContext(EvidenceModel):
     operation_id: str = Field(min_length=1, max_length=128)
     attempt: int = Field(le=MAX_DATABASE_INTEGER, ge=0)
     kind: str = Field(min_length=1, max_length=80)
-    node_ids: list[str] = Field(max_length=128)
+    node_ids: list[str]
     updated_at: str
     source: EvidenceSource
     rank: int | None = Field(default=None, ge=0, le=MAX_DATABASE_INTEGER)
@@ -185,14 +185,12 @@ class FailureEvidenceBundle(EvidenceModel):
     #: The measured exit code of the job process, when its receipt reports one.
     exit_code: int | None = Field(default=None, ge=0, le=255)
     diagnostics: FailureDiagnostics
-    collector_errors: list[str] = Field(max_length=_MAX_COLLECTOR_ERRORS)
+    collector_errors: list[str]
     #: What the operation was waiting for when it stopped, when it recorded that.
     blockers: list[OperationBlocker] = Field(default_factory=list, max_length=16)
     #: ``diagnostics`` come from the Spark that decided the failure; the cause is
     #: sometimes in the last words of another one.
-    other_sparks: list[SparkErrorTail] = Field(
-        default_factory=list, max_length=_MAX_OTHER_SPARKS
-    )
+    other_sparks: list[SparkErrorTail] = Field(default_factory=list)
 
 
 #: The states of an operation (of any kind) whose failure evidence is downloadable:

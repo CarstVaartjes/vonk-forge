@@ -49,7 +49,7 @@ class SparkGroupNode(StrictModel):
 class SparkGroup(StrictModel):
     """A complete, rank-labelled Spark group selected by the operator."""
 
-    nodes: list[SparkGroupNode] = Field(min_length=1, max_length=32)
+    nodes: list[SparkGroupNode] = Field(min_length=1)
 
     @model_validator(mode="after")
     def validate_group(self) -> SparkGroup:
@@ -73,8 +73,8 @@ class RunSwitchProfileStopScope(StrictModel):
     """
 
     original_group: SparkGroup
-    target_node_ids: list[NodeId] = Field(min_length=1, max_length=32)
-    missing_node_ids: list[NodeId] = Field(min_length=1, max_length=31)
+    target_node_ids: list[NodeId] = Field(min_length=1)
+    missing_node_ids: list[NodeId] = Field(min_length=1)
 
     @model_validator(mode="after")
     def exact_partition(self) -> RunSwitchProfileStopScope:
@@ -108,7 +108,7 @@ class MemoryUsageUncertainty(StrictModel):
     source: Literal["aggregate_inventory_without_run_usage"]
     inventory_observed_at: datetime
     inventory_evidence_digest: Digest
-    residual_ranges: list[RunMemoryResidualRange] = Field(max_length=128)
+    residual_ranges: list[RunMemoryResidualRange]
 
     @model_validator(mode="after")
     def unique_ordered_claims(self) -> MemoryUsageUncertainty:
@@ -205,7 +205,7 @@ class RunSwitchReconciliationAuthority(StrictModel):
     recipe_build_id: UuidId | None
     image_digest: Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
     model_content_sha256: Digest | None
-    targets: list[RunSwitchReconciliationTarget] = Field(min_length=1, max_length=32)
+    targets: list[RunSwitchReconciliationTarget] = Field(min_length=1)
 
     @model_validator(mode="after")
     def targets_are_exact_and_ordered(self) -> RunSwitchReconciliationAuthority:

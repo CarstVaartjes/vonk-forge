@@ -54,7 +54,7 @@ class FleetProfileIntendedConfiguration(StrictModel):
     reviewed_application_id: UuidId
     installation_policy: FleetProfileInstallationPolicy
     scope: FleetProfileScope
-    assignments: list[FleetProfileAssignment] = Field(max_length=64)
+    assignments: list[FleetProfileAssignment]
 
 
 class FleetProfileApplicationCancellationIntent(StrictModel):
@@ -69,7 +69,7 @@ class FleetProfileApplicationCancellationIntent(StrictModel):
     workload_intent_ordinal: int | None = Field(
         le=MAX_DATABASE_INTEGER, default=None, ge=1
     )
-    pending_operation_ids: list[UuidId] = Field(default_factory=list, max_length=128)
+    pending_operation_ids: list[UuidId] = Field(default_factory=list)
     observation_deadline_at: datetime | None = None
 
 
@@ -93,9 +93,9 @@ class FleetProfileApplicationCancellationView(StrictModel):
     requested_at: datetime
     state: FleetProfileCancellationState
     cause: Literal["operator", "superseded"]
-    completed_effects: list[FleetProfileApplicationEffect] = Field(max_length=1024)
-    pending_effects: list[FleetProfileApplicationEffect] = Field(max_length=1024)
-    cancelled_effects: list[FleetProfileApplicationEffect] = Field(max_length=1024)
+    completed_effects: list[FleetProfileApplicationEffect]
+    pending_effects: list[FleetProfileApplicationEffect]
+    cancelled_effects: list[FleetProfileApplicationEffect]
     owner: Annotated[str, StringConstraints(min_length=1, max_length=200)] | None = None
     dependency: UuidId | None = None
     deadline_at: datetime | None = None

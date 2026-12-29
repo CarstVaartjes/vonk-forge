@@ -33,7 +33,7 @@ class OfflineStopIntent(StrictJSONModel):
     """Exact Stop orders retained for reconciliation after node contact returns."""
 
     code: Literal[ProjectionCode.NODE_OFFLINE] = ProjectionCode.NODE_OFFLINE
-    node_ids: list[NodeId] = Field(min_length=1, max_length=32)
+    node_ids: list[NodeId] = Field(min_length=1)
 
 
 class ProfileJobRunStopTarget(StrictJSONModel):
@@ -77,9 +77,9 @@ class RunStopScope(StrictJSONModel):
     run_generation: int = Field(le=MAX_DATABASE_BIGINT, ge=1)
     plan_digest: str = Field(min_length=64, max_length=64, pattern=_SHA256.pattern)
     workload_intent_ordinal: int = Field(le=MAX_DATABASE_INTEGER, ge=1)
-    run_node_ids: list[str] = Field(min_length=1, max_length=32)
-    reachable_node_ids: list[str] = Field(min_length=1, max_length=32)
-    missing_node_ids: list[str] = Field(default_factory=list, max_length=31)
+    run_node_ids: list[str] = Field(min_length=1)
+    reachable_node_ids: list[str] = Field(min_length=1)
+    missing_node_ids: list[str] = Field(default_factory=list)
     stop_plan_digest: str = Field(min_length=64, max_length=64, pattern=_SHA256.pattern)
 
     @model_validator(mode="after")
