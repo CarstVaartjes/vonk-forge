@@ -19,7 +19,6 @@ from typing import cast
 from sqlalchemy import (
     String,
     Table,
-    case,
     func,
     inspect,
     literal,
@@ -131,7 +130,7 @@ class DueWaitBackstop:
             # Read JSON as text so validation cannot lose the row identity.
             raw_evidence = func.nullif(sql_cast(table.c.wait_evidence, String), "null")
             state = table.c.get("state", literal(None, String))
-            statement = select(*keys, raw_evidence, due, state).where(
+            base_statement = select(*keys, raw_evidence, due, state).where(
                 or_(raw_evidence.is_not(None), due <= now),
                 or_(due <= now, due.is_(None)),
             )
@@ -146,20 +145,30 @@ class DueWaitBackstop:
                         kind.is_(None),
                         kind.not_in(self._table_kinds[table.name]),
                     )
-                statement = statement.where(belongs)
+                base_statement = base_statement.where(belongs)
             cursor = self._row_cursors.get(index)
-            if cursor is not None:
-                statement = statement.order_by(
-                    case((tuple_(*keys) > tuple_(*cursor), 0), else_=1)
-                )
-            statement = statement.order_by(*keys).limit(1)
             # Read one raw identity at a time. A corrupt JSON decoder in one
             # row cannot abort materialization of another row's batch.
             selected_key: RowKey | None = None
             fingerprint: bytes | None = None
             try:
                 with self._sessions() as session:
-                    candidate = session.execute(statement).one_or_none()
+                    if cursor is None:
+                        candidate = session.execute(
+                            base_statement.order_by(*keys).limit(1)
+                        ).one_or_none()
+                    else:
+                        candidate = session.execute(
+                            base_statement.where(tuple_(*keys) > tuple_(*cursor))
+                            .order_by(*keys)
+                            .limit(1)
+                        ).one_or_none()
+                        if candidate is None:
+                            candidate = session.execute(
+                                base_statement.where(tuple_(*keys) <= tuple_(*cursor))
+                                .order_by(*keys)
+                                .limit(1)
+                            ).one_or_none()
                 if candidate is None:
                     exhausted.add(index)
                     continue

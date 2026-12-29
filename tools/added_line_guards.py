@@ -135,6 +135,110 @@ def defect_waits(patch: str, root: Path = ROOT) -> list[str]:
     return [f"{path}:{number}" for path, number in sorted(found)]
 
 
+def _call_chain(node: ast.Call) -> list[ast.Call]:
+    chain: list[ast.Call] = []
+    current: ast.AST = node
+    while isinstance(current, ast.Call):
+        chain.append(current)
+        if isinstance(current.func, ast.Attribute):
+            current = current.func.value
+        else:
+            break
+    return chain
+
+
+def _is_order_by_case(call: ast.Call) -> bool:
+    if not (isinstance(call.func, ast.Attribute) and call.func.attr == "order_by"):
+        return False
+    return any(
+        _called(sub, "case") is not None for arg in call.args for sub in ast.walk(arg)
+    )
+
+
+def _is_limit_call(call: ast.Call) -> bool:
+    return isinstance(call.func, ast.Attribute) and call.func.attr == "limit"
+
+
+def _base_name(node: ast.AST) -> str | None:
+    current = node
+    while isinstance(current, ast.Call) and isinstance(current.func, ast.Attribute):
+        current = current.func.value
+    return current.id if isinstance(current, ast.Name) else None
+
+
+def _span(node: ast.AST) -> set[int]:
+    start = getattr(node, "lineno", 0)
+    end = getattr(node, "end_lineno", start) or start
+    return set(range(start, end + 1)) if start else set()
+
+
+def case_order_limits(patch: str, root: Path = ROOT) -> list[str]:
+    """``path:line`` of each added ``order_by(case(...))`` combined with ``.limit(...)`` in ``control/src/``."""
+    found: set[tuple[str, int]] = set()
+    for path, numbers in added_lines(patch).items():
+        file = root / path
+        if not path.startswith(SCOPE) or not numbers or not file.is_file():
+            continue
+        tree = ast.parse(file.read_text(encoding="utf-8"))
+        for scope in [
+            tree,
+            *(
+                n
+                for n in ast.walk(tree)
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+            ),
+        ]:
+            tainted: dict[str, tuple[int, set[int]]] = {}
+            nodes = list(ast.walk(scope))
+            # Collect variables assigned an order_by(case(...)) expression (two passes for rebindings).
+            for _ in range(2):
+                for node in nodes:
+                    if (
+                        not isinstance(node, (ast.Assign, ast.AnnAssign))
+                        or node.value is None
+                    ):
+                        continue
+                    targets = (
+                        node.targets if isinstance(node, ast.Assign) else [node.target]
+                    )
+                    chain = (
+                        _call_chain(node.value)
+                        if isinstance(node.value, ast.Call)
+                        else []
+                    )
+                    case_calls = [c for c in chain if _is_order_by_case(c)]
+                    base = _base_name(node.value)
+                    source_info: tuple[int, set[int]] | None = None
+                    if case_calls:
+                        source_info = (case_calls[0].lineno, _span(node))
+                    elif base is not None and base in tainted:
+                        line, lines = tainted[base]
+                        source_info = (line, lines | _span(node))
+                    if source_info is not None:
+                        for target in targets:
+                            if isinstance(target, ast.Name):
+                                tainted[target.id] = source_info
+            for node in nodes:
+                if not isinstance(node, ast.Call):
+                    continue
+                chain = _call_chain(node)
+                if not any(_is_limit_call(c) for c in chain):
+                    continue
+                case_calls = [c for c in chain if _is_order_by_case(c)]
+                if case_calls:
+                    touched = {line for c in chain for line in _span(c)}
+                    if touched & numbers:
+                        found.add((path, case_calls[0].lineno))
+                    continue
+                base = _base_name(node)
+                if base is not None and base in tainted:
+                    case_line, taint_lines = tainted[base]
+                    touched = taint_lines | {line for c in chain for line in _span(c)}
+                    if touched & numbers:
+                        found.add((path, case_line))
+    return [f"{path}:{number}" for path, number in sorted(found)]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("patch", help="unified diff file")
@@ -147,6 +251,13 @@ def main() -> int:
             " `if is_definite(error): raise ...`",
             file=sys.stderr,
         )
+    case_limits = case_order_limits(patch)
+    for site in case_limits:
+        print(
+            f"{site}: order_by(case(...)).limit(...) cannot use an index and sorts"
+            " every candidate row; use two index-range queries (> cursor, then <= cursor)",
+            file=sys.stderr,
+        )
     found = violations(patch)
     for site in found:
         print(
@@ -154,7 +265,7 @@ def main() -> int:
             f" keep them, or mark an output-only dump with '{MARKER}'",
             file=sys.stderr,
         )
-    return 1 if found or waits else 0
+    return 1 if found or waits or case_limits else 0
 
 
 if __name__ == "__main__":
