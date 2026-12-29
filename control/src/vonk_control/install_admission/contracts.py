@@ -61,6 +61,10 @@ class InstallNodePlan:
     free_after_bytes: int | None
     blockers: tuple[AdmissionReason, ...]
     warnings: tuple[AdmissionReason, ...]
+    #: Controller receipt time of the sample the plan was judged against. It
+    #: is transient evidence for admission, never stored or hashed in place
+    #: of the agent's ``inventory_observed_at`` metadata.
+    inventory_received_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,7 +198,7 @@ def reason_documents(reasons: Iterable[AdmissionReason]) -> list[object]:
 
 
 def _node_document(node: InstallNodePlan) -> dict[str, object]:
-    return {
+    document = {
         **asdict(node),
         "blockers": reason_documents(node.blockers),
         "warnings": reason_documents(node.warnings),
@@ -204,3 +208,5 @@ def _node_document(node: InstallNodePlan) -> dict[str, object]:
             else None
         ),
     }
+    document.pop("inventory_received_at", None)
+    return document

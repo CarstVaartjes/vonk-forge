@@ -139,6 +139,49 @@ def test_running_process_of_ended_run_reopens_it_as_lost(
 
 
 @pytest.mark.usefixtures("stop_buildable")
+def test_slow_spark_clock_still_reopens_an_ended_run_using_receive_time(
+    agent_system,  # noqa: F811
+) -> None:
+    """A Spark clock five minutes behind must not make fresh evidence look
+    older than the run's end: the Controller's receive time decides freshness."""
+
+    client, services, _, clock = agent_system
+    run_id = _ended_run(services, clock, state="failed")
+    response = client.post(
+        "/agent/recipe-runs/observations",
+        headers=agent_headers(NODE_A, "serial-a"),
+        json={
+            "observed_at": (clock.now - timedelta(minutes=5)).isoformat(),
+            "runs": [
+                {
+                    "run_id": run_id,
+                    "run_generation": 3,
+                    "process_running": True,
+                    "endpoint_ready": None,
+                }
+            ],
+        },
+    )
+    assert response.status_code == 204
+
+    with services.sessions() as session:
+        run = session.get(RecipeRun, run_id)
+        node = session.scalar(select(RunNode).where(RunNode.run_id == run_id))
+        assert run is not None
+        assert node is not None
+        assert run.state == "lost"
+        assert node.state == "running"
+        assert node.observation_observed_at is not None
+        assert node.observation_received_at is not None
+        assert node.observation_observed_at.replace(tzinfo=clock.now.tzinfo) == (
+            clock.now - timedelta(minutes=5)
+        )
+        assert node.observation_received_at.replace(tzinfo=clock.now.tzinfo) == (
+            clock.now
+        )
+
+
+@pytest.mark.usefixtures("stop_buildable")
 def test_other_reports_about_an_ended_run_change_nothing(
     agent_system,  # noqa: F811
 ) -> None:

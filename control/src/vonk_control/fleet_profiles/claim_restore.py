@@ -163,7 +163,7 @@ def _disk_admitted(session: Session, inventory: PlanInventory, node_id: str) -> 
     committed = sum(
         charge.amount_bytes
         for charge in outstanding_disk_charges(
-            session, node_id, inventory_observed_at=snapshot.observed_at
+            session, node_id, inventory_observed_at=snapshot.received_at
         )
     )
     return (
@@ -233,7 +233,7 @@ def _memory_admitted(
             node_id,
             memory_pool=pool,
             excluded_profile_application_ids=(application.id,),
-            observed_at=snapshot.observed_at if snapshot is not None else None,
+            observed_at=snapshot.received_at if snapshot is not None else None,
         ),
         memory_pool=pool,
         evidence_state=evidence.state,

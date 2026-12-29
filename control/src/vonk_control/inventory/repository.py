@@ -291,7 +291,7 @@ def _snapshot_view(
                 **validated.model_dump(mode="json"),
                 "id": row.id,
                 "node_id": row.node_id,
-                "received_at": row.received_at,
+                "received_at": received,
                 "evidence_digest": row.evidence_digest,
                 "stale": (now - received).total_seconds() > maximum_age,
             }

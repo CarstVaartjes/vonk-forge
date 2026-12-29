@@ -376,6 +376,27 @@ def _proves_singleton_restart(run: RecipeRun, node: RunNode, now: datetime) -> b
     )
 
 
+def _observation_received_at(
+    node: RunNode, observed_at: datetime | None
+) -> datetime | None:
+    """When the Controller received the node's current observation.
+
+    Rows from before receive time was stored fall back to the earlier of the
+    agent stamp and the row update: an unrelated lifecycle write can never
+    refresh an old absence observation.
+    """
+
+    def stored(value: datetime) -> datetime:
+        # Stored timestamps can come back naive (SQLite); they are UTC either way.
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+    if node.observation_received_at is not None:
+        return stored(node.observation_received_at)
+    if observed_at is None:
+        return None
+    return min(stored(observed_at), stored(node.updated_at))
+
+
 def _fresh_singleton_failure(run: RecipeRun, node: RunNode, now: datetime) -> bool:
     """A failed singleton rank with a fresh observation of the current plan."""
 
@@ -384,6 +405,9 @@ def _fresh_singleton_failure(run: RecipeRun, node: RunNode, now: datetime) -> bo
         or node.observed_run_generation != run.run_generation
         or node.observation_observed_at is None
     ):
+        return False
+    received_at = _observation_received_at(node, node.observation_observed_at)
+    if received_at is None:
         return False
     try:
         run_plan = parse_stored_run_plan(run.plan)
@@ -401,8 +425,7 @@ def _fresh_singleton_failure(run: RecipeRun, node: RunNode, now: datetime) -> bo
         or run_nodes[0].endpoint_owner is not True
     ):
         return False
-    observed_at = _aware(node.observation_observed_at)
-    age = _aware(now) - observed_at
+    age = _aware(now) - received_at
     return timedelta(0) <= age < timedelta(seconds=ROUTE_EVIDENCE_MAX_AGE_SECONDS)
 
 
@@ -416,9 +439,10 @@ def run_node_reports_absent(run: RecipeRun, node: RunNode, now: datetime) -> boo
         or not isinstance(observed_at, datetime)
     ):
         return False
-    # Stored timestamps can come back naive (SQLite); they are UTC either way.
-    stamp = observed_at if observed_at.tzinfo else observed_at.replace(tzinfo=UTC)
-    age = now.astimezone(UTC) - stamp
+    received_at = _observation_received_at(node, observed_at)
+    if received_at is None:
+        return False
+    age = _aware(now) - received_at
     return timedelta(0) <= age < timedelta(seconds=ROUTE_EVIDENCE_MAX_AGE_SECONDS)
 
 

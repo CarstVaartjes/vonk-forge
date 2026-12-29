@@ -115,6 +115,21 @@ def _wake_post_stop_waits(
         _LOGGER.exception("Post-stop inventory wake deferred for %s", node_id)
 
 
+def _observation_replayed(node: RunNode, run: RecipeRun, observed_at: datetime) -> bool:
+    """Whether a newer agent-stamped observation already owns this generation.
+
+    This compares the Spark's own stamps with each other, never a Spark stamp
+    with a Controller time: an old report replayed after a newer one must not
+    roll the rank back.
+    """
+
+    return (
+        node.observed_run_generation == run.run_generation
+        and node.observation_observed_at is not None
+        and _now(node.observation_observed_at).astimezone(UTC) > observed_at
+    )
+
+
 def _wait_out_clock_skew(observed_at: datetime, now: datetime) -> None:
     """Answer a report stamped ahead of this clock as a wait, never a 422.
 
@@ -363,7 +378,7 @@ def install_observations_routes(
                     ()
                     if by_run and not included
                     else prepare_exact_recipe_run_observation_nodes(
-                        session, identity.node_id, observed_at, included
+                        session, identity.node_id, observed_at, included, now=now
                     )
                 )
                 # One grouped read of this page's engine readings.
@@ -395,8 +410,9 @@ def install_observations_routes(
                         # process is the evidence that releases its claim.
                         if (
                             run_has_live_operation(session, run.id)
-                            or _now(node.updated_at).astimezone(UTC) > observed_at
-                            or _now(run.updated_at).astimezone(UTC) > observed_at
+                            or _observation_replayed(node, run, observed_at)
+                            or _now(node.updated_at).astimezone(UTC) > now
+                            or _now(run.updated_at).astimezone(UTC) > now
                         ):
                             continue
                         accepted += 1
@@ -404,6 +420,7 @@ def install_observations_routes(
                         node.observed_run_generation = run.run_generation
                         node.observation_process_running = evidence.process_running
                         node.observation_observed_at = observed_at
+                        node.observation_received_at = now
                         if (
                             not evidence.process_running
                             and evidence.failure_diagnostics
@@ -419,7 +436,10 @@ def install_observations_routes(
                     ):
                         # The start or recovery operation owns this rank now.
                         continue
-                    if _now(node.updated_at).astimezone(UTC) > observed_at:
+                    if (
+                        _observation_replayed(node, run, observed_at)
+                        or _now(node.updated_at).astimezone(UTC) > now
+                    ):
                         rejected.append("recipe run observation is stale")
                         continue
                     accepted += 1
@@ -429,7 +449,7 @@ def install_observations_routes(
                     initial_observation_late = (
                         node.observed_run_generation != run.run_generation
                         and run.observation_deadline_at is not None
-                        and observed_at > _now(run.observation_deadline_at)
+                        and now > _now(run.observation_deadline_at).astimezone(UTC)
                     )
                     mapping = session.get(ClusterMapping, run.mapping_id)
                     owner = (
@@ -445,7 +465,7 @@ def install_observations_routes(
                         owner=owner,
                         process_running=evidence.process_running,
                         endpoint_ready=evidence.endpoint_ready,
-                        observed_at=observed_at,
+                        observed_at=now,
                         initial_observation_late=initial_observation_late,
                         unready_since=(
                             None
@@ -486,9 +506,7 @@ def install_observations_routes(
                             node_id=identity.node_id,
                             reason="endpoint readiness probe failing",
                             unready_seconds=int(
-                                (
-                                    observed_at - (verdict.unready_since or observed_at)
-                                ).total_seconds()
+                                (now - (verdict.unready_since or now)).total_seconds()
                             ),
                         )
                     elif (
@@ -508,7 +526,7 @@ def install_observations_routes(
                                 else "workload process is not running"
                             ),
                         )
-                    transition_rank(node, verdict.state, now=observed_at)
+                    transition_rank(node, verdict.state, now=now)
                     node.observation_unready_since = verdict.unready_since
                     node.requests_stalled_generation = (
                         verdict.requests_stalled_generation
@@ -545,10 +563,11 @@ def install_observations_routes(
                         # Kept past the recovery that clears the observation.
                         node.last_exit_diagnostics = exit_diagnostics
                     node.observation_observed_at = observed_at
+                    node.observation_received_at = now
                     node.observation_endpoint_ready = (
                         evidence.endpoint_ready if owner else None
                     )
-                    node.updated_at = observed_at
+                    node.updated_at = now
                     if (
                         run.route_state == RouteState.WITHDRAWN
                         and run.next_action_at is not None

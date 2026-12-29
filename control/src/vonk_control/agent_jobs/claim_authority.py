@@ -117,7 +117,7 @@ def recipe_build_disk_wait(
         for charge in outstanding_disk_charges(
             session,
             node_id,
-            inventory_observed_at=snapshot.observed_at,
+            inventory_observed_at=snapshot.received_at,
             excluded_build_ids=(str(payload.build_id),),
         )
     )

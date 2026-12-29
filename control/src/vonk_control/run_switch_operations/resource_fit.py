@@ -340,7 +340,7 @@ class ResourceFitMixin:
                             excluded_profile_application_ids=excluded_profile_application_ids,
                             excluded_run_ids=excluded_run_ids,
                             kept_run_ids=kept_run_ids,
-                            observed_at=snapshot.observed_at if snapshot else None,
+                            observed_at=snapshot.received_at if snapshot else None,
                         )
                         swap = swap_capacity(
                             session,
@@ -600,7 +600,7 @@ class ResourceFitMixin:
                         charges = outstanding_disk_charges(
                             session,
                             item.node_id,
-                            inventory_observed_at=snapshot.observed_at,
+                            inventory_observed_at=snapshot.received_at,
                             excluded_run_ids=excluded,
                             excluded_profile_application_ids=excluded_profile_application_ids,
                             # This attempt adopts the unowned plan a failed
