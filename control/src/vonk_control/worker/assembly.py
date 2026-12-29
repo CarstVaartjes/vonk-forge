@@ -15,7 +15,6 @@ from vonk_agent_protocol.compiled_execution_plan import (
 from vonk_agent_protocol.lifecycle_vocabulary import WaitOwnerKind, WaitReason
 from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_control.agent_jobs.persistence import _OrderStore
-from vonk_control.agent_jobs.retirement import operator_resume_candidates_in_session
 from vonk_control.agent_upgrades.service import AgentUpgradeService
 from vonk_control.artifact_jobs.blob_store import ArtifactBlobStore
 from vonk_control.artifact_jobs.maintenance import ArtifactMaintenanceCadence
@@ -402,7 +401,6 @@ def assemble_production_worker(
         adapter = AgentOperationAdapter(
             sessions=sessions,
             clock=clock,
-            resume_candidates=operator_resume_candidates_in_session,
         )
         return _OrderStore(agent_jobs, adapter).redrive(str(key[0]))
 

@@ -157,7 +157,7 @@
       "type": "string"
     },
     "schema_version": {
-      "const": 1,
+      "const": 2,
       "title": "Schema Version",
       "type": "integer"
     },
@@ -169,7 +169,6 @@
             "running",
             "backoff",
             "observing",
-            "needs-operator",
             "succeeded",
             "failed",
             "cancelled"
@@ -247,6 +246,6 @@
     "updated_at",
     "schema_version"
   ],
-  "title": "vonkctl artifact-job document (schema_version 1)",
+  "title": "vonkctl artifact-job document (schema_version 2)",
   "type": "object"
 }

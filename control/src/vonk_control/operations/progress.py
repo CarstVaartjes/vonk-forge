@@ -25,7 +25,6 @@ from vonk_agent_protocol.wire_model import (
     canonical_message,
 )
 from vonk_control import agent_operation_states
-from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.operations.contract import same_progress_attempt
 from vonk_control.stored.rows import read_row_column
@@ -38,7 +37,6 @@ _LIFECYCLE_WAITING_WORDS = frozenset(
     {
         LifecycleState.OBSERVING.value,
         LifecycleState.BACKOFF.value,
-        *job_states.words(LifecycleState.NEEDS_OPERATOR),
     }
 )
 
@@ -168,7 +166,7 @@ def project_progress(
     # non-transfer phase is stall-able only when the operation itself declared a
     # measurable total that is still incomplete, so a phase with no declared
     # bound (an unbounded build, for example) is never called unhealthy, and an
-    # intentional operator wait never is.
+    # intentional automatic wait never is.
     bytes_remaining = (
         value.total_bytes is None or value.completed_bytes < value.total_bytes
     )

@@ -333,7 +333,6 @@ class RetirementMixin:
         elif existing is not None and existing.state not in job_states.words(
             LifecycleState.FAILED,
             LifecycleState.CANCELLED,
-            LifecycleState.NEEDS_OPERATOR,
         ):
             reason = f"exact cleanup {existing.id} is {existing.state}; capacity retained until its receipt"
         else:

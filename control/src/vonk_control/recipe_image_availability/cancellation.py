@@ -512,7 +512,6 @@ def _build_child_cancellation_pending(
                 LifecycleState.RUNNING,
                 LifecycleState.OBSERVING,
                 LifecycleState.BACKOFF,
-                LifecycleState.NEEDS_OPERATOR,
             ):
                 return False
             child_payload = read_row_column(child, "payload")
@@ -559,7 +558,6 @@ def _build_child_cancellation_pending(
                             LifecycleState.RUNNING,
                             LifecycleState.OBSERVING,
                             LifecycleState.BACKOFF,
-                            LifecycleState.NEEDS_OPERATOR,
                         )
                     ),
                 )

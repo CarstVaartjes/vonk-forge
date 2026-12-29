@@ -28,7 +28,6 @@ from cluster_profiles.cli_artifact_jobs.steps import (
 from cluster_profiles.cli_artifact_jobs.values import _integer, _json_mode
 from cluster_profiles.cli_json_contract import Word
 from cluster_profiles.cli_states_generated import (
-    NEEDS_OPERATOR,
     SUCCEEDED,
     TERMINAL_LIFECYCLE_STATES,
 )
@@ -40,7 +39,7 @@ from cluster_profiles.generated_control.models.artifact_job_response import (
     ArtifactJobResponse,
 )
 
-_JOB_TERMINAL_STATES = TERMINAL_LIFECYCLE_STATES | {NEEDS_OPERATOR}
+_JOB_TERMINAL_STATES = TERMINAL_LIFECYCLE_STATES
 
 
 def run_artifact_job(

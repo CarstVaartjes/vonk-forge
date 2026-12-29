@@ -591,7 +591,7 @@ def test_activity_presentation_keeps_exact_reconnect_and_complete_continuation()
     operation = {
         "id": "operation-1",
         "kind": "recipe.stop",
-        "state": "needs-operator",
+        "state": "observing",
         "attempt": 3,
         "created_at": "2026-08-05T12:00:00Z",
         "node_ids": [target],
@@ -614,7 +614,7 @@ def test_activity_presentation_keeps_exact_reconnect_and_complete_continuation()
             action="activity",
             activity_filters={
                 "limit": 1,
-                "state": "needs-operator",
+                "state": "observing",
                 "target": target,
                 "request_id": request_id,
             },
@@ -624,7 +624,7 @@ def test_activity_presentation_keeps_exact_reconnect_and_complete_continuation()
     assert "vonkctl fleet progress job-owner-1 --follow" in rendered
     assert (
         "vonkctl fleet activity --limit 1 --cursor opaque+token --state "
-        f"needs-operator --target {target} --request-id {request_id}"
+        f"observing --target {target} --request-id {request_id}"
     ) in rendered
 
 

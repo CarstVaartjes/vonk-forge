@@ -123,9 +123,6 @@ class ObservationMixin:
                                 LifecycleState.OBSERVING,
                             )
                         ),
-                        # Legacy: a wait with a clock is observed, one without is
-                        # healed (re-evaluated) by the first advance, never left.
-                        Job.state.in_(job_states.words(LifecycleState.NEEDS_OPERATOR)),
                     ),
                     or_(
                         Job.id.in_(select(RunSwitchJournalRepairPending.job_id)),

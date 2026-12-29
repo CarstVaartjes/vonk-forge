@@ -13,7 +13,6 @@ from cluster_profiles.cli_states_generated import (
     CANCELLED,
     FAILED,
     LIVE_LIFECYCLE_STATES,
-    NEEDS_OPERATOR,
     OBSERVING,
     TERMINAL_LIFECYCLE_STATES,
 )
@@ -48,7 +47,7 @@ def lifecycle_state(job: dict[str, object]) -> object:
 
 
 #: Artifact-job states a CLI user reconnects to (the job is still in flight).
-ARTIFACT_JOB_IN_FLIGHT = LIVE_LIFECYCLE_STATES - {NEEDS_OPERATOR}
+ARTIFACT_JOB_IN_FLIGHT = LIVE_LIFECYCLE_STATES
 
 # -- operations ------------------------------------------------------------------
 

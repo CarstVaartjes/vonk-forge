@@ -18,10 +18,10 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 )
 
 #: Words older builds stored; nothing writes them now.
-RETIRED = ("waiting-for-operator", "cancelling", "waiting", "partial", "expired")
+RETIRED = ("cancelling", "waiting", "partial", "expired")
 
 
-def test_the_core_vocabulary_has_nine_states_and_superseded_is_terminal() -> None:
+def test_the_core_vocabulary_has_eight_states_and_superseded_is_terminal() -> None:
     assert [state.value for state in LifecycleState] == [
         "queued",
         "running",
@@ -31,10 +31,8 @@ def test_the_core_vocabulary_has_nine_states_and_superseded_is_terminal() -> Non
         "failed",
         "cancelled",
         "superseded",
-        "needs-operator",
     ]
     assert LifecycleState.SUPERSEDED in TERMINAL_LIFECYCLE_STATES
-    assert LifecycleState.NEEDS_OPERATOR not in TERMINAL_LIFECYCLE_STATES
 
 
 @pytest.mark.parametrize("subject", list(LifecycleSubject))

@@ -481,7 +481,7 @@ def test_starting_build_atomically_reserves_temporary_disk_and_memory(
     ("source_state", "outcome"),
     [
         ("running", "success"),
-        ("needs-operator", "success"),
+        ("observing", "success"),
         ("running", "failed"),
     ],
 )

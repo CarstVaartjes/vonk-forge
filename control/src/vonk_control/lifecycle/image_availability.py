@@ -24,8 +24,6 @@ core state            stored job
                       has no lease of its own: a stored ``running`` removal is
                       between two fenced steps, so its lease is one step long
 ``observing``         ``cancelling`` (only a cancel observes)
-``needs-operator``    never written: nothing here has an operator action; a
-                      legacy row that maps here is retried on its first decision
 ``succeeded`` etc.    ``succeeded`` / ``failed`` / ``cancelled``
 ====================  =========================================================
 
@@ -51,8 +49,8 @@ the instant the core chose; typed wait evidence explains that one clock.
 
 Legacy rows need no startup rewrite: ``lifecycle`` is the ``adopt`` hook, a
 ``running`` preparation with a lapsed lease is already claimable (the owner's claim
-path re-claims it), a ``cancelling`` row with no clock gets the budget from its
-recorded request, and a stored ``waiting-for-operator`` is retried.
+path re-claims it), and a ``cancelling`` row with no clock gets the budget from its
+recorded request.
 """
 
 from __future__ import annotations
@@ -64,7 +62,6 @@ from typing import Any
 
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.lifecycle_vocabulary import (
-    LifecycleState,
     WaitOwnerKind,
     WaitReason,
 )
@@ -105,7 +102,6 @@ from vonk_control.waits.stall_window import stall_deadline
 KIND = "image-availability"
 OPERATION_KIND = "recipe.image.availability.v2"
 REMOVAL_KIND = RECIPE_CACHE_REMOVE_KIND
-WAITING = LifecycleState.NEEDS_OPERATOR.value
 CANCEL_BUDGET = timedelta(seconds=SUPERSEDED_CANCELLATION_SECONDS)
 #: A preparation ends after this long without progress (its own or a child's).
 PREPARATION_STALL_WINDOW = timedelta(minutes=15)
@@ -136,7 +132,6 @@ _STORED = {
     State.QUEUED: State.QUEUED.value,
     State.RUNNING: State.RUNNING.value,
     State.OBSERVING: State.OBSERVING.value,
-    State.NEEDS_OPERATOR: WAITING,
     State.SUCCEEDED: State.SUCCEEDED.value,
     State.FAILED: State.FAILED.value,
     State.CANCELLED: State.CANCELLED.value,
@@ -222,8 +217,8 @@ class ImageAvailabilityAdapter:
             state = State.FAILED
         elif stored == State.CANCELLED:
             state = State.CANCELLED
-        else:  # a word this adapter does not know: re-evaluate it
-            state = State.NEEDS_OPERATOR
+        else:  # a word this adapter does not know: observe it again
+            state = State.OBSERVING
         if state is State.SUCCEEDED:
             effect = Effect.ESTABLISHED
         elif state is State.CANCELLED:
@@ -389,9 +384,9 @@ class ImageAvailabilityAdapter:
         row = self.lifecycle(job, now)
         if row.state is State.RUNNING:
             row = replace(row, state=State.BACKOFF, next_action_at=None)
-        elif row.state in {State.BACKOFF, State.NEEDS_OPERATOR}:
+        elif row.state is State.BACKOFF:
             # The owner established that it is due (the retry clock, the model
-            # poll); a legacy parked row is retried.
+            # poll).
             row = replace(row, state=State.BACKOFF, next_action_at=None)
         decision = self._drive(
             job,
@@ -450,7 +445,7 @@ class ImageAvailabilityAdapter:
             if retry_after is not None:
                 retry_after = min(aware(retry_after), deadline)
         row = self.lifecycle(job, now)
-        if row.state in {State.BACKOFF, State.QUEUED, State.NEEDS_OPERATOR}:
+        if row.state in {State.BACKOFF, State.QUEUED, State.OBSERVING}:
             # The owner's lock and claim established that the report is current
             # (its lease may have lapsed while it ran).
             row = replace(row, state=State.RUNNING, fence=None, next_action_at=None)

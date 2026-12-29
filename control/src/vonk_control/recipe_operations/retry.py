@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
-from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import RecipeBuildIntent
 from vonk_control.lifecycle.evidence import Damaged, Residue, read_or_rebuild
 from vonk_control.models.cache import RecipeBuild
@@ -44,9 +43,7 @@ class RetryMixin:
         intent: RecipeBuildIntent,
     ) -> Job:
         service = typing_cast("RecipeOperationService", self)
-        if previous.state not in job_states.words(
-            LifecycleState.FAILED, LifecycleState.NEEDS_OPERATOR
-        ):
+        if previous.state != LifecycleState.FAILED.value:
             raise RecipeRequestInvalid("recipe build is not retryable")
         if build_cancellation(previous) is not None:
             raise RecipeRequestInvalid("cancelled recipe build intent is not retryable")

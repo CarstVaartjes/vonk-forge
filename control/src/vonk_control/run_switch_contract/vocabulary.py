@@ -83,7 +83,6 @@ RunSwitchProgressState = Literal[
     LifecycleState.RUNNING,
     LifecycleState.BACKOFF,
     LifecycleState.OBSERVING,
-    LifecycleState.NEEDS_OPERATOR,
     LifecycleState.SUCCEEDED,
     LifecycleState.FAILED,
     LifecycleState.CANCELLED,

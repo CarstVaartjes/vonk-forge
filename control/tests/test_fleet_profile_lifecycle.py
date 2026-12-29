@@ -7,7 +7,6 @@ changed:
 
 * a load whose stored word is unknown adopts and is re-observed, never left and
   never touched;
-* ``needs-operator`` is unreachable for this kind, over the whole state space;
 * a cancel completes: for a child issued without a recorded workload intent (it
   used to be refused with "cannot reconcile"), for a child that cannot be
   stopped (the core's budget ends it with the effect recorded unknown), across a
@@ -44,14 +43,7 @@ from vonk_control.lifecycle.fleet_profile import (
     FleetProfileAdapter,
 )
 from vonk_control.lifecycle.types import (
-    CancelRequested,
-    Effect,
-    LeaseLapsed,
-    Observed,
-    Outcome,
-    Reported,
     State,
-    Tick,
 )
 from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.models.jobs import Job
@@ -189,35 +181,6 @@ _SHAPES = {
         },
     },
 }
-_EVENTS = (
-    Reported(Outcome.FAILED, retryable=True, reason="x"),
-    Reported(Outcome.UNKNOWN, reason="x"),
-    Reported(Outcome.FAILED, retryable=False, reason="x"),
-    Reported(Outcome.DONE),
-    LeaseLapsed(),
-    Observed(Effect.UNKNOWN),
-    Observed(Effect.NONE),
-    Observed(Effect.STOPPED),
-    CancelRequested("k", "stop"),
-    Tick(),
-)
-
-
-@pytest.mark.parametrize("stored", ["queued", "running"])
-@pytest.mark.parametrize("shape", sorted(_SHAPES))
-def test_no_profile_state_can_wait_for_an_operator(stored: str, shape: str) -> None:
-    """Rule 3 for this kind, over the whole state space: nothing is irreversible
-    and no action exists, so no event leaves a load waiting for a person."""
-
-    adapter = FleetProfileAdapter()
-    row = _application_row(stored, {**_PROGRESS, **_SHAPES[shape]})
-    now = NOW + timedelta(hours=1)
-    lifecycle = adapter.adopt(row)
-    assert adapter.irreversible(lifecycle) is False
-    assert adapter.actions(lifecycle) == ()
-    for event in _EVENTS:
-        decision = adapter.decide(row, event, now)
-        assert decision.row.state is not State.NEEDS_OPERATOR, (event, stored, shape)
 
 
 def test_an_unknown_stored_word_is_re_observed_and_only_it() -> None:
@@ -255,7 +218,6 @@ def test_a_cancel_completes_for_a_child_issued_without_a_recorded_intent(
     assert final.state == "cancelled"
     assert final.cancellation is not None
     assert final.cancellation.state == "cancelled"
-    assert final.state != LifecycleState.NEEDS_OPERATOR
 
     world.assert_fresh_admitted()
 
@@ -286,7 +248,6 @@ def test_a_cancel_completes_when_the_stop_cannot_be_confirmed(tmp_path) -> None:
             break
     final = world.service.application(world.id)
     assert final.state == "cancelled", states[-5:]
-    assert "needs-operator" not in states
     assert world.now[0] - NOW >= timedelta(0)
     assert final.cancellation is not None
     assert final.cancellation.state == "cancelled"
@@ -434,19 +395,6 @@ def test_the_loads_state_is_the_aggregate_of_its_children(tmp_path) -> None:
     )
 
 
-def test_a_load_with_nothing_to_do_ends_by_its_children_not_by_a_label(
-    tmp_path,
-) -> None:
-    world = _World(tmp_path)
-    for _ in range(40):
-        world.now[0] += timedelta(seconds=5)
-        world.service.tick()
-        world.run_switch.tick()
-        if world.service.application(world.id).state in {"succeeded", "failed"}:
-            break
-    assert world.service.application(world.id).state != LifecycleState.NEEDS_OPERATOR
-
-
 def test_a_restart_in_the_middle_of_a_load_is_safe(tmp_path) -> None:
     world = _World(tmp_path)
     child = world.child_id()
@@ -459,36 +407,3 @@ def test_a_restart_in_the_middle_of_a_load_is_safe(tmp_path) -> None:
 
 
 # ----------------------------------------- the exact rows an older Controller left
-
-
-def test_a_child_that_is_a_legacy_wait_is_mirrored_as_running_not_as_a_wait(
-    tmp_path,
-) -> None:
-    """Audit C10, the mirror itself: a Run/Switch child an older Controller left in
-    ``waiting-for-operator``.  The profile never mirrors that wait; its child is
-    healed by its own tick, and the load follows."""
-
-    world = _World(tmp_path)
-    child_id = world.child_id()
-    with world.sessions.begin() as session:
-        child = session.get(Job, child_id)
-        assert child is not None
-        assert isinstance(child.result, dict)
-        result = dict(child.result)
-        result.pop("observation_due_at", None)
-        child.result = result
-        child.state = "needs-operator"
-    for _ in range(3):
-        world.service.tick()
-        view = world.service.application(world.id)
-        assert view.state != LifecycleState.NEEDS_OPERATOR
-        assert view.progress.switch_adapter is not None
-        assert view.progress.switch_adapter.state != LifecycleState.NEEDS_OPERATOR
-    world.run_switch.tick()  # the child's own tick heals it
-    world.now[0] += timedelta(seconds=10)
-    world.service.tick()
-    with world.sessions() as session:
-        healed = session.get(Job, child_id)
-        assert healed is not None
-        assert healed.state != LifecycleState.NEEDS_OPERATOR
-    assert world.service.application(world.id).state != LifecycleState.NEEDS_OPERATOR

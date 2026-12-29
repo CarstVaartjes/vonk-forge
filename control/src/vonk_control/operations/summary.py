@@ -41,7 +41,6 @@ _STATE_WORDS: dict[str, str] = {
     LifecycleState.BACKOFF: "retrying",
     LifecycleState.SUCCEEDED: "finished",
     LifecycleState.SUPERSEDED: "replaced",
-    LifecycleState.NEEDS_OPERATOR: "waiting for operator",
 }
 
 

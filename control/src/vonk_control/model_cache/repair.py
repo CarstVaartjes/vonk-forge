@@ -243,7 +243,7 @@ class RepairMixin:
         The claim is where bytes start to flow, so every transfer is checked
         here next to the running ones, however its admission went. A shortfall
         is a queued wait: the typed ``download_blocked`` reason with the shared
-        retry clock (bounded backoff, never an operator wait), and the storage
+        retry clock (bounded backoff, never parked for a person), and the storage
         demand is filed so retention frees the space. While running transfers
         hold the space, they are the wait's live owner: its window restarts
         instead of running out behind them.

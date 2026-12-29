@@ -14,7 +14,6 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from cluster_profiles.cli_states import ENDED_STATES
-from cluster_profiles.cli_states_generated import NEEDS_OPERATOR
 from vonk_qualification.fleet_qualification_observation import (
     QualificationObservationUnknown,
 )
@@ -26,7 +25,7 @@ PROFILE_LABEL = "qualification-authority"
 # Recovery modes in the order the campaign exercises them: a rank loss leaves
 # the group running, a host restart takes every selected Spark down.
 FAILURE_MODES = ("single-host-restart", "dual-rank-loss-recovery", "dual-host-restart")
-_TERMINAL_APPLICATIONS = frozenset({*ENDED_STATES, NEEDS_OPERATOR})
+_TERMINAL_APPLICATIONS = frozenset(ENDED_STATES)
 _PASSED = frozenset({"passed", "covered"})
 
 

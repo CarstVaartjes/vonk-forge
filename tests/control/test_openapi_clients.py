@@ -122,12 +122,12 @@ def test_generated_run_switch_clients_accept_auto_wait_and_preserve_manual_wait(
 
     manual_wait = {
         **payload,
-        "state": "needs-operator",
-        "progress": {**progress, "state": "needs-operator"},
+        "state": "observing",
+        "progress": {**progress, "state": "observing"},
     }
     projected = RunSwitchOperation.from_dict(manual_wait)
-    assert projected.state == "needs-operator"
-    assert projected.progress.state == "needs-operator"
+    assert projected.state == "observing"
+    assert projected.progress.state == "observing"
 
 
 def test_library_contract_uses_typed_projections_without_full_documents() -> None:

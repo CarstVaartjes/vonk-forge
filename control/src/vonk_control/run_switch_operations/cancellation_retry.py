@@ -246,9 +246,7 @@ class CancellationRetryMixin:
             if stop_run_id is None:
                 progress.cancellation = cancellation
                 progress.retry_attempt = None
-                if job.state in job_states.words(
-                    LifecycleState.OBSERVING, LifecycleState.NEEDS_OPERATOR
-                ):
+                if job.state in job_states.words(LifecycleState.OBSERVING):
                     schedule_wait(job, cancellation.requested_at)
                 job.status_reason = (
                     "Cancellation requested; finishing the current preparation safely."

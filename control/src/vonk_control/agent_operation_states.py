@@ -2,7 +2,7 @@
 
 An order's ``state`` is a word of the core vocabulary: ``queued``, ``running``,
 ``backoff`` (a scheduled retry), ``observing`` (the effect is being checked),
-``needs-operator`` (a person must act), ``succeeded``, ``failed``, ``cancelled``.
+``succeeded``, ``failed``, ``cancelled``.
 
 An attempt records one try.  It ends ``succeeded``, ``failed``, ``cancelled`` or
 ``observing`` (no definite answer), and the typed ``observation_cause`` says why:
@@ -31,7 +31,6 @@ ATTEMPT = LifecycleSubject.AGENT_OPERATION_ATTEMPT
 _WAIT = (
     LifecycleState.BACKOFF,
     LifecycleState.OBSERVING,
-    LifecycleState.NEEDS_OPERATOR,
 )
 
 #: What the agent's result calls "I could not confirm the effect" (the wire word).
@@ -48,8 +47,7 @@ QUEUED = LifecycleState.QUEUED.value
 RUNNING = LifecycleState.RUNNING.value
 BACKOFF = LifecycleState.BACKOFF.value
 OBSERVING = LifecycleState.OBSERVING.value
-NEEDS_OPERATOR = LifecycleState.NEEDS_OPERATOR.value
-#: An order that waits: a scheduled retry, an observation or a person.
+#: An order that waits: a scheduled retry or an observation.
 PARKED: tuple[str, ...] = stored_words(ORDER, _WAIT)
 QUEUED_OR_PARKED: tuple[str, ...] = stored_words(ORDER, (LifecycleState.QUEUED, *_WAIT))
 RUNNING_OR_PARKED: tuple[str, ...] = stored_words(
@@ -57,15 +55,13 @@ RUNNING_OR_PARKED: tuple[str, ...] = stored_words(
 )
 #: An order that has not ended.
 LIVE: tuple[str, ...] = live_words(ORDER)
-#: An order a parent's aggregate considers finished: ended, or waiting for a
-#: person (the parent then waits with it).
+#: An order a parent's aggregate considers finished.
 AGGREGATE_FINAL: tuple[str, ...] = stored_words(
     ORDER,
     (
         LifecycleState.SUCCEEDED,
         LifecycleState.FAILED,
         LifecycleState.CANCELLED,
-        LifecycleState.NEEDS_OPERATOR,
     ),
 )
 

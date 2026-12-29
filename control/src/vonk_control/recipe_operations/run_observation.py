@@ -212,7 +212,7 @@ class RunObservationMixin:
                     state = LifecycleState.QUEUED.value
                 elif job.state == LifecycleState.RUNNING.value:
                     state = LifecycleState.RUNNING.value
-                elif job.state in job_states.words(LifecycleState.NEEDS_OPERATOR):
+                elif job.state == LifecycleState.OBSERVING.value:
                     state = LifecycleState.OBSERVING.value
                 else:
                     continue

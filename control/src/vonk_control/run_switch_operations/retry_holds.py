@@ -366,7 +366,9 @@ class RetryHoldsMixin:
             return True  # nothing is left to stop
         if child is None or child.state in _TERMINAL_STATES:
             return True
-        if child.state in job_states.words(LifecycleState.NEEDS_OPERATOR):
+        if child.state in job_states.words(
+            LifecycleState.OBSERVING, LifecycleState.BACKOFF
+        ):
             return service._abandon_idempotent_child(session, child_id, now)
         return False
 

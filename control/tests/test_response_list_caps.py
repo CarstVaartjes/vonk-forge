@@ -217,7 +217,7 @@ _ALLOWED: dict[tuple[str, str, str], tuple[int, str]] = {
         "vonk_control.operations.contract",
         "OperationRecovery",
         "actions",
-    ): (4, "OperationRecoveryAction literal cardinality is four"),
+    ): (3, "OperationRecoveryAction literal cardinality is three"),
     (
         "vonk_control.operation_api.contracts",
         "OperationDetailResponse",

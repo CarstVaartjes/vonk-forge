@@ -79,7 +79,7 @@ def _job(state: str, **fields) -> Job:
 STORED = (
     "queued",
     "running",
-    "waiting-for-operator",
+    "observing",
     "succeeded",
     "failed",
     "cancelled",
@@ -99,9 +99,7 @@ def test_every_stored_shape_adopts_and_no_event_waits_for_an_operator(stored) ->
     )
     for event in events:
         decision = transition(row, event, adapter, NOW)
-        assert decision.row.state is not State.NEEDS_OPERATOR or (
-            stored == "waiting-for-operator" and event is Tick
-        )  # a legacy wait is re-evaluated, never produced
+        assert decision.row.state in State
     assert adapter.actions(row) == ()
     assert not adapter.irreversible(row)
 
@@ -124,7 +122,7 @@ def test_a_legacy_waiting_rollout_is_healed_from_its_orders(tmp_path) -> None:
     sessions, _operations, upgrades, job = _rollout(tmp_path, "legacy-wait")
     with sessions.begin() as session:
         parent = _stored(session, job.id)
-        parent.state = "needs-operator"
+        parent.state = "observing"
     assert upgrades.heal_rollouts() is True
     with sessions() as session:
         parent = _stored(session, job.id)
@@ -199,7 +197,7 @@ def test_an_expired_legacy_dispatch_is_projected_from_its_orders(tmp_path) -> No
 def test_the_worker_tick_heals_rollouts(tmp_path) -> None:
     sessions, operations, _upgrades, job = _rollout(tmp_path, "tick")
     with sessions.begin() as session:
-        _stored(session, job.id).state = "needs-operator"
+        _stored(session, job.id).state = "observing"
     assert operations.reconcile_orders() is True
     with sessions() as session:
         assert _stored(session, job.id).state == "queued"
@@ -212,7 +210,7 @@ def test_a_rollout_ends_through_the_core_and_a_terminal_row_absorbs_events() -> 
     assert job.state == LifecycleState.SUCCEEDED
     adapter.fail(job, NOW, "late")
     assert job.state == "succeeded"  # a terminal row is never rewritten
-    other = _job("waiting-for-operator")
+    other = _job("observing")
     adapter.fail(other, NOW, "why")
     assert other.state == LifecycleState.FAILED
     fresh = _job(LifecycleState.QUEUED)
@@ -221,7 +219,7 @@ def test_a_rollout_ends_through_the_core_and_a_terminal_row_absorbs_events() -> 
 
 def test_a_projection_never_writes_a_wait() -> None:
     adapter = AgentUpgradeAdapter()
-    job = _job("waiting-for-operator")
+    job = _job("observing")
     adapter.project(job, NOW, reason=None)
     assert job.state == "queued"
     assert replace(adapter.adopt(job)).state is State.QUEUED

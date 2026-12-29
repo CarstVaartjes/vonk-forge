@@ -39,7 +39,6 @@ class OperationPhase(StrEnum):
 
 class OperationRecoveryAction(StrEnum):
     RETRY = "retry"
-    RESUME = "resume"
     CANCEL = "cancel"
     INSPECT = "inspect"
 
@@ -162,7 +161,7 @@ class OperationRecovery(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     uncertain: bool = False
-    actions: list[OperationRecoveryAction] = Field(default_factory=list, max_length=4)
+    actions: list[OperationRecoveryAction] = Field(default_factory=list, max_length=3)
     explanation: str | None = Field(default=None, max_length=512)
 
 

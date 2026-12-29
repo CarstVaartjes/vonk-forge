@@ -45,7 +45,7 @@ def test_ending_proves_new_key_admission_and_returns_receipts():
     "kind", ["removal gate", "reservation", "claim", "lease", "busy flag"]
 )
 @pytest.mark.parametrize(
-    "state", [None, "failed", "cancelled", "superseded", "needs-operator"]
+    "state", [None, "failed", "cancelled", "superseded", "succeeded"]
 )
 def test_orphaned_or_ended_owner_fails_for_every_hold_class(kind, state):
     with pytest.raises(AssertionError):
@@ -56,7 +56,7 @@ def test_orphaned_or_ended_owner_fails_for_every_hold_class(kind, state):
 @pytest.mark.parametrize(
     ("ended", "fresh"),
     [
-        (Operation("needs-operator"), Operation("queued", "new")),
+        (Operation("observing"), Operation("queued", "new")),
         (Operation("running"), Operation("queued", "new")),
         (Operation("failed"), Operation("queued", "new")),
         (Operation("cancelled"), Operation("queued", "old")),

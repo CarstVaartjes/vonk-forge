@@ -205,7 +205,7 @@ vonkctl fleet upgrade Atlas --yes
 vonkctl fleet upgrade --all --yes
 vonkctl fleet loginfo Atlas --since 15m --lines 100 --follow
 vonkctl fleet progress OPERATION_ID --follow
-vonkctl fleet activity --state needs-operator --limit 20
+vonkctl fleet activity --state observing --limit 20
 vonkctl fleet evidence OPERATION_ID --output evidence.json
 vonkctl fleet locks
 ```
@@ -313,7 +313,7 @@ unrelated operations. Inspect its exact operation for the detailed failure.
 Pending profile cancellation appears as `observing`, with its cancellation
 request key, actor, and completed, pending, or unissued effects. Filtering Activity
 by `--state observing` uses that same owner state. States are the words of the
-core vocabulary (`queued`, `running`, `observing`, `backoff`, `needs-operator`,
+core vocabulary (`queued`, `running`, `observing`, `backoff`,
 `succeeded`, `failed`, `cancelled`, `superseded`); any other `--state` word
 matches only rows that carry exactly that word.
 
@@ -687,15 +687,15 @@ reconnects to the same job while it is in progress and returns its result once
 it succeeded; a changed binding or input file makes a new job. If the job for
 that content ended `failed` or `cancelled`, running the command again is a new
 request: it says `previous job ID failed: REASON; starting a new one` and
-creates a new job. A job that fails or needs an operator shows its reason and
-the command exits non-zero. `--no-wait` stops after submit and prints the job
+creates a new job. A job that fails shows its reason and the command exits
+non-zero. `--no-wait` stops after submit and prints the job
 id (with `--json`, the job document); `job download` on a job that is still
 running says to wait with `job detail ID --follow` (`--json` code
 `job.not_finished`). The human job record is at most eight lines; hashes,
 operation ids and per-file rows need `--wide`.
 
 Step commands: use the run UUID to list jobs and the job UUID
-to inspect, resume, submit, cancel, or retrieve one job:
+to inspect, submit, cancel, or retrieve one job:
 
 ```bash
 vonkctl job list --run RUN_UUID
@@ -814,8 +814,9 @@ A cancellation always completes. If the agent cannot confirm that the job
 stopped, the job ends `cancelled` after a bounded number of checks, with
 `result_evidence.active_scope_may_remain: true` recording that the job's scope
 may still hold memory; it never waits for a person. A job whose agent stopped
-reporting is `observing` first; if it still cannot be confirmed it shows
-`needs-operator` with `supported_actions: ["stop"]`, and `job cancel` is that Stop. A job never waits for an operator without that action.
+reporting shows `observing`, advertises `supported_actions: ["stop"]` while its
+effect is in doubt and no cancel has been requested, and `job cancel` is that
+Stop.
 
 Download only works for a succeeded job. The destination directory is created
 if missing (`mkdir -p`); an existing path must be a non-symlink directory, and

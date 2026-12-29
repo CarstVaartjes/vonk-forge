@@ -61,7 +61,6 @@ _JOB_STATES = frozenset(
     job_states.words(
         LifecycleState.QUEUED,
         LifecycleState.RUNNING,
-        LifecycleState.NEEDS_OPERATOR,
         LifecycleState.SUCCEEDED,
         LifecycleState.FAILED,
     )

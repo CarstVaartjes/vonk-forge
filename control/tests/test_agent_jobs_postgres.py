@@ -5,7 +5,6 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -50,11 +49,6 @@ from vonk_control.agent_jobs.retry import abandon_idempotent_job_in_session
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.agent_operation_facts import AGENT_ORDER_RECOVERY_BUDGET
 from vonk_control.enrollment.service import EnrollmentService
-from vonk_control.lifecycle.agent_operation import (
-    AgentOperationAdapter,
-    retry_scheduled,
-)
-from vonk_control.lifecycle.types import State
 from vonk_control.model_primitives import Base
 from vonk_control.models.fleet import AgentCertificate, AgentNode
 from vonk_control.models.jobs import Job
@@ -271,7 +265,7 @@ def test_postgres_restart_receipt_retries_only_exact_safe_operation(
             canonical_message(
                 {
                     **{key: getattr(claim, key) for key in ("fence",)},
-                    "state": "waiting-for-operator",
+                    "state": "observing",
                     "result": {
                         "error_code": error_code,
                         "failure_kind": "uncertain-effect",
@@ -292,7 +286,7 @@ def test_postgres_restart_receipt_retries_only_exact_safe_operation(
         due = stored.next_action_at
         if not auto_retry:
             assert due is None
-            assert parent_row.state == "waiting-for-operator"
+            assert parent_row.state == "observing"
         else:
             assert due is not None
             assert parent_row.state == "queued"
@@ -563,7 +557,7 @@ def test_postgres_new_stop_supersedes_parked_old_retry_without_starvation(
             canonical_message(
                 {
                     **{key: getattr(first, key) for key in ("fence",)},
-                    "state": "waiting-for-operator",
+                    "state": "observing",
                     "result": {
                         "error_code": "agent_restart_interrupted",
                         "failure_kind": "uncertain-effect",
@@ -584,7 +578,7 @@ def test_postgres_new_stop_supersedes_parked_old_retry_without_starvation(
         old_row.next_action_at = clock.now
         if exhausted:
             old_row.next_action_at = None
-            old_job.state = "needs-operator"
+            old_job.state = "observing"
         node.workload_intent_ordinal = 2
     new_parent = parent(sessions, clock)
     with sessions.begin() as session:
@@ -613,7 +607,7 @@ def test_postgres_new_stop_supersedes_parked_old_retry_without_starvation(
 
 
 @pytest.mark.parametrize(
-    "terminal_state", ["succeeded", "failed", "needs-operator", "cancelled"]
+    "terminal_state", ["succeeded", "failed", "superseded", "cancelled"]
 )
 def test_postgres_enqueue_rejects_terminal_parent(service, terminal_state: str) -> None:
     sessions, clock = service
@@ -1298,47 +1292,6 @@ def test_unlaunched_job_keeps_its_offline_owner_recovery_window(service):
         assert resumed is not None
         assert resumed > clock.now
         assert row.recovery_deadline == deadline  # a read never advances the work
-
-
-def test_operator_wait_check_clock_does_not_authorize_another_attempt(service):
-    """A persisted observation clock must not turn operator consent into a retry."""
-    sessions, clock = service
-    jobs = AgentJobService(sessions, clock=clock)
-
-    aos_agent_stop = ProtocolAgentOperation.RECIPE_STOP.value
-    queued = jobs.enqueue(
-        parent(sessions, clock).id, NODE_A, aos_agent_stop, COMMIT, STOP_PAYLOAD
-    )
-    assert claim_agent(jobs, NODE_A, "serial-a") is not None
-    with sessions.begin() as session:
-        row = session.get(AgentOperation, queued.id)
-        assert row is not None
-        attempt = session.scalar(
-            select(AgentOperationAttempt).where(
-                AgentOperationAttempt.operation_id == row.id,
-                AgentOperationAttempt.attempt == row.current_attempt,
-            )
-        )
-        assert attempt is not None
-        adapter = AgentOperationAdapter(session=session, clock=lambda: clock.now)
-        before = adapter.lifecycle(row, attempt, None, clock.now)
-        adapter.apply(
-            row,
-            attempt,
-            before,
-            replace(before, state=State.NEEDS_OPERATOR, next_action_at=None),
-            clock.now,
-        )
-        assert row.wait_evidence is not None
-        assert row.next_action_at is not None
-        assert retry_scheduled(row) is None
-        assert adapter.adopt(row).next_action_at is None
-    clock.advance(seconds=60)
-    assert claim_agent(jobs, NODE_A, "serial-a") is None
-    with sessions() as session:
-        row = session.get(AgentOperation, queued.id)
-        assert row is not None
-        assert row.current_attempt == 1
 
 
 @pytest.mark.parametrize("restart", [False, True])

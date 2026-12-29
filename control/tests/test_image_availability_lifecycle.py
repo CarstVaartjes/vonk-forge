@@ -14,10 +14,8 @@ and that rows an older Controller left heal without touching live work.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from itertools import product
 from pathlib import Path
 
-import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -39,11 +37,8 @@ from vonk_control.lifecycle.image_availability import (
     PrebuiltImageAdapter,
 )
 from vonk_control.lifecycle.types import (
-    CancelRequested,
     Effect,
-    Lifecycle,
-    Outcome,
-    Reported,
+    Observed,
     State,
     Tick,
 )
@@ -71,7 +66,7 @@ from .recipe_image_availability_support import (
 )
 
 NOW = datetime(2026, 10, 5, 12, tzinfo=UTC)
-STORED = ("queued", "running", "backoff", "observing", "needs-operator")
+STORED = ("queued", "running", "backoff", "observing")
 
 
 def _job(kind: str = OPERATION_KIND, state: str = "queued", **payload) -> Job:
@@ -124,10 +119,10 @@ def test_every_stored_shape_adopts_without_a_wait() -> None:
         ("running", ()): State.BACKOFF,
         ("backoff", ()): State.BACKOFF,
         ("observing", ()): State.OBSERVING,
+        ("unknown-legacy-word", ()): State.OBSERVING,
         ("succeeded", ()): State.SUCCEEDED,
         ("failed", ()): State.FAILED,
         ("cancelled", ()): State.CANCELLED,
-        ("needs-operator", ()): State.NEEDS_OPERATOR,
     }
     for (stored, extra), expected in cases.items():
         row = adapter.adopt(_job(state=stored, **dict(extra)))
@@ -162,31 +157,14 @@ def test_the_cancel_budget_is_derived_from_the_recorded_request() -> None:
 # ------------------------------------------------- no operator wait, ever
 
 
-@pytest.mark.parametrize("kind", [OPERATION_KIND, REMOVAL_KIND, UPDATE_KIND])
-def test_no_stored_state_and_event_leaves_a_row_waiting_for_a_person(kind: str) -> None:
+def test_an_unknown_stored_word_is_observed_and_retried() -> None:
     adapter = _adapter()
-    events = [
-        Tick(),
-        CancelRequested("k", "stop"),
-        Reported(Outcome.UNKNOWN),
-        Reported(Outcome.FAILED, retryable=True),
-        Reported(Outcome.FAILED, retryable=False),
-        Reported(Outcome.DONE),
-    ]
-    for stored, event in product(STORED, events):
-        row: Lifecycle = adapter.adopt(_job(kind, stored))
-        for _ in range(3):
-            row = transition(row, event, adapter, NOW).row
-            if stored != LifecycleState.NEEDS_OPERATOR:
-                assert row.state is not State.NEEDS_OPERATOR, (kind, stored, event)
-    assert adapter.actions(adapter.adopt(_job(kind, "queued"))) == ()
-
-
-def test_a_legacy_operator_wait_is_retried_not_kept() -> None:
-    adapter = _adapter()
-    row = adapter.adopt(_job(state="needs-operator"))
-    healed = transition(row, Tick(), adapter, NOW).row
-    assert healed.state is State.BACKOFF  # rule 1: idempotent work is retried
+    row = adapter.adopt(_job(state="unknown-legacy-word"))
+    assert row.state is State.OBSERVING
+    observed = transition(row, Tick(), adapter, NOW).row
+    assert observed.state is State.OBSERVING
+    retried = transition(observed, Observed(Effect.UNKNOWN), adapter, NOW).row
+    assert retried.state is State.BACKOFF
 
 
 # --------------------------------------------------------- failure and retry
@@ -247,7 +225,7 @@ def test_a_dependency_wait_is_partial_and_does_not_count_as_a_failure() -> None:
 
 def test_claim_takes_a_lapsed_running_and_a_legacy_parked_row() -> None:
     adapter = _adapter()
-    for stored in ("running", "backoff", "needs-operator", "queued"):
+    for stored in ("running", "backoff", "queued"):
         job = _job(
             state=stored,
             attempt=1,

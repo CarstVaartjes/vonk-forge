@@ -110,7 +110,7 @@ class CancellationMixin:
                 job.state
                 in {LifecycleState.CANCELLED.value, LifecycleState.FAILED.value}
                 or (
-                    job.state in job_states.words(LifecycleState.NEEDS_OPERATOR)
+                    job.state in job_states.words(LifecycleState.OBSERVING)
                     and _cancel_requested(job)
                 )
             )
@@ -245,16 +245,6 @@ class CancellationMixin:
             job.updated_at = now
         return service.get(operation_id)
 
-    def _heal_cancelling_build(self, job_id: str) -> None:
-        """A legacy build parked ``waiting-for-operator`` by a completion that raced
-        its cancel is shown as cancelling again; the sweep below completes it."""
-        service = typing_cast("RecipeOperationService", self)
-        now = service._clock()
-        with service._sessions.begin() as session:
-            job = session.get(Job, job_id, with_for_update={"skip_locked": True})
-            if job is not None:
-                RecipeOperationAdapter().heal(job, now)
-
     def reconcile_cancelled_builds(self, job_id: str | None = None) -> bool:
         """Cancel unneeded dependent builds and resume exact issued cleanup."""
         service = typing_cast("RecipeOperationService", self)
@@ -293,7 +283,6 @@ class CancellationMixin:
         progressed = False
         for job in candidates:
             try:
-                service._heal_cancelling_build(job.id)
                 cancellation = build_cancellation(job)
                 progressed = (
                     service._cancel_build(

@@ -88,7 +88,7 @@ class _IdleRoutes:
         return False
 
 
-@pytest.mark.parametrize("stop_receipt_state", ["succeeded", "waiting-for-operator"])
+@pytest.mark.parametrize("stop_receipt_state", ["succeeded", "observing"])
 @pytest.mark.parametrize("profile_run_generation", [1, 2])
 def test_latest_profile_queues_exact_physical_stop_for_uncertain_job_run(
     tmp_path,
@@ -130,8 +130,8 @@ def test_latest_profile_queues_exact_physical_stop_for_uncertain_job_run(
         # Model a one-shot Start whose executor lost its lease after issuing
         # the effect. The old parent remains diagnostic; its receipt is not a
         # prerequisite for the newer profile's exact Stop.
-        source_job.state = "needs-operator"
-        source_operation.state = "needs-operator"
+        source_job.state = "observing"
+        source_operation.state = "observing"
         source_operation.current_attempt = 1
         artifact_row.state = "failed"
         artifact_row.status_reason = WaitReason.JOB_STOP_UNCONFIRMED
@@ -289,7 +289,7 @@ def test_latest_profile_queues_exact_physical_stop_for_uncertain_job_run(
         agent_jobs.record_result(
             _agent_result(
                 stop_claim,
-                state="waiting-for-operator",
+                state="observing",
                 result={
                     "reason": "runtime absence could not be confirmed",
                     "error_code": "helper_stop_uncertain",
@@ -1627,7 +1627,7 @@ def test_latest_selected_profile_supersedes_parked_apps_before_cancellation(
     assert cancellation.pending_effects[0].operation_id == active_child_id
 
 
-@pytest.mark.parametrize("child_job_state", ["failed", "needs-operator"])
+@pytest.mark.parametrize("child_job_state", ["failed", "observing"])
 @pytest.mark.usefixtures("damaged_json_rows")
 def test_profile_cancel_settles_when_a_distribution_sibling_is_parked_for_retry(
     tmp_path, child_job_state: str

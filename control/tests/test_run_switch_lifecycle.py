@@ -6,8 +6,7 @@ the core's rules.  These tests pin what the migration changed:
 
 * every legacy stored shape adopts, and a wait that nothing can end is healed;
 * a running operation with a live child is left alone (the hardware sweep);
-* ``needs-operator`` is unreachable for this kind, over the whole state space;
-* a cancel always completes (a legacy parked row, a stop that stays unconfirmed,
+* a cancel always completes (a parked row with no clock, a stop that stays unconfirmed,
   a restart in the middle);
 * a bookkeeping mismatch (a receipt that does not validate, a final verification
   that cannot be observed, any non-security conflict of the phase path) is
@@ -44,12 +43,7 @@ from vonk_control.categorized_faults import OperationInterrupted
 from vonk_control.lifecycle.core import STOP_BUDGET
 from vonk_control.lifecycle.run_switch import RunSwitchAdapter
 from vonk_control.lifecycle.types import (
-    CancelRequested,
     Effect,
-    LeaseLapsed,
-    Observed,
-    Outcome,
-    Reported,
     State,
     Tick,
 )
@@ -150,8 +144,8 @@ class _Harness:
                 "result": json.loads(json.dumps(job.result, default=str)),
             }
 
-    def make_legacy_operator_wait(self) -> None:
-        """What an older Controller left: ``needs-operator``, no clock."""
+    def make_observing_without_clock(self) -> None:
+        """An observing row left with no retry or observation clock."""
 
         with self.sessions.begin() as session:
             job = session.get(Job, self.id)
@@ -160,7 +154,7 @@ class _Harness:
             result = dict(job.result)
             for key in ("observation_due_at", "retry_attempt", "retry_reason"):
                 result.pop(key, None)
-            job.state = "needs-operator"
+            job.state = "observing"
             job.result = result
 
     def advance_to_due(self) -> None:
@@ -229,55 +223,19 @@ _SHAPES: dict[str, dict[str, Any]] = {
         },
     },
 }
-_STORED = ("queued", "running", "observing", "needs-operator")
-_EVENTS = (
-    Reported(Outcome.FAILED, retryable=True, reason="x"),
-    Reported(Outcome.UNKNOWN, reason="x"),
-    Reported(Outcome.FAILED, retryable=False, reason="x"),
-    LeaseLapsed(),
-    Observed(Effect.UNKNOWN),
-    Observed(Effect.NONE),
-    Observed(Effect.ESTABLISHED),
-    CancelRequested("k", "stop"),
-    Tick(),
-)
 
 
-@pytest.mark.parametrize("stored", _STORED)
-@pytest.mark.parametrize("shape", sorted(_SHAPES))
-def test_no_run_switch_state_can_wait_for_an_operator(stored: str, shape: str) -> None:
-    """Rule 3 for this kind, over the whole state space: nothing is irreversible,
-    no action exists, so no event leaves a row waiting for a person."""
-
+def test_an_unknown_stored_word_is_observed_by_the_first_decision() -> None:
     adapter = RunSwitchAdapter()
-    job = _job(stored, dict(_SHAPES[shape]))
-    now = NOW + timedelta(hours=1)
-    row = adapter.lifecycle(job, _read_progress(job.result), now)
-    assert adapter.irreversible(row) is False
-    assert adapter.actions(row) == ()
-    for event in _EVENTS:
-        if row.state is State.NEEDS_OPERATOR and isinstance(event, LeaseLapsed):
-            continue  # a lease lapse says nothing about a row that holds none
-        decision = adapter.decide(job, _read_progress(job.result), event, now)
-        assert decision.row.state is not State.NEEDS_OPERATOR, (event, stored, shape)
-
-
-def test_a_legacy_operator_wait_is_re_evaluated_by_the_first_decision() -> None:
-    adapter = RunSwitchAdapter()
-    job = _job("needs-operator", {})
+    job = _job("unknown-legacy-word", {})
     now = NOW
     row = adapter.lifecycle(job, _read_progress(job.result), now)
-    assert row.state is State.NEEDS_OPERATOR  # legacy, only ever read
+    assert row.state is State.OBSERVING
+    assert adapter.actions(row) == ()
     healed = adapter.decide(job, _read_progress(job.result), Tick(), now).row
-    assert healed.state is State.BACKOFF
+    assert healed.state is State.OBSERVING
     assert healed.next_action_at is not None
     assert healed.next_action_at > now
-    # with a clock it was already an observation (what its view presents)
-    clocked = _job("needs-operator", dict(_SHAPES["clock"]))
-    assert (
-        adapter.lifecycle(clocked, _read_progress(clocked.result), now).state
-        is State.OBSERVING
-    )
 
 
 # ------------------------------------------------------------ live work
@@ -300,19 +258,19 @@ def test_a_live_child_is_left_untouched_by_a_tick(tmp_path: Path) -> None:
     assert _child_operation_id(harness.view()) == child_id
 
 
-def test_a_legacy_operator_wait_with_a_live_child_is_observed_not_failed(
+def test_an_observing_row_with_a_live_child_is_observed_not_failed(
     tmp_path: Path,
 ) -> None:
     harness = _Harness(tmp_path, RecordingArtifactExecutor(child_transfer=True))
     harness.service.tick()
     child_id = _child_operation_id(harness.view())
     _replace_child(harness.executor, child_id, state="running")
-    harness.make_legacy_operator_wait()
-    assert harness.view().state == LifecycleState.NEEDS_OPERATOR
+    harness.make_observing_without_clock()
+    assert harness.view().state == LifecycleState.OBSERVING
 
-    assert harness.service.tick() is True  # healed
+    assert harness.service.tick() is True  # given a clock and observed again
     healed = harness.view()
-    assert healed.state not in {LifecycleState.NEEDS_OPERATOR, "failed"}
+    assert healed.state != "failed"
     assert _child_operation_id(healed) == child_id  # never re-issued
     harness.advance_to_due()
     harness.service.tick()
@@ -323,11 +281,11 @@ def test_a_legacy_operator_wait_with_a_live_child_is_observed_not_failed(
 # ----------------------------------------------------------------- cancel
 
 
-def test_a_cancel_completes_for_a_legacy_parked_operation(tmp_path: Path) -> None:
-    """Before: a ``needs-operator`` operation could not be cancelled at all."""
+def test_a_cancel_completes_for_an_observing_operation(tmp_path: Path) -> None:
+    """An observing row with no clock completes a cancel without waiting."""
 
     harness = _Harness(tmp_path, RecordingArtifactExecutor())
-    harness.make_legacy_operator_wait()
+    harness.make_observing_without_clock()
     cancelled = harness.service.cancel(
         harness.id, actor="admin", request_key=str(uuid.uuid4()), reason="no longer"
     )

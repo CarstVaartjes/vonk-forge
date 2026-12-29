@@ -14,7 +14,6 @@ core state                stored batch
 ``running``               ``running`` (a worker holds the claim)
 ``backoff``               ``queued`` / ``running`` until ``next_attempt_at``
 ``observing`` + cancel    ``cancelling``
-``needs-operator``        never written (no batch action exists): legacy only
 ``succeeded``             ``succeeded``
 ``failed``                ``failed``, or ``partial`` when some children succeeded
 ``cancelled``             ``cancelled``
@@ -73,7 +72,6 @@ _STORED = {
     State.RUNNING: "running",
     State.BACKOFF: "queued",
     State.OBSERVING: "running",
-    State.NEEDS_OPERATOR: "queued",  # never written as a wait: it is healed
     State.SUCCEEDED: "succeeded",
     State.FAILED: "failed",
     State.CANCELLED: "cancelled",
@@ -124,8 +122,7 @@ class RecipeUpdateBatchAdapter:
 
         A document that cannot be read still maps (to the stored state, without a
         clock): the core never raises for it, and the owner reports the damage.  A
-        word this adapter does not know is ``needs-operator`` and is re-evaluated
-        by the first decision (nothing advertises an action).
+        word this adapter does not know is observed again by the first decision.
         """
 
         now = aware(now)
@@ -153,8 +150,8 @@ class RecipeUpdateBatchAdapter:
             state = State.FAILED
         elif stored == "cancelled":
             state = State.CANCELLED
-        else:  # a word this adapter does not know: re-evaluated as a wait
-            state = State.NEEDS_OPERATOR
+        else:  # a word this adapter does not know: observe it again
+            state = State.OBSERVING
         issued = job.current_attempt > 0 or (
             document is not None
             and any(child.operation_id is not None for child in document.children)

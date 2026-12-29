@@ -22,18 +22,13 @@ import pytest
 from sqlalchemy import select
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
-from vonk_control.lifecycle.core import STOP_BUDGET, transition
+from vonk_control.lifecycle.core import STOP_BUDGET
 from vonk_control.lifecycle.model_cache import (
     RECOVERY_BUDGET,
 )
 from vonk_control.lifecycle.types import (
     Effect,
-    LeaseLapsed,
-    Observed,
-    Outcome,
-    Reported,
     State,
-    Tick,
 )
 from vonk_control.model_cache import states as model_cache_states
 from vonk_control.model_cache.errors import ModelCacheStorageUnknown
@@ -119,41 +114,6 @@ def test_a_corrupt_document_never_raises_out_of_the_core(cache, tmp_path):
 
 
 # ------------------------------------------------- no operator wait, ever
-
-
-@pytest.mark.parametrize(
-    "stored",
-    [
-        {"state": "queued"},
-        {"state": "backoff"},
-        {"state": "running", "lease_deadline": datetime(2020, 1, 1, tzinfo=UTC)},
-        {"state": "running", "lease_deadline": datetime(2099, 1, 1, tzinfo=UTC)},
-        {"state": "queued", "next_action_at": datetime(2099, 1, 1, tzinfo=UTC)},
-        {"state": "backoff", "observe_count": 3},
-    ],
-    ids=["queued", "retrying", "lapsed", "live", "backoff", "observing"],
-)
-def test_no_event_parks_a_cache_operation_for_an_operator(cache, tmp_path, stored):
-    service, sessions = cache
-    operation, _artifact_document = _queue(
-        service, tmp_path, "00000000-0000-4000-8000-00000000a010"
-    )
-    _edit(sessions, operation.id, **stored)
-    adapter = service._lifecycle
-    now = datetime.now(UTC) + timedelta(days=400)
-    row = adapter.adopt(_row(sessions, operation.id))
-    assert adapter.actions(row) == ()
-    assert not adapter.irreversible(row)
-    for event in (
-        LeaseLapsed(),
-        Tick(),
-        Reported(Outcome.UNKNOWN),
-        Reported(Outcome.FAILED, retryable=True),
-        Observed(Effect.UNKNOWN),
-        Observed(Effect.NONE),
-    ):
-        decision = transition(row, event, adapter, now)
-        assert decision.row.state is not State.NEEDS_OPERATOR, event
 
 
 def test_a_failed_attempt_is_retried_never_waits_for_a_person(cache, tmp_path):

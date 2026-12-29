@@ -511,7 +511,7 @@ def test_removal_waits_for_an_uninstall_that_waits_and_finishes_once_it_ends(
             assert child is not None, cache.get_operation(accepted.id).last_error
             child_id, child_state = child.id, child.state
             # Its order waits; the parent mirrors that wait.
-            child.state = LifecycleState.NEEDS_OPERATOR.value
+            child.state = LifecycleState.OBSERVING.value
         for _ in range(2):
             cache.advance_removals()
         waiting = cache.get_operation(accepted.id)

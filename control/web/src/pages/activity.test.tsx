@@ -6,7 +6,6 @@ import type { ControlApi, OperationDetail } from "../api/types";
 import {
   LIFECYCLE_STATES,
   LIVE_LIFECYCLE_STATES,
-  LifecycleState,
   TERMINAL_LIFECYCLE_STATES,
 } from "../api/vocabulary.generated";
 import { ActivityPage } from "./activity";
@@ -160,16 +159,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("uses honest status labels for active and operator-blocked operations", () => {
+test("uses honest status labels for active operations", () => {
   const base = { request_id: "operation", actor: "Vonk Forge", targets: [] };
   expect(activityStatus({ ...base, action: "operation.reconcile.planned" })).toBe("in_progress");
   expect(activityStatus({ ...base, action: "operation.reconcile.waiting" })).toBe("in_progress");
-  expect(activityStatus({ ...base, action: "operation.reconcile.waiting-for-operator" })).toBe(
-    "unknown",
-  );
-  expect(activityStatus({ ...base, action: "operation.reconcile.needs-operator" })).toBe(
-    "attention",
-  );
   expect(activityStatus({ ...base, action: "operation.reconcile.backoff" })).toBe("in_progress");
   expect(activityStatus({ ...base, action: "operation.reconcile.failed" })).toBe("unsuccessful");
   expect(activityStatus({ ...base, action: "operation.reconcile.expired" })).toBe("unsuccessful");
@@ -180,7 +173,7 @@ test("uses honest status labels for active and operator-blocked operations", () 
   expect(activityStatus({ ...base, action: "operation.reconcile.cancelled" })).toBe("called_off");
   expect(operationEnded("cancelled")).toBe(true);
   for (const state of LIVE_LIFECYCLE_STATES) {
-    expect(stateUpdatesItself(state)).toBe(state !== LifecycleState.NEEDS_OPERATOR);
+    expect(stateUpdatesItself(state)).toBe(true);
   }
   for (const state of TERMINAL_LIFECYCLE_STATES) {
     expect(stateUpdatesItself(state)).toBe(false);
@@ -336,11 +329,11 @@ test("switches to the responsive table view and persists that preference", async
   ).toBeVisible();
 });
 
-test("loads truthful operation progress without offering resume", async () => {
-  const waiting = {
+test("loads truthful operation progress for an observing operation", async () => {
+  const observing = {
     id: "operation-1",
     kind: "recipe-install",
-    state: "needs-operator",
+    state: "observing",
     authority_revision: "a".repeat(64),
     targets: [TARGET_ID],
     target_next_cursor: null,
@@ -362,7 +355,7 @@ test("loads truthful operation progress without offering resume", async () => {
     operation_total: 1,
     progress: { completed: 0, failed: 1, running: 0, total: 1 },
   };
-  const loadJob = vi.fn().mockResolvedValue(waiting);
+  const loadJob = vi.fn().mockResolvedValue(observing);
   const user = userEvent.setup();
   render(<ActivityPage api={api(loadJob)} now={NOW} />);
 
@@ -375,7 +368,6 @@ test("loads truthful operation progress without offering resume", async () => {
     screen.getAllByText("Mia Lab Spark").some((element) => element.closest(".activity-job-body")),
   ).toBe(true);
   expect(screen.getByRole("progressbar")).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Resume operation" })).not.toBeInTheDocument();
   expect(screen.queryByText("step-1")).not.toBeInTheDocument();
   await user.click(screen.getByText("Operation identifiers"));
   expect(screen.queryByText("Reconciliation ID")).not.toBeInTheDocument();
@@ -387,20 +379,20 @@ test("explains an upgrade failure without guessing its missing failure stage", a
   const oldBinary = "d".repeat(64);
   const oldBuild = `sha256:${"e".repeat(64)}`;
   const nextAction =
-    "Keep the rollout paused and inspect the Spark package-helper and dpkg recovery state before resuming. When ready, Resume queues the retry behind a new safety delay; it does not dispatch immediately. Do not advance to another Spark until this Spark reports the exact target identity.";
+    "Keep the rollout paused and inspect the Spark package-helper and dpkg recovery state.";
   const loadOperations = operationsOf(
     jobActivity(
       "upgrade-1",
       "agent-upgrade",
-      "needs-operator",
-      "Agent upgrade waiting for operator",
+      "observing",
+      "Agent upgrade observing",
       "2026-08-15T11:58:00Z",
     ),
   );
   const loadJob = vi.fn().mockResolvedValue({
     id: "upgrade-1",
     kind: "agent-upgrade",
-    state: "needs-operator",
+    state: "observing",
     authority_revision: "a".repeat(64),
     targets: [TARGET_ID],
     target_next_cursor: null,
@@ -412,7 +404,7 @@ test("explains an upgrade failure without guessing its missing failure stage", a
         id: "upgrade-step",
         node_id: TARGET_ID,
         kind: "agent.upgrade.v1",
-        state: "needs-operator",
+        state: "observing",
         attempt: 2,
         progress: null,
         updated_at: "2026-08-15T11:59:30Z",
@@ -430,7 +422,7 @@ test("explains an upgrade failure without guessing its missing failure stage", a
       targets: [
         {
           node_id: TARGET_ID,
-          state: "needs-operator",
+          state: "observing",
           attempts: 2,
           target_proven: false,
           observed_identity: { version: "0.1.0", binary_digest: oldBinary, build_digest: oldBuild },
@@ -447,7 +439,7 @@ test("explains an upgrade failure without guessing its missing failure stage", a
   const user = userEvent.setup();
   render(<ActivityPage api={api(loadJob, loadOperations)} now={NOW} />);
 
-  await screen.findByRole("heading", { name: /Agent upgrade waiting for operator$/ });
+  await screen.findByRole("heading", { name: /Agent upgrade observing$/ });
   await user.click(screen.getByText("View operation progress"));
 
   const diagnosis = await screen.findByRole("region", { name: "Agent upgrade diagnosis" });
@@ -457,31 +449,28 @@ test("explains an upgrade failure without guessing its missing failure stage", a
   expect(diagnosis).toHaveTextContent("Helper did not report the failed stage");
   expect(diagnosis).toHaveTextContent("does not prove that authorization or download failed");
   expect(within(diagnosis).queryByText("Retry not before")).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Queue retry after inspection" }),
-  ).not.toBeInTheDocument();
   expect(screen.queryByText("Current attempt")).not.toBeInTheDocument();
   expect(screen.getByText("agent upgrade request is invalid")).not.toBeVisible();
   await user.click(within(diagnosis).getByText("Raw helper evidence"));
   expect(screen.getByText("agent upgrade request is invalid")).toBeVisible();
 });
 
-test("polls a safety-delayed helper retry and shows specific recovery guidance", async () => {
+test("polls an observing helper retry and shows specific recovery guidance", async () => {
   let intervalCallback: (() => Promise<unknown>) | undefined;
   const realSetInterval = window.setInterval.bind(window);
   vi.spyOn(window, "setInterval").mockImplementation((handler, timeout) => {
-    if (timeout === 5_000) {
+    if (timeout === 60_000) {
       intervalCallback = handler as () => Promise<unknown>;
       return 1 as unknown as NodeJS.Timeout;
     }
     return realSetInterval(handler, timeout) as unknown as NodeJS.Timeout;
   });
   const nextAction =
-    "Wait for the controller-managed retry behind its safety delay; it will not dispatch before the reported retry time. Do not manually resume the rollout again.";
+    "Wait for the controller-managed retry behind its safety delay; it will not dispatch before the reported retry time.";
   const detail = {
     id: "upgrade-1",
     kind: "agent-upgrade",
-    state: "needs-operator",
+    state: "observing",
     authority_revision: "a".repeat(64),
     targets: [TARGET_ID],
     target_next_cursor: null,
@@ -493,7 +482,7 @@ test("polls a safety-delayed helper retry and shows specific recovery guidance",
         id: "upgrade-step",
         node_id: TARGET_ID,
         kind: "agent.upgrade.v1",
-        state: "needs-operator",
+        state: "observing",
         attempt: 2,
         progress: null,
         updated_at: "2026-08-15T11:59:30Z",
@@ -511,7 +500,7 @@ test("polls a safety-delayed helper retry and shows specific recovery guidance",
       targets: [
         {
           node_id: TARGET_ID,
-          state: "needs-operator",
+          state: "observing",
           attempts: 2,
           target_proven: false,
           observed_identity: {
@@ -534,25 +523,24 @@ test("polls a safety-delayed helper retry and shows specific recovery guidance",
     jobActivity(
       "upgrade-1",
       "agent-upgrade",
-      "needs-operator",
-      "Agent upgrade waiting for operator",
+      "observing",
+      "Agent upgrade observing",
       "2026-08-15T11:58:00Z",
     ),
   );
   const user = userEvent.setup();
   render(<ActivityPage api={api(loadJob, loadOperations)} now={NOW} />);
 
-  await screen.findByRole("heading", { name: /Agent upgrade waiting for operator$/ });
+  await screen.findByRole("heading", { name: /Agent upgrade observing$/ });
   await user.click(screen.getByText("View operation progress"));
-  expect(await screen.findByText("Retry queued behind safety delay")).toBeVisible();
-  expect(screen.getByText(nextAction)).toBeVisible();
   expect(screen.getByText("Controller retry not before")).toBeVisible();
-  expect(screen.getByText("Updates automatically while this operation is active.")).toBeVisible();
   expect(
-    screen.queryByRole("button", { name: "Queue retry after inspection" }),
-  ).not.toBeInTheDocument();
+    screen.getByText(
+      "The Controller rechecks automatically; this view refreshes about once a minute.",
+    ),
+  ).toBeVisible();
   expect(screen.queryByRole("button", { name: "Refresh details" })).toBeNull();
-  expect(intervalCallback).toBeDefined();
+  await waitFor(() => expect(intervalCallback).toBeDefined());
   await act(async () => {
     await intervalCallback?.();
   });
@@ -621,7 +609,7 @@ test("refreshes an automatic wait at its bounded observation interval", async ()
   expect(await screen.findByText("Completed")).toBeVisible();
 });
 
-test("shows a retryable operation-detail failure without offering resume", async () => {
+test("shows a retryable operation-detail failure", async () => {
   const loadJob = vi
     .fn()
     .mockRejectedValueOnce(new Error("operation projection unavailable"))
@@ -646,7 +634,6 @@ test("shows a retryable operation-detail failure without offering resume", async
   await screen.findByRole("heading", { name: /Recipe install running$/ });
   await user.click(screen.getByText("View operation progress"));
   expect(await screen.findByRole("alert")).toHaveTextContent("operation projection unavailable");
-  expect(screen.queryByRole("button", { name: "Resume operation" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByText("worker exited")).toBeVisible();
   expect(loadJob).toHaveBeenCalledTimes(2);
@@ -984,7 +971,7 @@ it("shows unknown job observations without invented progress counts and refreshe
     .mockResolvedValueOnce({
       id: "operation-1",
       kind: "recipe-install",
-      state: "needs-operator",
+      state: "failed",
       authority_revision: "a".repeat(64),
       targets: [TARGET_ID],
       target_total: 1,
@@ -998,7 +985,7 @@ it("shows unknown job observations without invented progress counts and refreshe
     .mockResolvedValue({
       id: "operation-1",
       kind: "recipe-install",
-      state: "running",
+      state: "failed",
       authority_revision: "a".repeat(64),
       targets: [TARGET_ID],
       target_total: 1,
@@ -1046,7 +1033,7 @@ it("preserves visible activity when current operation membership is unknown", as
 test("keeps known operation state visible when one fact exceeds its response budget, then refreshes", async () => {
   const user = userEvent.setup();
   const initial = canonicalOperation({
-    state: "needs_operator",
+    state: "uncertain",
     failure: null,
     progress: null,
     recovery: { actions: ["inspect"], uncertain: false },
@@ -1157,18 +1144,6 @@ test("Refresh operation is not offered for a finished operation", async () => {
   render(<ActivityPage api={canonicalApi([finished])} now={NOW} />);
   await screen.findByText(/Attempt 1/);
   expect(screen.queryByRole("button", { name: "Refresh operation" })).toBeNull();
-});
-
-test("an operation waiting for an operator keeps Refresh operation", async () => {
-  // Break caught: Refresh is hidden on live work whose state is not "in progress".
-  const waiting = canonicalOperation({
-    id: "waiting",
-    kind: "recipe.start",
-    state: "needs_operator",
-    failure: null,
-  });
-  render(<ActivityPage api={canonicalApi([waiting])} now={NOW} />);
-  expect(await screen.findByRole("button", { name: "Refresh operation" })).toBeVisible();
 });
 
 test("the filters are one row with More filters, and ?status= opens the page filtered", async () => {

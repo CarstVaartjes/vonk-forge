@@ -117,14 +117,13 @@ def test_parked_start_after_observation_deadline_keeps_exact_effect_pending(
     assert service.get(operation.operation_id).state == "succeeded"
 
 
-def test_legacy_operator_wait_without_a_clock_is_healed_not_left_waiting(
+def test_an_observing_row_without_a_clock_is_healed_not_left_waiting(
     tmp_path: Path,
 ) -> None:
-    """No Run/Switch action exists, so a wait for an operator can never end.
+    """An observing row with no observation clock is advanced by its first tick.
 
-    A ``needs-operator`` row with no observation clock is
-    re-evaluated by its first advance (core rules 1 and 3): it is retried at the
-    core's bounded backoff, then observes its child again and completes.
+    The first advance schedules a bounded observation (core rules 1 and 3); it
+    then observes its child again and completes.
     """
 
     service, operation, _start_index = _parked_start_switch(tmp_path, healthy=False)
@@ -134,19 +133,17 @@ def test_legacy_operator_wait_without_a_clock_is_healed_not_left_waiting(
         row = session.get(Job, operation.operation_id)
         assert row is not None
         assert isinstance(row.result, dict)
-        row.state = "needs-operator"
+        row.state = "observing"
         result = dict(row.result)
         result.pop("observation_due_at", None)
         row.result = result
 
     held = service.get(operation.operation_id)
-    assert held.state == LifecycleState.NEEDS_OPERATOR
-    assert service.tick() is True  # healed: it is observed again, not parked
+    assert held.state == LifecycleState.OBSERVING
+    assert service.tick() is True  # observed again instead of staying clockless
     healed = service.get(operation.operation_id)
-    assert healed.state != LifecycleState.NEEDS_OPERATOR
+    assert healed.state == LifecycleState.RUNNING
     assert healed.result is not None
-    assert healed.next_attempt_at is not None
-    assert healed.next_attempt_at > now[0]
 
 
 def test_parked_start_still_progressing_is_observed_before_final_success(

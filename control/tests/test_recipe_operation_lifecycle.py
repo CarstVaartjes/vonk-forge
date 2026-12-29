@@ -50,7 +50,7 @@ def _job(state: str = "running", **result) -> Job:
 def test_a_parent_is_created_live_or_already_done_never_parked() -> None:
     for state in ("queued", "running", "succeeded"):
         assert RecipeOperationAdapter.new_job(**_fields(state)).state == state
-    for state in ("needs-operator", "failed", "cancelled"):
+    for state in ("observing", "failed", "cancelled"):
         with pytest.raises(ValueError):
             RecipeOperationAdapter.new_job(**_fields(state))
 
@@ -82,8 +82,8 @@ def test_adopt_maps_every_stored_state_and_the_cancel_request() -> None:
         "succeeded": State.SUCCEEDED,
         "failed": State.FAILED,
         "cancelled": State.CANCELLED,
-        "needs-operator": State.NEEDS_OPERATOR,
-        "something-legacy": State.NEEDS_OPERATOR,
+        "observing": State.OBSERVING,
+        "something-legacy": State.OBSERVING,
     }
     for stored, state in expected.items():
         assert ADAPTER.adopt(_job(stored)).state is state
@@ -119,31 +119,22 @@ def test_a_cancel_of_issued_orders_stays_in_flight_never_waits() -> None:
 
 
 def test_no_event_leaves_a_parent_waiting_for_an_operator() -> None:
-    for stored in ("queued", "running", "needs-operator", "x"):
+    for stored in ("queued", "running", "observing", "x"):
         for issued in (False, True):
             job = _job(stored)
             row = ADAPTER.lifecycle(job, issued=issued, now=NOW)
             assert ADAPTER.actions(row) == ()
             for event in (Tick(), Observed(Effect.UNKNOWN)):
                 after = transition(row, event, ADAPTER, NOW).row
-                assert after.state is not State.NEEDS_OPERATOR
+                assert after.state in State
 
 
 def test_a_build_completion_that_raced_its_cancel_keeps_cancelling() -> None:
     job = _job("running", cancel_requested=True)
     ADAPTER.cancel_race(job, NOW)
-    assert job.state == "running"  # audit C7: never waiting-for-operator
+    assert job.state == "running"  # audit C7: an in-flight cancel stays running
     ADAPTER.cancelled(job, NOW)
     assert job.state == "cancelled"
-
-
-def test_a_legacy_build_wait_with_a_cancel_heals_and_one_without_is_left() -> None:
-    parked = _job("needs-operator", cancel_requested=True)
-    assert ADAPTER.heal(parked, NOW) is True
-    assert parked.state == "running"
-    other = _job("needs-operator")
-    assert ADAPTER.heal(other, NOW) is False
-    assert other.state != "running"
 
 
 def test_a_definite_end_is_absorbed_by_a_parent_that_already_ended() -> None:
@@ -202,7 +193,7 @@ def test_a_build_completion_racing_a_cancel_is_swept_not_parked(
     with sessions.begin() as session:
         job = session.get(Job, original.id)
         assert job is not None
-        job.state = "needs-operator"
+        job.state = "observing"
     operations.reconcile_cancelled_builds()
     with sessions() as session:
         job = session.get(Job, original.id)
@@ -227,8 +218,8 @@ def test_a_waiting_parent_accepts_a_cancel(tmp_path, postgres_engine) -> None:
         child = session.get(AgentOperation, child_id)
         assert parked is not None
         assert child is not None
-        parked.state = "needs-operator"
-        child.state = "needs-operator"
+        parked.state = "observing"
+        child.state = "observing"
     try:
         operations.cancel(
             original.id,

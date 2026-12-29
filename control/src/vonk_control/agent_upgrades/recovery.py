@@ -99,9 +99,9 @@ class RecoveryMixin:
     def heal_rollouts(self, limit: int = 8, requested_id: str | None = None) -> bool:
         """Heal legacy rollouts no order change will reach (a periodic tick).
 
-        A rollout that waits for an operator (nothing advertises an action for it),
-        one the generic worker failed as an unsupported kind, and a ``running``
-        worker dispatch whose lease lapsed are projected from their orders again.
+        A live rollout, one the generic worker failed as an unsupported kind, and
+        a ``running`` worker dispatch whose lease lapsed are projected from their
+        orders again.
         A dispatch that still holds a live lease is left alone.  Bounded and
         idempotent: a row another transaction changed meanwhile is left to the
         next pass.  Returns whether anything changed.

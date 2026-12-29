@@ -25,7 +25,7 @@ def test_a_failed_update_with_some_children_done_exits_one() -> None:
 
 
 def test_a_retired_word_is_not_a_state_the_cli_knows() -> None:
-    for word in ("waiting-for-operator", "cancelling", "partial", "expired"):
+    for word in ("cancelling", "partial", "expired"):
         assert word not in cli_states.ARTIFACT_JOB_STATES
         assert word not in cli_states.CANCEL_ACCEPTED_STATES
         assert word not in cli_states.FAILED_JOB_STATES

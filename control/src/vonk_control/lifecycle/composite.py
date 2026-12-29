@@ -8,8 +8,7 @@ the parent *follows* them.  This is the one pure function that says how.
 
 Worst outcome wins once every child has ended (failed, then cancelled, then
 succeeded).  While any child has not, the parent is as active as its most active
-child: running beats queued beats observing beats backoff; a child that waits for
-an operator keeps the parent waiting only when nothing else is moving.
+child: running beats queued beats observing beats backoff.
 """
 
 from __future__ import annotations
@@ -37,7 +36,7 @@ def aggregate(children: Sequence[Lifecycle]) -> State | None:
     for state in _ACTIVITY:
         if state in live:
             return state
-    return State.NEEDS_OPERATOR
+    return State.OBSERVING
 
 
 __all__ = ["aggregate"]

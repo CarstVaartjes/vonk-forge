@@ -50,10 +50,8 @@ from vonk_control.inventory.repository import (
     INVENTORY_MAX_AGE_SECONDS,
     InventoryRepository,
 )
-from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.agent_operation import (
     AgentOperationAdapter,
-    set_parent_state,
 )
 from vonk_control.lifecycle.evidence import BookkeepingReason, retire_as_unknown
 from vonk_control.lifecycle.types import Outcome, Reported
@@ -421,13 +419,6 @@ def _claim_has_authority(
             node_state=node.state,
         )
         return False
-    if (
-        job.state in job_states.words(LifecycleState.NEEDS_OPERATOR)
-        and current_operation.state in agent_operation_states.PARKED
-        and _retry_authorized_for_current_attempt(current_operation)
-    ):
-        set_parent_state(job, "queued", None, now)
-        return True
     if job.state in _TERMINAL_PARENT_STATES and not is_deferred_stop(
         job, current_operation
     ):

@@ -28,7 +28,7 @@ from .test_catalog_revision_collection import Catalog
 NOW = datetime(2026, 11, 5, 12, tzinfo=UTC)
 NODE = "spk_" + "5" * 32
 #: A word an older build stored and nothing writes now.
-RETIRED = "waiting-for-operator"
+RETIRED = "not-a-state"
 #: Each lifecycle table and its state CHECK.
 CHECKS = {
     "jobs": "ck_jobs_state",

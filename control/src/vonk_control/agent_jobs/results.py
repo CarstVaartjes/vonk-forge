@@ -43,7 +43,6 @@ from vonk_control.agent_jobs.evidence import (
 )
 from vonk_control.agent_jobs.observation_receipts import adopt_observation_receipt
 from vonk_control.agent_jobs.predicates import _document
-from vonk_control.agent_jobs.retirement import operator_resume_candidates_in_session
 from vonk_control.agent_jobs.retry import superseded_cancellation_deadline
 from vonk_control.agent_jobs.stored import (
     column_field,
@@ -309,9 +308,7 @@ def record_late_result(
                 and operation.state == LifecycleState.RUNNING
             ):
                 lapse_reason = _lease_expiry_reason(operation, attempt, node, now)
-                adapter = AgentOperationAdapter(
-                    session, resume_candidates=operator_resume_candidates_in_session
-                )
+                adapter = AgentOperationAdapter(session)
                 if parent.state in _ENDED_PARENT_STATES and not is_deferred_stop(
                     parent, operation
                 ):
