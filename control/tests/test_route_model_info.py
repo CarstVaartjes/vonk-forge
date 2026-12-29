@@ -56,6 +56,7 @@ from vonk_control.gateway.litellm import (
     LiteLlmConfig,
     LiteLlmModelInfo,
     LiteLlmPolicy,
+    LocalRouteEntry,
     OpenAiRequestParameter,
     RouteState,
     render_config,
@@ -65,6 +66,7 @@ from vonk_control.gateway.route_bundle_contract import (
     RouteAcceptedModelPolicy,
     RouteBundleDocument,
     RouteIdentityDocument,
+    RouteRankIdentity,
     RouteRunIdentity,
 )
 from vonk_control.gateway.route_model_info import build_model_info
@@ -237,6 +239,110 @@ def test_the_reasoning_effort_name_is_standard_only_at_top_level() -> None:
     assert info.vonk_reasoning_effort.via == "chat_template_kwargs"
     assert info.reasoning_effort_levels is None
     assert info.default_reasoning_effort is None
+
+
+def test_refused_request_parameters_are_not_advertised_and_are_dropped() -> None:
+    """A recipe's refused fields leave model_info and reach LiteLLM's drop list."""
+    rich = _vector("options-rich")
+    refused = ["temperature", "tools", "chat_template_kwargs"]
+    vector = {
+        **rich,
+        "api_patch": {
+            **rich["api_patch"],
+            "refused_request_parameters": refused,
+        },
+    }
+    info = _built(vector)
+
+    assert OpenAiRequestParameter.TEMPERATURE not in info.supported_openai_params
+    assert OpenAiRequestParameter.TOOLS not in info.supported_openai_params
+    assert OpenAiRequestParameter.TOP_P in info.supported_openai_params
+    assert info.model_dump(mode="json", exclude_none=True) == {
+        **rich["model_info"],
+        "supported_openai_params": [
+            parameter
+            for parameter in rich["model_info"]["supported_openai_params"]
+            if parameter not in {"temperature", "tools"}
+        ],
+    }
+    state = RouteState({"chat": "http://10.0.0.2:8000/v1"}, "a" * 64)
+    policy = LiteLlmPolicy(
+        {
+            "chat": RouteAcceptedModelPolicy(
+                upstream_model="chat",
+                upstream_provider="hosted_vllm",
+                model_info=info,
+                additional_drop_params=refused,
+            )
+        }
+    )
+    rendered = render_config(state, policy)
+    entry = json.loads(rendered)["model_list"][0]
+    assert entry["litellm_params"]["additional_drop_params"] == refused
+    assert "refused_request_parameters" not in entry["model_info"]
+
+    # The accepted bundle carries the drop list in litellm_params and restores
+    # it into the policy when read back, so a repair renders the same bytes.
+    read = LiteLlmConfig.model_validate_json(rendered).model_list[0]
+    assert isinstance(read, LocalRouteEntry)
+    assert isinstance(read.model_info, LiteLlmModelInfo)
+    assert read.model_info == info
+    assert read.litellm_params.additional_drop_params == refused
+    reread_policy = LiteLlmPolicy(
+        {
+            "chat": RouteAcceptedModelPolicy(
+                upstream_model="chat",
+                upstream_provider="hosted_vllm",
+                model_info=read.model_info,
+                additional_drop_params=read.litellm_params.additional_drop_params,
+            )
+        }
+    )
+    assert render_config(state, reread_policy) == rendered
+
+    # Changing refused_request_parameters for a field outside
+    # supported_openai_params must change the RouteIdentityDocument digest so
+    # route reconciliation republishes updated additional_drop_params.
+    base_info = _built(rich)
+    doc_without = RouteIdentityDocument(
+        runs=[
+            RouteRunIdentity(
+                run_id="run-1",
+                alias="chat",
+                plan_digest="a" * 64,
+                run_generation=1,
+                upstream_model="chat",
+                upstream_provider="hosted_vllm",
+                model_info=base_info,
+                additional_drop_params=None,
+                ranks=[
+                    RouteRankIdentity(node_id="spk_" + "0" * 32, rank=0, role="vllm")
+                ],
+            )
+        ],
+        aliases={"chat": "http://10.0.0.2:8000/v1"},
+    )
+    doc_with = RouteIdentityDocument(
+        runs=[
+            RouteRunIdentity(
+                run_id="run-1",
+                alias="chat",
+                plan_digest="a" * 64,
+                run_generation=1,
+                upstream_model="chat",
+                upstream_provider="hosted_vllm",
+                model_info=base_info,
+                additional_drop_params=["chat_template_kwargs"],
+                ranks=[
+                    RouteRankIdentity(node_id="spk_" + "0" * 32, rank=0, role="vllm")
+                ],
+            )
+        ],
+        aliases={"chat": "http://10.0.0.2:8000/v1"},
+    )
+    assert doc_without.model_dump(mode="json", exclude_none=True) != (
+        doc_with.model_dump(mode="json", exclude_none=True)
+    )
 
 
 def test_max_tokens_is_the_output_cap() -> None:

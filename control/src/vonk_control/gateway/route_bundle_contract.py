@@ -65,6 +65,7 @@ class RouteRunIdentity(StrictModel):
     # What the gateway publishes about this route; a changed fact is a new
     # bundle digest. None: the recipe declares no API facts.
     model_info: LiteLlmModelInfo | None = None
+    additional_drop_params: list[str] | None = None
     ranks: list[RouteRankIdentity]
 
 
@@ -72,6 +73,7 @@ class RouteAcceptedModelPolicy(StrictModel):
     upstream_model: str = Field(min_length=1, max_length=256)
     upstream_provider: Literal["openai", "hosted_vllm"] = "openai"
     model_info: LiteLlmModelInfo | None = None
+    additional_drop_params: list[str] | None = None
 
 
 class RouteAcceptedRunIdentity(StrictModel):

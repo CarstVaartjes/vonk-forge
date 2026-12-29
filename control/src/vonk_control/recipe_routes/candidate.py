@@ -271,10 +271,19 @@ def _candidate_once(
             # A frozen absence is not frozen: facts that become available
             # for a route published without any apply once.
             frozen = served.routes.get(run.alias) if serving else None
+            use_frozen = (
+                frozen is not None and frozen[0] == run.id and frozen[1] is not None
+            )
             model_info = (
                 frozen[1]
-                if frozen is not None and frozen[0] == run.id and frozen[1] is not None
+                if use_frozen and frozen is not None
                 else model_infos.for_run(run, mapping)
+            )
+            frozen_drop = served.drop_params.get(run.alias) if use_frozen else None
+            additional_drop_params = (
+                frozen_drop[1]
+                if use_frozen and frozen_drop is not None and frozen_drop[0] == run.id
+                else model_infos.drop_params_for_run(run, mapping)
             )
             identity = RouteRunIdentity(
                 run_id=run.id,
@@ -284,6 +293,7 @@ def _candidate_once(
                 upstream_model=upstream_model,
                 upstream_provider=upstream_provider,
                 model_info=model_info,
+                additional_drop_params=additional_drop_params,
                 ranks=[
                     RouteRankIdentity(
                         node_id=node.node_id, rank=node.rank, role=node.role
@@ -295,6 +305,7 @@ def _candidate_once(
                 upstream_model=upstream_model,
                 upstream_provider=upstream_provider,
                 model_info=model_info,
+                additional_drop_params=additional_drop_params,
             )
             aliases[run.alias] = endpoint.api_base
             upstream_models[run.alias] = upstream_model
