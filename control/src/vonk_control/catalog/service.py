@@ -652,6 +652,10 @@ class CatalogService:
     ) -> tuple[CatalogDocumentRevision, bool]:
         """Return the exact revision and whether this transaction selected its head."""
         document = json.loads(captured.document_json)
+        if canonical_json(document) != captured.document_json:
+            raise CatalogRevisionContractError(
+                "captured catalog document changed before persistence"
+            )
         parsed = captured.definition
         kind = str(parsed.kind)
         digest = captured.content_digest
@@ -769,6 +773,7 @@ class CatalogService:
             document,
             actor=actor,
             expected_revision=latest,
+            content_digest=digest,
         )
         # resolve selects this newly created candidate as the accepted head in
         # this same transaction. Retain that completed work rather than issue

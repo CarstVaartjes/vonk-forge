@@ -704,6 +704,40 @@ def test_recipe_attribution_does_not_change_execution_identity(tmp_path: Path) -
         assert revisions[0].execution_key == revisions[1].execution_key
 
 
+def test_import_and_revise_hash_each_document_at_most_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _sessions, service, _reader, item = _fixture(tmp_path)
+    real_document_sha256 = document_sha256
+    hashed: list[str] = []
+
+    def counting(document):
+        digest = real_document_sha256(document)
+        hashed.append(digest)
+        return digest
+
+    monkeypatch.setattr(catalog_service_module, "document_sha256", counting)
+    monkeypatch.setattr(catalog_entities_module, "document_sha256", counting)
+
+    imported = service.import_recipe_library(
+        "test",
+        library_commit=item.library_commit,
+        source_path=item.source_path,
+        document=item.document,
+        expected_content_sha256=item.content_sha256,
+        dependency_documents=item.dependencies,
+    )
+    expected = {real_document_sha256(value) for value in item.dependencies}
+    expected.add(real_document_sha256(item.document))
+    assert sorted(hashed) == sorted(expected)
+
+    hashed.clear()
+    changed = deepcopy(item.document)
+    reword(changed, "direct revision hashes once")
+    service.entities.revise(imported.recipe_id, changed, actor="test")
+    assert hashed == [real_document_sha256(changed)]
+
+
 def test_an_unchanged_commit_tick_does_no_per_row_model_work(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

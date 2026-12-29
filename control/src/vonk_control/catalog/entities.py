@@ -361,8 +361,16 @@ class CatalogEntityService:
         display: RecipeDisplay | ModelDisplay,
         *,
         actor: str,
+        content_digest: str | None = None,
     ) -> CatalogDocumentRevision:
         parsed, clean, kind, publisher, slug = _parse(document)
+        if content_digest is not None and clean != document:
+            raise CatalogValidationError(
+                CatalogCode.DOCUMENT_INVALID,
+                "content digest does not describe the stored document",
+            )
+        if content_digest is None:
+            content_digest = document_sha256(clean)
         try:
             require_display_of(display, parsed.identity)
         except ValueError as error:
@@ -384,7 +392,15 @@ class CatalogEntityService:
                 )
                 session.add(root)
                 session.flush()
-                revision = _revision(root, parsed, clean, 1, actor, now)
+                revision = _revision(
+                    root,
+                    parsed,
+                    clean,
+                    1,
+                    actor,
+                    now,
+                    content_digest=content_digest,
+                )
                 session.add(revision)
                 session.flush()
                 session.add(
@@ -411,8 +427,16 @@ class CatalogEntityService:
         *,
         actor: str,
         expected_revision: int | None = None,
+        content_digest: str | None = None,
     ) -> CatalogDocumentRevision:
         parsed, clean, kind, publisher, slug = _parse(document)
+        if content_digest is not None and clean != document:
+            raise CatalogValidationError(
+                CatalogCode.DOCUMENT_INVALID,
+                "content digest does not describe the stored document",
+            )
+        if content_digest is None:
+            content_digest = document_sha256(clean)
         now, actor = self._clock(), _actor(actor)
         with self._write() as session:
             root = session.scalar(
@@ -429,7 +453,7 @@ class CatalogEntityService:
             existing = session.scalar(
                 select(CatalogDocumentRevision).where(
                     CatalogDocumentRevision.document_id == root.id,
-                    CatalogDocumentRevision.content_digest == document_sha256(clean),
+                    CatalogDocumentRevision.content_digest == content_digest,
                 )
             )
             if existing is not None:
@@ -449,7 +473,15 @@ class CatalogEntityService:
                 raise CatalogConflict(
                     CatalogCode.STALE_REVISION, "document revision changed"
                 )
-            revision = _revision(root, parsed, clean, latest_number + 1, actor, now)
+            revision = _revision(
+                root,
+                parsed,
+                clean,
+                latest_number + 1,
+                actor,
+                now,
+                content_digest=content_digest,
+            )
             revision, created = insert_identity(
                 session,
                 revision,
@@ -787,7 +819,11 @@ def _revision(
     number: int,
     actor: str,
     now: datetime,
+    *,
+    content_digest: str | None = None,
 ) -> CatalogDocumentRevision:
+    if content_digest is None:
+        content_digest = document_sha256(clean)
     artifact_key = download = installed = None
     if isinstance(parsed, ModelDefinition):
         files = _model_artifact_files(parsed)
@@ -807,7 +843,7 @@ def _revision(
         schema_version=2,
         state=CatalogRevisionState.CANDIDATE,
         document=copy.deepcopy(clean),
-        content_digest=document_sha256(clean),
+        content_digest=content_digest,
         artifact_key=artifact_key,
         execution_key=_digest(_execution_projection(parsed)),
         download_bytes=download,
