@@ -374,8 +374,6 @@ class FleetProfileService:
         for outcome in outcomes:
             if outcome.error is not None:
                 raise outcome.error
-            if outcome.timed_out:
-                raise RuntimeError("profile cache resolution timed out")
             assert outcome.value is not None
             caches.append(outcome.value)
         return tuple(caches)

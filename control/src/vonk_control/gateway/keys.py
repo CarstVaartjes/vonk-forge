@@ -487,8 +487,6 @@ class GatewayKeyService:
         for outcome in outcomes:
             if outcome.error is not None:
                 raise outcome.error
-            if outcome.timed_out:
-                raise GatewayKeyError("gateway route grant reconciliation timed out")
             changed = changed or bool(outcome.value)
         return changed
 

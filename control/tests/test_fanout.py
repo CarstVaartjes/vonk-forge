@@ -8,11 +8,14 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 from vonk_control.fanout import fanout
 from vonk_control.fleet_profiles.service import FleetProfileService
 from vonk_control.gateway.keys import GatewayKeyError, GatewayKeyService
 from vonk_control.gateway.route_grants import GatewayInferenceRoute
+from vonk_control.library.assessment import LibraryAssessment, unassessed
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.model_cache.contract import (
     CachedModelResolution,
@@ -20,6 +23,7 @@ from vonk_control.model_cache.contract import (
     CachedResourceEstimate,
     CacheResolution,
 )
+from vonk_control.model_primitives import Base
 
 from .fleet_profiles_support import (
     NOW,
@@ -120,38 +124,43 @@ def test_fanout_stops_starting_items_after_the_fake_clock_reaches_the_deadline()
     assert outcomes[1].timed_out
 
 
-def test_fanout_marks_a_running_item_timed_out_when_deadline_expires() -> None:
-    now = [0.0]
+@pytest.mark.parametrize("items", [[0], [0, 1]])
+def test_fanout_marks_a_running_item_timed_out_when_deadline_expires(
+    items: list[int],
+) -> None:
     entered = threading.Event()
     release = threading.Event()
+    calls = 0
+
+    def clock() -> float:
+        nonlocal calls
+        calls += 1
+        # Stay before the deadline while submitting the first item, then wait
+        # until that item is running and report the deadline expired so wait()
+        # sees zero remaining budget with no wall-clock sleep.
+        if calls == 1:
+            return 0.0
+        assert entered.wait(timeout=5)
+        return 2.0
 
     def work(item: int) -> int:
         entered.set()
         assert release.wait(timeout=5)
         return item
 
-    def advance_clock() -> None:
-        assert entered.wait(timeout=5)
-        now[0] = 2.0
-
-    driver = threading.Thread(target=advance_clock, daemon=True)
-    driver.start()
     try:
         outcomes = fanout(
-            [0, 1],
+            items,
             work,
             limit=1,
             deadline=1.0,
-            clock=lambda: now[0],
+            clock=clock,
         )
     finally:
         release.set()
-        driver.join(timeout=5)
 
-    # The deadline now reads 0.0 remaining after the advance; the test only
-    # proves the helper stops waiting for the blocked running item.
-    assert outcomes[0].timed_out or outcomes[0].value == 0
-    assert outcomes[1].timed_out
+    assert all(outcome.timed_out for outcome in outcomes)
+    assert all(outcome.value is None for outcome in outcomes)
 
 
 def _gateway_service(litellm: FakeLiteLlm, tmp_path: Path) -> GatewayKeyService:
@@ -313,3 +322,51 @@ def test_resolve_caches_fans_out_and_isolates_a_failing_resolver() -> None:
         resolved = caches[index]
         assert isinstance(resolved, CacheResolution)
         assert resolved.recipe.recipe_revision_id == f"rev-{index}"
+
+
+def test_library_assessment_fans_out_recipes_and_isolates_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = create_engine(f"sqlite:///{tmp_path / 'library.db'}")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine)
+    assessment = LibraryAssessment(
+        sessions,
+        run_switch=None,  # type: ignore[arg-type]
+        model_cache=None,  # type: ignore[arg-type]
+        clock=lambda: NOW,
+        budget_seconds=5.0,
+    )
+    barrier = Rendezvous(2, timeout=5)
+    ready = unassessed(lambda: NOW, "ready")
+
+    class _FakeRecipe:
+        def __init__(self, name: str) -> None:
+            self.name = name
+            self.assessment = None
+
+        def model_copy(self, *, update: dict[str, object]) -> _FakeRecipe:
+            copy = _FakeRecipe(self.name)
+            copy.assessment = update.get("assessment")
+            return copy
+
+    def fake_assess(recipe, _nodes, _held, _deadline):
+        barrier.wait()
+        if recipe.name == "bad":
+            raise RuntimeError("assessment exploded")
+        return ready
+
+    monkeypatch.setattr(assessment, "_assess", fake_assess)
+    recipes = [_FakeRecipe("good"), _FakeRecipe("bad")]
+    try:
+        results = assessment(recipes)  # type: ignore[arg-type]
+    finally:
+        engine.dispose()
+
+    assert results[0].assessment is ready
+    assert results[1].assessment is not None
+    assert results[1].assessment.fleet_fit.state == "unavailable"
+    assert (
+        results[1].assessment.fleet_fit.reasons[0].detail
+        == "The Controller could not assess this recipe; retry the read."
+    )

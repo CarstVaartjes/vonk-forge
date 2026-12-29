@@ -23,12 +23,6 @@ class FanoutOutcome[T]:
     timed_out: bool = False
 
     @property
-    def exception(self) -> BaseException | None:
-        """Alias for :attr:`error` when an item raised instead of returning."""
-
-        return self.error
-
-    @property
     def ok(self) -> bool:
         """Whether the item returned normally with a value."""
 
@@ -60,9 +54,7 @@ def fanout[T, R](
     def expired() -> bool:
         return deadline is not None and clock() >= deadline
 
-    if len(values) == 1:
-        if expired():
-            return [FanoutOutcome(timed_out=True)]
+    if len(values) == 1 and deadline is None:
         try:
             return [FanoutOutcome(value=fn(values[0]))]
         except Exception as error:  # noqa: BLE001 -- the item's failure is its outcome

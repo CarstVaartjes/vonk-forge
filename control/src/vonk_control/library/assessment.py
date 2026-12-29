@@ -147,10 +147,6 @@ class LibraryAssessment:
                 for item in recipes
             ]
         stop = threading.Event()
-        active_lock = threading.Lock()
-        finished = threading.Event()
-        finished.set()
-        active = 0
 
         def assess_in_order() -> None:
             try:
@@ -174,48 +170,30 @@ class LibraryAssessment:
                 def assess_one(
                     item: tuple[int, LibraryRecipeProjection],
                 ) -> RecipeReadiness | None:
-                    nonlocal active
                     index, recipe = item
-                    active_lock.acquire()
+                    if stop.is_set() or time.monotonic() >= deadline:
+                        return None
                     try:
-                        active += 1
-                        finished.clear()
-                    finally:
-                        active_lock.release()
-                    try:
-                        if stop.is_set() or time.monotonic() >= deadline:
-                            return None
-                        try:
-                            assessment = self._assess(recipe, nodes, held, deadline)
-                        except (
-                            SQLAlchemyError,
-                            OSError,
-                            RuntimeError,
-                            TypeError,
-                            ValueError,
-                        ):
-                            assessment = unassessed(
-                                self._clock,
-                                "The Controller could not assess this recipe; retry the read.",
-                            )
-                        assessments[index] = assessment
-                        return assessment
-                    finally:
-                        active_lock.acquire()
-                        try:
-                            active -= 1
-                            if active == 0:
-                                finished.set()
-                        finally:
-                            active_lock.release()
+                        assessment = self._assess(recipe, nodes, held, deadline)
+                    except (
+                        SQLAlchemyError,
+                        OSError,
+                        RuntimeError,
+                        TypeError,
+                        ValueError,
+                    ):
+                        assessment = unassessed(
+                            self._clock,
+                            "The Controller could not assess this recipe; retry the read.",
+                        )
+                    assessments[index] = assessment
+                    return assessment
 
                 with artifact_sets_resolved_once(), failed_copies_read_once():
                     outcomes = fanout(
                         tuple(enumerate(recipes)),
                         assess_one,
                         limit=_ASSESSMENT_FANOUT_LIMIT,
-                        deadline=deadline,
-                        clock=time.monotonic,
                     )
                     for index, outcome in enumerate(outcomes):
                         if outcome.error is not None:
@@ -226,7 +204,6 @@ class LibraryAssessment:
             except SQLAlchemyError, OSError, RuntimeError, TypeError, ValueError:
                 return
             finally:
-                finished.wait()
                 self._active.release()
 
         worker = threading.Thread(
