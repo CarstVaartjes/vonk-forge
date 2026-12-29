@@ -356,7 +356,9 @@ def _chat_model_info(
         and effort.key == OpenAiRequestParameter.REASONING_EFFORT
         else None
     )
-    parameters_supported = {
+    refused = tuple(dict.fromkeys(block.refused_request_parameters))
+    refused_values: frozenset[str] = frozenset(refused)
+    supported = {
         *_CHAT_PARAMETERS,
         *([OpenAiRequestParameter.STREAM] if block.streaming else []),
         *(
@@ -396,7 +398,11 @@ def _chat_model_info(
         supports_system_messages=block.system_messages,
         supports_native_streaming=block.streaming,
         supported_endpoints=list(block.endpoints),
-        supported_openai_params=sorted(parameters_supported),
+        supported_openai_params=sorted(
+            parameter
+            for parameter in supported
+            if parameter.value not in refused_values
+        ),
         vonk_thinking=(
             VonkThinking(
                 via=reasoning.via,
@@ -416,6 +422,7 @@ def _chat_model_info(
         vonk_default_output_tokens=_default_output_tokens(
             recipe, block, choices, settings
         ),
+        refused_request_parameters=list(refused),
     )
 
 

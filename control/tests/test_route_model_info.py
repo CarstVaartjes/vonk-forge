@@ -239,6 +239,62 @@ def test_the_reasoning_effort_name_is_standard_only_at_top_level() -> None:
     assert info.default_reasoning_effort is None
 
 
+def test_refused_request_parameters_are_not_advertised_and_are_dropped() -> None:
+    """A recipe's refused fields leave model_info and reach LiteLLM's drop list."""
+    rich = _vector("options-rich")
+    refused = ["temperature", "tools", "chat_template_kwargs"]
+    vector = {
+        **rich,
+        "api_patch": {
+            **rich["api_patch"],
+            "refused_request_parameters": refused,
+        },
+    }
+    info = _built(vector)
+
+    assert OpenAiRequestParameter.TEMPERATURE not in info.supported_openai_params
+    assert OpenAiRequestParameter.TOOLS not in info.supported_openai_params
+    assert OpenAiRequestParameter.TOP_P in info.supported_openai_params
+    assert info.model_dump(mode="json", exclude_none=True) == {
+        **rich["model_info"],
+        "supported_openai_params": [
+            parameter
+            for parameter in rich["model_info"]["supported_openai_params"]
+            if parameter not in {"temperature", "tools"}
+        ],
+    }
+    state = RouteState({"chat": "http://10.0.0.2:8000/v1"}, "a" * 64)
+    policy = LiteLlmPolicy(
+        {
+            "chat": RouteAcceptedModelPolicy(
+                upstream_model="chat",
+                upstream_provider="hosted_vllm",
+                model_info=info,
+            )
+        }
+    )
+    rendered = render_config(state, policy)
+    entry = json.loads(rendered)["model_list"][0]
+    assert entry["litellm_params"]["additional_drop_params"] == refused
+    assert "refused_request_parameters" not in entry["model_info"]
+
+    # The accepted bundle carries the drop list in litellm_params and restores
+    # it into the policy when read back, so a repair renders the same bytes.
+    read = LiteLlmConfig.model_validate_json(rendered).model_list[0]
+    assert isinstance(read.model_info, LiteLlmModelInfo)
+    assert read.model_info == info
+    reread_policy = LiteLlmPolicy(
+        {
+            "chat": RouteAcceptedModelPolicy(
+                upstream_model="chat",
+                upstream_provider="hosted_vllm",
+                model_info=read.model_info,
+            )
+        }
+    )
+    assert render_config(state, reread_policy) == rendered
+
+
 def test_max_tokens_is_the_output_cap() -> None:
     fields = _built(VECTORS[0]).model_dump()
     with pytest.raises(ValidationError, match="max_tokens"):
