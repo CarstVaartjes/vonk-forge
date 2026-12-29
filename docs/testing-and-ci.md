@@ -276,8 +276,9 @@ runs on `ubuntu-24.04` or `ubuntu-24.04-arm`, never `ubuntu-latest`;
 ### Test tiers and the budget gate
 
 `VONK_TEST_TIER` selects how much of an exhaustive sweep a run performs:
-`full` (the default locally and on main, whose release workflow calls this
-suite) or `pr` (pull request and merge-queue runs, where `ci.yml` sets it).
+`full` (the default locally, on integration pull requests selected by
+`scripts/ci/select-ci-areas`, and on main, whose release workflow calls this
+suite) or `pr` (merge-queue runs, where `ci.yml` sets it).
 A sweep that iterates a whole corpus, such as
 `control/tests/test_catalog_dry_run.py` over every recipe of the pinned
 library, runs a fixed share of it on the `pr` tier plus every entry with a
