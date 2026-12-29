@@ -125,6 +125,17 @@
       ],
       "default": null
     },
+    "quick_probe": {
+      "anyOf": [
+        {
+          "$ref": "definitions.schema.json#/$defs/PublishedQuickProbe"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "recipe_display": {
       "anyOf": [
         {

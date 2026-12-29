@@ -5,6 +5,7 @@ import { ArtifactJobWorkspace } from "../artifact-job/artifact-job-workspace";
 import { LibraryProfileComposer } from "./library-profile-composer";
 import { LibraryRecipeFit } from "./library-recipe-fit";
 import { LibraryRecipeLinks } from "./library-recipe-links";
+import { RecipeQuickProbe } from "./library-recipe-quick-probe";
 import { LibraryRecipeVisual } from "./library-recipe-visual";
 import { RecipeQualificationEvidence } from "./library-recipe-qualification";
 import { LibraryRecipeActions } from "./library-recipe-actions";
@@ -98,6 +99,7 @@ export function LibraryRecipeAuthority({
         <LibraryRecipeActions api={api} recipe={detail.recipe} onChanged={onChanged} />
       </section>
       <LibraryRecipeFit detail={detail} />
+      <RecipeQuickProbe quickProbe={detail.quick_probe} />
       <LibraryRecipeAlternatives alternatives={detail.alternatives ?? []} onNavigate={onNavigate} />
       <section className="library-section" aria-label="Models used by Recipe">
         <header>

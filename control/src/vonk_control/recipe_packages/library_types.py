@@ -10,6 +10,7 @@ from vonk_forge_contracts import (
     CatalogModelEntry,
     CatalogVocabulary,
     PrebuiltImage,
+    PublishedQuickProbe,
     RecipeApi,
     RecipeDisplay,
 )
@@ -80,6 +81,9 @@ class RecipeLibraryItem:
     # What each role of this exact content measured on hardware; admission's
     # steady peak. None when the signed index carries none.
     measured_memory: PublishedMeasuredMemory | None = None
+    # The current suite's quick probe of this exact content, as the signed index
+    # publishes it; informative only. None when the signed index carries none.
+    quick_probe: PublishedQuickProbe | None = None
     # The gateway API facts the signed index carries beside this revision, read
     # once at ingress; none when absent or unreadable (the route then publishes
     # no model_info).

@@ -19,6 +19,7 @@ from vonk_forge_contracts import (
     ModelDefinition,
     ModelDisplay,
     PrebuiltImage,
+    PublishedQuickProbe,
     RecipeDefinition,
     RecipeDisplay,
 )
@@ -685,6 +686,9 @@ class RecipeDetailResponse(LibraryRecipeProjection):
     document: RecipeDefinition
     model_documents: list[LibraryRecipeModel] = Field(max_length=32)
     alternatives: list[RecipeAlternative] = Field(default_factory=list)
+    # The current suite's quick probe of this exact content, when the signed
+    # catalog publishes one; informative only.
+    quick_probe: PublishedQuickProbe | None = None
 
 
 class LibraryRecipeAuthoringDetail(StrictModel):

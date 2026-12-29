@@ -194,7 +194,9 @@ def render_payload(
                 _cache_removal_review(payload, verbose=wide)
             elif action in {None, "library", "detail"}:
                 rows = (
-                    _records(payload, "recipes") if noun == LibraryNoun.RECIPE else []
+                    _records(payload, "recipes")
+                    if noun == LibraryNoun.RECIPE and action is None
+                    else []
                 )
                 if action is None and rows:
                     payload = {**payload, "recipes": ranked_recipes(rows)}

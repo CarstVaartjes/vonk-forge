@@ -873,6 +873,7 @@ class RecipePackageClient:
                     prebuilt_image=entry.prebuilt_image,
                     qualification=entry.qualification,
                     measured_memory=entry.measured_memory,
+                    quick_probe=entry.quick_probe,
                     api=entry.api,
                     served_capabilities=(
                         None

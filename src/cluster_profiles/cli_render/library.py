@@ -28,6 +28,8 @@ from cluster_profiles.cli_render.progress import progress_line
 from cluster_profiles.cli_render.vocabulary import (
     NOT_REPORTED,
     capability_label,
+    probe_lane_label,
+    probe_suite_meaning,
     status_meaning,
     status_verified,
 )
@@ -114,6 +116,145 @@ def _capability_words(value: object) -> str:
     if not isinstance(value, list):
         return _words(value)
     return ", ".join(capability_label(_text(name)) for name in value) or NOT_REPORTED
+
+
+def _probe_measure(measure: Mapping[str, object]) -> str:
+    """One lane's measured figures, with every value the contract carries."""
+    kind = measure.get("kind")
+    if kind == "decode":
+        parts = [f"{_text(measure.get('output_tokens'))} tokens"]
+        if measure.get("reasoning_tokens") is not None:
+            parts.append(f"{_text(measure.get('reasoning_tokens'))} reasoning tokens")
+        if measure.get("tokens_per_second") is None:
+            parts.append("rate not reported")
+        else:
+            parts.append(f"{_text(measure.get('tokens_per_second'))} tokens/s")
+        parts.append(f"first token {_text(measure.get('ttft_ms'))} ms")
+        parts.append(f"last token {_text(measure.get('last_token_ms'))} ms")
+        if measure.get("temperature") is not None:
+            parts.append(f"temperature {_text(measure.get('temperature'))}")
+        return ", ".join(parts)
+    if kind == "prefill":
+        parts = []
+        if measure.get("prompt_tokens") is not None:
+            parts.append(f"{_text(measure.get('prompt_tokens'))} prompt tokens")
+        parts.append(f"first token {_text(measure.get('ttft_ms'))} ms")
+        if measure.get("prefill_tokens_per_second") is not None:
+            parts.append(f"{_text(measure.get('prefill_tokens_per_second'))} tokens/s")
+        else:
+            parts.append("prefill rate not reported")
+        if measure.get("replay_ttft_ms") is not None:
+            parts.append(
+                f"replay first token {_text(measure.get('replay_ttft_ms'))} ms"
+            )
+        if measure.get("replay_speedup") is not None:
+            parts.append(f"replay speedup {_text(measure.get('replay_speedup'))}x")
+        return ", ".join(parts)
+    if kind == "burst":
+        parts = [
+            f"{_text(measure.get('requests'))} requests",
+            f"{_text(measure.get('output_tokens'))} tokens each",
+        ]
+        if measure.get("aggregate_tokens_per_second") is not None:
+            parts.append(
+                f"{_text(measure.get('aggregate_tokens_per_second'))} tokens/s together"
+            )
+        else:
+            parts.append("aggregate rate not reported")
+        parts.append(f"longest gap {_text(measure.get('max_gap_ms'))} ms")
+        parts.append(f"last token {_text(measure.get('last_token_ms'))} ms")
+        return ", ".join(parts)
+    if kind == "check":
+        passed = measure.get("passed")
+        outcome = (
+            "passed"
+            if passed is True
+            else "failed"
+            if passed is False
+            else _text(passed)
+        )
+        return f"{outcome}, latency {_text(measure.get('latency_ms'))} ms"
+    if kind == "throughput":
+        return (
+            f"{_text(measure.get('items'))} items, "
+            f"{_text(measure.get('items_per_second'))} items/s, "
+            f"latency {_text(measure.get('latency_ms'))} ms"
+        )
+    if kind == "real-time":
+        return (
+            f"{_text(measure.get('audio_seconds'))} s audio, "
+            f"latency {_text(measure.get('latency_ms'))} ms, "
+            f"real-time factor {_text(measure.get('real_time_factor'))}"
+        )
+    if kind == "latency":
+        parts = [f"latency {_text(measure.get('latency_ms'))} ms"]
+        if measure.get("output_tokens") is not None:
+            parts.append(f"{_text(measure.get('output_tokens'))} output tokens")
+        return ", ".join(parts)
+    details = [
+        f"{key}={_text(item)}"
+        for key, item in sorted(measure.items())
+        if key != "kind" and not isinstance(item, Mapping | list | tuple)
+    ]
+    return _text(kind) + (f" ({', '.join(details)})" if details else "")
+
+
+def _quick_probe_result(heading: str, result: Mapping[str, object]) -> None:
+    suite = _text(result.get("suite"))
+    print(heading)
+    _field("Probe suite", suite)
+    if (meaning := probe_suite_meaning(suite)) is not None:
+        _field("Meaning", meaning)
+    _field("Measured", _time(result.get("measured_at")))
+    if result.get("cold_first_request_ms") is not None:
+        _field("Cold first request", f"{_text(result.get('cold_first_request_ms'))} ms")
+    lanes = result.get("lanes")
+    if not isinstance(lanes, list):
+        return
+    for lane in lanes:
+        if not isinstance(lane, Mapping):
+            continue
+        lane_word = _text(lane.get("lane"))
+        label = probe_lane_label(lane_word)
+        measure = lane.get("measure")
+        if isinstance(measure, Mapping):
+            print(f"  {label}: {_probe_measure(measure)}")
+        elif lane.get("gap") is not None:
+            print(f"  {label}: not measured ({_text(lane.get('gap'))})")
+
+
+def _quick_probe(value: object) -> None:
+    """Our own quick probe: standard choices first, measured variants below."""
+    if not isinstance(value, Mapping):
+        return
+    results: list[tuple[str, Mapping[str, object]]] = []
+    standard = value.get("standard")
+    if isinstance(standard, Mapping):
+        results.append(("Standard choices", standard))
+    variants = value.get("variants")
+    if isinstance(variants, list):
+        for variant in variants:
+            if not isinstance(variant, Mapping):
+                continue
+            probe = variant.get("probe")
+            if not isinstance(probe, Mapping):
+                continue
+            choices = variant.get("non_default_choices")
+            label = (
+                ", ".join(
+                    f"{_text(name)}={_text(chosen)}"
+                    for name, chosen in sorted(choices.items())
+                )
+                if isinstance(choices, Mapping)
+                else ""
+            )
+            results.append((f"Variant: {label}" if label else "Variant", probe))
+    if not results:
+        return
+    print()
+    print("Measured by Vonk Forge")
+    for heading, result in results:
+        _quick_probe_result(heading, result)
 
 
 def _library_item(item: Mapping[str, object], noun: str, *, detail: bool) -> None:
@@ -219,6 +360,7 @@ def _library_item(item: Mapping[str, object], noun: str, *, detail: bool) -> Non
             _field("Creator", item.get("creator"))
             _field("Models", _words(item.get("model_selectors")))
             _recipe_options(_optional(item.get("projected"), "projected"))
+            _quick_probe(item.get("quick_probe"))
             _recipe_alternatives(item)
         else:
             _field("Variant", item.get("variant"))

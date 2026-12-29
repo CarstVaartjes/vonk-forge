@@ -51,3 +51,25 @@ export function useStatusVerified(): (status: string) => boolean {
     return (status: string) => verified.has(status);
   }, [vocabulary]);
 }
+
+/** What the release says a quick-probe suite measures. */
+export function useProbeSuiteMeaning(): (suite: string) => string | undefined {
+  const vocabulary = useContext(VocabularyContext);
+  return useMemo(() => {
+    const meanings = new Map(
+      (vocabulary?.quick_probe_suites ?? []).map((item) => [item.suite, item.meaning]),
+    );
+    return (suite: string) => meanings.get(suite);
+  }, [vocabulary]);
+}
+
+/** The published label for a quick-probe lane; an unlisted lane shows its name. */
+export function useProbeLaneLabel(): (lane: string) => string {
+  const vocabulary = useContext(VocabularyContext);
+  return useMemo(() => {
+    const labels = new Map(
+      (vocabulary?.quick_probe_lanes ?? []).map((item) => [item.lane, item.label]),
+    );
+    return (lane: string) => labels.get(lane) ?? lane;
+  }, [vocabulary]);
+}
