@@ -30,6 +30,12 @@ packages = ["src/vonk_agent_protocol"]
 "src/vonk_agent_protocol/vectors/agent-upgrade-awaiting-identity-v1.json" = "vonk_agent_protocol/vectors/agent-upgrade-awaiting-identity-v1.json"
 "src/vonk_agent_protocol/vectors/agent-upgrade-refused-v1.json" = "vonk_agent_protocol/vectors/agent-upgrade-refused-v1.json"
 "src/vonk_agent_protocol/vectors/recipe-run-observation-exited-v1.json" = "vonk_agent_protocol/vectors/recipe-run-observation-exited-v1.json"
+"src/vonk_agent_protocol/vectors/recipe-install-result-v1.json" = "vonk_agent_protocol/vectors/recipe-install-result-v1.json"
+"src/vonk_agent_protocol/vectors/recipe-start-result-v1.json" = "vonk_agent_protocol/vectors/recipe-start-result-v1.json"
+"src/vonk_agent_protocol/vectors/recipe-stop-result-v1.json" = "vonk_agent_protocol/vectors/recipe-stop-result-v1.json"
+"src/vonk_agent_protocol/vectors/recipe-job-run-done-v1.json" = "vonk_agent_protocol/vectors/recipe-job-run-done-v1.json"
+"src/vonk_agent_protocol/vectors/artifact-distribution-result-v1.json" = "vonk_agent_protocol/vectors/artifact-distribution-result-v1.json"
+"src/vonk_agent_protocol/vectors/recipe-build-evidence-v1.json" = "vonk_agent_protocol/vectors/recipe-build-evidence-v1.json"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
