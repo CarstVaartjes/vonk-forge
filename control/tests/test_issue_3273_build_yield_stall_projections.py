@@ -13,6 +13,7 @@ import pytest
 from vonk_agent_protocol.claims import AgentRuntimeIdentity
 from vonk_agent_protocol.lifecycle_vocabulary import (
     LifecycleState,
+    ProgressAlarmCode,
     WaitReason,
 )
 from vonk_agent_protocol.wire_model import canonical_message
@@ -38,8 +39,9 @@ from vonk_control.models.fleet import (
     FleetProfileApplication,
 )
 from vonk_control.models.jobs import Job
+from vonk_control.operation_api.providers import _StandaloneJobActivityProjection
 from vonk_control.operations.blockers import make_blocker
-from vonk_control.owner_liveness import OwnerKind, OwnerRef, owner
+from vonk_control.owner_liveness import OwnerKind, OwnerRef, owner, stall_projection
 from vonk_control.recipe_builds.common import RecipeBuildUnknown
 from vonk_control.recipe_builds.service import RecipeBuildService
 from vonk_control.waits.persisted import owner_identity, write_wait
@@ -54,12 +56,19 @@ from .runtime_identity_support import (
 from .test_build_cancellation_recovery import _services
 
 
-def _profile_application(sessions, scope_node_ids: tuple[str, ...], *, now) -> str:
+def _profile_application(
+    sessions,
+    scope_node_ids: tuple[str, ...],
+    *,
+    now,
+    name: str = "Issue 3273",
+    number: int = 1,
+) -> str:
     profile_id = str(uuid.uuid4())
     application_id = str(uuid.uuid4())
     plan = FleetProfilePreview(
         profile_id=profile_id,
-        profile_name="Issue 3273",
+        profile_name=name,
         profile_digest="a" * 64,
         profile_revision=1,
         profile_definition=None,
@@ -87,16 +96,16 @@ def _profile_application(sessions, scope_node_ids: tuple[str, ...], *, now) -> s
         reasons=[],
         generated_at=now,
         assessments=[],
-        plan_digest="b" * 64,
+        plan_digest=f"{number:x}" * 64,
         effects_digest="c" * 64,
     )
     with sessions.begin() as session:
         session.add(
             FleetProfile(
                 id=profile_id,
-                number=1,
+                number=number,
                 revision=1,
-                name="Issue 3273",
+                name=name,
                 description="",
                 installation_policy="keep-cached",
                 assignments=[],
@@ -206,6 +215,18 @@ def test_background_build_defers_to_pending_profile_load_on_its_builder(
         == node_a
     )
 
+    # A newer foreground profile load on the same Spark is not blocked by an
+    # older live profile load targeting that Spark.
+    newer_application_id = _profile_application(
+        sessions, (node_a,), now=now, name="Issue 3273 newer", number=2
+    )
+    assert (
+        service.plan(
+            revision.id, node_a, now=now, profile_application_id=newer_application_id
+        ).builder_node_id
+        == node_a
+    )
+
 
 def _set_wait(owner_row, *, now):
     identity, kind = owner_identity(owner_row)
@@ -245,24 +266,72 @@ def test_stalled_build_projects_stalled_and_progress_clears_it(tmp_path: Path) -
 
     later = now + PROGRESS_STALL_WINDOW + timedelta(seconds=1)
     with sessions() as session:
-        projected = owner(
+        assert owner(
             session, OwnerRef(OwnerKind.RECIPE_BUILD, build_id), now=later
+        ).live
+        projected = stall_projection(
+            session, OwnerRef(OwnerKind.RECIPE_BUILD, build_id), later
         )
-        assert projected.live
         assert projected.stalled
         assert projected.last_progress_at is not None
+
+        # Standalone job projection attaches STALLED for a live stalled job.
+        job = session.get(Job, operation.id)
+        assert job is not None
+        item = _StandaloneJobActivityProjection(sessions, ())._item(job, now=later)
+        assert any(
+            blocker.code == ProgressAlarmCode.STALLED
+            for blocker in (item.blockers or ())
+        )
 
     with sessions.begin() as session:
         job = session.get(Job, operation.id)
         assert job is not None
         _set_wait(job, now=later)
     with sessions() as session:
-        projected = owner(
+        projected = stall_projection(
             session,
             OwnerRef(OwnerKind.RECIPE_BUILD, build_id),
-            now=later + timedelta(seconds=1),
+            later + timedelta(seconds=1),
         )
         assert not projected.stalled
+
+    # An ended job with lingering wait_evidence never projects STALLED.
+    with sessions.begin() as session:
+        job = session.get(Job, operation.id)
+        assert job is not None
+        job.state = LifecycleState.FAILED.value
+    with sessions() as session:
+        job = session.get(Job, operation.id)
+        assert job is not None
+        ended_item = _StandaloneJobActivityProjection(sessions, ())._item(
+            job, now=later + PROGRESS_STALL_WINDOW + timedelta(seconds=1)
+        )
+        assert not any(
+            blocker.code == ProgressAlarmCode.STALLED
+            for blocker in (ended_item.blockers or ())
+        )
+
+
+def test_build_without_wait_or_child_progress_is_not_projected_stalled(
+    tmp_path: Path,
+) -> None:
+    sessions, _builds, operations, _storage, now, _node_id, _revision, plan = _services(
+        tmp_path, None
+    )
+    operation = operations.build(
+        plan,
+        build_input_sha256=plan.build_input_sha256,
+        actor="operator",
+        request_id=str(uuid.uuid4()),
+    )
+    later = now + PROGRESS_STALL_WINDOW + timedelta(minutes=5)
+    with sessions() as session:
+        projected = stall_projection(
+            session, OwnerRef(OwnerKind.RECIPE_BUILD, operation.owner_id), later
+        )
+        assert not projected.stalled
+        assert projected.started_at is None
 
 
 def test_stalled_install_projects_stalled_and_progress_clears_it(
@@ -281,10 +350,12 @@ def test_stalled_install_projects_stalled_and_progress_clears_it(
 
     later = now + PROGRESS_STALL_WINDOW + timedelta(seconds=1)
     with sessions() as session:
-        projected = owner(
+        assert owner(
             session, OwnerRef(OwnerKind.INSTALLATION, operation.owner_id), now=later
+        ).live
+        projected = stall_projection(
+            session, OwnerRef(OwnerKind.INSTALLATION, operation.owner_id), later
         )
-        assert projected.live
         assert projected.stalled
         assert projected.last_progress_at is not None
 
@@ -293,9 +364,9 @@ def test_stalled_install_projects_stalled_and_progress_clears_it(
         assert installation is not None
         _set_wait(installation, now=later)
     with sessions() as session:
-        projected = owner(
+        projected = stall_projection(
             session,
             OwnerRef(OwnerKind.INSTALLATION, operation.owner_id),
-            now=later + timedelta(seconds=1),
+            later + timedelta(seconds=1),
         )
         assert not projected.stalled

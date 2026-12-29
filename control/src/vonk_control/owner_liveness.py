@@ -27,7 +27,7 @@ Kept on purpose by the installation arm:
 from __future__ import annotations
 
 from collections.abc import Callable, Collection
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
@@ -178,10 +178,6 @@ class Owner:
     ended_at: datetime | None = None
     #: The owner's stored state word (``missing`` for a gone owner).
     state: str = ""
-    #: When the owner's work last measured progress, when it records one.
-    last_progress_at: datetime | None = None
-    #: Whether that progress has been silent for a whole stall window.
-    stalled: bool = False
 
 
 def owner(session: Session, ref: OwnerRef, now: datetime | None = None) -> Owner:
@@ -218,20 +214,7 @@ def owner(session: Session, ref: OwnerRef, now: datetime | None = None) -> Owner
         arm = _ARMS.get(ref.kind)
         if arm is None:
             return Owner(ref, True, f"unrecognised owner {ref.kind}")
-        resolved = arm(session, ref, now)
-        if now is None or not resolved.live or ref.kind not in _STALL_PROJECTED_OWNERS:
-            return resolved
-        projection = stall_projection(session, ref, _aware(now))
-        return replace(
-            resolved,
-            stalled=projection.stalled,
-            last_progress_at=projection.last_progress_at,
-        )
-
-
-_STALL_PROJECTED_OWNERS = frozenset(
-    {OwnerKind.JOB, OwnerKind.INSTALLATION, OwnerKind.RECIPE_BUILD}
-)
+        return arm(session, ref, now)
 
 
 def _wait_signal(owner_row: object) -> tuple[datetime, datetime | None] | None:
@@ -242,15 +225,12 @@ def _wait_signal(owner_row: object) -> tuple[datetime, datetime | None] | None:
     return _aware(evidence.first_blocked_at), last
 
 
-def _owner_progress_rows(
-    session: Session, jobs: Collection[Job]
-) -> tuple[datetime, datetime | None] | None:
-    """The newest measured child progress of these jobs, if any."""
+def _owner_progress_rows(session: Session, jobs: Collection[Job]) -> datetime | None:
+    """The newest measured child progress across these jobs, if any."""
 
     if not jobs:
         return None
     job_ids = tuple(job.id for job in jobs)
-    started = min(_aware(job.created_at) for job in jobs)
     latest: datetime | None = None
     attempts = session.scalars(
         select(AgentOperationAttempt)
@@ -271,7 +251,7 @@ def _owner_progress_rows(
         moment = operation_last_progress_at(progress)
         if moment is not None and (latest is None or moment > latest):
             latest = _aware(moment)
-    return started, latest
+    return latest
 
 
 def _jobs_naming_owner(
@@ -281,10 +261,8 @@ def _jobs_naming_owner(
         session.scalars(
             select(Job).where(
                 Job.state.not_in(JOB_ENDED_STATES),
-                or_(
-                    (Job.owner_kind == kind.value) & (Job.owner_id == owner_id),
-                    cast(Job.result, Text).contains(owner_id),
-                ),
+                Job.owner_kind == kind.value,
+                Job.owner_id == owner_id,
             )
         )
     )
@@ -329,11 +307,9 @@ def stall_projection(session: Session, ref: OwnerRef, now: datetime) -> StallPro
             starts.append(signal[0])
             if signal[1] is not None:
                 progressed.append(signal[1])
-        child = _owner_progress_rows(session, (job,))
-        if child is not None:
-            starts.append(child[0])
-            if child[1] is not None:
-                progressed.append(child[1])
+    child_progress = _owner_progress_rows(session, jobs)
+    if child_progress is not None:
+        progressed.append(child_progress)
 
     if not starts and not progressed:
         return StallProjection()

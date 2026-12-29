@@ -17,6 +17,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, LifecycleSu
 from vonk_agent_protocol.outcome import SecurityRefusalError
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.auth import CursorCodec, CursorError, cursor_key
+from vonk_control.jobs import states as job_states
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
 from vonk_control.operation_api.contracts import (
@@ -465,7 +466,7 @@ class _StandaloneJobActivityProjection:
         )
         alarm = (
             wait_stalled_blocker(wait, now=_aware(now or datetime.now(UTC)))
-            if wait is not None
+            if wait is not None and job.state in job_states.LIVE
             else None
         )
         if alarm is not None and not any(

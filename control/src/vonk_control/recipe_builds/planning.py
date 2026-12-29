@@ -108,22 +108,20 @@ def _admit_spark_build(
             reason=WaitReason.OBSERVATION_UNAVAILABLE,
         )
     with self._sessions() as session:
-        pending_load = pending_profile_load_for_node(
-            session,
-            builder_node_id,
-            exclude_application_id=profile_application_id,
-        )
-        if pending_load is not None:
-            # Request-led priority: a background or prefetch build yields the
-            # Spark to a pending profile load that needs it, and reports the
-            # wait as a retryable capacity decision. A load's own foreground
-            # build names its application and never defers to itself.
-            raise RecipeBuildUnknown(
-                RecipeBuildCode.CAPACITY_BUSY,
-                f"builder {builder_node_id} is needed by pending profile load "
-                f"{pending_load}",
-                reason=WaitReason.DEPENDENCY_PENDING,
-            )
+        if profile_application_id is None:
+            pending_load = pending_profile_load_for_node(session, builder_node_id)
+            if pending_load is not None:
+                # Request-led priority: a background or prefetch build yields
+                # the Spark to a pending profile load that needs it, and
+                # reports the wait as a retryable capacity decision. Foreground
+                # profile-load builds carry their application id and never
+                # defer to another load.
+                raise RecipeBuildUnknown(
+                    RecipeBuildCode.CAPACITY_BUSY,
+                    f"builder {builder_node_id} is needed by pending profile load "
+                    f"{pending_load}",
+                    reason=WaitReason.DEPENDENCY_PENDING,
+                )
         disk_reserved = outstanding_disk_reservation_bytes(
             session, builder_node_id, inventory_observed_at=snapshot.observed_at
         )

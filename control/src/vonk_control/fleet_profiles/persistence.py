@@ -454,16 +454,12 @@ def _intent_scope(
 def pending_profile_load_for_node(
     session: Session,
     node_id: str,
-    *,
-    exclude_application_id: str | None = None,
 ) -> str | None:
     """A live profile load whose reviewed scope targets this Spark, if any.
 
-    A background or prefetch build yields to the user's load: the load's own
-    foreground build names its application and is excluded instead of deferring
-    to itself. The frozen reviewed scope is the load's target set; a damaged
-    plan is read through its independently typed scope and never hides the
-    load's claim on the Spark.
+    A background or prefetch build yields to the user's load. The frozen
+    reviewed scope is the load's target set; a damaged plan is read through
+    its independently typed scope and never hides the load's claim on the Spark.
     """
 
     for row in session.scalars(
@@ -471,8 +467,6 @@ def pending_profile_load_for_node(
         .where(FleetProfileApplication.state.in_(states.LIVE))
         .order_by(FleetProfileApplication.created_at, FleetProfileApplication.id)
     ):
-        if row.id == exclude_application_id:
-            continue
         nodes = set(_persisted_profile_scope(row) or ())
         intended = _persisted_profile_progress(row).intended_profile
         if intended is not None:

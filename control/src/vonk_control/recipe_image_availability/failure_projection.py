@@ -420,11 +420,7 @@ def _view(
     )
     alarm = (
         wait_stalled_blocker(wait, now=self._clock())
-        if wait is not None
-        and state
-        in job_states.words(
-            LifecycleState.QUEUED, LifecycleState.BACKOFF, LifecycleState.RUNNING
-        )
+        if wait is not None and state in job_states.LIVE
         else None
     )
     if alarm is not None and not any(item.code is alarm.code for item in blockers):
