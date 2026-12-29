@@ -7,7 +7,6 @@ import hashlib
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 CONTEXTS = {
@@ -35,193 +34,55 @@ POLICY = (
 )
 
 
-@dataclass(frozen=True)
-class TreeEntry:
-    mode: str
-    kind: str
-    sha: str
-    content: bytes | None = None
-
-
 def git(*args: str) -> bytes:
     return subprocess.check_output(["git", *args], timeout=30)
 
 
-def _validate(role: str, commit: str) -> None:
-    if role not in CONTEXTS or re.fullmatch(r"[a-f0-9]{40}", commit) is None:
-        raise ValueError("invalid reusable image identity")
-
-
 def entries(role: str, commit: str, *, policy: bool = True) -> bytes:
     # ``commit`` is any tree-ish: a commit, or the tree an image label names.
-    _validate(role, commit)
+    if role not in CONTEXTS or re.fullmatch(r"[a-f0-9]{40}", commit) is None:
+        raise ValueError("invalid reusable image identity")
     paths = (*CONTEXTS[role], *(POLICY if policy else ()))
     for path in paths:
         git("cat-file", "-e", f"{commit}:{path}")
     return git("ls-tree", "-r", "-z", commit, "--", *paths)
 
 
-def _file_entry(path: Path) -> TreeEntry:
-    if path.is_symlink():
-        content = path.readlink().as_posix().encode()
-        return TreeEntry(
-            "120000",
-            "blob",
-            hashlib.sha256(b"symlink:" + content).hexdigest()[:40],
-            content,
-        )
-    content = path.read_bytes()
-    mode = "100755" if path.stat().st_mode & 0o111 else "100644"
-    return TreeEntry(
-        mode,
-        "blob",
-        hashlib.sha256(b"blob:" + content).hexdigest()[:40],
-        content,
-    )
+def key(role: str, commit: str) -> str:
+    # Git records include path, file mode, and blob identity, with NUL framing.
+    return hashlib.sha256(role.encode() + b"\0" + entries(role, commit)).hexdigest()
 
 
-def snapshot_from_directory(root: Path, role: str) -> dict[str, TreeEntry]:
-    """Explicit filesystem snapshot, used where no Git tree is available."""
-    if role not in CONTEXTS:
-        raise ValueError("invalid reusable image identity")
-    snapshot: dict[str, TreeEntry] = {}
-    for declared in (*CONTEXTS[role], *POLICY):
-        source = root / declared
-        if source.is_symlink() or source.is_file():
-            snapshot[declared] = _file_entry(source)
-        elif source.is_dir():
-            for path in sorted(source.rglob("*")):
-                if path.is_dir() and not path.is_symlink():
-                    continue
-                snapshot[path.relative_to(root).as_posix()] = _file_entry(path)
-    return snapshot
-
-
-def _snapshot_entries(
-    role: str, snapshot: dict[str, TreeEntry], *, policy: bool
-) -> list[tuple[str, TreeEntry]]:
-    selected: list[tuple[str, TreeEntry]] = []
-    for declared in (*CONTEXTS[role], *(POLICY if policy else ())):
-        if declared in snapshot:
-            selected.append((declared, snapshot[declared]))
-            continue
-        prefix = declared.rstrip("/") + "/"
-        selected.extend(
-            sorted(
-                (path, entry)
-                for path, entry in snapshot.items()
-                if path.startswith(prefix)
-            )
-        )
-    selected.sort(key=lambda item: item[0])
-    return selected
-
-
-def _serialize_entries(selected: list[tuple[str, TreeEntry]]) -> bytes:
-    # Records include path, file mode, and blob identity, with NUL framing.
-    return b"".join(
-        f"{entry.mode} {entry.kind} {entry.sha}\t{path}\0".encode()
-        for path, entry in selected
-    )
-
-
-def key(role: str, commit: str, *, snapshot: dict[str, TreeEntry] | None = None) -> str:
-    _validate(role, commit)
-    raw = (
-        entries(role, commit)
-        if snapshot is None
-        else _serialize_entries(_snapshot_entries(role, snapshot, policy=True))
-    )
-    return hashlib.sha256(role.encode() + b"\0" + raw).hexdigest()
-
-
-def same_inputs(
-    role: str,
-    built: str,
-    accepted: str,
-    *,
-    built_snapshot: dict[str, TreeEntry] | None = None,
-    accepted_snapshot: dict[str, TreeEntry] | None = None,
-) -> None:
+def same_inputs(role: str, built: str, accepted: str) -> None:
     """Identical isolated inputs: ``built`` and ``accepted`` are tree-ish."""
-    if key(role, built, snapshot=built_snapshot) != key(
-        role, accepted, snapshot=accepted_snapshot
-    ):
+    if key(role, built) != key(role, accepted):
         raise ValueError("reusable image build or acceptance inputs changed")
 
 
-def matches(
-    role: str,
-    built: str,
-    accepted: str,
-    *,
-    built_snapshot: dict[str, TreeEntry] | None = None,
-    accepted_snapshot: dict[str, TreeEntry] | None = None,
-    ancestor: bool | None = None,
-) -> None:
+def matches(role: str, built: str, accepted: str) -> None:
     """A main build commit whose isolated inputs ``accepted`` still has."""
-    if ancestor is None:
-        git("merge-base", "--is-ancestor", built, accepted)
-    elif not ancestor:
-        raise ValueError("reusable image build is not an ancestor")
-    same_inputs(
-        role,
-        built,
-        accepted,
-        built_snapshot=built_snapshot,
-        accepted_snapshot=accepted_snapshot,
-    )
+    git("merge-base", "--is-ancestor", built, accepted)
+    same_inputs(role, built, accepted)
 
 
-def _parse_entries(raw: bytes) -> list[tuple[str, TreeEntry]]:
-    result: list[tuple[str, TreeEntry]] = []
-    for record in raw.split(b"\0"):
-        if not record:
-            continue
-        metadata, raw_path = record.split(b"\t", 1)
-        mode, kind, sha = metadata.decode().split()
-        result.append((raw_path.decode(), TreeEntry(mode, kind, sha)))
-    return result
-
-
-def prepare(
-    role: str,
-    commit: str,
-    destination: Path,
-    *,
-    snapshot: dict[str, TreeEntry] | None = None,
-) -> None:
-    _validate(role, commit)
-    fingerprint = key(role, commit, snapshot=snapshot)
+def prepare(role: str, commit: str, destination: Path) -> None:
+    fingerprint = key(role, commit)
     destination.mkdir(parents=True, exist_ok=False)
-    selected = (
-        _parse_entries(entries(role, commit, policy=False))
-        if snapshot is None
-        else _snapshot_entries(role, snapshot, policy=False)
-    )
     # BuildKit sees only these tracked files. Adding a COPY outside the declared
     # context fails the build instead of creating an untracked cache dependency.
-    for relative_path, entry in selected:
-        if entry.kind != "blob" or entry.mode not in {"100644", "100755"}:
+    for entry in entries(role, commit, policy=False).split(b"\0"):
+        if not entry:
+            continue
+        metadata, raw_path = entry.split(b"\t", 1)
+        mode, kind, blob = metadata.decode().split()
+        if kind != "blob" or mode not in {"100644", "100755"}:
             raise ValueError("image context must contain regular tracked files")
-        content = (
-            git("cat-file", "blob", entry.sha) if snapshot is None else entry.content
-        )
-        if content is None:
-            raise ValueError("image context entry has no content")
-        target = destination / Path(relative_path)
+        relative = Path(raw_path.decode())
+        target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(content)
-        target.chmod(int(entry.mode, 8) & 0o777)
+        target.write_bytes(git("cat-file", "blob", blob))
+        target.chmod(int(mode, 8) & 0o777)
     print(f"{role}_key={fingerprint}")
-
-
-def _ancestor_flag(value: str) -> bool:
-    if value in {"yes", "true", "1"}:
-        return True
-    if value in {"no", "false", "0"}:
-        return False
-    raise ValueError("invalid ancestry result")
 
 
 def main() -> int:
@@ -229,55 +90,17 @@ def main() -> int:
         match sys.argv[1:]:
             case ["key", role, commit]:
                 print(key(role, commit))
-            case ["key", role, commit, root]:
-                print(
-                    key(
-                        role,
-                        commit,
-                        snapshot=snapshot_from_directory(Path(root), role),
-                    )
-                )
             case ["matches", role, built, accepted]:
                 matches(role, built, accepted)
-            case ["matches", role, built, accepted, built_root, accepted_root, flag]:
-                matches(
-                    role,
-                    built,
-                    accepted,
-                    built_snapshot=snapshot_from_directory(Path(built_root), role),
-                    accepted_snapshot=snapshot_from_directory(
-                        Path(accepted_root), role
-                    ),
-                    ancestor=_ancestor_flag(flag),
-                )
             case ["same-inputs", role, built, accepted]:
                 same_inputs(role, built, accepted)
-            case ["same-inputs", role, built, accepted, built_root, accepted_root]:
-                same_inputs(
-                    role,
-                    built,
-                    accepted,
-                    built_snapshot=snapshot_from_directory(Path(built_root), role),
-                    accepted_snapshot=snapshot_from_directory(
-                        Path(accepted_root), role
-                    ),
-                )
             case ["prepare", role, commit, destination]:
                 prepare(role, commit, Path(destination))
-            case ["prepare", role, commit, destination, root]:
-                prepare(
-                    role,
-                    commit,
-                    Path(destination),
-                    snapshot=snapshot_from_directory(Path(root), role),
-                )
             case _:
                 raise ValueError(
-                    "usage: dev-image-inputs key ROLE COMMIT [SNAPSHOT_ROOT]"
-                    " | matches ROLE BUILT ACCEPTED [BUILT_ROOT ACCEPTED_ROOT ANCESTOR]"
+                    "usage: dev-image-inputs key ROLE COMMIT | matches ROLE BUILT ACCEPTED"
                     " | same-inputs ROLE BUILT_TREE ACCEPTED_TREE"
-                    " [BUILT_ROOT ACCEPTED_ROOT]"
-                    " | prepare ROLE COMMIT DESTINATION [SNAPSHOT_ROOT]"
+                    " | prepare ROLE COMMIT DESTINATION"
                 )
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"dev-image-inputs: {error}", file=sys.stderr)

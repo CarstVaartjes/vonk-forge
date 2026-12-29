@@ -991,10 +991,9 @@ def test_main_reuses_each_spark_step_independently(
     irrelevant refresh running on main, and errors accidentally granting reuse."""
     jobs = load(ACCEPTANCE)["jobs"]
     steps = {step["id"]: step for step in jobs["match-pr-acceptance"]["steps"]}
-    changed_paths = tmp_path / "changed-paths"
-    changed_paths.write_text(changed_path + "\n")
     binaries = tmp_path / "bin"
     binaries.mkdir()
+    (binaries / "git").write_text(f"#!/bin/sh\nprintf '%s\\n' '{changed_path}'\n")
     generation = "a" * 64
     artifacts = (
         []
@@ -1041,7 +1040,6 @@ def test_main_reuses_each_spark_step_independently(
     env = {
         **os.environ,
         "PATH": f"{binaries}:{os.environ['PATH']}",
-        "CHANGED_PATHS_FILE": str(changed_paths),
         "CHANNEL": "dev",
         "RUN_ID": "42",
         "GITHUB_REPOSITORY": "o/r",

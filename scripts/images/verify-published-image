@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if (($# != 5 && $# != 7)); then
-  echo "usage: verify-published-image IDENTITY IMAGE DIGEST IMMUTABLE_TAG|- TREE [BUILT_SNAPSHOT_ROOT ACCEPTED_SNAPSHOT_ROOT]" >&2
+if (($# != 5)); then
+  echo "usage: verify-published-image IDENTITY IMAGE DIGEST IMMUTABLE_TAG|- TREE" >&2
   exit 64
 fi
 
@@ -12,8 +12,6 @@ digest=$3
 immutable_tag=$4
 # The Git tree the image must be built from; the CI step resolves it.
 tree=$5
-built_snapshot_root=${6:-}
-accepted_snapshot_root=${7:-}
 
 case "$identity" in
   api) expected_image=ghcr.io/carstvaartjes/vonk-forge-api ;;
@@ -75,12 +73,7 @@ while IFS=$'\t' read -r architecture runnable_digest attestation_digest; do
     if [[ "$build_tree" != "$tree" ]]; then
       # Only isolated LiteLLM inputs can prove equivalence to an older
       # build. API/worker remain exact-source: their tree must be this one.
-      if (($# == 7)); then
-        scripts/images/dev-image-inputs same-inputs "$identity" "$build_tree" "$tree" \
-          "$built_snapshot_root" "$accepted_snapshot_root"
-      else
-        scripts/images/dev-image-inputs same-inputs "$identity" "$build_tree" "$tree"
-      fi
+      scripts/images/dev-image-inputs same-inputs "$identity" "$build_tree" "$tree"
     fi
   fi
   [[ "$observed_revision" == "$build_revision" && "$observed_tree" == "$build_tree" ]]

@@ -120,8 +120,9 @@ def run_vm_cargo(command: list[str], deadline: float) -> None:
 
 def main(arguments: list[str] | None = None) -> None:
     if arguments is None:
-        changed = (
-            subprocess.check_output(
+        changed = [
+            path
+            for path in subprocess.check_output(
                 [
                     "git",
                     "diff",
@@ -135,9 +136,10 @@ def main(arguments: list[str] | None = None) -> None:
             )
             .decode()
             .split("\0")
-        )
+            if path
+        ]
     else:
-        changed = list(arguments)
+        changed = [path for path in arguments if path]
     # Biome gets every staged control/web path (CSS and its config included) and
     # applies its own file selection, so the hook checks what CI checks.
     web_paths = [file for file in changed if file.startswith("control/web/")]
@@ -158,7 +160,8 @@ def main(arguments: list[str] | None = None) -> None:
         or (file.startswith("rust/") and file.endswith("Cargo.toml"))
         for file in changed
     )
-    run(["python3", "scripts/dev/check-staged-python", *changed])
+    python_args = changed if arguments is not None else []
+    run(["python3", "scripts/dev/check-staged-python", *python_args])
     directory = ROOT / "control/web"
     if web_paths:
         biome = directory / "node_modules/.bin/biome"

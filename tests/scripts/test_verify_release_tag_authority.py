@@ -49,8 +49,41 @@ def test_lightweight_remote_tag_is_rejected() -> None:
 
     with pytest.raises(module.AuthorityError):
         module.validate_observed(
-            "a" * 40, source_sha, "commit", lightweight_oid, source_sha
+            lightweight_oid, source_sha, "commit", lightweight_oid, source_sha
         )
+
+
+def test_cli_fetches_verifies_and_accepts_annotated_tag_via_fake_git(
+    tmp_path: Path,
+) -> None:
+    tag_oid = "a" * 40
+    source_sha = "b" * 40
+    fake_git = tmp_path / "bin/git"
+    fake_git.parent.mkdir()
+    fake_git.write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        "  fetch|update-ref) exit 0 ;;\n"
+        '  rev-parse) case "$3" in *"{commit}") echo "'
+        + source_sha
+        + '" ;; *) echo "'
+        + tag_oid
+        + '" ;; esac ;;\n'
+        '  cat-file) echo "tag" ;;\n'
+        "  *) exit 0 ;;\n"
+        "esac\n"
+    )
+    fake_git.chmod(0o755)
+    result = subprocess.run(
+        [SCRIPT, "v1.2.3", tag_oid, source_sha],
+        cwd=tmp_path,
+        env={**os.environ, "PATH": str(fake_git.parent) + os.pathsep + os.defpath},
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize(

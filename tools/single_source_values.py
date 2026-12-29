@@ -39,13 +39,23 @@ def _parse(path: Path) -> ast.Module:
 
 
 _EXCLUDED = {
+    ".cache",
+    ".cli-dependencies",
+    ".dev",
     ".git",
     ".mypy_cache",
     ".pytest_cache",
     ".ruff_cache",
+    ".state",
+    ".superpowers",
+    ".tooling",
     ".venv",
+    ".worktrees",
     "__pycache__",
+    "logs",
+    "model-cache",
     "node_modules",
+    "secrets",
     "target",
 }
 

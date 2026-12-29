@@ -380,14 +380,7 @@ jobs:
           # Apply the PR selector to the merged change before looking for
           # evidence: the upgrade carry still runs on every release; the
           # recipe refresh only runs for changes that can alter the upgrade.
-          changed_paths() {
-            if [[ -n "${CHANGED_PATHS_FILE:-}" ]]; then
-              cat "$CHANGED_PATHS_FILE"
-            else
-              git diff --name-only --no-renames HEAD^ HEAD
-            fi
-          }
-          refresh_required=$(changed_paths |
+          refresh_required=$(git diff --name-only --no-renames HEAD^ HEAD |
             scripts/ci/select-ci-areas --event pull_request | jq -er '.upgrade_inputs | tostring')
           echo "refresh_required=$refresh_required" >> "$GITHUB_OUTPUT"
           names=$(gh api --paginate \
