@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import fnmatch
+import hashlib
 import importlib.machinery
 import importlib.util
 import os
@@ -28,36 +29,66 @@ def module(name="producer_evidence", path="scripts/ci/resolve-publication-produc
     return result
 
 
-def git(*args: str, cwd: Path) -> str:
-    return subprocess.check_output(
-        ["git", *args], cwd=cwd, text=True, timeout=10
-    ).strip()
+class FakeHistory(dict[str, str]):
+    """A small commit graph with explicit file snapshots, never Git."""
 
+    def __init__(self) -> None:
+        super().__init__()
+        self.files: dict[str, dict[str, str]] = {}
+        self.parents: dict[str, list[str]] = {}
 
-def commit(root: Path, path: str, content: str) -> str:
-    target = root / path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(content)
-    git("add", "-A", cwd=root)
-    git("commit", "-qm", path, cwd=root)
-    return git("rev-parse", "HEAD", cwd=root)
+    def add(
+        self,
+        name: str,
+        *,
+        parent: str | None = None,
+        changes: dict[str, str | None] | None = None,
+    ) -> str:
+        sha = hashlib.sha256(name.encode()).hexdigest()[:40]
+        files = dict(self.files[parent]) if parent else {}
+        for path, content in (changes or {}).items():
+            if content is None:
+                files.pop(path, None)
+            else:
+                files[path] = content
+        self.files[sha] = files
+        self.parents[sha] = [parent] if parent else []
+        self[name] = sha
+        return sha
+
+    def is_ancestor(self, base: str, source: str) -> bool:
+        pending = [source]
+        seen: set[str] = set()
+        while pending:
+            commit = pending.pop()
+            if commit == base:
+                return True
+            if commit in seen:
+                continue
+            seen.add(commit)
+            pending.extend(self.parents.get(commit, []))
+        return False
+
+    def changed(self, base: str, source: str) -> list[str]:
+        before, after = self.files[base], self.files[source]
+        return sorted(
+            path
+            for path in before.keys() | after.keys()
+            if before.get(path) != after.get(path)
+        )
 
 
 @pytest.fixture
-def history(tmp_path, monkeypatch):
+def history():
     """main: base -> docs -> packaging change; plus an unrelated branch."""
-    monkeypatch.chdir(tmp_path)
-    git("init", "-q", "-b", "main", cwd=tmp_path)
-    git("config", "user.name", "CI test", cwd=tmp_path)
-    git("config", "user.email", "ci@example.invalid", cwd=tmp_path)
-    git("config", "commit.gpgsign", "false", cwd=tmp_path)
-    shas = {"base": commit(tmp_path, "packaging/debian/input", "one\n")}
-    shas["docs"] = commit(tmp_path, "docs/guide.md", "words\n")
-    shas["changed"] = commit(tmp_path, "packaging/debian/input", "two\n")
-    git("checkout", "-q", "-b", "side", shas["base"], cwd=tmp_path)
-    shas["side"] = commit(tmp_path, "docs/side.md", "elsewhere\n")
-    git("checkout", "-q", "main", cwd=tmp_path)
-    return shas
+    commits = FakeHistory()
+    commits.add("base", changes={"packaging/debian/input": "one\n"})
+    base = commits["base"]
+    commits.add("docs", parent=base, changes={"docs/guide.md": "words\n"})
+    docs = commits["docs"]
+    commits.add("changed", parent=docs, changes={"packaging/debian/input": "two\n"})
+    commits.add("side", parent=base, changes={"docs/side.md": "elsewhere\n"})
+    return commits
 
 
 class FakeGitHub:
@@ -121,10 +152,12 @@ class FakeGitHub:
 
 
 @pytest.fixture
-def github(monkeypatch):
+def github(monkeypatch, history):
     resolver = module()
     fake = FakeGitHub(resolver)
     monkeypatch.setattr(resolver, "api", fake)
+    monkeypatch.setattr(resolver, "is_ancestor", history.is_ancestor)
+    monkeypatch.setattr(resolver, "git_changed_files", history.changed)
     return resolver, fake
 
 
@@ -171,33 +204,40 @@ def github(monkeypatch):
         ("setups", "tests/nodes/test_agent_package_native_lifecycle.sh", False),
     ],
 )
-def test_reuse_checks_each_producer_input_filter(
-    monkeypatch, producer, changed, expected
-):
+def test_reuse_checks_each_producer_input_filter(producer, changed, expected):
     resolver = module()
+    patterns = resolver.PRODUCERS[producer].paths
+    assert resolver.changed_matches([changed], patterns) is expected
+
+
+def test_git_diff_disables_rename_detection(monkeypatch):
+    resolver = module()
+    calls = []
 
     def command(*args):
-        assert "--no-renames" in args
-        return changed
+        calls.append(args)
+        return "packaging/debian/input\ndocs/input"
 
     monkeypatch.setattr(resolver, "run", command)
-    patterns = resolver.PRODUCERS[producer].paths
-    assert resolver.changed_matches("a" * 40, "b" * 40, patterns) is expected
+    assert resolver.git_changed_files("a" * 40, "b" * 40) == [
+        "packaging/debian/input",
+        "docs/input",
+    ]
+    assert "--no-renames" in calls[0]
 
 
-def test_renaming_an_input_out_of_its_area_is_a_change(history, tmp_path):
+def test_renaming_an_input_out_of_its_area_is_a_change(history):
     resolver = module()
-    before = git("rev-parse", "HEAD", cwd=tmp_path)
-    git("mv", "packaging/debian/input", "docs/input", cwd=tmp_path)
-    git("commit", "-qm", "move input", cwd=tmp_path)
-    assert resolver.changed_matches(
-        before, git("rev-parse", "HEAD", cwd=tmp_path), ("packaging/**",)
+    before = history["base"]
+    renamed = history.add(
+        "renamed",
+        parent=before,
+        changes={"packaging/debian/input": None, "docs/input": "one\n"},
     )
+    assert resolver.changed_matches(history.changed(before, renamed), ("packaging/**",))
 
 
-def test_unchanged_producer_reuses_the_newest_ancestor_release(
-    history, github, tmp_path
-):
+def test_unchanged_producer_reuses_the_newest_ancestor_release(history, github):
     resolver, fake = github
     fake.release(10, history["base"], "agent")
     fake.release(11, history["docs"], "agent")
@@ -206,8 +246,9 @@ def test_unchanged_producer_reuses_the_newest_ancestor_release(
         (11, 1011, history["docs"]),
     )
     # A documentation-only child keeps reusing the package built for docs.
-    git("checkout", "-q", "-b", "later", history["docs"], cwd=tmp_path)
-    child = commit(Path.cwd(), "docs/more.md", "more\n")
+    child = history.add(
+        "later", parent=history["docs"], changes={"docs/more.md": "more\n"}
+    )
     assert resolver.resolve("agent", child, REPO) == (0, (11, 1011, history["docs"]))
 
 

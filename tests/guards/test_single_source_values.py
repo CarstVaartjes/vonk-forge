@@ -21,6 +21,15 @@ def test_registered_values_have_one_owner() -> None:
     assert violations(ROOT) == []
 
 
+def test_tracked_files_excludes_worktrees_and_model_cache(tmp_path: Path) -> None:
+    (tmp_path / "real.py").write_text("x = 1\n", encoding="utf-8")
+    for ignored in (".worktrees/task/real.py", "model-cache/weights.bin", ".dev/tmp"):
+        path = tmp_path / ignored
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("ignored\n", encoding="utf-8")
+    assert tracked_files(tmp_path) == ["real.py"]
+
+
 def uv_pin_violations(root: Path, files: list[str]) -> list[str]:
     """One owner, including stale and future literals, across executable inputs."""
 

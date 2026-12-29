@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
-import subprocess
 import tomllib
 from enum import StrEnum
 from pathlib import Path
@@ -38,12 +38,43 @@ def _parse(path: Path) -> ast.Module:
     return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 
 
+_EXCLUDED = {
+    ".cache",
+    ".cli-dependencies",
+    ".dev",
+    ".git",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".state",
+    ".superpowers",
+    ".tooling",
+    ".venv",
+    ".worktrees",
+    "__pycache__",
+    "logs",
+    "model-cache",
+    "node_modules",
+    "secrets",
+    "target",
+}
+
+
 def tracked_files(root: Path) -> list[str]:
-    return (
-        subprocess.check_output(["git", "ls-files", "-z"], cwd=root, timeout=30)
-        .decode()
-        .split("\0")[:-1]
-    )
+    """Workspace files without invoking Git or descending into generated trees."""
+    files: list[str] = []
+    for directory, dirs, names in os.walk(root):
+        parent = Path(directory)
+        dirs[:] = sorted(name for name in dirs if name not in _EXCLUDED)
+        for name in list(dirs):
+            if (parent / name).is_symlink():
+                files.append((parent / name).relative_to(root).as_posix())
+                dirs.remove(name)
+        for name in sorted(names):
+            path = parent / name
+            if path.is_file() or path.is_symlink():
+                files.append(path.relative_to(root).as_posix())
+    return files
 
 
 def registrations(root: Path, files: list[str]) -> list[SingleSourceRegistration]:

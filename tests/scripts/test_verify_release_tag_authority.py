@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import importlib.machinery
+import importlib.util
 import os
 import subprocess
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -10,84 +13,77 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/release/verify-release-tag-authority"
 
 
-def git(repository: Path, *arguments: str) -> str:
-    result = subprocess.run(
-        ["git", "-C", repository, *arguments],
-        check=True,
-        capture_output=True,
-        text=True,
+def _module() -> ModuleType:
+    loader = importlib.machinery.SourceFileLoader(
+        "verify_release_tag_authority", str(SCRIPT)
     )
-    return result.stdout.strip()
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    assert spec is not None
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
 
 
-@pytest.fixture
-def tagged_remote(tmp_path: Path) -> tuple[Path, Path, str, str]:
-    remote = tmp_path / "remote.git"
-    work = tmp_path / "work"
-    subprocess.run(["git", "init", "--bare", remote], check=True, capture_output=True)
-    subprocess.run(["git", "init", work], check=True, capture_output=True)
-    git(work, "config", "user.name", "Release Test")
-    git(work, "config", "user.email", "release@example.invalid")
-    (work / "release.txt").write_text("accepted\n")
-    git(work, "add", "release.txt")
-    git(work, "commit", "-m", "accepted")
-    source_sha = git(work, "rev-parse", "HEAD")
-    git(work, "tag", "-a", "v1.2.3", "-m", "v1.2.3", source_sha)
-    tag_oid = git(work, "rev-parse", "refs/tags/v1.2.3")
-    git(work, "remote", "add", "origin", str(remote))
-    git(work, "push", "origin", "HEAD:refs/heads/main", "refs/tags/v1.2.3")
-    return work, remote, source_sha, tag_oid
+def test_exact_remote_annotated_tag_authority_is_accepted() -> None:
+    module = _module()
+    module.validate_observed("a" * 40, "b" * 40, "tag", "a" * 40, "b" * 40)
 
 
-def verify(
-    repository: Path, tag: str, tag_oid: str, source_sha: str
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [SCRIPT, tag, tag_oid, source_sha],
-        cwd=repository,
-        env={**os.environ, "LC_ALL": "C"},
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-
-
-def test_exact_remote_annotated_tag_authority_is_accepted(
-    tagged_remote: tuple[Path, Path, str, str],
-) -> None:
-    work, _, source_sha, tag_oid = tagged_remote
-
-    result = verify(work, "v1.2.3", tag_oid, source_sha)
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout == ""
-
-
-def test_moved_remote_tag_is_rejected_even_when_it_still_peels_to_source(
-    tagged_remote: tuple[Path, Path, str, str],
-) -> None:
-    work, _, source_sha, recorded_tag_oid = tagged_remote
-    git(work, "tag", "-f", "-a", "v1.2.3", "-m", "replacement", source_sha)
-    moved_tag_oid = git(work, "rev-parse", "refs/tags/v1.2.3")
+def test_moved_remote_tag_is_rejected_even_when_it_still_peels_to_source() -> None:
+    module = _module()
+    source_sha = "b" * 40
+    recorded_tag_oid = "a" * 40
+    moved_tag_oid = "c" * 40
     assert moved_tag_oid != recorded_tag_oid
-    git(work, "push", "--force", "origin", "refs/tags/v1.2.3")
 
-    result = verify(work, "v1.2.3", recorded_tag_oid, source_sha)
+    with pytest.raises(module.AuthorityError):
+        module.validate_observed(
+            recorded_tag_oid, source_sha, "tag", moved_tag_oid, source_sha
+        )
 
-    assert result.returncode != 0
+
+def test_lightweight_remote_tag_is_rejected() -> None:
+    module = _module()
+    source_sha = "b" * 40
+    lightweight_oid = source_sha
+
+    with pytest.raises(module.AuthorityError):
+        module.validate_observed(
+            lightweight_oid, source_sha, "commit", lightweight_oid, source_sha
+        )
 
 
-def test_lightweight_remote_tag_is_rejected(
-    tagged_remote: tuple[Path, Path, str, str],
+def test_cli_fetches_verifies_and_accepts_annotated_tag_via_fake_git(
+    tmp_path: Path,
 ) -> None:
-    work, _, source_sha, _ = tagged_remote
-    git(work, "tag", "-f", "v1.2.3", source_sha)
-    lightweight_oid = git(work, "rev-parse", "refs/tags/v1.2.3")
-    git(work, "push", "--force", "origin", "refs/tags/v1.2.3")
-
-    result = verify(work, "v1.2.3", lightweight_oid, source_sha)
-
-    assert result.returncode != 0
+    tag_oid = "a" * 40
+    source_sha = "b" * 40
+    fake_git = tmp_path / "bin/git"
+    fake_git.parent.mkdir()
+    fake_git.write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        "  fetch|update-ref) exit 0 ;;\n"
+        '  rev-parse) case "$3" in *"{commit}") echo "'
+        + source_sha
+        + '" ;; *) echo "'
+        + tag_oid
+        + '" ;; esac ;;\n'
+        '  cat-file) echo "tag" ;;\n'
+        "  *) exit 0 ;;\n"
+        "esac\n"
+    )
+    fake_git.chmod(0o755)
+    result = subprocess.run(
+        [SCRIPT, "v1.2.3", tag_oid, source_sha],
+        cwd=tmp_path,
+        env={**os.environ, "PATH": str(fake_git.parent) + os.pathsep + os.defpath},
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize(
@@ -102,13 +98,11 @@ def test_lightweight_remote_tag_is_rejected(
     ],
 )
 def test_noncanonical_authority_inputs_fail_before_fetch(
-    tagged_remote: tuple[Path, Path, str, str],
     tmp_path: Path,
     tag: str,
     tag_oid: str,
     source_sha: str,
 ) -> None:
-    work, _, accepted_source, accepted_tag = tagged_remote
     marker = tmp_path / "git-called"
     executable = tmp_path / "bin/git"
     executable.parent.mkdir()
@@ -116,7 +110,7 @@ def test_noncanonical_authority_inputs_fail_before_fetch(
     executable.chmod(0o755)
     result = subprocess.run(
         [SCRIPT, tag, tag_oid, source_sha],
-        cwd=work,
+        cwd=tmp_path,
         env={**os.environ, "PATH": str(executable.parent) + os.pathsep + os.defpath},
         text=True,
         capture_output=True,
@@ -125,5 +119,3 @@ def test_noncanonical_authority_inputs_fail_before_fetch(
     )
     assert result.returncode == 64
     assert not marker.exists()
-    fresh = verify(work, "v1.2.3", accepted_tag, accepted_source)
-    assert fresh.returncode == 0, fresh.stderr

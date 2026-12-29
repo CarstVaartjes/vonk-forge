@@ -272,6 +272,10 @@ the structural guards in `tests/guards/`; use them from the active task worktree
 text of this section:
 [Verification and completion](docs/agent-rules.md#verification-and-completion).
 
+- Tests never invoke `git` or create temporary Git repositories. A script that
+  needs repository facts takes changed paths, ancestry, tree identities,
+  committer times or version data as explicit arguments or function parameters;
+  Git stays only in the thin workflow and pre-commit CLI edges.
 - The pre-commit hook (`scripts/dev/check-staged-code`) runs Ruff, format and
   types on the staged files, plus Biome and the Rust checks when those change.
   New test files need no registration; pytest discovers them. Prefer a lint rule
