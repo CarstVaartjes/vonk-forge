@@ -133,6 +133,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         if let Some(owners) = &owners {
             self.collect_compile_caches(now, deadline, &owners.cache_mounts);
         }
+        self.publish_compile_cache_observation(owners.as_ref().map(|owners| &owners.cache_mounts));
         for store @ Store(name, collector, _, root_kind) in STORES {
             if *root_kind != StoreRoot::Helper || Instant::now() >= deadline {
                 continue;

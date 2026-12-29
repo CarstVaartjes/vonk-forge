@@ -26,5 +26,7 @@ pub const INSTALLATION_RECONCILIATION: StoreName =
 pub const INSTALLATION_OWNERSHIP: StoreName = StoreName::declared(Agent, "installation-ownership");
 pub const HELPER_GPU_CLOCK_OBSERVATION: StoreName =
     StoreName::declared(Helper, "gpu-clock-observation.json");
+pub const HELPER_COMPILE_CACHE_OBSERVATION: StoreName =
+    StoreName::declared(Helper, "compile-cache-observation.json");
 pub const HELPER_SWAP_OBSERVATION: StoreName =
     StoreName::declared(Helper, vonk_agent_protocol::swap::OBSERVATION_FILE);

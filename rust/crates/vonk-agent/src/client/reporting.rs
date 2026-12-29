@@ -227,6 +227,7 @@ pub(super) fn inventory_core(request: &InventoryRequest) -> InventoryRequest {
         host_settings: _,
         installations: _,
         unused_model_bytes: _,
+        unused_compile_cache_bytes: _,
         model_objects: _,
         runs: _,
         installation_bytes: _,
@@ -254,6 +255,7 @@ pub(super) fn inventory_core(request: &InventoryRequest) -> InventoryRequest {
         host_settings: None,
         installations: None,
         unused_model_bytes: None,
+        unused_compile_cache_bytes: None,
         model_objects: None,
         runs: None,
         installation_bytes: None,
@@ -264,6 +266,9 @@ pub(super) fn clamp_inventory_request(request: &mut InventoryRequest) -> Vec<Age
     const MAX_BYTES: u64 = 16 * 1024_u64.pow(4);
     let mut warnings = Vec::new();
     if let Some(bytes) = &mut request.unused_model_bytes {
+        *bytes = (*bytes).min(MAX_BYTES);
+    }
+    if let Some(bytes) = &mut request.unused_compile_cache_bytes {
         *bytes = (*bytes).min(MAX_BYTES);
     }
     for size in request.installation_bytes.iter_mut().flatten() {

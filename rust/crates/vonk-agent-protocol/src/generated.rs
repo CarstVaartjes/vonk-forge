@@ -380,6 +380,8 @@ pub enum AgentEvidenceCode {
     AgentEvidenceInventoryInstallationBytesDropped,
     #[serde(rename = "agent_evidence.inventory_unused_model_bytes_dropped")]
     AgentEvidenceInventoryUnusedModelBytesDropped,
+    #[serde(rename = "agent_evidence.inventory_unused_compile_cache_bytes_dropped")]
+    AgentEvidenceInventoryUnusedCompileCacheBytesDropped,
     #[serde(rename = "agent_evidence.inventory_model_objects_dropped")]
     AgentEvidenceInventoryModelObjectsDropped,
     #[serde(rename = "agent_evidence.inventory_nas_route_dropped")]
@@ -434,6 +436,9 @@ impl ::std::fmt::Display for AgentEvidenceCode {
             }
             Self::AgentEvidenceInventoryUnusedModelBytesDropped => {
                 f.write_str("agent_evidence.inventory_unused_model_bytes_dropped")
+            }
+            Self::AgentEvidenceInventoryUnusedCompileCacheBytesDropped => {
+                f.write_str("agent_evidence.inventory_unused_compile_cache_bytes_dropped")
             }
             Self::AgentEvidenceInventoryModelObjectsDropped => {
                 f.write_str("agent_evidence.inventory_model_objects_dropped")
@@ -493,6 +498,9 @@ impl ::std::str::FromStr for AgentEvidenceCode {
             }
             "agent_evidence.inventory_unused_model_bytes_dropped" => {
                 Ok(Self::AgentEvidenceInventoryUnusedModelBytesDropped)
+            }
+            "agent_evidence.inventory_unused_compile_cache_bytes_dropped" => {
+                Ok(Self::AgentEvidenceInventoryUnusedCompileCacheBytesDropped)
             }
             "agent_evidence.inventory_model_objects_dropped" => {
                 Ok(Self::AgentEvidenceInventoryModelObjectsDropped)
@@ -2575,6 +2583,17 @@ pub struct CompileCacheModels {
         deserialize_with = "wire::decode::<_, wire::Items<wire::Text<wire::Sha256Hex, 0, {usize::MAX}>, 1, 4096>>"
     )]
     pub sha256: ::std::vec::Vec<::std::string::String>,
+}
+#[derive(::serde::Serialize, Clone, Debug, Default, PartialEq)]
+#[serde(deny_unknown_fields)]
+#[derive(Eq)]
+pub struct CompileCacheObservation {
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
+    #[serde(default)]
+    pub unused_bytes: ::std::option::Option<u64>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -7809,6 +7828,12 @@ pub struct InventoryRequest {
         deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
     )]
     #[serde(default)]
+    pub unused_compile_cache_bytes: ::std::option::Option<u64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(
+        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+    )]
+    #[serde(default)]
     pub unused_model_bytes: ::std::option::Option<u64>,
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -12433,6 +12458,8 @@ pub enum ProjectionCode {
     InventoryMissing,
     #[serde(rename = "inventory.stale")]
     InventoryStale,
+    #[serde(rename = "inventory.agent-outdated")]
+    InventoryAgentOutdated,
     #[serde(rename = "network.rails-underused")]
     NetworkRailsUnderused,
     #[serde(rename = "network.fabric-down")]
@@ -12500,6 +12527,7 @@ impl ::std::fmt::Display for ProjectionCode {
             Self::InstallPartial => f.write_str("install.partial"),
             Self::InventoryMissing => f.write_str("inventory.missing"),
             Self::InventoryStale => f.write_str("inventory.stale"),
+            Self::InventoryAgentOutdated => f.write_str("inventory.agent-outdated"),
             Self::NetworkRailsUnderused => f.write_str("network.rails-underused"),
             Self::NetworkFabricDown => f.write_str("network.fabric-down"),
             Self::NetworkFabricRateLow => f.write_str("network.fabric-rate-low"),
@@ -12556,6 +12584,7 @@ impl ::std::str::FromStr for ProjectionCode {
             "install.partial" => Ok(Self::InstallPartial),
             "inventory.missing" => Ok(Self::InventoryMissing),
             "inventory.stale" => Ok(Self::InventoryStale),
+            "inventory.agent-outdated" => Ok(Self::InventoryAgentOutdated),
             "network.rails-underused" => Ok(Self::NetworkRailsUnderused),
             "network.fabric-down" => Ok(Self::NetworkFabricDown),
             "network.fabric-rate-low" => Ok(Self::NetworkFabricRateLow),
@@ -20496,6 +20525,9 @@ impl AgentEvidenceCode {
             Self::AgentEvidenceInventoryUnusedModelBytesDropped => {
                 "agent_evidence.inventory_unused_model_bytes_dropped"
             }
+            Self::AgentEvidenceInventoryUnusedCompileCacheBytesDropped => {
+                "agent_evidence.inventory_unused_compile_cache_bytes_dropped"
+            }
             Self::AgentEvidenceInventoryModelObjectsDropped => {
                 "agent_evidence.inventory_model_objects_dropped"
             }
@@ -20562,6 +20594,8 @@ impl<'de> ::serde::Deserialize<'de> for AgentEvidenceCode {
             AgentEvidenceInventoryInstallationBytesDropped,
             #[serde(rename = "agent_evidence.inventory_unused_model_bytes_dropped")]
             AgentEvidenceInventoryUnusedModelBytesDropped,
+            #[serde(rename = "agent_evidence.inventory_unused_compile_cache_bytes_dropped")]
+            AgentEvidenceInventoryUnusedCompileCacheBytesDropped,
             #[serde(rename = "agent_evidence.inventory_model_objects_dropped")]
             AgentEvidenceInventoryModelObjectsDropped,
             #[serde(rename = "agent_evidence.inventory_nas_route_dropped")]
@@ -20607,6 +20641,9 @@ impl<'de> ::serde::Deserialize<'de> for AgentEvidenceCode {
             }
             Raw::AgentEvidenceInventoryUnusedModelBytesDropped => {
                 Self::AgentEvidenceInventoryUnusedModelBytesDropped
+            }
+            Raw::AgentEvidenceInventoryUnusedCompileCacheBytesDropped => {
+                Self::AgentEvidenceInventoryUnusedCompileCacheBytesDropped
             }
             Raw::AgentEvidenceInventoryModelObjectsDropped => {
                 Self::AgentEvidenceInventoryModelObjectsDropped
@@ -22923,6 +22960,24 @@ impl<'de> ::serde::Deserialize<'de> for CompileCacheModels {
         }
         let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self { sha256: raw.sha256 })
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for CompileCacheObservation {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Raw {
+            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
+            #[serde(default)]
+            pub unused_bytes: ::std::option::Option<u64>,
+        }
+        let raw: Raw = crate::wire_check::object(deserializer)?;
+        Ok(Self {
+            unused_bytes: raw.unused_bytes,
+        })
     }
 }
 impl<'de> ::serde::Deserialize<'de> for CompiledArtifact {
@@ -29161,6 +29216,12 @@ impl<'de> ::serde::Deserialize<'de> for InventoryRequest {
                 deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
             )]
             #[serde(default)]
+            pub unused_compile_cache_bytes: ::std::option::Option<u64>,
+            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u64, 0, 17592186044416>>>"
+            )]
+            #[serde(default)]
             pub unused_model_bytes: ::std::option::Option<u64>,
         }
         let raw: Raw = crate::wire_check::object(deserializer)?;
@@ -29189,6 +29250,7 @@ impl<'de> ::serde::Deserialize<'de> for InventoryRequest {
             observed_at: raw.observed_at,
             runs: raw.runs,
             schema_version: raw.schema_version,
+            unused_compile_cache_bytes: raw.unused_compile_cache_bytes,
             unused_model_bytes: raw.unused_model_bytes,
         })
     }
@@ -34398,6 +34460,7 @@ impl ProjectionCode {
             Self::InstallPartial => "install.partial",
             Self::InventoryMissing => "inventory.missing",
             Self::InventoryStale => "inventory.stale",
+            Self::InventoryAgentOutdated => "inventory.agent-outdated",
             Self::NetworkRailsUnderused => "network.rails-underused",
             Self::NetworkFabricDown => "network.fabric-down",
             Self::NetworkFabricRateLow => "network.fabric-rate-low",
@@ -34485,6 +34548,8 @@ impl<'de> ::serde::Deserialize<'de> for ProjectionCode {
             InventoryMissing,
             #[serde(rename = "inventory.stale")]
             InventoryStale,
+            #[serde(rename = "inventory.agent-outdated")]
+            InventoryAgentOutdated,
             #[serde(rename = "network.rails-underused")]
             NetworkRailsUnderused,
             #[serde(rename = "network.fabric-down")]
@@ -34547,6 +34612,7 @@ impl<'de> ::serde::Deserialize<'de> for ProjectionCode {
             Raw::InstallPartial => Self::InstallPartial,
             Raw::InventoryMissing => Self::InventoryMissing,
             Raw::InventoryStale => Self::InventoryStale,
+            Raw::InventoryAgentOutdated => Self::InventoryAgentOutdated,
             Raw::NetworkRailsUnderused => Self::NetworkRailsUnderused,
             Raw::NetworkFabricDown => Self::NetworkFabricDown,
             Raw::NetworkFabricRateLow => Self::NetworkFabricRateLow,

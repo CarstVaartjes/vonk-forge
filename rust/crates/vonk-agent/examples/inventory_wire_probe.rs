@@ -31,6 +31,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         host_settings: None,
         installations: None,
         unused_model_bytes: None,
+        unused_compile_cache_bytes: None,
         model_objects: Some(
             (0..1024)
                 .map(|i| ModelStoreObject {

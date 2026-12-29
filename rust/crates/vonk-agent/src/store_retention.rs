@@ -35,11 +35,13 @@ use std::{
 use vonk_agent_protocol::store_retention::DataRoot;
 
 mod collector;
+mod compile_cache;
 mod policy;
 mod scanner;
 mod store_passes;
 
 pub use collector::sweep;
+pub use compile_cache::unused_compile_cache_bytes;
 pub use policy::{UnusedModels, make_room, read_retention, retention_failure, unused_models};
 pub(crate) use scanner::report_unreadable_installation;
 pub use scanner::{installation_names, installation_sizes, model_objects, run_scope_names};

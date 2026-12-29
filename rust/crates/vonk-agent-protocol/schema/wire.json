@@ -303,6 +303,7 @@
         "agent_evidence.inventory_runs_dropped",
         "agent_evidence.inventory_installation_bytes_dropped",
         "agent_evidence.inventory_unused_model_bytes_dropped",
+        "agent_evidence.inventory_unused_compile_cache_bytes_dropped",
         "agent_evidence.inventory_model_objects_dropped",
         "agent_evidence.inventory_nas_route_dropped",
         "agent_evidence.inventory_network_dropped",
@@ -1764,6 +1765,28 @@
         "sha256"
       ],
       "title": "CompileCacheModels",
+      "type": "object"
+    },
+    "CompileCacheObservation": {
+      "additionalProperties": false,
+      "description": "The helper's latest freeable compile-cache measurement for the agent.\n\nPublished read-only in the helper data root so the unprivileged agent can\nreport bytes it cannot read itself. ``None`` means the helper could not\nmeasure (for example, container mounts were unavailable).",
+      "properties": {
+        "unused_bytes": {
+          "anyOf": [
+            {
+              "maximum": 17592186044416,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unused Bytes"
+        }
+      },
+      "title": "CompileCacheObservation",
       "type": "object"
     },
     "CompiledArtifact": {
@@ -6974,6 +6997,20 @@
           "title": "Schema Version",
           "type": "integer"
         },
+        "unused_compile_cache_bytes": {
+          "anyOf": [
+            {
+              "maximum": 17592186044416,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unused Compile Cache Bytes"
+        },
         "unused_model_bytes": {
           "anyOf": [
             {
@@ -10552,6 +10589,7 @@
         "install.partial",
         "inventory.missing",
         "inventory.stale",
+        "inventory.agent-outdated",
         "network.rails-underused",
         "network.fabric-down",
         "network.fabric-rate-low",
@@ -15591,6 +15629,7 @@
     "CliReleaseProjection": "vonk_agent_protocol.installer_release.CliReleaseProjection",
     "CliWheelProjection": "vonk_agent_protocol.installer_release.CliWheelProjection",
     "CompileCacheModels": "vonk_agent_protocol.store_cleanup.CompileCacheModels",
+    "CompileCacheObservation": "vonk_agent_protocol.store_cleanup.CompileCacheObservation",
     "CompiledArtifact": "vonk_agent_protocol.compiled_execution_plan.CompiledArtifact",
     "CompiledArtifactMount": "vonk_agent_protocol.compiled_execution_plan.CompiledArtifactMount",
     "CompiledEndpoint": "vonk_agent_protocol.compiled_execution_plan.CompiledEndpoint",
@@ -15832,6 +15871,7 @@
     "CliReleaseProjection": "#/$defs/CliReleaseProjection",
     "CliWheelProjection": "#/$defs/CliWheelProjection",
     "CompileCacheModels": "#/$defs/CompileCacheModels",
+    "CompileCacheObservation": "#/$defs/CompileCacheObservation",
     "CompiledArtifact": "#/$defs/CompiledArtifact",
     "CompiledArtifactMount": "#/$defs/CompiledArtifactMount",
     "CompiledEndpoint": "#/$defs/CompiledEndpoint",

@@ -31,6 +31,17 @@ class CompileCacheModels(WireModel):
     sha256: list[Digest] = Field(min_length=1, max_length=4096)
 
 
+class CompileCacheObservation(WireModel):
+    """The helper's latest freeable compile-cache measurement for the agent.
+
+    Published read-only in the helper data root so the unprivileged agent can
+    report bytes it cannot read itself. ``None`` means the helper could not
+    measure (for example, container mounts were unavailable).
+    """
+
+    unused_bytes: Annotated[int, Field(ge=0, le=16 * 1024**4)] | None = None
+
+
 class AgentRetainedStore(WireEnum):
     RUNS = "runs"
     INSTALLATIONS = "installations"

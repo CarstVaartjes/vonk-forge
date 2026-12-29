@@ -120,16 +120,17 @@ def _store_retention_request(
         )
         if progress.cancellation is not None:
             continue
-        required = max(
-            required, _pending_run_working_demand(session, progress, node_id)
-        )
+        application_required = _pending_run_working_demand(session, progress, node_id)
         for blocker in progress.blockers:
             if (
                 node_id in blocker.node_ids
                 and blocker.code in set(StorageDemandCode)
                 and blocker.storage is not None
             ):
-                required = max(required, blocker.storage.required_free_bytes)
+                application_required = max(
+                    application_required, blocker.storage.required_free_bytes
+                )
+        required += application_required
     remove: set[str] = set()
     expires_at = now + RETENTION_MAX_AGE
     for operation in session.scalars(

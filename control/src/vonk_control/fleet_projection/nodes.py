@@ -168,6 +168,10 @@ def _node(
                 severity="warning",
             )
         )
+    if inventory_state is not None:
+        outdated_storage = _storage_inventory_warning(inventory)
+        if outdated_storage is not None:
+            warnings.append(outdated_storage)
     health_reason = gpu_health_reason(
         inventory_state.gpu_health if inventory_state is not None else None
     )
@@ -418,6 +422,37 @@ def _node(
         host_checks=advice,
         host_checks_note=host_checks_note(display_name) if advice else None,
         run_exits=list(run_exits),
+    )
+
+
+def _storage_inventory_warning(
+    inventory: NodeInventorySnapshot | None,
+) -> ProjectionReason | None:
+    """Warn when a Spark's agent omits required storage inventory evidence."""
+
+    if inventory is None:
+        return None
+    missing: list[str] = []
+    if inventory.unused_model_bytes is None:
+        missing.append("unused model bytes")
+    if inventory.unused_compile_cache_bytes is None:
+        missing.append("freeable compile-cache bytes")
+    if isinstance(inventory.model_objects, list) and any(
+        item.unused is None for item in inventory.model_objects
+    ):
+        missing.append("model-store object unused state")
+    if not missing:
+        return None
+    return ProjectionReason(
+        code=ProjectionCode.INVENTORY_AGENT_OUTDATED,
+        detail=(
+            "Agent is older than the Controller and omits required storage "
+            f"inventory fields ({', '.join(missing)}); upgrade the Spark agent."
+        ),
+        severity=ProfileReasonSeverity.WARNING.value,
+        recommendation=(
+            "Upgrade the Spark agent so storage accounting can include these fields."
+        ),
     )
 
 

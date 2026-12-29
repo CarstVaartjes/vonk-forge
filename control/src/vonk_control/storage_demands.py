@@ -43,8 +43,9 @@ class StorageDemand:
     reason: str
     requested_at: datetime
     #: The Spark inventory report ``required_free_bytes`` was measured against
-    #: (its ``received_at``): the target holds only against that report.
-    #: ``None`` for a target that holds against any measurement.
+    #: (its ``received_at``), when the caller had one. The demand itself stays
+    #: active across newer reports until the scope's free space settles it or
+    #: the TTL expires. ``None`` for a demand that did not name a report.
     measured_at: datetime | None = None
 
 
@@ -131,9 +132,10 @@ class StorageDemands:
     ) -> None:
         """Ask for free space. Refused work never fails because it asked.
 
-        A Spark's free space is measured against one inventory report
+        A Spark demand names the inventory report it was measured against
         (``measured_at``), through the collector's ``request_spark_space``:
-        refused here without it.
+        refused here without it. It stays active until newer free space covers
+        it or its TTL expires.
         """
 
         if scope.startswith(spark_scope("")) and measured_at is None:

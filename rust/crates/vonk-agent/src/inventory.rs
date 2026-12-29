@@ -124,6 +124,9 @@ pub struct Inventory {
     /// Bytes of the model objects no installation links or names; `None`
     /// when a plan could not be read.
     pub unused_model_bytes: Option<u64>,
+    /// Bytes of unmounted compile-cache entries the helper can free; `None`
+    /// when the helper data root could not be read.
+    pub unused_compile_cache_bytes: Option<u64>,
     pub model_objects: Option<Vec<vonk_agent_protocol::generated::ModelStoreObject>>,
     /// The run scopes (`runs/`, `run-metadata/`), by id; `None` when they
     /// could not be listed.
@@ -164,6 +167,7 @@ impl Inventory {
             host_settings: self.host_settings.clone(),
             installations: self.installations.clone(),
             unused_model_bytes: self.unused_model_bytes,
+            unused_compile_cache_bytes: self.unused_compile_cache_bytes,
             model_objects: self.model_objects.clone(),
             runs: self.runs.clone(),
             installation_bytes: self.installation_bytes.clone(),
@@ -542,6 +546,12 @@ impl<R: ProcessRunner> InventoryCollector<'_, R> {
             unused_model_bytes: unused
                 .as_ref()
                 .map(crate::store_retention::UnusedModels::bytes),
+            unused_compile_cache_bytes: crate::store_retention::unused_compile_cache_bytes(
+                &DataRoot::new(
+                    vonk_agent_protocol::store_retention::StoreRoot::Helper,
+                    vonk_agent_protocol::store_retention::HELPER_DATA_ROOT,
+                ),
+            ),
             model_objects: crate::store_retention::model_objects(self.store_path, unused.as_ref()),
             runs: crate::store_retention::run_scope_names(self.store_path),
             installation_bytes,

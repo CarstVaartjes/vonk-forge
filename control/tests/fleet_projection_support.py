@@ -143,6 +143,9 @@ def _inventory(
         capabilities=["runtime.vonk.v1", "recipe.image.pull.v1"],
         evidence_digest=((suffix + f"{free_bytes:x}") * 64)[:64],
         memory_pool="separate",
+        unused_model_bytes=0,
+        unused_compile_cache_bytes=0,
+        model_objects=[],
     )
 
 

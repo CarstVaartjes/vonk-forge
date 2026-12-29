@@ -328,6 +328,7 @@ def test_agent_posts_authenticated_runtime_and_fabric_inventory(
             "graphical_default_target": False,
         },
         "unused_model_bytes": 123,
+        "unused_compile_cache_bytes": 456,
     }
 
     # Catch dropping new optional NIC evidence on ingress or persistence, while
@@ -371,6 +372,7 @@ def test_agent_posts_authenticated_runtime_and_fabric_inventory(
         )
         assert row.gpu_health == expected.gpu_health
         assert row.unused_model_bytes == 123
+        assert row.unused_compile_cache_bytes == 456
         assert row.network_interfaces is not None
         assert [
             NetworkInterface.model_validate_json(canonical_message(item))
