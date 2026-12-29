@@ -319,7 +319,7 @@ def _openssl_compatible_ed25519_private_key(raw: bytes) -> bytes:
 #: A cache operation that has not ended.
 _LIVE_CACHE_STATES = frozenset({"queued", "running", "backoff", "observing"})
 #: A profile application that has not reached a terminal outcome.
-_LIVE_APPLICATION_STATES = frozenset({"queued", "running", "needs-operator"})
+_LIVE_APPLICATION_STATES = frozenset({"queued", "running", "observing"})
 
 
 class LifecycleError(RuntimeError):

@@ -77,8 +77,8 @@ def wait_for_installation_upkeep(session: Session, installation_id: str) -> None
     """Wait while the installation's own reconcile or uninstall has not ended.
 
     Starting a run and (re)installing both wait here. The wait names the
-    operation it waits for and lasts exactly as long as that operation is
-    queued, running or needs an operator: it has no timer of its own.
+    operation it waits for and lasts exactly as long as that operation is live
+    (queued, running, observing or backing off): it has no timer of its own.
     """
     upkeep = session.scalar(
         select(Job)

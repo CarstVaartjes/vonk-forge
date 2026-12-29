@@ -14,7 +14,6 @@ from cluster_profiles.cli_states import CANCEL_ACCEPTED_STATES, PARTIAL_FIELD
 from cluster_profiles.cli_states_generated import (
     CANCELLED,
     FAILED,
-    NEEDS_OPERATOR,
     SUPERSEDED,
 )
 
@@ -197,7 +196,6 @@ class CommandOutcome:
             CANCELLED,
             SUPERSEDED,
             "rejected",
-            NEEDS_OPERATOR,
         }:
             return 2
         return 0

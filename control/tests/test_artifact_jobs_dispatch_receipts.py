@@ -818,7 +818,7 @@ def test_artifact_cancel_stop_failure_ends_cancelled_with_residue(tmp_path) -> N
     waiting = cancellation_result(
         claim,
         submitted,
-        state="waiting-for-operator",
+        state="observing",
         reason="controller cancellation could not stop the active job",
     )
     agent_jobs.record_result(waiting)

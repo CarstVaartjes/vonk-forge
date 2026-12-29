@@ -181,9 +181,7 @@ def test_enqueue_rejects_noncanonical_protocol_payload(service) -> None:
         )
 
 
-@pytest.mark.parametrize(
-    "terminal_state", ["succeeded", "failed", "needs-operator", "cancelled"]
-)
+@pytest.mark.parametrize("terminal_state", ["succeeded", "failed", "cancelled"])
 def test_sqlite_enqueue_rejects_terminal_parent(service, terminal_state: str) -> None:
     jobs, sessions, clock = service
     parent_job = parent(sessions, clock)

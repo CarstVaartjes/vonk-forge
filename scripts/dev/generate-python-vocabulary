@@ -124,7 +124,6 @@ def _cli_word_constants() -> dict[str, StrEnum]:
         "UNKNOWN": OutcomeKind.UNKNOWN,
         "PROFILE_REVIEW_STALE": ProfileReasonCode.REVIEW_STALE,
         "PROFILE_REVISION_CONFLICT": ProfileReasonCode.REVISION_CONFLICT,
-        "NEEDS_OPERATOR": LifecycleState.NEEDS_OPERATOR,
         "QUEUED": LifecycleState.QUEUED,
         "RUNNING": LifecycleState.RUNNING,
         "RUN_RUNNING": RunState.RUNNING,

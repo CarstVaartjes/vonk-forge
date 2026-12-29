@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 from vonk_agent_protocol.agent_operations import AgentOperation
 from vonk_agent_protocol.contracts import AgentClaim, AgentProgress, AgentResult
 from vonk_agent_protocol.lifecycle_vocabulary import (
-    InvalidRequestReason,
     LifecycleState,
     WaitReason,
 )
@@ -192,7 +191,6 @@ _TERMINAL_PARENT_STATES = frozenset(
     job_states.words(
         LifecycleState.SUCCEEDED,
         LifecycleState.FAILED,
-        LifecycleState.NEEDS_OPERATOR,
         LifecycleState.CANCELLED,
     )
 )
@@ -273,23 +271,6 @@ class AgentResultRefused(InvalidRequestError, ValueError):
     The same bytes are refused on every delivery, so the attempt is settled
     failed with this detail instead of being left to lapse into a reissue.
     """
-
-
-class OperatorRetirementRefused(InvalidRequestError, ValueError):
-    """An operator asked to retire parked work that is still live.
-
-    Retirement is the terminal counterpart of ``resume``: it fails a parked
-    order, retaining uncertain effects for exact cleanup.  This typed refusal
-    names the one condition that still makes the operation live.
-    """
-
-    def __init__(self, operation_id: str, reason: str) -> None:
-        self.operation_id = operation_id
-        self.reason = reason
-        super().__init__(
-            f"operation {operation_id} cannot be retired: {reason}",
-            reason=InvalidRequestReason.NOT_READY,
-        )
 
 
 _CLAIM_REFUSAL_PREFIX = "claim refused: "

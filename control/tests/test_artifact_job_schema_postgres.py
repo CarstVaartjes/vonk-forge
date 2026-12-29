@@ -1,7 +1,7 @@
 """The startup reconcile moves an artifact-job table onto the preparation shape.
 
 A database written before the rename has a NOT NULL ``state`` whose CHECK knows
-``draft``, ``ready``, ``cancelling`` and ``waiting-for-operator``, and neither the
+``draft``, ``ready`` and ``cancelling``, and neither the
 ``preparation`` nor the ``cancel_requested_at`` column.  Startup adds the columns,
 lets ``state`` be ``NULL`` and rebuilds the CHECK so that it admits only the core
 words (the preparation stages live in their own column).
@@ -18,7 +18,7 @@ from vonk_control.models.execution import ArtifactJob
 TABLE = ArtifactJob.__tablename__
 OLD_CHECK = (
     "state IN ('draft','ready','queued','running','cancelling',"
-    "'waiting-for-operator','succeeded','failed','cancelled')"
+    "'observing','succeeded','failed','cancelled')"
 )
 
 
@@ -61,8 +61,8 @@ def test_an_old_artifact_job_table_is_reconciled_in_place(postgres_engine):
             for item in inspect(connection).get_check_constraints(TABLE)
             if item["name"] == "ck_artifact_jobs_state"
         )
-        for word in ("queued", "observing", "needs-operator"):
+        for word in ("queued", "observing"):
             assert f"'{word}'" in check, word
-        for word in ("cancelling", "draft", "ready", "waiting-for-operator"):
+        for word in ("cancelling", "draft", "ready"):
             assert f"'{word}'" not in check, word
         assert "IS NULL" in check.upper()

@@ -941,7 +941,7 @@
       "type": "object"
     },
     "AgentResultState": {
-      "description": "The state words of an agent result on the wire.\n\nUnknown effects are observed by the Controller with bounded retries. The\nretired operator-wait spelling is adopted only when reading old receipts.",
+      "description": "The state words of an agent result on the wire.\n\nUnknown effects are observed by the Controller with bounded retries.",
       "enum": [
         "succeeded",
         "failed",
@@ -949,10 +949,7 @@
         "observing"
       ],
       "title": "AgentResultState",
-      "type": "string",
-      "x-vonk-read-aliases": {
-        "waiting-for-operator": "observing"
-      }
+      "type": "string"
     },
     "AgentRetainedStore": {
       "enum": [
@@ -7253,7 +7250,7 @@
       "type": "string"
     },
     "LifecycleState": {
-      "description": "The nine lifecycle states: the one vocabulary a stored ``state`` speaks.\n\n``superseded`` is a definite, non-failed end: a newer request replaced the\nwork, so nothing is left for anyone to do.",
+      "description": "The eight lifecycle states: the one vocabulary a stored ``state`` speaks.\n\n``superseded`` is a definite, non-failed end: a newer request replaced the\nwork, so nothing is left for anyone to do.",
       "enum": [
         "queued",
         "running",
@@ -7262,8 +7259,7 @@
         "succeeded",
         "failed",
         "cancelled",
-        "superseded",
-        "needs-operator"
+        "superseded"
       ],
       "title": "LifecycleState",
       "type": "string"
@@ -15507,7 +15503,7 @@
       "type": "string"
     },
     "WaitVerdict": {
-      "description": "The verdicts of the blocker allowlist for an operator wait.",
+      "description": "The verdicts of the blocker allowlist.",
       "enum": [
         "KEEP",
         "SELF-HEAL",

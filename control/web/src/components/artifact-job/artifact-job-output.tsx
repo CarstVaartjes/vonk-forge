@@ -13,7 +13,7 @@ import { isCancelling } from "./artifact-job-submission";
 function jobTone(state: string): "ok" | "warn" | "bad" | "info" {
   if (state === LifecycleState.SUCCEEDED) return "ok";
   if (UNSUCCESSFUL_LIFECYCLE_STATES.has(state) || state === LifecycleState.CANCELLED) return "bad";
-  if (LIVE_LIFECYCLE_STATES.has(state) && state !== LifecycleState.NEEDS_OPERATOR) return "info";
+  if (LIVE_LIFECYCLE_STATES.has(state)) return "info";
   return "warn";
 }
 

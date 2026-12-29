@@ -38,9 +38,9 @@ class KindAdapter[RowT](Protocol):
         """Map a legacy row onto the core, defaulting what it lacks (pure).
 
         A legacy ``running`` row with a live lease stays ``running``; one with an
-        expired lease becomes ``observing``.  A legacy ``waiting-for-operator``
-        row is returned as ``needs-operator`` and re-evaluated by rules 1 to 3 on
-        its first tick.  Nothing is rewritten until the row's next transition.
+        expired lease becomes ``observing``.  A stored word outside the
+        vocabulary is observed and re-evaluated by rules 1 to 3 on its first
+        tick.  Nothing is rewritten until the row's next transition.
         """
         ...
 

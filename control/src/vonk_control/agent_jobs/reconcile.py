@@ -30,7 +30,6 @@ from vonk_control.agent_jobs.reconciler_writes import (
     is_reconciler_conflict,
     limit_lock_wait,
 )
-from vonk_control.agent_jobs.retirement import operator_resume_candidates_in_session
 from vonk_control.agent_jobs.stored import column_value
 from vonk_control.agent_jobs.waits import refresh_queue_waits
 from vonk_control.agent_operation_facts import (
@@ -99,7 +98,6 @@ def _order_reconciler(self: AgentJobService) -> Reconciler[StoredOperation]:
         adapter = AgentOperationAdapter(
             sessions=self._sessions,
             clock=self._clock,
-            resume_candidates=operator_resume_candidates_in_session,
         )
         reconciler = Reconciler(
             _OrderStore(self, adapter),

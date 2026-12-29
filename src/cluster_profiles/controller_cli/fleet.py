@@ -15,7 +15,6 @@ from cluster_profiles.cli_select import SelectorError
 from cluster_profiles.cli_states_generated import (
     ENDPOINT_UNAVAILABLE,
     ENROLLMENT_PENDING,
-    NEEDS_OPERATOR,
     PROFILE_NOT_ISSUED,
     STOP_UNCONFIRMED,
     SUCCEEDED,
@@ -582,10 +581,7 @@ def _fleet(
             terminal=lambda observed: (
                 # The submit receipt is not a job snapshot; always observe the job.
                 observed.get("action") != "upgrade"
-                and (
-                    _state(observed) in TERMINAL_LIFECYCLE_STATES
-                    or _state(observed) == NEEDS_OPERATOR
-                )
+                and _state(observed) in TERMINAL_LIFECYCLE_STATES
             ),
             validate=same_job,
         )

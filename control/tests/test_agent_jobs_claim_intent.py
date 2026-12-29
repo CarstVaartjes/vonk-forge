@@ -442,9 +442,9 @@ def test_new_intent_retires_stopped_legacy_parent_with_unissued_child(service) -
             )
         )
         parent_row.payload = {"owner_kind": "run", "owner_id": run_id}
-        parent_row.state = "needs-operator"
+        parent_row.state = "observing"
         succeeded_row.state = "succeeded"
-        parked_row.state = "needs-operator"
+        parked_row.state = "observing"
         parked_row.current_attempt = 1
         parked_row.status_reason = "claim refused: operator-retry-not-authorized"
         succeeded_row.workload_intent_ordinal = None

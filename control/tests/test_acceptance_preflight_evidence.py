@@ -65,9 +65,7 @@ def test_preflight_query_projects_only_comparison_fields(
                 )
             )
             connection.execute(
-                text(
-                    "INSERT INTO jobs (id,state) VALUES ('pending-job','waiting-for-operator')"
-                )
+                text("INSERT INTO jobs (id,state) VALUES ('pending-job','observing')")
             )
             connection.execute(
                 text(
@@ -98,7 +96,7 @@ def test_preflight_query_projects_only_comparison_fields(
         ]
     assert len(evidence) == (2 if expired else 1)
     if expired:
-        assert evidence[1]["child_state"] == "waiting-for-operator"
+        assert evidence[1]["child_state"] == "observing"
         assert evidence[1]["attempt_state"] == "expired"
         assert evidence[1]["lease_deadline"] == "2026-09-08T12:00:00+00:00"
     assert evidence[0]["receipt_fingerprint"] == "b" * 64

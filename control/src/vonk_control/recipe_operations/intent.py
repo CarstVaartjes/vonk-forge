@@ -31,7 +31,7 @@ from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
 from vonk_control.recipe_operations.errors import RecipeRequestInvalid, RecipeRetryLater
-from vonk_control.recipe_operations.progress import _cancel_requested, _parent_intent
+from vonk_control.recipe_operations.progress import _parent_intent
 
 
 def _bound_workload_intent(job: Job) -> int:
@@ -210,12 +210,7 @@ def _active_owned_workload_jobs(
     )
     if lock:
         statement = statement.with_for_update(of=Job)
-    return tuple(
-        job
-        for job in session.scalars(statement)
-        if job.state not in job_states.words(LifecycleState.NEEDS_OPERATOR)
-        or (_cancel_requested(job))
-    )
+    return tuple(session.scalars(statement))
 
 
 def _unissued_workload_children(

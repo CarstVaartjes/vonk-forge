@@ -43,7 +43,6 @@ from vonk_agent_protocol.recipe_jobs import (
 from vonk_agent_protocol.state_machines import NodeIdentityState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control import agent_operation_states as aos
-from vonk_control.agent_jobs.retirement import operator_resume_candidates_in_session
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.lifecycle.agent_operation import (
     AgentOperationAdapter,
@@ -102,12 +101,12 @@ def _stored(sessions, operation_id: str) -> AgentOperation:
 
 
 def _park(sessions, operation_id: str, **fields: object) -> None:
-    """Write the row an order leaves behind when it waits for an operator."""
+    """Write an observed order whose effect is still unconfirmed."""
 
     with sessions.begin() as session:
         stored = session.get(AgentOperation, operation_id)
         assert stored is not None
-        stored.state = LifecycleState.NEEDS_OPERATOR.value
+        stored.state = LifecycleState.OBSERVING.value
         stored.next_action_at = None
         for name, value in fields.items():
             setattr(stored, name, value)
@@ -133,7 +132,6 @@ def _bound_adapter(sessions, clock):
     return AgentOperationAdapter(
         sessions=sessions,
         clock=clock,
-        resume_candidates=operator_resume_candidates_in_session,
     )
 
 
@@ -156,10 +154,11 @@ def test_a_stored_order_maps_onto_the_core_states(agent_service) -> None:
     assert running.effect is Effect.ISSUED
     assert running.lease_deadline is not None
 
-    # A waiting order is a wait; a backing-off one with a schedule is a retry.
+    # An observed order without a clock is observed again on its next pass; a
+    # backing-off one with a schedule is a retry.
     _park(sessions, queued.id)
     parked = adapter.adopt(_stored(sessions, queued.id))
-    assert parked.state is State.NEEDS_OPERATOR
+    assert parked.state is State.OBSERVING
     assert parked.next_action_at is None
     with sessions.begin() as session:
         stored = session.get(AgentOperation, queued.id)
@@ -359,7 +358,7 @@ def test_a_lost_job_order_is_observed_at_its_own_cadence_never_ended(
     assert claim_agent(jobs, NODE_A, "serial-a") is None
 
 
-def test_actions_are_advertised_only_for_parked_orders_with_owner_intent(
+def test_no_operator_action_is_advertised_for_an_observed_order(
     agent_service,
 ) -> None:
     jobs, sessions, clock = agent_service
@@ -370,9 +369,7 @@ def test_actions_are_advertised_only_for_parked_orders_with_owner_intent(
     _park(sessions, operation.id)
     adapter = _bound_adapter(sessions, clock)
     row = adapter.adopt(_stored(sessions, operation.id))
-    assert adapter.actions(row) == ("retire",)
-    _flag_cancel(sessions, operation.parent_job_id, clock.now)
-    assert adapter.actions(row) == ()  # a cancelled owner has no action left
+    assert adapter.actions(row) == ()
 
 
 # -------------------------------------------------------- rule 1: always retried
@@ -489,10 +486,7 @@ def test_irreversible_observation_exhaustion_is_lost_without_an_operator(
     # the job was cancelled: the endpoints refuse, so there is no action, and the
     # core does not wait for one (it ends the cancel instead)
     _flag_cancel(sessions, operation.parent_job_id, clock.now)
-    without_action = _after_the_observation_budget(
-        adapter, sessions, clock, operation.id
-    )
-    assert without_action.row.state is not State.NEEDS_OPERATOR
+    _after_the_observation_budget(adapter, sessions, clock, operation.id)
     for _ in range(STOP_BUDGET + 2):
         clock.advance(seconds=120)
         jobs.reconcile_orders()
@@ -694,12 +688,6 @@ def _decision_for(jobs, sessions, clock, operation_id):
         # every unfinished order is an automatic retry: the job is progressing
         ([("backoff", True), ("succeeded", False)], False, "queued"),
         ([("backoff", True)], True, None),
-        (
-            [("needs-operator", False), ("succeeded", False)],
-            False,
-            "needs-operator",
-        ),
-        ([("failed", False), ("needs-operator", False)], False, "failed"),
         ([("failed", False), ("observing", False)], False, "failed"),
         ([("cancelled", False), ("succeeded", False)], False, "cancelled"),
         ([("succeeded", False), ("succeeded", False)], False, "succeeded"),
@@ -797,11 +785,7 @@ def test_a_parked_order_is_found_by_every_selection(
         parent(sessions, clock).id, NODE_A, KIND_STOP, COMMIT, STOP_PAYLOAD
     )
     assert claim_agent(jobs, NODE_A, "serial-a") is not None
-    for word in (
-        aos.NEEDS_OPERATOR,
-        aos.BACKOFF,
-        aos.OBSERVING,
-    ):
+    for word in (aos.BACKOFF, aos.OBSERVING):
         with sessions.begin() as session:
             session.get(AgentOperation, order.id).state = word
         with sessions() as session:

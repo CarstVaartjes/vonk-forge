@@ -335,11 +335,9 @@ def _claim_predicate(now: datetime) -> _ClaimPredicate:
                 (
                     _ClaimCondition(
                         "operator-retry-not-authorized",
-                        # A retry schedule permits another claim. An operator
-                        # wait also has a check clock, but requires explicit resume.
+                        # A retry schedule permits another claim; an observation
+                        # has a check clock but no claim.
                         and_(
-                            StoredOperation.state
-                            != agent_operation_states.NEEDS_OPERATOR,
                             StoredOperation.next_action_at.is_not(None),
                             StoredOperation.observe_count == 0,
                         ),

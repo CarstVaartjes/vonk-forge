@@ -66,7 +66,7 @@ def _sessions(tmp_path):
                 id="job-id-secret-value",
                 request_id="request-id-secret-value",
                 kind="fleet.revoke",
-                state="needs-operator",
+                state="observing",
                 actor="actor-secret-value",
                 authority_revision="a" * 64,
                 targets=[NODE],

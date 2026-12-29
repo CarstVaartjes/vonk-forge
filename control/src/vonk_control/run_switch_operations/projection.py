@@ -48,14 +48,6 @@ class ProjectionMixin:
             persisted_result.completed_phases if persisted_result is not None else []
         )
         projected_state = _progress_operation_state(job.state)
-        if (
-            projected_state == LifecycleState.NEEDS_OPERATOR
-            and persisted_result is not None
-            and job.next_action_at is not None
-        ):
-            # Existing accepted rows parked by the prior automatic-observation
-            # state are still auto-observed; present their actual behavior.
-            projected_state = LifecycleState.OBSERVING
         blockers = (
             list(persisted_result.blockers)
             if persisted_result is not None
@@ -64,7 +56,6 @@ class ProjectionMixin:
                 LifecycleState.QUEUED,
                 LifecycleState.RUNNING,
                 LifecycleState.OBSERVING,
-                LifecycleState.NEEDS_OPERATOR,
             )
             else []
         )

@@ -20,9 +20,6 @@ from vonk_agent_protocol.state_machines import (
     EndpointState,
     GatewayRouteState,
 )
-from vonk_control.agent_jobs.retirement import (
-    retire_exhausted_operations_in_session,
-)
 from vonk_control.auth import CursorCodec, CursorError, cursor_key
 from vonk_control.endpoint_contract import EndpointResponse, realtime_gateway_url
 from vonk_control.fleet_profile_contract.endpoints import (
@@ -41,10 +38,6 @@ from vonk_control.gateway.route_runtime import (
     verify_active_route_bundle,
 )
 from vonk_control.inventory.items import runtime_value
-from vonk_control.jobs.operator_receipts import (
-    record_job_operator_receipt,
-    replay_job_operator_receipt,
-)
 from vonk_control.models.fleet import AgentCertificate, AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
@@ -79,11 +72,9 @@ from vonk_control.operation_api.route_snapshot import (
     _ActiveRouteSnapshot,
     _stored_activation_marker,
 )
-from vonk_control.operations.contract import OperationRecoveryAction
 from vonk_control.operations.item_contract import OperationItem, OperationOwnerReference
 from vonk_control.operations.progress import aggregate_progress, member_progress
 from vonk_control.operations.summary import workload_aliases
-from vonk_control.operator_acceptance.receipt_contract import JobOperatorReceipt
 from vonk_control.state_filters import state_filter
 from vonk_control.waits.contract import QueueWait
 
@@ -813,31 +804,7 @@ class _DurableOperationProjection:
             if isinstance(operation.payload, Mapping)  # pyright: ignore[reportUnnecessaryIsInstance]  # stored JSON may not have the shape its column type names
             else None
         )
-        actions = (
-            [action for action in raw if action != OperationRecoveryAction.RESUME]
-            if isinstance(raw, list)
-            else []
-        )
-        return list(dict.fromkeys(actions)) or None
-
-    def retire_job(
-        self, job_id: str, *, receipt: JobOperatorReceipt | None = None
-    ) -> None:
-        """Retire an exhausted order and retain its effects for exact cleanup.
-
-        The refusal is raised inside this transaction and rolls it back, so a
-        live or still-recoverable operation is left exactly as it was.
-        """
-
-        with self._sessions.begin() as session:
-            job = session.get(Job, job_id)
-            if job is None:
-                raise KeyError(job_id)
-            if replay_job_operator_receipt(job, receipt):
-                return
-            now = self._clock()
-            retire_exhausted_operations_in_session(session, job_id, now)
-            record_job_operator_receipt(job, receipt)
+        return list(dict.fromkeys(raw)) or None if isinstance(raw, list) else None
 
 
 def durable_operation_services(
@@ -864,9 +831,6 @@ def durable_operation_services(
     )
     standalone_jobs = _StandaloneJobActivityProjection(sessions, operation_providers)
 
-    def retire_job(job_id: str, *, receipt: JobOperatorReceipt | None = None) -> None:
-        projection.retire_job(job_id, receipt=receipt)
-
     return OperationApiServices(
         clock=clock,
         agents=projection.agents,
@@ -890,7 +854,6 @@ def durable_operation_services(
             *operation_providers,
         ),
         cursor_codec=cursors,
-        retire_job=retire_job,
         profile_endpoint=(
             projection.profile_endpoint if profile_endpoint_intent is not None else None
         ),

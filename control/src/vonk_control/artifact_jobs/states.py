@@ -25,7 +25,6 @@ SUBJECT = LifecycleSubject.ARTIFACT_JOB
 QUEUED = LifecycleState.QUEUED.value
 RUNNING = LifecycleState.RUNNING.value
 OBSERVING = LifecycleState.OBSERVING.value
-NEEDS_OPERATOR = LifecycleState.NEEDS_OPERATOR.value
 SUCCEEDED = LifecycleState.SUCCEEDED.value
 FAILED = LifecycleState.FAILED.value
 CANCELLED = LifecycleState.CANCELLED.value
@@ -55,7 +54,7 @@ def state_of(job: Any) -> str | None:
     if job.state is None:
         return None
     adopted = adopt_state(SUBJECT, job.state)
-    return adopted.value if adopted is not None else str(job.state)
+    return OBSERVING if adopted is None else adopted.value
 
 
 def sql_preparing_or_live(model: Any) -> Any:

@@ -103,7 +103,6 @@ ENROLLMENT_PENDING = "pending"
 UNKNOWN = "unknown"
 PROFILE_REVIEW_STALE = "profile.review_stale"
 PROFILE_REVISION_CONFLICT = "profile.revision_conflict"
-NEEDS_OPERATOR = "needs-operator"
 QUEUED = "queued"
 RUNNING = "running"
 RUN_RUNNING = "running"
@@ -160,7 +159,6 @@ LIVE_LIFECYCLE_STATES = frozenset(
         "running",
         "observing",
         "backoff",
-        "needs-operator",
     }
 )
 

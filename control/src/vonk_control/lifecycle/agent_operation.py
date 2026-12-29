@@ -18,20 +18,18 @@ core state                stored order
 ``running``               ``running``
 ``backoff``               ``backoff`` + ``next_action_at`` (the retry clock)
 ``observing``             ``observing`` + ``next_action_at``, ``observe_count`` > 0
-``needs-operator``        ``needs-operator`` + check-only ``next_action_at``
 ``succeeded``/``failed``  ``succeeded``/``failed``
 ``cancelled``             ``cancelled``
 ========================  ==========================================
 
-A stored word outside the core vocabulary is unknown: the order is re-evaluated as
-a wait on its first pass (rules 1 to 3 of the core).  An attempt ends ``succeeded``, ``failed``, ``cancelled`` or
+A stored word outside the core vocabulary is unknown: the order is observed on its
+first pass (rules 1 to 3 of the core).  An attempt ends ``succeeded``, ``failed``, ``cancelled`` or
 ``observing`` with a typed ``observation_cause`` (``reported-unknown`` or
 ``lease-lapsed``); the agent wire keeps its own four result words and is mapped at
 ingress (``agent_operation_states.record_wire_state``).
 
-A backoff schedule permits an automatic retry. An operator wait's check clock
-only describes observation; explicit resume must authorize another attempt.
-An older row without a clock is re-evaluated through its existing adoption path.
+A backoff schedule permits an automatic retry; observation has only its check clock.
+An older row without a clock is observed through its existing adoption path.
 
 What ``effect`` means for an order: ``issued`` while an attempt holds a live lease;
 ``none`` before any attempt is issued; ``unknown`` after an issued attempt ends
@@ -129,35 +127,28 @@ IRREVERSIBLE_OPERATIONS = frozenset(
         AgentOperation.RECIPE_JOB_RUN.value,
     }
 )
-#: The word of a parent *job* that waits (the job table converts with its own kind).
-WAITING = LifecycleState.NEEDS_OPERATOR.value
 JOB_RUN_OPERATION = AgentOperation.RECIPE_JOB_RUN.value
 #: The owner kind a one-shot job's order carries in its parent job's payload.
 OWNER_KIND = "artifact-job"
 #: The one operator action of a one-shot job's order (the artifact job owns it).
 STOP_ACTION = ActionName.STOP.value
-#: A parent in one of these states can no longer claim, resume or retire anything:
+#: A parent in one of these states can no longer claim or retry anything:
 #: its orders end with it instead of waiting.
 ENDED_PARENT_STATES = frozenset(
     job_states.words(
         LifecycleState.SUCCEEDED, LifecycleState.FAILED, LifecycleState.CANCELLED
     )
 )
-#: States in which a parent's aggregate considers an order finished (a waiting
-#: order is final for the aggregate: the parent then waits with it).
+#: States in which a parent's aggregate considers an order finished.
 AGGREGATE_FINAL_STATES = frozenset(aos.AGGREGATE_FINAL)
-#: The operator action of a parked order.
-OPERATOR_ACTIONS = (ActionName.RETIRE.value,)
 _MAX_REASON = 512
-
-ResumeCandidates = Callable[[Session, str, datetime], Sequence[StoredOperation]]
 
 
 def is_artifact_owned(parent: Job | None) -> bool:
     """Whether a parent job is the submission of a one-shot artifact job.
 
     Such an order is owned by its artifact job: its operator action is ``stop``
-    only, never ``resume`` or ``retire`` (a resume would run a user's job again).
+    only (a retry would run a user's job again).
     """
 
     payload = None if parent is None else parent.payload
@@ -190,10 +181,7 @@ def receipt_effect(attempt: AgentOperationAttempt | None) -> Effect | None:
 def retry_scheduled(operation: StoredOperation) -> datetime | None:
     """When a waiting order's automatic retry becomes claimable, if it has one."""
 
-    if (
-        not aos.order_is_parked(operation.state)
-        or operation.state == aos.NEEDS_OPERATOR
-    ):
+    if not aos.order_is_parked(operation.state):
         return None
     if operation.next_action_at is not None:
         # Above zero the order is being observed, which is not a retry.
@@ -238,7 +226,6 @@ class AgentOperationAdapter:
         *,
         sessions: sessionmaker[Session] | None = None,
         clock: Callable[[], datetime] | None = None,
-        resume_candidates: ResumeCandidates | None = None,
     ) -> None:
         if (session is None) == (sessions is None):
             raise InvalidValue(
@@ -248,7 +235,6 @@ class AgentOperationAdapter:
         self._session = session
         self._sessions = sessions
         self._clock = clock or (lambda: datetime.now(UTC))
-        self._resume_candidates = resume_candidates
 
     # ------------------------------------------------------------- plumbing
 
@@ -341,8 +327,6 @@ class AgentOperationAdapter:
                     assert deadline is not None
                     lease = max(lease, aware(deadline))
             next_action = lease
-        elif stored == aos.NEEDS_OPERATOR:
-            state = State.NEEDS_OPERATOR
         elif stored in aos.PARKED:
             scheduled = retry_scheduled(operation)
             if scheduled is not None:
@@ -350,15 +334,15 @@ class AgentOperationAdapter:
             elif operation.next_action_at is not None:
                 state, next_action = State.OBSERVING, aware(operation.next_action_at)
             else:
-                state, next_action = State.NEEDS_OPERATOR, None
+                state, next_action = State.OBSERVING, None
         elif stored == "succeeded":
             state = State.SUCCEEDED
         elif stored == "failed":
             state = State.FAILED
         elif stored == "cancelled":
             state = State.CANCELLED
-        else:  # a state this adapter does not know: re-evaluate it as a wait
-            state = State.NEEDS_OPERATOR
+        else:  # a state this adapter does not know: observe it again
+            state = State.OBSERVING
         if state is State.SUCCEEDED:
             effect = Effect.ESTABLISHED
         elif state is State.CANCELLED:
@@ -376,8 +360,8 @@ class AgentOperationAdapter:
             and parent.state in ENDED_PARENT_STATES
             and not is_deferred_stop(parent, operation)
         ):
-            # Its job ended without it: nothing can claim, resume or retire it, so
-            # it is cancelled like any other order whose owner no longer wants it.
+            # Its job ended without it: nothing can claim it again, so it is
+            # cancelled like any other order whose owner no longer wants it.
             requested_at = now
         return Lifecycle(
             id=operation.id,
@@ -479,10 +463,10 @@ class AgentOperationAdapter:
         return StopResult.UNCONFIRMED if live or unobservable else StopResult.CONFIRMED
 
     def actions(self, row: Lifecycle) -> tuple[str, ...]:
-        """``retire`` while the order is parked and its owner still has intent.
+        """``stop`` for a one-shot artifact job's order, until a cancel is requested.
 
-        An artifact job's order has ``stop`` instead, until a cancel is requested
-        (then the cancel completes by itself and nothing is left to advertise).
+        Any other order advertises no operator action: it retries and observes
+        automatically.
         """
 
         if row.owner_id is None:
@@ -490,11 +474,6 @@ class AgentOperationAdapter:
         with self._read() as session:
             if is_artifact_owned(session.get(Job, row.owner_id)):
                 return () if row.cancel_requested else (STOP_ACTION,)
-            if self._resume_candidates is None:
-                return ()
-            candidates = self._resume_candidates(session, row.owner_id, self.now())
-            if any(candidate.id == row.id for candidate in candidates):
-                return OPERATOR_ACTIONS
         return ()
 
     def children(self, _row: Lifecycle) -> tuple[Lifecycle, ...]:
@@ -622,8 +601,6 @@ class AgentOperationAdapter:
                 return aos.BACKOFF, after.next_action_at or now
             case State.OBSERVING:
                 return aos.OBSERVING, after.next_action_at or now
-            case State.NEEDS_OPERATOR:
-                return aos.NEEDS_OPERATOR, None
             case State.RUNNING:
                 return "running", None
             case State.SUCCEEDED:
@@ -978,9 +955,9 @@ def aggregate_parent_state(
     """The state of a parent job from its orders, or ``None`` to leave it alone.
 
     ``children`` are ``(stored state, retry scheduled)`` pairs.  A parent whose
-    every unfinished order is an automatic retry is ``queued``: it is progressing,
-    not waiting for a person.  Otherwise it ends only when every order has, and the worst
-    outcome wins: failed, then waiting, then cancelled, then succeeded.
+    every unfinished order is an automatic retry is ``queued``: it is progressing.
+    Otherwise it ends only when every order has, and the worst outcome wins:
+    failed, then cancelled, then succeeded.
     """
 
     children = [
@@ -1011,7 +988,7 @@ def aggregate_parent_state(
     # A definite sibling failure can end the batch once the other effects are
     # no longer executing. The caller then cancels their pending retries so a
     # failed parent cannot strand unclaimable work. Observations alone never
-    # end a batch or turn it into an operator wait.
+    # end a batch; they keep it running while the other effects finish.
     if any(state == LifecycleState.FAILED for state, _ in children) and all(
         state in final or state in aos.PARKED for state, _ in children
     ):
@@ -1021,8 +998,6 @@ def aggregate_parent_state(
     states = {state for state, _ in children}
     if "failed" in states:
         return "failed"
-    if aos.NEEDS_OPERATOR in states:
-        return WAITING
     if "cancelled" in states:
         return "cancelled"
     return "succeeded"
@@ -1104,9 +1079,9 @@ def lapsed_running_orders(now: datetime):
 def parked_orders(now: datetime):
     """A SQL predicate: waiting orders the reconciler must look at now.
 
-    A wait with no schedule (an operator wait, or a legacy wait to re-evaluate), and
-    an order being observed whose time to look again has come.  A scheduled retry
-    is claimed by the Spark and is not the reconciler's.
+    An order being observed whose time to look again has come, including a legacy
+    row without a clock to re-evaluate.  A scheduled retry is claimed by the Spark
+    and is not the reconciler's.
     """
 
     return and_(
@@ -1130,7 +1105,6 @@ def parked_orders(now: datetime):
 __all__ = [
     "IRREVERSIBLE_OPERATIONS",
     "JOB_RUN_OPERATION",
-    "OPERATOR_ACTIONS",
     "OWNER_KIND",
     "STOP_ACTION",
     "AgentOperationAdapter",

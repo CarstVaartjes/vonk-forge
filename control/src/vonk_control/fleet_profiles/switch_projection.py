@@ -268,8 +268,7 @@ class RunSwitchFleetProfileAdapter:
         )
         child_state = _operation_state(
             LifecycleState.RUNNING.value
-            if child.state
-            in job_states.words(LifecycleState.OBSERVING, LifecycleState.NEEDS_OPERATOR)
+            if child.state in job_states.words(LifecycleState.OBSERVING)
             else child.state,
             default=LifecycleState.RUNNING,
         )

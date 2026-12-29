@@ -10,18 +10,6 @@ fn result(state: AgentResultState, body: Value) -> AgentResult {
     }
 }
 
-#[test]
-fn retired_unknown_result_state_is_adopted_without_being_written() {
-    let old = serde_json::json!({
-        "fence": "00000000-0000-4000-8000-000000000001",
-        "state": "waiting-for-operator",
-        "result": {"reason": "legacy receipt"}
-    });
-    let adopted: AgentResult = serde_json::from_value(old).unwrap();
-    assert_eq!(adopted.state, AgentResultState::Observing);
-    assert_eq!(serde_json::to_value(adopted).unwrap()["state"], "observing");
-}
-
 fn typed(state: AgentResultState, body: Value) -> AgentResult {
     result(state, body)
 }

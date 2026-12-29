@@ -1009,7 +1009,6 @@ pub enum AgentResultState {
     #[serde(rename = "cancelled")]
     Cancelled,
     #[serde(rename = "observing")]
-    #[serde(alias = "waiting-for-operator")]
     Observing,
 }
 impl ::std::fmt::Display for AgentResultState {
@@ -8214,8 +8213,6 @@ pub enum LifecycleState {
     Cancelled,
     #[serde(rename = "superseded")]
     Superseded,
-    #[serde(rename = "needs-operator")]
-    NeedsOperator,
 }
 impl ::std::fmt::Display for LifecycleState {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -8228,7 +8225,6 @@ impl ::std::fmt::Display for LifecycleState {
             Self::Failed => f.write_str("failed"),
             Self::Cancelled => f.write_str("cancelled"),
             Self::Superseded => f.write_str("superseded"),
-            Self::NeedsOperator => f.write_str("needs-operator"),
         }
     }
 }
@@ -8244,7 +8240,6 @@ impl ::std::str::FromStr for LifecycleState {
             "failed" => Ok(Self::Failed),
             "cancelled" => Ok(Self::Cancelled),
             "superseded" => Ok(Self::Superseded),
-            "needs-operator" => Ok(Self::NeedsOperator),
             _ => Err("invalid value".into()),
         }
     }
@@ -21212,7 +21207,6 @@ impl<'de> ::serde::Deserialize<'de> for AgentResultState {
             #[serde(rename = "cancelled")]
             Cancelled,
             #[serde(rename = "observing")]
-            #[serde(alias = "waiting-for-operator")]
             Observing,
         }
         let raw: Raw = crate::wire_check::word(deserializer)?;
@@ -29656,7 +29650,6 @@ impl LifecycleState {
             Self::Failed => "failed",
             Self::Cancelled => "cancelled",
             Self::Superseded => "superseded",
-            Self::NeedsOperator => "needs-operator",
         }
     }
 }
@@ -29696,8 +29689,6 @@ impl<'de> ::serde::Deserialize<'de> for LifecycleState {
             Cancelled,
             #[serde(rename = "superseded")]
             Superseded,
-            #[serde(rename = "needs-operator")]
-            NeedsOperator,
         }
         let raw: Raw = crate::wire_check::word(deserializer)?;
         Ok(match raw {
@@ -29709,7 +29700,6 @@ impl<'de> ::serde::Deserialize<'de> for LifecycleState {
             Raw::Failed => Self::Failed,
             Raw::Cancelled => Self::Cancelled,
             Raw::Superseded => Self::Superseded,
-            Raw::NeedsOperator => Self::NeedsOperator,
         })
     }
 }

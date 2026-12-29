@@ -36,10 +36,7 @@ CLI is `vonkctl` unless `VONKCTL` or `--vonkctl` names another.
    Controller restarts. Errors while the Controller is away are counted and
    retried; the load must still end `succeeded`.
 
-During every wait, and after each scenario, it reads `fleet activity` and fails
-if any row is in an operator wait (`needs-operator`, or the legacy
-`waiting-for-operator` on an older Controller) without an advertised operator action. A load that is
-still not terminal after N minutes fails as a stuck admission.
+A load that is still not terminal after N minutes fails as a stuck admission.
 
 Exit status: 0 all passed, 1 an invariant failed (each failure is printed),
 2 the connection was missing or unusable and nothing was started.
@@ -47,6 +44,5 @@ Exit status: 0 all passed, 1 an invariant failed (each failure is printed),
 ## When it fails
 
 Keep the output and `vonkctl fleet evidence OPERATION_ID --output evidence.json`
-for the failing operation, and block the release. A failure of the second
-invariant (operator wait without an action) is a lifecycle bug, not an
-operator task: do not `resume` it away before capturing the evidence.
+for the failing operation, and block the release: a stuck admission is a
+lifecycle bug, not an operator task.

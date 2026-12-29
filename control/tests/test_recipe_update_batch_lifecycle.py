@@ -14,12 +14,11 @@ from typing import Any
 import pytest
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
-from vonk_control.lifecycle.core import transition
 from vonk_control.lifecycle.recipe_update_batch import (
     CANCEL_BUDGET,
     RecipeUpdateBatchAdapter,
 )
-from vonk_control.lifecycle.types import CancelRequested, Outcome, Reported, State, Tick
+from vonk_control.lifecycle.types import State
 from vonk_control.models.jobs import Job
 from vonk_control.recipe_image_availability.contracts import (
     RecipeImageAvailabilityError,
@@ -41,7 +40,6 @@ STORED = (
     "queued",
     "running",
     "observing",
-    "needs-operator",
     "succeeded",
     "backoff",
     "failed",
@@ -83,25 +81,6 @@ def _document(*states: str) -> RecipeUpdateDocument:
         request=RecipeUpdateScope(selectors=["x"], all=False),
         children=[_child(state, index=index) for index, state in enumerate(states)],
     )
-
-
-@pytest.mark.parametrize("stored", STORED)
-def test_no_event_leaves_a_batch_waiting_for_an_operator(stored) -> None:
-    adapter = RecipeUpdateBatchAdapter()
-    row = adapter.lifecycle(_job(stored), None, NOW)
-    for event in (
-        Tick(),
-        CancelRequested("k"),
-        Reported(Outcome.UNKNOWN),
-        Reported(Outcome.FAILED, retryable=True),
-    ):
-        after = transition(row, event, adapter, NOW).row
-        # a legacy wait is only ever re-evaluated: it is never produced
-        assert after.state is not State.NEEDS_OPERATOR or row.state is (
-            State.NEEDS_OPERATOR
-        )
-    assert adapter.actions(row) == ()
-    assert not adapter.irreversible(row)
 
 
 @pytest.mark.parametrize(

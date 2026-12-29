@@ -14,9 +14,7 @@ def test_a_selection_names_only_the_core_word_of_a_state() -> None:
         assert job_states.attempt_words(state) == (state.value,)
 
 
-@pytest.mark.parametrize(
-    "word", ["waiting-for-operator", "cancelling", "waiting", "partial", "expired"]
-)
+@pytest.mark.parametrize("word", ["cancelling", "waiting", "partial", "expired"])
 def test_a_retired_word_is_unknown_to_the_job_and_its_attempt(word: str) -> None:
     assert job_states.core(word) is None
     assert not job_states.means(word, *LifecycleState)

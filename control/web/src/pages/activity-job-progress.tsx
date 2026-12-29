@@ -10,22 +10,12 @@ import type { JobDetail } from "../api/types";
 import { usePolling } from "../hooks/use-polling";
 import { SkeletonBlock } from "../components/ui/skeleton";
 import { exactTime } from "../lib/formatting";
-import {
-  activityStatus,
-  isOperatorWait,
-  stateUpdatesItself,
-  statusLabel,
-  statusTone,
-} from "./activity-status";
+import { activityStatus, stateUpdatesItself, statusLabel, statusTone } from "./activity-status";
 import { type ActivityApi, type ActivityRecord, friendlyTarget } from "./activity-records";
 import { CopyableValue, DiagnosticDownload } from "./activity-event-parts";
 
 function jobUpdatesAutomatically(detail: JobDetail): boolean {
-  return (
-    stateUpdatesItself(detail.state) ||
-    (isOperatorWait(detail.state) &&
-      (detail.agent_upgrade_diagnostics?.targets.some((target) => target.retry_queued) ?? false))
-  );
+  return stateUpdatesItself(detail.state);
 }
 
 function jobRefreshIntervalMs(detail: JobDetail): number {
@@ -186,9 +176,6 @@ export function JobProgressDetails({
   const completed = detail?.progress?.completed ?? 0;
   const total = detail?.progress?.total ?? 0;
   const completion = total > 0 ? Math.min(100, Math.max(0, (completed / total) * 100)) : 0;
-  const agentRetryQueued =
-    detail?.agent_upgrade_diagnostics?.targets.some((target) => target.retry_queued) ?? false;
-
   return (
     <details className="activity-job" onToggle={toggle}>
       <summary>{detail ? "Operation progress" : "View operation progress"}</summary>
@@ -228,7 +215,7 @@ export function JobProgressDetails({
             {jobUpdatesAutomatically(detail) && (
               <p className="activity-job-live" role="status">
                 <span aria-hidden="true" />
-                {detail.state === "waiting"
+                {detail.state === "waiting" || detail.state === LifecycleState.OBSERVING
                   ? "The Controller rechecks automatically; this view refreshes about once a minute."
                   : "Updates automatically while this operation is active."}
               </p>
@@ -343,14 +330,6 @@ export function JobProgressDetails({
                       steps.
                     </p>
                   )}
-              </section>
-            )}
-            {isOperatorWait(detail.state) && agentRetryQueued && (
-              <section className="activity-job-resume">
-                <div>
-                  <strong>Retry queued behind safety delay</strong>
-                  <p>{detail.agent_upgrade_diagnostics?.next_action}</p>
-                </div>
               </section>
             )}
             <details className="activity-job-technical">

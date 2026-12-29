@@ -369,7 +369,7 @@ def _supersede_waiting_mutation(
 ) -> None:
     """Leave one issued order waiting for a cancellation it can never receive.
 
-    A ``waiting-for-operator`` operation has no live attempt, so the agent can
+    An ``observing`` operation has no live attempt, so the agent can
     never deliver the cancellation receipt the mutating gate otherwise waits
     for.  The parent has already recorded ``cancel_requested``; the timestamp is
     what authorises its bounded cleanup window and is exactly what the buggy
@@ -381,7 +381,7 @@ def _supersede_waiting_mutation(
         old_parent = session.get(Job, parent_job.id)
         assert stored is not None
         assert old_parent is not None
-        stored.state = "needs-operator"
+        stored.state = "observing"
         stored.current_attempt = 1
         stored.status_reason = "operation outcome uncertain"
         session.add(
@@ -420,7 +420,7 @@ def test_superseded_waiting_mutation_is_reconciled_and_stops_blocking(
     """A cancelled order that can never report back must not wedge the node.
 
     The old order is waiting for a cancellation receipt, but a
-    ``waiting-for-operator`` operation has no live attempt to fence.  When its
+    ``observing`` operation has no live attempt to fence.  When its
     cancellation is disarmed (no parseable ``cancel_requested_at``) or past its
     authorised cleanup window, the wait has no bound, so the claim path drives
     it to its known terminal state instead of blocking later mutations forever.
@@ -530,8 +530,8 @@ def test_dead_running_mutation_is_reconciled_and_stops_blocking(
     agent restarts and its attempt row is gone or already stopped, that order
     can never deliver the receipt a wait needs, yet it blocked every later
     mutation on the node forever.  The wrong implementation appends the
-    predecessor to ``active_mutations`` unconditionally; this one parks it as
-    an unobserved operator wait and admits the successor on the next claim.
+    predecessor to ``active_mutations`` unconditionally; this one observes it
+    as an unconfirmed effect and admits the successor on the next claim.
     """
 
     jobs, sessions, clock = service
@@ -657,7 +657,7 @@ def test_excluded_work_refusal_records_a_cancelled_parent(service) -> None:
 def test_excluded_work_refusal_records_an_unready_retry_attempt(service) -> None:
     """The missing ``retry_ready_attempt`` condition is named on the operator surface.
 
-    A ``waiting-for-operator`` operation whose attempt is not available for a
+    An ``observing`` operation whose attempt is not available for a
     retry satisfied every condition the old Python classifier checked, so the
     recorded reason was ``unclassified-unclaimable``.
     """
@@ -852,7 +852,7 @@ def _scenario_operator_retry_not_authorized(
     _set_operation(
         sessions,
         operation,
-        state="needs-operator",
+        state="observing",
         current_attempt=1,
         next_action_at=None,
         wait_evidence=None,

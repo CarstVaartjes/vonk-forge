@@ -147,7 +147,7 @@ def test_a_saved_recipe_without_an_active_revision_waits_for_the_catalog() -> No
 
     # A parked, waitable load is accepted (not refused) while the catalog catches up.
     pending = service.apply(profile.id, request_key=_uuid(1003), actor="admin")
-    assert pending.state in {"queued", "waiting-for-operator"}
+    assert pending.state in {"queued", "observing"}
 
 
 def test_a_retry_whose_fleet_scope_changed_is_declined_not_refused() -> None:

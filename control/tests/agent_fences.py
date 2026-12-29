@@ -6,15 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from vonk_agent_protocol.contracts import AgentClaim, AgentProgress, AgentResult
-from vonk_control.agent_jobs.evidence import (
-    _failure_result,
-)
-from vonk_control.agent_jobs.predicates import (
-    _document,
-)
-from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
-from vonk_control.recovery_policy import FailureKind
 
 Fenced = AgentClaim | AgentProgress | AgentResult | str
 
@@ -44,41 +36,3 @@ def fenced_operation(sessions: sessionmaker[Session], value: Fenced) -> AgentOpe
         assert operation is not None
         session.expunge(operation)
         return operation
-
-
-def park_for_operator(
-    sessions: sessionmaker[Session], jobs: object, value: Fenced, reason: str
-) -> None:
-    """Leave an order the way an operator wait does: parked, with no schedule.
-
-    The Controller never parks a restart-safe order any more (an uncertain effect
-    is retried), so a test that needs an operator wait writes the stored row such a
-    wait leaves behind: ``needs-operator``, no ``next_action_at``, the attempt
-    observed with the executor's "unknown" and its waiting result, and the parent
-    aggregated from it.
-    """
-
-    assert isinstance(jobs, AgentJobService)
-    with sessions.begin() as session:
-        attempt = session.scalar(
-            select(AgentOperationAttempt).where(
-                AgentOperationAttempt.fence == _fence(value)
-            )
-        )
-        assert attempt is not None
-        operation = session.get(AgentOperation, attempt.operation_id)
-        assert operation is not None
-        attempt.state = "observing"
-        attempt.observation_cause = "reported-unknown"
-        attempt.result = _document(
-            _failure_result(
-                "operation_requires_operator",
-                reason,
-                uncertain=True,
-                failure_kind=FailureKind.INVALID_AUTHORITY,
-            )
-        )
-        operation.state = "needs-operator"
-        operation.next_action_at = None
-        operation.status_reason = reason
-        jobs._aggregate_parent(session, operation.parent_job_id)

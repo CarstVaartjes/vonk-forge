@@ -226,7 +226,7 @@ def test_result_consumer_cannot_be_bound_after_queue_activity(
         ),
         ("failed", {"status": "failed", "error_code": "service_failed"}),
         (
-            "waiting-for-operator",
+            "observing",
             {"reason": "inspect_console", "uncertain": True},
         ),
     ],

@@ -18,7 +18,6 @@ from vonk_control.auth import Actor, CursorCodec, CursorError
 from vonk_control.control_limits import MAX_CONTROL_DOCUMENT_BYTES
 from vonk_control.cursor_contract import MAX_CURSOR_LENGTH
 from vonk_control.failures.evidence import FailureEvidenceService
-from vonk_control.jobs.operator_receipts import read_job_operator_receipt
 from vonk_control.operation_api.contracts import (
     JobDetailResponse,
     OperationApiServices,
@@ -36,7 +35,6 @@ from vonk_control.operation_api.responses import (
     decode_offset,
     job_response,
 )
-from vonk_control.operator_acceptance.receipt_contract import JobOperatorReceipt
 from vonk_control.strict_json import warn_unreadable_once
 
 
@@ -208,26 +206,3 @@ def register_job_routes(
                 limit=limit,
                 cursors=cursor_codec,
             )
-
-    @app.get(
-        "/api/jobs/{job_id}/requests/{request_id}",
-        response_model=JobOperatorReceipt,
-        responses=bounded_error_responses(401, 404, 422, 503),
-        operation_id="getJobOperatorReceipt",
-    )
-    def job_operator_receipt(
-        job_id: str, request_id: str, authenticated: Actor = authenticated_actor
-    ) -> JobOperatorReceipt:
-        try:
-            receipt = read_job_operator_receipt(jobs.get(job_id), request_id)
-        except KeyError:
-            raise HTTPException(
-                status_code=404, detail="job receipt not found"
-            ) from None
-        if (
-            receipt is None
-            or receipt.request_id != request_id
-            or receipt.actor != authenticated.subject
-        ):
-            raise HTTPException(status_code=404, detail="job receipt not found")
-        return receipt

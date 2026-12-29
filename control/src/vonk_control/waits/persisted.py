@@ -176,12 +176,7 @@ def lifecycle_wait(
 ) -> bool:
     """The shared adapter write, without duplicating lifecycle decisions."""
     waiting = (
-        state
-        in {
-            LifecycleState.BACKOFF,
-            LifecycleState.OBSERVING,
-            LifecycleState.NEEDS_OPERATOR,
-        }
+        state in {LifecycleState.BACKOFF, LifecycleState.OBSERVING}
         or (state is LifecycleState.QUEUED and due is not None)
         or (
             state is LifecycleState.RUNNING
@@ -223,8 +218,6 @@ def lifecycle_wait(
         resume_condition=(
             WaitResumeCondition.EFFECT_OBSERVED
             if cancelling or state is LifecycleState.OBSERVING
-            else WaitResumeCondition.OPERATOR_ACTION
-            if state is LifecycleState.NEEDS_OPERATOR
             else WaitResumeCondition.RETRY_DUE
             if state in {LifecycleState.BACKOFF, LifecycleState.QUEUED}
             else WaitResumeCondition.DEPENDENCY_CHANGED

@@ -31,9 +31,6 @@ import vonk_agent_protocol  # noqa: E402 -- the project imports follow run_in_pr
 from vonk_agent_protocol.host_helper import (  # noqa: E402 -- the project imports follow run_in_protocol, which re-executes in the protocol environment
     HostOperationKind,
 )
-from vonk_agent_protocol.lifecycle_vocabulary import (  # noqa: E402 -- the project imports follow run_in_protocol, which re-executes in the protocol environment
-    RETIRED_RESULT_STATE_SPELLINGS,
-)
 
 
 def export_schema() -> dict[str, object]:
@@ -69,9 +66,6 @@ def export_schema() -> dict[str, object]:
         [(model, "validation") for model in ordered],
         title="Vonk Agent Wire",
     )
-    schema["$defs"]["AgentResultState"]["x-vonk-read-aliases"] = {
-        old: current.value for old, current in RETIRED_RESULT_STATE_SPELLINGS.items()
-    }
     # Discriminator constructors also consume the canonical operation vocabulary.
     # Export its enum directly rather than spelling discriminator words in Rust.
     schema["$defs"]["HostOperationKind"] = TypeAdapter(HostOperationKind).json_schema()

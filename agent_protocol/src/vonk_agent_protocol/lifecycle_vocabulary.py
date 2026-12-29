@@ -9,13 +9,12 @@ spells one of these words by hand.
 The stored ``state`` of a lifecycle subject speaks :class:`LifecycleState` and
 nothing else: a word outside it is unknown, and the subject's adapter re-evaluates
 the row instead of trusting it.  The agent wire uses :class:`AgentResultState`;
-unknown effects are ``observing``.  :data:`LEGACY_WAIT_STATE` names only the
-retired agent-result spelling adopted on read.
+unknown effects are ``observing``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 
 from vonk_agent_protocol.agent_words import (
     AgentClientDecision,
@@ -76,7 +75,7 @@ from vonk_agent_protocol.wire_model import WireEnum, WireModel
 
 
 class LifecycleState(WireEnum):
-    """The nine lifecycle states: the one vocabulary a stored ``state`` speaks.
+    """The eight lifecycle states: the one vocabulary a stored ``state`` speaks.
 
     ``superseded`` is a definite, non-failed end: a newer request replaced the
     work, so nothing is left for anyone to do.
@@ -90,28 +89,18 @@ class LifecycleState(WireEnum):
     FAILED = "failed"
     CANCELLED = "cancelled"
     SUPERSEDED = "superseded"
-    NEEDS_OPERATOR = "needs-operator"
 
 
 class AgentResultState(WireEnum):
     """The state words of an agent result on the wire.
 
-    Unknown effects are observed by the Controller with bounded retries. The
-    retired operator-wait spelling is adopted only when reading old receipts.
+    Unknown effects are observed by the Controller with bounded retries.
     """
 
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     CANCELLED = "cancelled"
     OBSERVING = "observing"
-
-    @classmethod
-    def _missing_(cls, value: object) -> AgentResultState | None:
-        return (
-            RETIRED_RESULT_STATE_SPELLINGS.get(value)
-            if isinstance(value, str)
-            else None
-        )
 
 
 class LifecycleEffect(WireEnum):
@@ -179,10 +168,6 @@ class OperatorSurface(WireEnum):
     AUTOMATIC = "automatic"
 
 
-#: The retired operator-wait spelling, accepted only by read adoption.
-LEGACY_WAIT_STATE = "waiting-for-operator"
-
-
 class BlockerCategory(WireEnum):
     """The categories of the blocker allowlist (fail-closed raises)."""
 
@@ -193,7 +178,7 @@ class BlockerCategory(WireEnum):
 
 
 class WaitVerdict(WireEnum):
-    """The verdicts of the blocker allowlist for an operator wait."""
+    """The verdicts of the blocker allowlist."""
 
     KEEP = "KEEP"
     SELF_HEAL = "SELF-HEAL"
@@ -211,23 +196,6 @@ class LifecycleSubject(WireEnum):
     MODEL_CACHE_OPERATION = "ModelCacheOperation"
     ARTIFACT_JOB = "ArtifactJob"
     FLEET_PROFILE_APPLICATION = "FleetProfileApplication"
-
-
-class StateAlias(WireEnum):
-    """The retired spelling of an agent result's state, adopted on read only.
-
-    No stored lifecycle state has an alias: a stored word outside
-    :class:`LifecycleState` is unknown.  This is the only place the word may be
-    spelled: the vocabulary ratchet allows it nowhere else.
-    """
-
-    WAITING_FOR_OPERATOR = "waiting-for-operator"
-
-
-#: Retired result spellings are adopted on reads, never emitted or published as enum members.
-RETIRED_RESULT_STATE_SPELLINGS: Mapping[str, AgentResultState] = {
-    StateAlias.WAITING_FOR_OPERATOR.value: AgentResultState.OBSERVING,
-}
 
 
 class ObservationCause(WireEnum):
@@ -745,7 +713,6 @@ class LifecycleVocabulary(WireModel):
 
 
 __all__ = [
-    "LEGACY_WAIT_STATE",
     "LIVE_LIFECYCLE_STATES",
     "SECURITY_REFUSAL_SUFFIXES",
     "TERMINAL_LIFECYCLE_STATES",
@@ -769,7 +736,6 @@ __all__ = [
     "ResourceBlockerCode",
     "RunAdmissionCode",
     "SecurityRefusalReason",
-    "StateAlias",
     "StateWriteKind",
     "StopOutcome",
     "WaitReason",

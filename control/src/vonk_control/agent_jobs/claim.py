@@ -445,7 +445,7 @@ def _claim_once(
                     )
                     reconciled_dead_running = True
                     continue
-                # A waiting-for-operator order is decided by the
+                # A parked order is decided by the
                 # supersession state alone: #810 reconciles an authorised
                 # cancellation that can no longer arrive, and a plain wait
                 # never blocks later work.

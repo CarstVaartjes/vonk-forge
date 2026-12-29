@@ -197,7 +197,6 @@ class AdvanceMixin:
                 LifecycleState.QUEUED,
                 LifecycleState.RUNNING,
                 LifecycleState.OBSERVING,
-                LifecycleState.NEEDS_OPERATOR,
             ):
                 return False
             plan = _stored_job_plan(job)
@@ -304,17 +303,14 @@ class AdvanceMixin:
                 job.updated_at = now
                 session.commit()
                 return True
-            if job.next_action_at is None and (
-                job.state in job_states.words(LifecycleState.NEEDS_OPERATOR)
-                or (
-                    job.state in job_states.words(LifecycleState.OBSERVING)
-                    and not progress.child_operation_id
-                    and progress.phase != "final_verify"
-                )
+            if (
+                job.next_action_at is None
+                and job.state in job_states.words(LifecycleState.OBSERVING)
+                and not progress.child_operation_id
+                and progress.phase != "final_verify"
             ):
-                # A wait nothing will ever end: a legacy ``waiting-for-operator``
-                # (no Run/Switch action exists) or a ``waiting`` with no clock.
-                # Rules 1 and 3: it is retried, never left for a person.
+                # A wait with no clock: rules 1 and 3 retry it, never leaving it
+                # for a person.
                 _ADAPTER.heal(job, progress, now)
                 job.result = _persisted_result(progress)
                 session.commit()
@@ -332,9 +328,7 @@ class AdvanceMixin:
             raw_phase_index = progress.phase_index
             raw_item_index = progress.item_index
             child_id = progress.child_operation_id
-            if job.state in job_states.words(
-                LifecycleState.OBSERVING, LifecycleState.NEEDS_OPERATOR
-            ):
+            if job.state in job_states.words(LifecycleState.OBSERVING):
                 if not child_id:
                     # Final verification observes an existing run and route;
                     # reopening this checkpoint cannot issue a new workload.
@@ -622,11 +616,11 @@ class AdvanceMixin:
                         _complete_cancellation(job, current, now)
                         return True
             if (
-                child.state in job_states.words(LifecycleState.NEEDS_OPERATOR)
+                child.state in job_states.words(LifecycleState.OBSERVING)
                 and checkpoint_cancellation
             ):
                 # A cancelled order needs no operator for an idempotent
-                # transfer: nothing is running, so close its parked operations
+                # transfer: nothing is running, so close its observed operations
                 # (copied bytes stay on the Spark) and finish the cancellation
                 # instead of waiting for an owner that has nothing to resume.
                 with service._sessions.begin() as session:
@@ -667,7 +661,7 @@ class AdvanceMixin:
                         phase_index=phase_index,
                         item_index=item_index,
                     )
-                elif child.state in job_states.words(LifecycleState.NEEDS_OPERATOR):
+                elif child.state in job_states.words(LifecycleState.OBSERVING):
                     # The lifecycle child owns the uncertain effect. Keep its
                     # exact identity and capacity reservation instead of
                     # turning an agent restart into a terminal parent failure.

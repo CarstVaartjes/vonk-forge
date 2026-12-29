@@ -1619,7 +1619,7 @@ def test_job_run_follows_and_downloads_into_a_created_directory(
     assert (output / "result.png").read_bytes() == b"x"
 
 
-@pytest.mark.parametrize("state", ["failed", "cancelled", "needs-operator"])
+@pytest.mark.parametrize("state", ["failed", "cancelled", "superseded"])
 def test_job_run_exits_non_zero_when_the_job_ends_without_a_result(
     tmp_path, vonkctl_json, state
 ) -> None:

@@ -208,7 +208,7 @@ def test_capacity_admission_succeeds_while_a_rollout_heal_is_held_open(
         parent = Job(
             request_id=str(uuid.uuid4()),
             kind="agent-upgrade",
-            state="needs-operator",
+            state="observing",
             actor="admin",
             authority_revision=REVISION,
             targets=[UPGRADE_NODE],

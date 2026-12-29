@@ -116,7 +116,7 @@ def test_spent_start_budget_fails_a_parked_start_instead_of_waiting(service) -> 
 
     Reproduces a distributed collective-readiness start that lapsed its lease
     and was re-issued until its parent was cancelled: the order sat in
-    ``waiting-for-operator`` behind a retry the cancelled parent could never
+    ``observing`` behind a retry the cancelled parent could never
     grant.  The next poll of the node closes it with a named reason.
     """
 
@@ -225,7 +225,7 @@ def test_an_agent_reported_waiting_body_is_retried_not_parked(service, body) -> 
     assert claim is not None
     jobs.record_result(
         AgentResult.model_validate(
-            {"fence": claim.fence, "state": "waiting-for-operator", "result": body}
+            {"fence": claim.fence, "state": "observing", "result": body}
         )
     )
     if body.get("failure_kind") == AgentFailureKind.INVALID_AUTHORITY:
@@ -255,52 +255,6 @@ def test_an_agent_reported_waiting_body_is_retried_not_parked(service, body) -> 
     _assert_parent_ending_admit_fresh_request(
         jobs, sessions, clock, job_state(sessions, operation.parent_job_id)
     )
-
-
-@pytest.mark.parametrize(
-    ("state", "body"),
-    [
-        (
-            "waiting-for-operator",
-            {"reason": "workload stop remains unconfirmed"},
-        ),
-        (
-            "waiting-for-operator",
-            {
-                "kind": "unknown",
-                "wait_reason": "stop-unconfirmed",
-                "reason": "workload stop remains unconfirmed",
-            },
-        ),
-    ],
-)
-def test_a_typed_and_a_legacy_unknown_store_the_same_order(
-    service, state, body
-) -> None:
-    """Compatibility: both spellings park the order identically and keep its
-    stored state word, so a Controller can serve typed and legacy agents at once."""
-
-    jobs, sessions, clock = service
-    operation = jobs.enqueue(
-        parent(sessions, clock).id, NODE_A, "recipe.stop", COMMIT, STOP_PAYLOAD
-    )
-    claim = claim_agent(jobs, NODE_A, "serial-a")
-    assert claim is not None
-    jobs.record_result(
-        AgentResult.model_validate(
-            {"fence": claim.fence, "state": state, "result": body}
-        )
-    )
-    with sessions() as session:
-        stored = session.get(AgentOperation, operation.id)
-        assert stored is not None
-        assert stored.state in aos.PARKED
-        attempt = fenced_attempt(sessions, claim)
-        assert aos.attempt_is_observing(attempt)
-        # The attempt stores the legacy-shaped body whichever way it arrived.
-        assert attempt.result is not None
-        assert attempt.result["reason"] == "workload stop remains unconfirmed"
-        assert "kind" not in attempt.result
 
 
 def test_a_typed_done_and_cancel_close_their_orders(service) -> None:
@@ -348,7 +302,7 @@ def test_a_waiting_report_of_a_cancelled_parent_ends_instead_of_waiting(
         AgentResult.model_validate(
             {
                 "fence": claim.fence,
-                "state": "waiting-for-operator",
+                "state": "observing",
                 "result": {"reason": "workload stop remains unconfirmed"},
             }
         )
@@ -930,10 +884,10 @@ def test_distribution_parked_with_a_stale_retry_authorisation_resumes_itself(
         attempt.attempt = 2
         attempt.state, attempt.observation_cause = "observing", "lease-lapsed"
         attempt.result = {**_RESTART_INTERRUPTED, "operation": kind}
-        stored.state = "needs-operator"
+        stored.state = "observing"
         stored.next_action_at = None
         stored.status_reason = "attempt 2 lease expired; the effect is unobserved"
-        session.get(Job, stored.parent_job_id).state = "needs-operator"
+        session.get(Job, stored.parent_job_id).state = "observing"
 
     resumed = _claim_until_due(jobs, sessions, clock, operation.id)
     assert resumed is not None
@@ -941,10 +895,10 @@ def test_distribution_parked_with_a_stale_retry_authorisation_resumes_itself(
     assert fenced_operation(sessions, resumed).id == operation.id
 
 
-def test_non_idempotent_operation_interrupted_by_restart_still_waits_for_operator(
+def test_non_idempotent_operation_interrupted_by_restart_is_observed_not_replayed(
     service,
 ) -> None:
-    """A user job's side effects cannot be proved undone, so it is never replayed."""
+    """A user job's side effects cannot be proved undone, so it is observed, not replayed."""
 
     jobs, sessions, clock = service
     vector = json.loads(
@@ -966,7 +920,7 @@ def test_non_idempotent_operation_interrupted_by_restart_still_waits_for_operato
         clock.advance(seconds=3600)
     with sessions() as session:
         stored = session.get(AgentOperation, operation.id)
-        # parked for a person (being observed, never scheduled for a retry)
+        # parked for observation (never scheduled for a blind retry)
         assert stored.state in aos.PARKED
         assert retry_scheduled(stored) is None
         assert stored.current_attempt == 1

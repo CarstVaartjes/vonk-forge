@@ -971,7 +971,7 @@ def test_cancel_closes_a_transfer_parked_for_an_operator_instead_of_waiting(tmp_
     )
     service.tick()
     child_id = _child_operation_id(service.get(operation.operation_id))
-    _replace_child(executor, child_id, state="needs-operator")
+    _replace_child(executor, child_id, state="observing")
     for _ in range(3):
         service.tick()
     assert service.get(operation.operation_id).state == LifecycleState.OBSERVING

@@ -101,7 +101,7 @@ def test_postgres_exact_intent_recovers_within_budget_after_process_death(
         last = claim
         interrupted = _result(
             claim,
-            state="waiting-for-operator",
+            state="observing",
             evidence={
                 "error_code": "agent_restart_interrupted",
                 "failure_kind": "uncertain-effect",

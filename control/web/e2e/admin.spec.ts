@@ -214,8 +214,8 @@ test("Activity shows operations and standalone jobs", async ({ page }) => {
         id: "job:upgrade-1",
         parent_id: null,
         kind: "agent-upgrade",
-        state: "needs-operator",
-        summary: "Agent upgrade waiting for operator",
+        state: "observing",
+        summary: "Agent upgrade observing",
         attempt: 1,
         node_ids: [targetId],
         created_at: "2026-08-24T08:58:00Z",
@@ -233,8 +233,8 @@ test("Activity shows operations and standalone jobs", async ({ page }) => {
     const detail: components["schemas"]["JobDetailResponse"] = {
       id: "upgrade-1",
       kind: "agent-upgrade",
-      state: "needs-operator",
-      summary: "Agent upgrade waiting for operator",
+      state: "observing",
+      summary: "Agent upgrade observing",
       authority_revision: "a".repeat(64),
       targets: [targetId],
       target_next_cursor: null,
@@ -246,8 +246,8 @@ test("Activity shows operations and standalone jobs", async ({ page }) => {
           id: "upgrade-step",
           node_id: targetId,
           kind: "agent.upgrade.v1",
-          state: "needs-operator",
-          summary: "Agent upgrade waiting for operator",
+          state: "observing",
+          summary: "Agent upgrade observing",
           attempt: 3,
           progress: null,
           updated_at: "2026-08-24T08:59:30Z",
@@ -265,7 +265,7 @@ test("Activity shows operations and standalone jobs", async ({ page }) => {
         targets: [
           {
             node_id: targetId,
-            state: "needs-operator",
+            state: "observing",
             attempts: 3,
             target_proven: false,
             observed_identity: {
@@ -280,7 +280,7 @@ test("Activity shows operations and standalone jobs", async ({ page }) => {
         ],
         failure_details_unavailable: false,
         next_action:
-          "Wait for the controller-managed retry behind its safety delay; it will not dispatch before the reported retry time. Do not manually resume the rollout again.",
+          "Wait for the controller-managed retry behind its safety delay; it will not dispatch before the reported retry time.",
         operator_summary: null,
       },
     };
@@ -291,17 +291,15 @@ test("Activity shows operations and standalone jobs", async ({ page }) => {
 
   await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
   await expect(page.getByRole("heading", { name: /Recipe start finished$/ })).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: /Agent upgrade waiting for operator$/ }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Agent upgrade observing$/ })).toBeVisible();
   await page.getByText("View operation progress").click();
-  await expect(page.getByText("Retry queued behind safety delay")).toBeVisible();
   await expect(page.getByText("Controller retry not before")).toBeVisible();
   await expect(
-    page.getByText("Updates automatically while this operation is active."),
+    page.getByText(
+      "The Controller rechecks automatically; this view refreshes about once a minute.",
+    ),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Queue retry after inspection" })).toHaveCount(0);
-  await expect.poll(() => detailRequests, { timeout: 6_500 }).toBeGreaterThanOrEqual(2);
+  expect(detailRequests).toBeGreaterThanOrEqual(1);
   await expect(page.getByText(requestId)).toBeHidden();
   await page.getByRole("button", { name: /admin/i }).click();
   await expect(page.getByRole("group", { name: "Operator actions" })).toBeVisible();

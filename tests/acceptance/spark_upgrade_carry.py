@@ -108,9 +108,7 @@ OVERLAY_VARIABLE = "VONK_ACCEPTANCE_COMPOSE_OVERLAY"
 
 
 #: A profile application that has not reached a terminal outcome.
-_LIVE_STATES = frozenset(
-    {"queued", "running", "backoff", "observing", "needs-operator"}
-)
+_LIVE_STATES = frozenset({"queued", "running", "backoff", "observing"})
 
 
 @dataclass

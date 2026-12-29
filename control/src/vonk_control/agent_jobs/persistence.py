@@ -18,7 +18,6 @@ from vonk_control.agent_jobs.reconciler_writes import (
     is_reconciler_conflict,
     limit_lock_wait,
 )
-from vonk_control.agent_jobs.retirement import operator_resume_candidates_in_session
 from vonk_control.lifecycle.agent_operation import (
     AgentOperationAdapter,
     parked_orders,
@@ -136,7 +135,6 @@ class _OrderStore:
             bound = AgentOperationAdapter(
                 session,
                 clock=service._clock,
-                resume_candidates=operator_resume_candidates_in_session,
             )
             current = bound.lifecycle(order, attempt, parent, now)
             if not same_order(current, before):

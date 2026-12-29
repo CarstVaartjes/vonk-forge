@@ -191,16 +191,6 @@ def test_terminal_rows_never_move_and_a_cancel_flag_never_clears() -> None:
             assert decision.row.cancel_request_key == row.cancel_request_key, where
 
 
-def test_unknown_outcomes_never_create_operator_waits() -> None:
-    """The whole transition table forbids newly parked operator work."""
-    for row, event, adapter, decision in _table():
-        if row.state is State.NEEDS_OPERATOR and decision.row == row:
-            continue  # untouched input; its next tick must reconcile it
-        assert decision.row.state is not State.NEEDS_OPERATOR, _describe(
-            row, event, adapter
-        )
-
-
 def test_an_unadvertised_operator_action_changes_nothing() -> None:
     for adapter in ADAPTERS:
         for row in _rows():
@@ -245,33 +235,6 @@ def test_never_executed_or_idempotent_work_is_always_retried() -> None:
                 assert decision.commands == (), where
                 checked += 1
     assert checked > 0
-
-
-def test_parked_legacy_rows_are_reevaluated_on_their_first_tick() -> None:
-    """A legacy ``waiting-for-operator`` row maps to ``needs-operator``."""
-
-    idempotent = FakeAdapter(is_irreversible=False)
-    parked = _row(state=State.NEEDS_OPERATOR, next_action_at=NOW, effect=Effect.UNKNOWN)
-    healed = transition(parked, Tick(), idempotent, NOW)
-    assert healed.row.state is State.BACKOFF
-    assert healed.row.next_action_at is not None
-    assert healed.row.next_action_at > NOW
-
-    never = transition(
-        replace(parked, attempt=0), Tick(), FakeAdapter(is_irreversible=True), NOW
-    )
-    assert never.row.state is State.BACKOFF
-
-    no_action = FakeAdapter(is_irreversible=True, advertised=())
-    observing = transition(parked, Tick(), no_action, NOW)
-    assert observing.row.state is State.OBSERVING
-    assert observing.commands == (Observe(),)
-
-    with_action = FakeAdapter(is_irreversible=True, advertised=("retry",))
-    kept = transition(parked, Tick(), with_action, NOW)
-    assert kept.row.state is State.OBSERVING
-    assert kept.commands == (Observe(),)
-    assert kept.row.next_action_at is not None
 
 
 def test_an_established_effect_ends_every_wait_word() -> None:
@@ -506,7 +469,7 @@ def test_an_unknown_effect_is_observed_until_it_is_proven_and_a_cancel_ends_it()
 
 def test_an_operator_chooses_among_the_advertised_actions() -> None:
     adapter = FakeAdapter(is_irreversible=True, advertised=("retry", "retire", "stop"))
-    waiting = _row(state=State.NEEDS_OPERATOR, effect=Effect.UNKNOWN, retry_count=4)
+    waiting = _row(state=State.OBSERVING, effect=Effect.UNKNOWN, retry_count=4)
     retried = transition(waiting, OperatorAction("retry"), adapter, NOW).row
     assert retried.state is State.QUEUED
     assert retried.retry_count == 0
@@ -649,7 +612,6 @@ def test_a_cancel_reaches_a_terminal_state_within_the_stop_budget(
         seen.append(store.rows[row.id].state)
     final = store.rows[row.id]
     assert final.state is State.CANCELLED
-    assert State.NEEDS_OPERATOR not in seen
     assert State.QUEUED not in seen[1:]
     assert State.BACKOFF not in seen[1:]
     if final.effect is Effect.UNKNOWN and attempt > 0 and effect is not Effect.NONE:
@@ -707,9 +669,9 @@ def test_the_reconciler_is_disabled_by_default() -> None:
     assert adapter.calls == []
 
 
-def test_the_reconciler_heals_a_parked_row_and_ignores_unknown_kinds() -> None:
+def test_the_reconciler_resumes_an_observed_row_and_ignores_unknown_kinds() -> None:
     adapter = FakeAdapter(is_irreversible=False)
-    parked = _row(state=State.NEEDS_OPERATOR, next_action_at=NOW, effect=Effect.UNKNOWN)
+    parked = _row(state=State.OBSERVING, next_action_at=NOW, effect=Effect.UNKNOWN)
     stranger = replace(parked, id="op-2", kind="not-migrated")
     store = MemoryStore([parked, stranger])
     reconciler = Reconciler(store, {"fake": adapter}, clock=lambda: LATER, enabled=True)

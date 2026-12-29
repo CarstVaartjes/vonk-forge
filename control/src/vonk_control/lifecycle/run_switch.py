@@ -30,14 +30,12 @@ core state                stored operation
 ``backoff``               ``running`` (a phase retry) or ``waiting`` (a re-plan or
                           an inactive Spark), with ``next_action_at``
 ``observing``             ``waiting`` (or ``running`` while a child is observed)
-``needs-operator``        ``waiting-for-operator``: legacy only, re-evaluated and
-                          never written (no Run/Switch action exists)
 ``succeeded``/``failed``  ``succeeded``/``failed``
 ``cancelled``             ``cancelled``
 ========================  =====================================================
 
-Why a Run/Switch never waits for an operator: it has no ``resume``/``retire``
-action, its children own their effects, and everything it can be unsure about (a
+Why a Run/Switch never waits for an operator: its children own their effects, and
+everything it can be unsure about (a
 receipt that does not validate, a verification it cannot observe, a child it cannot
 find) is observed again by re-entering the same idempotent phase.  A cancel always
 completes: the child is stopped and observed up to the core's stop budget, then the
@@ -108,7 +106,6 @@ from vonk_control.waits.contract import typed_wait_reason
 from vonk_control.waits.persisted import lifecycle_wait, schedule_wait, wait_due
 
 KIND = "run-switch"
-WAITING = LifecycleState.NEEDS_OPERATOR.value
 _MAX_REASON = 512
 #: Stored states an operation can still advance from.
 LIVE_STATES = frozenset(job_states.LIVE)
@@ -117,7 +114,6 @@ _STORED = {
     State.RUNNING: "running",
     State.BACKOFF: "running",
     State.OBSERVING: LifecycleState.OBSERVING.value,
-    State.NEEDS_OPERATOR: WAITING,
     State.SUCCEEDED: "succeeded",
     State.FAILED: "failed",
     State.CANCELLED: "cancelled",
@@ -274,10 +270,8 @@ class RunSwitchAdapter:
 
         A ``running`` operation with no clock is ``running`` (a live child is never
         touched); one holding a clock and a retry reason is in ``backoff``, one
-        holding only a clock is being observed.  A ``needs-operator``
-        operation with a clock is observed (what its view already presents); one
-        without is ``needs-operator`` and is re-evaluated by the first decision
-        (rules 1 and 3: nothing advertises an action, so it is retried).
+        holding only a clock is being observed.  A stored word outside the
+        vocabulary is observed again by the first decision.
         """
 
         now = aware(now)
@@ -294,16 +288,14 @@ class RunSwitchAdapter:
                 state = State.BACKOFF if retrying else State.OBSERVING
         elif job_states.means(stored, State.OBSERVING):
             state = State.BACKOFF if retrying and due is not None else State.OBSERVING
-        elif job_states.means(stored, State.NEEDS_OPERATOR):
-            state = State.OBSERVING if due is not None else State.NEEDS_OPERATOR
         elif stored == "succeeded":
             state = State.SUCCEEDED
         elif stored == "failed":
             state = State.FAILED
         elif stored == "cancelled":
             state = State.CANCELLED
-        else:  # a state this adapter does not know: re-evaluate it
-            state = State.NEEDS_OPERATOR
+        else:  # a state this adapter does not know: observe it again
+            state = State.OBSERVING
         child = progress.child_operation_id
         issued = isinstance(child, str) and bool(child)
         if state is State.SUCCEEDED:
@@ -822,14 +814,14 @@ class RunSwitchAdapter:
     def heal(
         self, job: Job, progress: RunSwitchOperationResult, now: datetime
     ) -> Lifecycle:
-        """Re-evaluate a legacy row that waits with no clock (``waiting-for-operator``).
+        """Re-evaluate an observing row that waits with no clock.
 
-        Rules 1 and 3: no action is advertised and nothing is irreversible here, so
-        the operation is retried, never left waiting for a person.
+        Rules 1 and 3: nothing is irreversible here, so the operation is retried,
+        never left waiting for a person.
         """
 
         row = self.lifecycle(job, progress, now)
-        if row.state is not State.NEEDS_OPERATOR:
+        if row.state is not State.OBSERVING or row.next_action_at is not None:
             return row
         return self.settle(job, progress, Tick(), now, reason=_KEEP, retry_reason=_KEEP)
 

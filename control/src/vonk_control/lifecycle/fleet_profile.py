@@ -12,7 +12,7 @@ Controller mirrors onto the row).
 
 * :meth:`FleetProfileAdapter.lifecycle` (the ``adopt`` hook) maps a stored, possibly
   legacy, application onto the core.  A row with a word the adapter does not know
-  is ``needs-operator``;
+  is observed again;
 * :meth:`FleetProfileAdapter.children` reads the Run/Switch children recorded in the
   switch-adapter document (the unissued steps count as queued children), and
   :meth:`FleetProfileAdapter.aggregate_state` is the profile's state from them;
@@ -31,8 +31,6 @@ core state                stored application
                           ``backoff`` after a failure the Controller retries by
                           itself (its next attempt is ``next_action_at``), else
                           ``running`` (a cancel being driven keeps the label)
-``needs-operator``        a word the adapter does not know: read,
-                          never written
 ``succeeded``/``failed``  ``succeeded``/``failed``: ``failed`` only when nothing
                           will try the load again, so a recorded end is final
 ``cancelled``             ``cancelled``
@@ -269,8 +267,8 @@ class FleetProfileAdapter:
             # A superseded application is a definite, non-failed end: the core
             # sees a cancelled intent whose work a successor continues.
             state = State.CANCELLED
-        else:  # a state this adapter does not know: re-evaluate it
-            state = State.NEEDS_OPERATOR
+        else:  # a state this adapter does not know: observe it again
+            state = State.OBSERVING
         # A workload fence precedes every workload effect, so a fenced load may
         # have issued something even before its first child exists.
         issued = (
