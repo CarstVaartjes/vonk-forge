@@ -318,9 +318,7 @@ def _claim_has_authority(
     node: AgentNode,
     locked_targets: tuple[str, ...],
 ) -> bool:
-    job = session.scalar(
-        select(Job).where(Job.id == operation.parent_job_id).with_for_update(of=Job)
-    )
+    job = session.get(Job, operation.parent_job_id)
     if job is None:
         # An order whose parent job is gone has no authority to be claimed;
         # it is recorded and the Spark is simply offered no work for it.

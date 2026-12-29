@@ -11,6 +11,7 @@ from typing import NoReturn
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentOperation
 from vonk_agent_protocol.lifecycle_vocabulary import (
@@ -61,6 +62,15 @@ from vonk_control.recovery_policy import FailureKind
 from vonk_control.waits.stall_window import stall_deadline
 
 
+def _flush_parent_cancellations(session: Session) -> None:
+    try:
+        session.flush()
+    except StaleDataError as error:
+        raise AdmissionLockBusy(
+            "superseded parent job changed concurrently on jobs"
+        ) from error
+
+
 def _raise_busy(error: OperationalError, *, table: str) -> NoReturn:
     if not is_admission_contention(error):
         raise error
@@ -74,22 +84,22 @@ def _raise_busy(error: OperationalError, *, table: str) -> NoReturn:
 
 
 def _claim_parents(session: Session, parent_ids: Sequence[str]) -> dict[str, Job]:
-    """Claim live versioned parent rows NOWAIT without taking admission keys."""
+    """Read live versioned parent rows unlocked without taking admission keys.
+
+    Parents are mutated optimistically: the mapper's version fence rejects a
+    concurrent change and the caller's transaction re-plans.
+    """
 
     if not parent_ids:
         return {}
-    try:
-        rows = tuple(
-            session.scalars(
-                select(Job)
-                .where(Job.id.in_(parent_ids))
-                .order_by(Job.id)
-                .with_for_update(of=Job, nowait=True)
-                .execution_options(populate_existing=True)
-            )
+    rows = tuple(
+        session.scalars(
+            select(Job)
+            .where(Job.id.in_(parent_ids))
+            .order_by(Job.id)
+            .execution_options(populate_existing=True)
         )
-    except OperationalError as error:
-        _raise_busy(error, table="jobs")
+    )
     return {parent.id: parent for parent in rows if parent.state in job_states.LIVE}
 
 
@@ -238,6 +248,7 @@ def request_superseded_workload_cancellation_in_session(
             )
             continue
         _cancel_order(adapter, parent, children, ordinal, now)
+    _flush_parent_cancellations(session)
 
 
 def _cancel_order(
@@ -374,6 +385,7 @@ def request_run_job_cancellation_in_session(
         children = children_by_parent.get(parent_id, ())
         if children:
             _cancel_order(adapter, parent, children, ordinal, now)
+    _flush_parent_cancellations(session)
 
 
 def abandon_superseded_idempotent_operations_in_session(

@@ -10,7 +10,7 @@ from datetime import timedelta
 from threading import Event
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from vonk_agent_protocol.agent_operations import AgentFailureResult
 from vonk_agent_protocol.agent_operations import (
@@ -24,6 +24,8 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 )
 from vonk_agent_protocol.outcome import InvalidRequestError
 from vonk_control import agent_operation_states as aos
+from vonk_control.admission_locking import AdmissionLockBusy
+from vonk_control.agent_jobs import supersession
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.install_admission.service import InstallAdmissionService
 from vonk_control.inventory.items import (
@@ -977,3 +979,52 @@ def test_expired_attempt_cannot_publish_success(service) -> None:
         stored = session.get(AgentOperation, operation.id)
         assert stored is not None
         assert stored.state in aos.PARKED
+
+
+def test_same_timestamp_enqueue_still_bumps_parent_job_version(service) -> None:
+    """Frozen-clock / same-microsecond enqueue must bump parent Job.version."""
+    jobs, sessions, clock = service
+    parent_job = parent(sessions, clock)
+    with sessions() as session:
+        before = session.get(Job, parent_job.id)
+        assert before is not None
+        version_before = before.version
+    # Clock is frozen: parent.updated_at == clock.now already.
+    jobs.enqueue(parent_job.id, NODE_A, "recipe.stop", COMMIT, STOP_PAYLOAD)
+    with sessions() as session:
+        after = session.get(Job, parent_job.id)
+        assert after is not None
+        assert after.version > version_before
+
+
+def test_superseded_cancellation_translates_parent_version_conflict_to_busy(
+    service, monkeypatch
+) -> None:
+    """Concurrent parent Job.version bump during supersession raises AdmissionLockBusy."""
+    jobs, sessions, clock = service
+    old_parent = parent(sessions, clock)
+    start_payload = canonical_start_payload(
+        start_deadline=clock.now + timedelta(minutes=30)
+    )
+    jobs.enqueue(old_parent.id, NODE_A, "recipe.start", COMMIT, start_payload)
+    real_claim_parents = supersession._claim_parents
+
+    def bump_parent_version_after_read(session, parent_ids):
+        parents = real_claim_parents(session, parent_ids)
+        session.execute(
+            update(Job)
+            .where(Job.id == old_parent.id)
+            .values(version=Job.version + 1)
+            .execution_options(synchronize_session=False)
+        )
+        return parents
+
+    monkeypatch.setattr(supersession, "_claim_parents", bump_parent_version_after_read)
+    with sessions.begin() as session:
+        node_a = session.get(AgentNode, NODE_A)
+        assert node_a is not None
+        node_a.workload_intent_ordinal = 2
+        with pytest.raises(AdmissionLockBusy):
+            AgentJobService.request_superseded_workload_cancellation_in_session(
+                session, (NODE_A,), 2, clock.now
+            )

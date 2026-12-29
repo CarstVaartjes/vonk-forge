@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation
 from vonk_agent_protocol.contracts import AgentClaim, canonical_payload
-from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason
+from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason, WaitReason
+from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.state_machines import NodeIdentityState
 from vonk_control.admission_locking import acquire_admission_keys, node_admission_key
 from vonk_control.agent_jobs.contracts import (
@@ -29,6 +30,7 @@ from vonk_control.lifecycle.agent_operation import AgentOperationAdapter
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation as StoredOperation
+from vonk_control.optimistic import Stale, transition
 from vonk_control.own_cleanup import CLEANUP_KINDS
 
 if TYPE_CHECKING:
@@ -43,8 +45,8 @@ def enqueue(
     authority_revision: str,
     payload: object,
 ) -> StoredOperation:
-    with self._sessions.begin() as session:
-        stored = self.enqueue_in_session(
+    def decide(session: Session) -> StoredOperation:
+        return self.enqueue_in_session(
             session,
             parent_job_id,
             node_id,
@@ -53,6 +55,14 @@ def enqueue(
             payload,
             operation_id=str(uuid.uuid4()),
         )
+
+    outcome = transition(self._sessions, decide)
+    if isinstance(outcome, Stale):
+        raise UnknownOutcomeError(
+            "Parent job changed; retry the enqueue",
+            reason=WaitReason.SCOPE_CHANGED,
+        )
+    stored = outcome.value
     self.notify_available()
     return stored
 
@@ -164,6 +174,10 @@ def enqueue_in_session(
             "agent operation workload intent was superseded",
             reason=InvalidRequestReason.SUPERSEDED,
         )
+    # The parent's aggregate depends on its orders; bump its version so a
+    # concurrent parent aggregate is fenced and re-plans to include this one.
+    parent.updated_at = now
+    parent.version += 1
     reserved_fence = str(uuid.uuid4())
     payload_bytes = canonical_payload(protocol_operation, payload)
     final_payload = json.loads(payload_bytes)

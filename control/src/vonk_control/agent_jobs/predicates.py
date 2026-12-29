@@ -394,7 +394,7 @@ def _anchor_start_budget(
 
     # job_documents reaches this module through the build contracts.
 
-    job = session.get(Job, operation.parent_job_id, with_for_update=True)
+    job = session.get(Job, operation.parent_job_id)
     if job is None:
         return
     parent = read_row_column(job, "payload")

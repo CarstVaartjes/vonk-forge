@@ -235,16 +235,15 @@ def abandon_idempotent_job_in_session(
     the transfers already left on the Spark (finished objects, partial files)
     stays for the next request to reuse. Returns ``False``, changing nothing,
     when the job holds another kind of operation or one that is still running
-    (that one reports its own outcome), or when another writer holds the job
-    or one of its operations right now (offer it again later).
+    (that one reports its own outcome), or when another writer holds one of
+    its operations right now (offer it again later). The job itself is read
+    unlocked; its cancellation is fenced by the versioned ``Job`` row.
     """
 
-    # Every writer locks the job, then its operations; this never waits for
-    # either. A job or operation another writer holds (a claim, a late
-    # result) is left to it: the caller offers the job again later.
-    job = session.scalar(
-        select(Job).where(Job.id == job_id).with_for_update(of=Job, skip_locked=True)
-    )
+    # Operation row locks serialize this against a claim or a late result; a
+    # locked operation is skipped, never waited for. Job writes are guarded by
+    # the optimistic version fence.
+    job = session.get(Job, job_id)
     if job is None:
         return False
     members = session.scalar(

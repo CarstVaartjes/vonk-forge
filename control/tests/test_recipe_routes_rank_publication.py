@@ -55,7 +55,7 @@ from vonk_control.recipe_routes.publisher import AtomicRecipeRoutePublisher
 from vonk_control.recipe_routes.service import RecipeRouteService
 from vonk_control.recipe_routes.shared import (
     RecipeRouteNotReady,
-    route_publication_owner_lock_statement,
+    route_publication_owner_cas_statement,
 )
 
 from .insert_collision_support import Rendezvous
@@ -344,18 +344,20 @@ def test_disjoint_sqlite_withdrawals_serialize_one_global_candidate(
     assert overlap.aliases[-1] == ()
 
 
-def test_route_publication_owner_lock_compiles_for_postgresql() -> None:
-    statement_factory = route_publication_owner_lock_statement
+def test_route_publication_owner_cas_compiles_for_postgresql() -> None:
+    statement_factory = route_publication_owner_cas_statement
     assert callable(statement_factory)
 
     sql = str(
-        statement_factory().compile(
+        statement_factory(7).compile(
             dialect=postgresql.dialect(),
             compile_kwargs={"literal_binds": True},
         )
     )
 
-    assert "FOR UPDATE OF route_publication_owner" in sql
+    assert sql.startswith("UPDATE route_publication_owner")
+    assert "route_publication_owner.owner_generation = 7" in sql
+    assert "FOR UPDATE" not in sql
 
 
 def test_candidate_contains_published_runs_and_explicit_pending_run_only(

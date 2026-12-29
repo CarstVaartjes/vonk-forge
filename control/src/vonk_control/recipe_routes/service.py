@@ -346,14 +346,11 @@ class RecipeRouteService:
             raise committed_error
 
     def _effect_claim_current(self, claim: _Claim) -> bool:
-        # Artifact lock is already held. Never wait for the SQL owner here.
+        # Artifact lock is already held. This is a read-only observation:
+        # committed state is the authority, so no row lock is needed.
         try:
-            with self.sessions.begin() as session:
-                owner = session.scalar(
-                    select(RoutePublicationOwner)
-                    .where(RoutePublicationOwner.singleton_id == 1)
-                    .with_for_update(nowait=True)
-                )
+            with self.sessions() as session:
+                owner = session.get(RoutePublicationOwner, 1)
                 if owner is None:
                     return False
                 return self._claim_current(session, claim)

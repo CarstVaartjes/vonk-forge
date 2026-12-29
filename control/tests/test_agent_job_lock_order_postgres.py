@@ -251,14 +251,14 @@ class _Clock:
         return self.now
 
 
-def _before_first_parent_lock(engine, mutation):
-    """Mutate between a claim's unlocked hint and its parent Job lock."""
+def _before_parent_scope_read(engine, mutation):
+    """Mutate between a claim's unlocked hint and its parent scope read."""
 
     done = False
 
     def before(_conn, _cursor, statement, _parameters, _context, _many):
         nonlocal done
-        if "FROM jobs" in statement and "FOR UPDATE OF jobs" in statement and not done:
+        if "FROM jobs" in statement and "ORDER BY jobs.id" in statement and not done:
             done = True
             mutation()
 
@@ -273,7 +273,7 @@ def test_changed_target_scope_is_rejected_after_unlocked_hint(queue, postgres_en
         with sessions.begin() as session:
             session.get(Job, parent.id).targets = [NODES[0]]
 
-    hook = _before_first_parent_lock(postgres_engine, change_scope)
+    hook = _before_parent_scope_read(postgres_engine, change_scope)
     try:
         assert _claim(services[0], 0) is None
     finally:
@@ -297,7 +297,7 @@ def test_changed_candidate_does_not_claim_another_operation(queue, postgres_engi
             )
         )
 
-    hook = _before_first_parent_lock(postgres_engine, replace_candidate)
+    hook = _before_parent_scope_read(postgres_engine, replace_candidate)
     try:
         assert _claim(services[0], 0) is None
     finally:
@@ -314,7 +314,7 @@ def test_revocation_between_hint_and_lock_stays_fail_closed(queue, postgres_engi
         with sessions.begin() as session:
             session.get(AgentNode, NODES[0]).revoked_at = NOW
 
-    hook = _before_first_parent_lock(postgres_engine, revoke)
+    hook = _before_parent_scope_read(postgres_engine, revoke)
     try:
         assert _claim(services[0], 0) is None
     finally:

@@ -89,14 +89,9 @@ def _aggregate_parent_state(
     *,
     lock_parent: bool = True,
 ) -> None:
-    if lock_parent:
-        job = session.scalar(
-            select(Job).where(Job.id == parent_job_id).with_for_update(of=Job)
-        )
-    else:
-        # Background reconcilers update the versioned parent optimistically;
-        # the mapper's version fence rejects a concurrent aggregate.
-        job = session.get(Job, parent_job_id)
+    # The parent Job is updated optimistically; the mapper's version fence
+    # rejects a concurrent aggregate and the caller's transition re-plans.
+    job = session.get(Job, parent_job_id)
     if job is None:
         raise MissingRecord(parent_job_id, reason=InvalidRequestReason.NOT_FOUND)
     if (
