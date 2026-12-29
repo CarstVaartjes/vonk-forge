@@ -18,18 +18,17 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 from vonk_agent_protocol.reason_codes.runs import SupersedeCode
 from vonk_agent_protocol.state_machines import RunState
 from vonk_control import agent_operation_states
-from vonk_control.admission_locking import (
-    AdmissionRowLock,
-    acquire_admission_keys,
-    lock_admission_rows,
-    node_admission_key,
-)
 from vonk_control.agent_jobs.contracts import (
     _ABANDONABLE_OPERATIONS,
     _CLAIM_REFUSAL_PREFIX,
     SupersededAgentEffect,
 )
 from vonk_control.agent_jobs.evidence import _exact_service_stop_receipt_covers_start
+from vonk_control.agent_jobs.reconciler_writes import (
+    current_attempt,
+    guard_job,
+    guard_operation,
+)
 from vonk_control.agent_jobs.retry import (
     _abandon_operation,
     superseded_cancellation_deadline,
@@ -61,6 +60,39 @@ from vonk_control.recovery_policy import FailureKind
 from vonk_control.waits.stall_window import stall_deadline
 
 
+def _claim_parent(session: Session, parent_id: str) -> Job | None:
+    """Claim one versioned parent row without taking admission keys."""
+
+    parent = session.get(Job, parent_id)
+    if parent is None or not guard_job(session, parent):
+        return None
+    return session.get(Job, parent_id, populate_existing=True)
+
+
+def _claim_children(
+    session: Session, parent_id: str
+) -> tuple[StoredOperation, ...] | None:
+    """Claim every child order and current attempt of a parent, or none."""
+
+    children = tuple(
+        session.scalars(
+            select(StoredOperation)
+            .where(StoredOperation.parent_job_id == parent_id)
+            .order_by(StoredOperation.id)
+        )
+    )
+    claimed: list[StoredOperation] = []
+    for child in children:
+        attempt = current_attempt(session, child)
+        if not guard_operation(session, child, attempt):
+            return None
+        fresh = session.get(StoredOperation, child.id, populate_existing=True)
+        if fresh is None:
+            return None
+        claimed.append(fresh)
+    return tuple(claimed)
+
+
 def request_superseded_workload_cancellation_in_session(
     session: Session, targets: Sequence[str], ordinal: int, now: datetime
 ) -> None:
@@ -79,12 +111,6 @@ def request_superseded_workload_cancellation_in_session(
             "workload cancellation scope is invalid",
             reason=InvalidRequestReason.MALFORMED,
         )
-    acquire_admission_keys(
-        session,
-        tuple(node_admission_key(node_id) for node_id in scope),
-        holder="agent-job",
-    )
-    abandon_superseded_idempotent_operations_in_session(session, scope, ordinal, now)
     parent_ids = tuple(
         session.scalars(
             select(StoredOperation.parent_job_id)
@@ -108,37 +134,20 @@ def request_superseded_workload_cancellation_in_session(
             .order_by(StoredOperation.parent_job_id)
         )
     )
-    locked = lock_admission_rows(
-        session,
-        (
-            AdmissionRowLock(
-                "superseded-workload-parents",
-                Job,
-                select(Job).where(Job.id.in_(parent_ids)),
-            ),
-            AdmissionRowLock(
-                "superseded-workload-children",
-                StoredOperation,
-                select(StoredOperation).where(
-                    StoredOperation.parent_job_id.in_(parent_ids)
-                ),
-            ),
-        )
-        if parent_ids
-        else (),
-    )
-    parents = {
-        parent.id: parent for parent in locked.get("superseded-workload-parents", ())
-    }
+    parents = {}
+    for parent_id in parent_ids:
+        parent = _claim_parent(session, parent_id)
+        if parent is not None and parent.state in job_states.LIVE:
+            parents[parent_id] = parent
+    abandon_superseded_idempotent_operations_in_session(session, scope, ordinal, now)
     adapter = AgentOperationAdapter(session)
-    children_by_parent: dict[str, list[StoredOperation]] = {}
-    for child in locked.get("superseded-workload-children", ()):
-        children_by_parent.setdefault(child.parent_job_id, []).append(child)
     for parent_id in parent_ids:
         parent = parents.get(parent_id)
-        if parent is None or parent.state not in job_states.LIVE:
+        if parent is None:
             continue
-        children = tuple(children_by_parent.get(parent_id, ()))
+        children = _claim_children(session, parent_id)
+        if children is None:
+            continue
         bound = column_field(parent, "payload", "workload_intent_ordinal")
         if bound is None:
             owner_kind = column_field(parent, "payload", "owner_kind")
@@ -314,11 +323,6 @@ def request_run_job_cancellation_in_session(
     scope = tuple(sorted(set(targets)))
     if not scope:
         return
-    acquire_admission_keys(
-        session,
-        tuple(node_admission_key(node_id) for node_id in scope),
-        holder="agent-job",
-    )
     # The orders are named by their children's own rows (kind, the run their
     # request names, the Spark each was sent to), never by the parent row: a
     # damaged parent must not leave the run's job uncancelled.
@@ -338,28 +342,19 @@ def request_run_job_cancellation_in_session(
     )
     if not parent_ids:
         return
-    # The parent rows are versioned (an optimistic write); the children are
-    # locked as the supersession locks them.
-    children_by_parent: dict[str, list[StoredOperation]] = {}
-    for child in lock_admission_rows(
-        session,
-        (
-            AdmissionRowLock(
-                "run-job-children",
-                StoredOperation,
-                select(StoredOperation).where(
-                    StoredOperation.parent_job_id.in_(parent_ids)
-                ),
-            ),
-        ),
-    ).get("run-job-children", ()):
-        children_by_parent.setdefault(child.parent_job_id, []).append(child)
+    parents = {
+        parent_id: parent
+        for parent_id in parent_ids
+        if (parent := _claim_parent(session, parent_id)) is not None
+        and parent.state in job_states.LIVE
+    }
     adapter = AgentOperationAdapter(session)
-    for parent in session.scalars(
-        select(Job).where(Job.id.in_(parent_ids)).order_by(Job.id)
-    ):
-        children = tuple(children_by_parent.get(parent.id, ()))
-        if parent.state in job_states.LIVE and children:
+    for parent_id in parent_ids:
+        parent = parents.get(parent_id)
+        if parent is None:
+            continue
+        children = _claim_children(session, parent_id)
+        if children:
             _cancel_order(adapter, parent, children, ordinal, now)
 
 
@@ -377,11 +372,6 @@ def abandon_superseded_idempotent_operations_in_session(
     scope = tuple(sorted(set(targets)))
     if not scope:
         return 0
-    acquire_admission_keys(
-        session,
-        tuple(node_admission_key(node_id) for node_id in scope),
-        holder="agent-job",
-    )
     parked = tuple(
         session.scalars(
             select(StoredOperation)
@@ -396,10 +386,25 @@ def abandon_superseded_idempotent_operations_in_session(
                 StoredOperation.state.in_(agent_operation_states.PARKED),
             )
             .order_by(StoredOperation.id)
-            .with_for_update(of=StoredOperation)
         )
     )
-    for operation in parked:
+    abandoned = 0
+    for candidate in parked:
+        attempt = current_attempt(session, candidate)
+        if not guard_operation(session, candidate, attempt):
+            continue
+        operation = session.get(StoredOperation, candidate.id, populate_existing=True)
+        if (
+            operation is None
+            or operation.node_id not in scope
+            or operation.kind
+            not in (_ABANDONABLE_OPERATIONS & _WORKLOAD_INTENT_OPERATIONS)
+            or operation.workload_intent_ordinal is None
+            or operation.workload_intent_ordinal >= ordinal
+            or operation.current_attempt <= 0
+            or operation.state not in agent_operation_states.PARKED
+        ):
+            continue
         _abandon_operation(
             operation,
             operation.parent_job_id,
@@ -407,7 +412,8 @@ def abandon_superseded_idempotent_operations_in_session(
             reason="superseded by a newer workload intent; the parked transfer "
             "was abandoned and its copied bytes remain on the Spark",
         )
-    return len(parked)
+        abandoned += 1
+    return abandoned
 
 
 def assess_superseded_agent_effects_in_session(

@@ -1,0 +1,225 @@
+"""Background reconcilers never hold the keys or rows capacity admission needs.
+
+An agent-job order sweep and an agent-upgrade rollout heal each claim their own
+queue rows with conditional UPDATEs.  This holds each reconciler transaction
+open after its conditional UPDATE and proves the same Spark's capacity
+admission (advisory node key plus the node row) still succeeds.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import event, select
+from sqlalchemy.orm import sessionmaker
+
+from vonk_agent_protocol.wire_model import canonical_message
+from vonk_control import agent_operation_states as aos
+from vonk_control.admission_locking import (
+    AdmissionRowLock,
+    acquire_admission_keys,
+    lock_admission_rows,
+    node_admission_key,
+    set_admission_timeout,
+)
+from vonk_control.agent_jobs.service import AgentJobService
+from vonk_control.agent_upgrades.service import AgentUpgradeService
+from vonk_control.model_primitives import Base
+from vonk_control.models.fleet import AgentCertificate, AgentNode, AgentNodeContact
+from vonk_control.models.jobs import Job
+from vonk_control.models.operations import AgentOperation
+
+from .recipe_stop_fixtures import recipe_stop_payload
+from .runtime_identity_support import claim_agent
+
+NOW = datetime(2026, 9, 7, tzinfo=UTC)
+REVISION = "a" * 64
+ORDER_NODE = "spk_" + "c" * 32
+UPGRADE_NODE = "spk_" + "d" * 32
+
+
+class _Clock:
+    def __init__(self, now: datetime) -> None:
+        self.now = now
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+@pytest.fixture
+def sessions(postgres_engine):
+    Base.metadata.create_all(postgres_engine)
+    factory = sessionmaker(postgres_engine, expire_on_commit=False)
+    with factory.begin() as session:
+        for index, node_id in enumerate((ORDER_NODE, UPGRADE_NODE)):
+            session.add(
+                AgentNode(
+                    node_id=node_id,
+                    state="active",
+                    workload_intent_ordinal=1,
+                    contact=AgentNodeContact(protocol_version=3),
+                )
+            )
+            session.flush()
+            session.add(
+                AgentCertificate(
+                    serial=f"reconciler-serial-{index}",
+                    node_id=node_id,
+                    not_before=NOW - timedelta(seconds=1),
+                    not_after=NOW + timedelta(hours=1),
+                    fingerprint=f"reconciler-fingerprint-{index}",
+                )
+            )
+    return factory
+
+
+def _capacity_admission(sessions, node_id: str) -> None:
+    """The node admission key and row lock a capacity admission takes."""
+
+    with sessions.begin() as session:
+        set_admission_timeout(session)
+        acquire_admission_keys(
+            session,
+            (node_admission_key(node_id),),
+            holder="test-capacity-admission",
+        )
+        locked = lock_admission_rows(
+            session,
+            (
+                AdmissionRowLock(
+                    "target-agent-nodes",
+                    AgentNode,
+                    select(AgentNode).where(AgentNode.node_id == node_id),
+                ),
+            ),
+        )
+        assert [node.node_id for node in locked["target-agent-nodes"]] == [node_id]
+
+
+@contextmanager
+def _held_reconciler(engine, statement_prefix: str, run):
+    """Run ``run`` in a thread and pause it after one matching UPDATE."""
+
+    reached, release = threading.Event(), threading.Event()
+    writer = threading.local()
+    paused = [False]
+
+    def hold(_connection, _cursor, statement, _parameters, _context, _many) -> None:
+        if (
+            getattr(writer, "active", False)
+            and not paused[0]
+            and statement.lstrip().startswith(statement_prefix)
+        ):
+            paused[0] = True
+            reached.set()
+            assert release.wait(30), "test did not release the reconciler"
+
+    event.listen(engine, "after_cursor_execute", hold)
+
+    def target():
+        writer.active = True
+        return run()
+
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(target)
+            assert reached.wait(30), "reconciler never reached its guarded UPDATE"
+            try:
+                yield future
+            finally:
+                release.set()
+            future.result(timeout=30)
+    finally:
+        release.set()
+        event.remove(engine, "after_cursor_execute", hold)
+
+
+def test_capacity_admission_succeeds_while_an_agent_job_sweep_is_held_open(
+    sessions, postgres_engine
+):
+    clock = _Clock(NOW)
+    service = AgentJobService(sessions, clock=clock)
+    with sessions.begin() as session:
+        payload = {"workload_intent_ordinal": 1}
+        parent = Job(
+            request_id=str(uuid.uuid4()),
+            kind="agent.operations",
+            state="queued",
+            actor="operator",
+            authority_revision=REVISION,
+            targets=[ORDER_NODE],
+            payload_digest=hashlib.sha256(canonical_message(payload)).hexdigest(),
+            payload=payload,
+            current_attempt=0,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+        session.add(parent)
+        session.flush()
+        parent_id = parent.id
+    service.enqueue(
+        parent_id,
+        ORDER_NODE,
+        "recipe.stop",
+        REVISION,
+        recipe_stop_payload(ORDER_NODE, plan_digest=REVISION),
+    )
+    claim = claim_agent(service, ORDER_NODE, "reconciler-serial-0")
+    assert claim is not None
+    clock.now += timedelta(seconds=45)
+
+    held = _held_reconciler(
+        postgres_engine, "UPDATE agent_operations", service.reconcile_orders
+    )
+    with held as future:
+        _capacity_admission(sessions, ORDER_NODE)
+    assert future.result(timeout=30) is True
+    with sessions() as session:
+        operation = session.scalar(
+            select(AgentOperation).where(AgentOperation.parent_job_id == parent_id)
+        )
+        assert operation is not None
+        assert operation.state in aos.PARKED
+
+
+def test_capacity_admission_succeeds_while_a_rollout_heal_is_held_open(
+    sessions, postgres_engine
+):
+    service = AgentJobService(sessions, clock=lambda: NOW)
+    upgrades = AgentUpgradeService(sessions, service, clock=lambda: NOW)
+    with sessions.begin() as session:
+        parent = Job(
+            request_id=str(uuid.uuid4()),
+            kind="agent-upgrade",
+            state="needs-operator",
+            actor="admin",
+            authority_revision=REVISION,
+            targets=[UPGRADE_NODE],
+            payload_digest=hashlib.sha256(canonical_message({})).hexdigest(),
+            payload={},
+            current_attempt=0,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+        session.add(parent)
+        session.flush()
+        job_id = parent.id
+
+    held = _held_reconciler(
+        postgres_engine,
+        "UPDATE jobs",
+        lambda: upgrades.heal_rollouts(requested_id=job_id),
+    )
+    with held as future:
+        _capacity_admission(sessions, UPGRADE_NODE)
+    assert future.result(timeout=30) is True
+    with sessions() as session:
+        stored = session.get(Job, job_id)
+        assert stored is not None
+        assert stored.state == "failed"

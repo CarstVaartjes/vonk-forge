@@ -195,6 +195,7 @@ class AgentJobService:
         payload: object,
         *,
         operation_id: str,
+        lock_rows: bool = True,
     ) -> StoredOperation:
         return enqueue_in_session(
             self,
@@ -205,6 +206,7 @@ class AgentJobService:
             authority_revision,
             payload,
             operation_id=operation_id,
+            lock_rows=lock_rows,
         )
 
     def notify_available(self) -> None:
@@ -421,9 +423,17 @@ class AgentJobService:
         now: datetime,
         *,
         superseded_by: int | None,
+        lock_parent: bool = True,
     ) -> None:
         return _reconcile_dead_running_operation(
-            self, session, operation, attempt, node, now, superseded_by=superseded_by
+            self,
+            session,
+            operation,
+            attempt,
+            node,
+            now,
+            superseded_by=superseded_by,
+            lock_parent=lock_parent,
         )
 
     def _settle_lapsed(
@@ -530,9 +540,10 @@ class AgentJobService:
         node_id: str,
         *,
         nowait: bool = False,
+        lock_rows: bool = True,
     ) -> dict[str, tuple[str, tuple[str, ...]]] | None:
         return _lock_operation_scopes(
-            cls, session, operation_ids, node_id, nowait=nowait
+            cls, session, operation_ids, node_id, nowait=nowait, lock_rows=lock_rows
         )
 
     @classmethod
@@ -544,9 +555,15 @@ class AgentJobService:
         *,
         nowait: bool = False,
         lock_nodes: bool = True,
+        lock_rows: bool = True,
     ) -> bool:
         return _lock_target_scopes(
-            session, scopes, node_id, nowait=nowait, lock_nodes=lock_nodes
+            session,
+            scopes,
+            node_id,
+            nowait=nowait,
+            lock_nodes=lock_nodes,
+            lock_rows=lock_rows,
         )
 
     def heartbeat(
@@ -827,8 +844,14 @@ class AgentJobService:
     ) -> bool:
         return _identity_is_active(node, certificate, now)
 
-    def _aggregate_parent(self, session: Session, parent_job_id: str) -> None:
-        return _aggregate_parent(self, session, parent_job_id)
+    def _aggregate_parent(
+        self, session: Session, parent_job_id: str, *, lock_parent: bool = True
+    ) -> None:
+        return _aggregate_parent(self, session, parent_job_id, lock_parent=lock_parent)
 
-    def _aggregate_parent_state(self, session: Session, parent_job_id: str) -> None:
-        return _aggregate_parent_state(self, session, parent_job_id)
+    def _aggregate_parent_state(
+        self, session: Session, parent_job_id: str, *, lock_parent: bool = True
+    ) -> None:
+        return _aggregate_parent_state(
+            self, session, parent_job_id, lock_parent=lock_parent
+        )
