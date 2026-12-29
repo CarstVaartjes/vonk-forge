@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
@@ -12,13 +11,17 @@ from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheBlockerCode
+from vonk_control.model_cache import constants as model_cache_constants
 from vonk_control.model_cache import states as model_cache_states
 from vonk_control.model_cache.artifacts import (
     ArtifactSetManifest,
     _is_hex,
     _unique_artifacts,
 )
-from vonk_control.model_cache.constants import _DIGEST_LENGTH
+from vonk_control.model_cache.constants import (
+    _DIGEST_LENGTH,
+    _PARALLEL_RANGE_WORKERS,
+)
 from vonk_control.model_cache.contract import (
     CacheOperationKind,
     ModelCacheDownloadPayload,
@@ -27,6 +30,7 @@ from vonk_control.model_cache.contract import (
 )
 from vonk_control.model_cache.errors import ModelCacheError
 from vonk_control.model_cache.persistence import _manifest_of
+from vonk_control.model_cache.ranges import range_partial_bytes
 from vonk_control.model_cache.states import derive_set_state
 from vonk_control.model_cache.views import StorageSummary
 from vonk_control.models.cache import (
@@ -158,20 +162,10 @@ class StorageMixin:
         (baseline plus bytes received) as far as checkpoint files on disk back
         it: a ledger whose partial was discarded owes the whole object again.
         A ``measured`` plan was just read from disk and is taken as it is.
-        No hash: one ``lstat`` per object and one listing of the set's partials.
+        No hash: one ``lstat`` per object's shared partial file.
         """
         cache = cast("ModelCacheService", self)
 
-        on_disk: dict[str, int] = {}
-        if not measured:
-            try:
-                with os.scandir(cache._root / "partials" / manifest.digest) as items:
-                    for item in items:
-                        if item.is_file(follow_symlinks=False):
-                            name = item.name[:_DIGEST_LENGTH]
-                            on_disk[name] = on_disk.get(name, 0) + item.stat().st_size
-            except OSError:
-                pass  # no checkpoint files: the ledger is not backed
         objects: dict[str, int] = {}
         split_peak = replace_peak = 0
         for digest, spec in _unique_artifacts(manifest.artifacts).items():
@@ -180,8 +174,10 @@ class StorageMixin:
             if measured:
                 landed = ledger
             else:
-                kept = on_disk.get(digest, 0) + sum(
-                    on_disk.get(part.sha256, 0) for part in spec.parts or ()
+                kept = cache._partial_retained_bytes(digest, spec.expected_bytes)
+                kept += sum(
+                    cache._partial_retained_bytes(part.sha256, part.expected_bytes)
+                    for part in spec.parts or ()
                 )
                 landed = max(cache._stored_object_bytes(digest), min(ledger, kept))
             objects[digest] = max(0, spec.expected_bytes - landed)
@@ -415,6 +411,26 @@ class StorageMixin:
 
         return cache._stored_object(digest, expected_bytes) is not None
 
-    def _partial_path(self, set_digest: str, digest: str) -> Path:
+    def _partial_retained_bytes(self, digest: str, expected_bytes: int) -> int:
+        """Cheap reusable bytes of one object-keyed partial, without hashing."""
         cache = cast("ModelCacheService", self)
-        return cache._root / "partials" / set_digest / f"{digest}.part"
+        partial = cache._partial_path(digest)
+        try:
+            if partial.is_symlink() or not partial.is_file():
+                return 0
+            if expected_bytes >= model_cache_constants._PARALLEL_RANGE_MIN_BYTES:
+                return min(
+                    range_partial_bytes(
+                        partial,
+                        expected_bytes,
+                        workers=_PARALLEL_RANGE_WORKERS,
+                    ),
+                    expected_bytes,
+                )
+            return min(partial.stat().st_size, expected_bytes)
+        except OSError, ValueError:
+            return 0
+
+    def _partial_path(self, digest: str) -> Path:
+        cache = cast("ModelCacheService", self)
+        return cache._root / "partials" / f"{digest}.part"

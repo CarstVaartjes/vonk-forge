@@ -13,8 +13,9 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 
 _LOGGER = logging.getLogger(__name__)
@@ -73,6 +74,7 @@ class StreamGovernor:
         self._max = max_streams
         self._clock = clock
         self._cond = threading.Condition()
+        self._waiters: deque[object] = deque()
         self._limit = min(max_streams, initial_streams or 8)
         self._active = 0
         self._peak_active = 0
@@ -103,6 +105,8 @@ class StreamGovernor:
         """Hold one stream permit; raises InterruptedError if stopped while waiting."""
         if activity is not None:
             activity._add(waiting=1)
+        token = object()
+        queued = False
         try:
             with self._cond:
                 while True:
@@ -112,12 +116,27 @@ class StreamGovernor:
                         )
                     now = self._clock()
                     self._evaluate(now)
-                    if self._active < self._limit:
+                    if not queued:
+                        if not self._waiters and self._active < self._limit:
+                            break
+                        self._waiters.append(token)
+                        queued = True
+                    elif (
+                        self._waiters
+                        and self._waiters[0] is token
+                        and self._active < self._limit
+                    ):
+                        self._waiters.popleft()
+                        queued = False
                         break
                     self._cond.wait(timeout=1.0)
                 self._active += 1
                 self._peak_active = max(self._peak_active, self._active)
         finally:
+            if queued:
+                with self._cond, suppress(ValueError):
+                    self._waiters.remove(token)
+                    self._cond.notify_all()
             if activity is not None:
                 activity._add(waiting=-1)
         if activity is not None:

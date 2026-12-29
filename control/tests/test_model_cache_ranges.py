@@ -1,8 +1,8 @@
+import json
 import os
 import threading
 import time
 from contextlib import contextmanager
-from pathlib import Path
 from threading import Event, Semaphore
 
 import httpx2
@@ -267,7 +267,7 @@ def test_interruption_keeps_received_ranges_for_resume(tmp_path):
         assert not observed
     received = range_partial_bytes(target, len(data), workers=1)
     assert received == 1024 * 1024
-    assert not target.exists()
+    assert target.stat().st_size == 1024 * 1024
     stop.clear()
     assert download_ranges(
         target,
@@ -328,9 +328,7 @@ def test_precancelled_download_never_opens_http(tmp_path):
     )
 
 
-@pytest.mark.parametrize(
-    "name", ["model.part", "model.part.range-0-24", "model.part.range-assembly"]
-)
+@pytest.mark.parametrize("name", ["model.part", "model.part.ranges.json"])
 def test_symlink_cache_paths_cannot_touch_external_file(tmp_path, name):
     outside = tmp_path / "outside"
     outside.write_bytes(b"keep")
@@ -348,29 +346,24 @@ def test_symlink_cache_paths_cannot_touch_external_file(tmp_path, name):
 
 
 @pytest.mark.parametrize("resume_prefix", [0, 3 * 1024 * 1024 // 2])
-@pytest.mark.parametrize("retained_segment", [0, 128 * 1024])
-def test_resumed_range_peak_growth_fits_two_object_reservation(
-    tmp_path, monkeypatch, resume_prefix, retained_segment
+def test_resumed_range_peak_growth_fits_one_object_reservation(
+    tmp_path, monkeypatch, resume_prefix
 ):
 
     data = bytes(range(256)) * (2 * 1024 * 1024 // 256)
     target = tmp_path / "model.part"
     target.write_bytes(data[:resume_prefix])
-    if retained_segment:
-        start = 3 * len(data) // 4
-        segment = target.with_name(f"{target.name}.range-{start}-{len(data) - 1}")
-        segment.write_bytes(data[start : start + retained_segment])
-    initial_bytes = sum(path.stat().st_size for path in tmp_path.iterdir())
     observed_peak = []
-    real_replace = os.replace
+    real_pwrite = os.pwrite
 
-    def publish(assembly, destination):
-        # Measure real files at maximum coexistence: retained contiguous prefix,
-        # completed range segments and the fully written assembly all exist.
-        observed_peak.append(sum(path.stat().st_size for path in tmp_path.iterdir()))
-        return real_replace(assembly, destination)
+    def pwrite(fd, buff, offset):
+        written = real_pwrite(fd, buff, offset)
+        observed_peak.append(
+            sum(path.stat().st_size for path in tmp_path.iterdir() if path.is_file())
+        )
+        return written
 
-    monkeypatch.setattr(os, "replace", publish)
+    monkeypatch.setattr(os, "pwrite", pwrite)
     assert download_ranges(
         target,
         len(data),
@@ -379,60 +372,79 @@ def test_resumed_range_peak_growth_fits_two_object_reservation(
         lambda value: None,
     )
     assert target.read_bytes() == data
-    assert observed_peak == [resume_prefix + 2 * len(data)]
-    assert observed_peak[0] - initial_bytes == 2 * len(data) - retained_segment
-    assert observed_peak[0] - initial_bytes <= 2 * len(data)
+    assert observed_peak
+    # Direct writes need at most one object of growth plus the tiny sidecar.
+    assert max(observed_peak) <= len(data) + 1024
     assert list(tmp_path.iterdir()) == [target]
 
 
-def test_lost_range_at_assembly_is_a_miss_and_fresh_attempt_repairs(tmp_path):
+def test_completed_ranges_resume_without_refetching_after_a_range_failure(tmp_path):
     target = tmp_path / "model.part"
-    segment = target.with_name("model.part.range-0-9")
+    data = bytes(range(40))
+    first = []
+    barrier = threading.Event()
 
-    def damage_after_transfer(count):
-        if count == 10:
-            segment.write_bytes(b"torn")
+    def failing(start, end):
+        first.append(start)
+        if start == 20:
+            raise _Refused("provider refused")
+        if start == 30:
+            barrier.wait(1)
+            raise _Refused("provider refused")
+        barrier.set()
+        return response(start, end, len(data), data[start : end + 1])
 
-    assert not download_ranges(
-        target,
-        10,
-        lambda s, e: response(s, e, 10, b"0123456789"),
-        Event(),
-        damage_after_transfer,
-        workers=1,
-    )
-    assert not target.exists()
+    with observe_unknown():
+        assert not download_ranges(
+            target, len(data), failing, Event(), lambda _: None, workers=4
+        )
+    assert {0, 10}.issubset(set(first))
+    requested = []
+
+    def resume(start, end):
+        requested.append(start)
+        return response(start, end, len(data), data[start : end + 1])
+
     assert download_ranges(
-        target,
-        10,
-        lambda s, e: response(s, e, 10, b"0123456789"),
-        Event(),
-        lambda count: None,
-        workers=1,
+        target, len(data), resume, Event(), lambda _: None, workers=4
     )
+    assert target.read_bytes() == data
+    assert 0 not in requested
+    assert 10 not in requested
+
+
+def test_damaged_range_sidecar_is_discarded_and_refetched(tmp_path):
+    target = tmp_path / "model.part"
+    target.write_bytes(b"stale")
+    target.with_name(f"{target.name}.ranges.json").write_text("{not json")
+    requested = []
+
+    def fetch(start, end):
+        requested.append((start, end))
+        return response(start, end, 10, b"0123456789"[start : end + 1])
+
+    assert download_ranges(target, 10, fetch, Event(), lambda count: None, workers=1)
+    assert requested == [(0, 9)]
     assert target.read_bytes() == b"0123456789"
 
 
-def test_lost_contiguous_prefix_is_refetched(tmp_path, monkeypatch):
-
+def test_range_sidecar_does_not_trust_an_absent_target(tmp_path):
     target = tmp_path / "model.part"
-    target.write_bytes(b"01234")
-    original_open = Path.open
-    damaged = False
-
-    def lose_prefix(path, mode="r", *args, **kwargs):
-        nonlocal damaged
-        if path == target and mode == "rb" and not damaged:
-            damaged = True
-            target.write_bytes(b"")
-        return original_open(path, mode, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "open", lose_prefix)
+    target.with_name(f"{target.name}.ranges.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "expected_bytes": 10,
+                "workers": 1,
+                "ranges": [{"start": 0, "end": 9, "bytes": 10}],
+            }
+        )
+    )
     requested = []
 
-    def fetch(s, e):
-        requested.append((s, e))
-        return response(s, e, 10, b"0123456789"[s : e + 1])
+    def fetch(start, end):
+        requested.append((start, end))
+        return response(start, end, 10, b"0123456789"[start : end + 1])
 
     assert download_ranges(target, 10, fetch, Event(), lambda count: None, workers=1)
     assert requested == [(0, 9)]
@@ -484,11 +496,27 @@ def test_a_reentered_trickling_tail_reopens_and_resumes_its_range(tmp_path):
     segment = 256 * 1024
     data = bytes(range(256)) * (4 * segment // 256)
     tail = 3 * segment
-    for start in range(0, tail, segment):
-        end = start + segment - 1
-        target.with_name(f"{target.name}.range-{start}-{end}").write_bytes(
-            data[start : end + 1]
+    target.write_bytes(data[:tail])
+    ranges = []
+    for start in range(0, len(data), segment):
+        end = min(start + segment, len(data)) - 1
+        ranges.append(
+            {
+                "start": start,
+                "end": end,
+                "bytes": end - start + 1 if start < tail else 0,
+            }
         )
+    target.with_name(f"{target.name}.ranges.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "expected_bytes": len(data),
+                "workers": 4,
+                "ranges": ranges,
+            }
+        )
+    )
     clock = _ThreadClock()
     opened = []
 

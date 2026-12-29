@@ -66,19 +66,21 @@ def collector(
     service.close()
 
 
-def _orphan(service: ModelCacheService, name: str) -> Path:
-    directory = service.root / "partials" / name
-    directory.mkdir(parents=True)
-    (directory / f"{'b' * 64}.part").write_bytes(b"unfinished")
-    _age(directory)
-    return directory
+def _orphan(service: ModelCacheService, digest: str) -> Path:
+    path = service._partial_path(digest)
+    path.write_bytes(b"unfinished")
+    _age(path)
+    return path
 
 
-def _age(directory: Path) -> None:
-    """Make the directory and its files look untouched for three days."""
+def _age(*paths: Path) -> None:
+    """Make a file or directory untouched for three days."""
 
     stale = _NOW.timestamp() - 3 * 86400
-    for path in (*directory.iterdir(), directory):
+    for path in paths:
+        if path.is_dir():
+            for child in path.iterdir():
+                os.utime(child, (stale, stale))
         os.utime(path, (stale, stale))
 
 
@@ -93,9 +95,9 @@ def _interrupted(service: ModelCacheService, tmp_path: Path) -> tuple[str, Path]
     )
     service._run_download(started.id, force=False, interrupt_after_bytes=_HALF_MEBIBYTE)
     assert service.get_operation(started.id).state == LifecycleState.BACKOFF
-    (directory,) = (service.root / "partials").iterdir()
-    _age(directory)
-    return started.id, directory
+    partial = service._partial_path(str(artifact["sha256"]))
+    _age(partial)
+    return started.id, partial
 
 
 def _cancel(
@@ -132,7 +134,7 @@ def _request_fresh(service: ModelCacheService, tmp_path: Path) -> None:
     assert again.state == LifecycleState.SUCCEEDED
 
 
-def _live_row(sessions: sessionmaker[Session], set_digest: str) -> None:
+def _live_row(sessions: sessionmaker[Session], digest: str) -> None:
     with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             ModelCacheOperation(
@@ -140,8 +142,8 @@ def _live_row(sessions: sessionmaker[Session], set_digest: str) -> None:
                 request_key=str(uuid4()),
                 kind="download",
                 state=LifecycleState.RUNNING.value,
-                artifact_set_sha256=set_digest,
-                payload={},
+                artifact_set_sha256="f" * 64,
+                payload={"manifest": {"artifacts": [{"sha256": digest}]}},
                 progress={},
                 actor="test",
                 created_at=_NOW,
@@ -150,26 +152,29 @@ def _live_row(sessions: sessionmaker[Session], set_digest: str) -> None:
         )
 
 
-def test_orphan_directory_without_a_set_row_goes_after_a_day(collector) -> None:
+def test_orphan_partial_without_a_set_row_goes_after_a_day(collector) -> None:
     gatherer, service, clock = collector
-    directory = _orphan(service, "c" * 64)
+    partial = _orphan(service, "c" * 64)
     clock.advance(hours=-72 + 1)
     assert gatherer.collect() == (0, False)
-    assert directory.exists()
+    assert partial.exists()
     clock.advance(hours=72)
     assert gatherer.collect() == (1, False)
-    assert not directory.exists()
+    assert not partial.exists()
     assert gatherer.collect() == (0, False)
 
 
-def test_dead_repair_directory_goes_after_a_day(collector) -> None:
+def test_range_sidecar_goes_with_its_object_partial(collector) -> None:
     gatherer, service, clock = collector
-    directory = _orphan(service, f"repair-{uuid4()}")
-    clock.advance(hours=-72 + 23)
-    assert gatherer.collect() == (0, False)
-    clock.advance(hours=1)
+    digest = "e" * 64
+    partial = _orphan(service, digest)
+    sidecar = partial.with_name(f"{partial.name}.ranges.json")
+    sidecar.write_text("{}")
+    _age(partial, sidecar)
+    clock.advance(days=2)
     assert gatherer.collect() == (1, False)
-    assert not directory.exists()
+    assert not partial.exists()
+    assert not sidecar.exists()
 
 
 def test_live_download_keeps_its_partial_and_cancelled_one_loses_it_after_a_day(
@@ -177,19 +182,19 @@ def test_live_download_keeps_its_partial_and_cancelled_one_loses_it_after_a_day(
 ) -> None:
     gatherer, service, clock = collector
     _, sessions = cache
-    operation_id, directory = _interrupted(service, tmp_path)
+    operation_id, partial = _interrupted(service, tmp_path)
     clock.advance(days=3)
     assert gatherer.collect() == (0, False)
-    assert directory.exists()
+    assert partial.exists()
     # The clock of a cancelled download starts when it was cancelled, not at
     # the last byte, which is days older.
     _cancel(service, sessions, operation_id, clock)
     clock.advance(hours=23, minutes=59)
     assert gatherer.collect() == (0, False)
-    assert directory.exists()
+    assert partial.exists()
     clock.advance(minutes=1)
     assert gatherer.collect() == (1, False)
-    assert not directory.exists()
+    assert not partial.exists()
     _request_fresh(service, tmp_path)
 
 
@@ -215,8 +220,6 @@ def test_live_repair_keeps_its_partial_and_a_failed_one_loses_it_a_day_later(
     service._run_download(downloaded.id, force=False)
     assert service.get_operation(downloaded.id).state == LifecycleState.SUCCEEDED
     set_digest = str(downloaded.artifact_set_sha256)
-    for leftover in (service.root / "partials").iterdir():
-        leftover.rmdir()
     serving[0] = False
     repair = service.start_repair(
         actor="test",
@@ -225,15 +228,14 @@ def test_live_repair_keeps_its_partial_and_a_failed_one_loses_it_a_day_later(
     )
     owner = service._partial_owner(repair.id, set_digest)
     assert owner.startswith(REPAIR_PARTIALS_PREFIX)
-    directory = service.root / "partials" / owner
-    directory.mkdir(parents=True)
-    (directory / f"{artifact['sha256']}.part").write_bytes(b"xxxx")
-    _age(directory)
+    partial = service._partial_path(str(artifact["sha256"]))
+    partial.write_bytes(b"xxxx")
+    _age(partial)
     service._run_download(repair.id, force=True)
     assert service.get_operation(repair.id).state == LifecycleState.QUEUED
     clock.advance(days=3)
     assert gatherer.collect() == (0, False)
-    assert directory.exists()
+    assert partial.exists()
     for _ in range(12):
         service._run_download(repair.id, force=True)
         if service.get_operation(repair.id).state == LifecycleState.FAILED:
@@ -241,32 +243,36 @@ def test_live_repair_keeps_its_partial_and_a_failed_one_loses_it_a_day_later(
     failure = service.get_operation(repair.id).failure
     assert failure is not None
     assert failure["code"] == ModelCacheCode.SOURCE_GONE
+    partial.write_bytes(b"xxxx")
+    _age(partial)
     ended = _updated_at(sessions, repair.id)
     clock.now = ended + timedelta(hours=23, minutes=59)
     assert gatherer.collect() == (0, False)
-    assert directory.exists()
+    assert partial.exists()
     clock.now = ended + timedelta(hours=24)
     assert gatherer.collect() == (1, False)
-    assert not directory.exists()
+    assert not partial.exists()
     service.close()
 
 
-def test_a_transfer_holding_the_owner_lock_keeps_its_directory(collector) -> None:
+def test_a_transfer_holding_the_object_lock_keeps_its_partial(collector) -> None:
     gatherer, service, clock = collector
-    directory = _orphan(service, f"repair-{uuid4()}")
+    digest = "a" * 64
+    partial = _orphan(service, digest)
     clock.advance(days=2)
-    with service._model_storage_lock(directory.name, model_set=True, shared=True):
+    with service._model_storage_lock(digest):
         assert gatherer.collect() == (0, False)
-        assert directory.exists()
+        assert partial.exists()
     assert gatherer.collect() == (1, False)
-    assert not directory.exists()
+    assert not partial.exists()
 
 
 def test_a_transfer_starting_after_the_recheck_is_refused_until_removal_ends(
     collector, monkeypatch
 ) -> None:
     gatherer, service, clock = collector
-    directory = _orphan(service, "d" * 64)
+    digest = "d" * 64
+    partial = _orphan(service, digest)
     clock.advance(days=2)
     original = gatherer._ownership
     refused: list[bool] = []
@@ -274,9 +280,9 @@ def test_a_transfer_starting_after_the_recheck_is_refused_until_removal_ends(
     def judge(name: str):
         verdict = original(name)
         # A new or reopened download arrives between the re-check and the
-        # removal: it is made to wait, so it cannot write into a vanishing tree.
+        # removal: it is made to wait, so it cannot write into a vanishing file.
         try:
-            with service._model_storage_lock(name, model_set=True, shared=True):
+            with service._model_storage_lock(name):
                 refused.append(False)
         except _ArtifactWriterBusy:
             refused.append(True)
@@ -285,13 +291,13 @@ def test_a_transfer_starting_after_the_recheck_is_refused_until_removal_ends(
     monkeypatch.setattr(gatherer, "_ownership", judge)
     assert gatherer.collect() == (1, False)
     assert refused == [True]
-    assert not directory.exists()
+    assert not partial.exists()
     # The lock is free again afterwards, so the retried download proceeds.
-    with service._model_storage_lock(directory.name, model_set=True, shared=True):
+    with service._model_storage_lock(digest):
         pass
 
 
-def test_transfers_take_the_shared_owner_lock(collector, tmp_path: Path) -> None:
+def test_transfers_take_the_object_lock(collector, tmp_path: Path) -> None:
     """Every writer goes through ``_download_one_unique``; it holds the lock."""
 
     _, service, _ = collector
@@ -307,9 +313,8 @@ def test_transfers_take_the_shared_owner_lock(collector, tmp_path: Path) -> None
     original = service._download_locked
 
     def probe(spec, set_digest, **kwargs):
-        owner = service._partial_owner(kwargs["operation_id"], set_digest)
         try:
-            with service._model_storage_lock(owner, model_set=True):
+            with service._model_storage_lock(spec.sha256):
                 seen.append(False)
         except _ArtifactWriterBusy:
             seen.append(True)
@@ -321,7 +326,7 @@ def test_transfers_take_the_shared_owner_lock(collector, tmp_path: Path) -> None
     assert all(seen)
 
 
-def test_pass_resumes_from_a_cursor_with_one_query_per_stale_directory(
+def test_pass_resumes_from_a_cursor_with_one_query_per_stale_partial(
     collector, cache, monkeypatch
 ) -> None:
     gatherer, service, clock = collector
@@ -329,14 +334,14 @@ def test_pass_resumes_from_a_cursor_with_one_query_per_stale_directory(
     kept = [f"{index:064x}" for index in range(6)]
     gone = [f"{'f' * 63}{index}" for index in range(3)]
     for name in kept:
-        _age(_orphan(service, name))
+        _orphan(service, name)
         _live_row(sessions, name)
     for name in gone:
         _orphan(service, name)
     clock.advance(days=2)
 
     class _Time:
-        """Every budget check costs one second: a pass judges one directory."""
+        """Every budget check costs one second: a pass judges one entry."""
 
         ticks = -1
 
@@ -358,7 +363,9 @@ def test_pass_resumes_from_a_cursor_with_one_query_per_stale_directory(
         gatherer.collect()
         assert len(statements) - before <= 1
     partials = service.root / "partials"
-    assert sorted(path.name for path in partials.iterdir()) == kept
+    assert sorted(path.name for path in partials.iterdir()) == [
+        f"{name}.part" for name in kept
+    ]
 
 
 def test_tick_runs_once_per_interval(collector) -> None:
@@ -385,10 +392,9 @@ def test_a_failed_download_keeps_its_partial_a_day_from_the_failure(tmp_path: Pa
     gatherer = ModelPartialsCollector(sessions, service, clock=clock)
     artifact = http_artifact("a", b"x" * 100)
     started = _start(service, [artifact], str(uuid4()))
-    directory = service.root / "partials" / str(started.artifact_set_sha256)
-    directory.mkdir(parents=True)
-    (directory / f"{artifact['sha256']}.part").write_bytes(b"xxxx")
-    _age(directory)
+    partial = service._partial_path(str(artifact["sha256"]))
+    partial.write_bytes(b"xxxx")
+    _age(partial)
     for _ in range(12):
         service._run_download(started.id, force=False)
         if service.get_operation(started.id).state == LifecycleState.FAILED:
@@ -396,13 +402,15 @@ def test_a_failed_download_keeps_its_partial_a_day_from_the_failure(tmp_path: Pa
     failure = service.get_operation(started.id).failure
     assert failure is not None
     assert failure["code"] == ModelCacheCode.SOURCE_GONE
+    partial.write_bytes(b"xxxx")
+    _age(partial)
     ended = _updated_at(sessions, started.id)
     clock.now = ended + timedelta(hours=23, minutes=59)
     assert gatherer.collect() == (0, False)
-    assert directory.exists()
+    assert partial.exists()
     clock.now = ended + timedelta(hours=24)
     assert gatherer.collect() == (1, False)
-    assert not directory.exists()
+    assert not partial.exists()
     service.close()
 
 
@@ -420,8 +428,8 @@ def test_a_download_arriving_while_partials_are_removed_is_deferred_then_complet
         interrupt_after_bytes=_HALF_MEBIBYTE,
     )
     service._run_download(first.id, force=False, interrupt_after_bytes=_HALF_MEBIBYTE)
-    (directory,) = (service.root / "partials").iterdir()
-    _age(directory)
+    partial = service._partial_path(str(artifact["sha256"]))
+    _age(partial)
     _cancel(service, sessions, first.id, clock)
     clock.advance(hours=25)
     original = gatherer._ownership
@@ -429,7 +437,7 @@ def test_a_download_arriving_while_partials_are_removed_is_deferred_then_complet
 
     def judge(name: str):
         verdict = original(name)
-        # The collector holds the lock and has judged the directory abandoned
+        # The collector holds the lock and has judged the partial abandoned
         # when the user asks for the same set again.
         second = _download(
             service,
@@ -449,7 +457,6 @@ def test_a_download_arriving_while_partials_are_removed_is_deferred_then_complet
     # Refused while the lock was held: a wait, not a failure, and no bytes.
     deferred = service.get_operation(second_id)
     assert deferred.state in {LifecycleState.QUEUED, LifecycleState.BACKOFF}
-    assert not directory.exists()
     # The reschedule runs once the lock is free and the download completes.
     service._clock = lambda: datetime.now(UTC) + timedelta(hours=1)
     for _ in range(8):
@@ -492,19 +499,22 @@ def test_set_removal_defers_while_a_transfer_holds_the_lock_then_completes(
     service.close()
 
 
-def test_a_failed_query_or_unreadable_directory_does_not_stop_the_pass(
+def test_a_failed_query_or_unreadable_partial_does_not_stop_the_pass(
     collector, monkeypatch
 ) -> None:
     gatherer, service, clock = collector
-    broken_query = _orphan(service, "1" * 64)
-    unreadable = _orphan(service, "2" * 64)
-    healthy = _orphan(service, "3" * 64)
+    broken_digest = "1" * 64
+    unreadable_digest = "2" * 64
+    healthy_digest = "3" * 64
+    broken_query = _orphan(service, broken_digest)
+    unreadable = _orphan(service, unreadable_digest)
+    healthy = _orphan(service, healthy_digest)
     clock.advance(days=2)
     original_owner = gatherer._ownership
     original_change = gatherer._newest_change
 
     def ownership(name: str):
-        if name == broken_query.name:
+        if name == broken_digest:
             raise OperationalError("select", {}, RuntimeError("database away"))
         return original_owner(name)
 
@@ -524,11 +534,14 @@ def test_a_failed_query_or_unreadable_directory_does_not_stop_the_pass(
     assert gatherer.collect() == (2, False)
 
 
-def test_a_directory_no_writer_can_use_is_removed_by_age_and_logged_once(
+def test_an_entry_no_writer_can_use_is_removed_by_age_and_logged_once(
     collector, caplog
 ) -> None:
     gatherer, service, clock = collector
-    stray = _orphan(service, "stray-name")
+    stray = service.root / "partials" / "stray-name"
+    stray.mkdir(parents=True)
+    (stray / "unfinished").write_bytes(b"0123456789")
+    _age(stray, stray / "unfinished")
     clock.advance(hours=-72 + 23)
     assert gatherer.collect() == (0, False)
     assert stray.exists()
@@ -545,7 +558,7 @@ def test_a_directory_no_writer_can_use_is_removed_by_age_and_logged_once(
     assert "10" in logged[0].getMessage()
 
 
-def test_a_writer_without_the_owner_lock_fails_loudly(collector, tmp_path: Path):
+def test_a_writer_without_the_object_lock_fails_loudly(collector, tmp_path: Path):
     _, service, _ = collector
     artifact = _artifact(tmp_path, b"w" * 64)
     started = _download(
@@ -567,9 +580,9 @@ def test_a_writer_without_the_owner_lock_fails_loudly(collector, tmp_path: Path)
     with pytest.raises(RuntimeError, match="without its lock"):
         service._download_artifact(spec, set_digest, owner=set_digest, **kwargs)
     assert not list((service.root / "partials").glob("**/*.part"))
-    # Holding the lock is what admits the writer.
-    with service._model_storage_lock(set_digest, model_set=True, shared=True):
+    # Holding the object lock is what admits the writer.
+    with service._object_writer_lock(spec.sha256, operation_id=started.id):
         require = __import__(
             "vonk_control.model_cache.split_transfer", fromlist=["x"]
         ).require_partials_owner_lock
-        require(set_digest)
+        require(spec.sha256)

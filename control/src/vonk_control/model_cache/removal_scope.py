@@ -88,9 +88,9 @@ class RemovalScopeMixin:
             object_status[digest] = (availability, observed_bytes)
 
         def partial_status(
-            set_digest: str, digest: str, expected_bytes: int
+            _set_digest: str, digest: str, expected_bytes: int
         ) -> tuple[AssetAvailability, int | None]:
-            partial = cache._partial_path(set_digest, digest)
+            partial = cache._partial_path(digest)
             if expected_bytes >= constants._PARALLEL_RANGE_MIN_BYTES:
                 try:
                     available = range_partial_bytes(

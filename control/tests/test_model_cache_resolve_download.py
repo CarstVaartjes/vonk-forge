@@ -662,7 +662,7 @@ def test_canonical_dependency_closure_reaches_run_switch(
     if partial_checkpoint:
         for spec in manifest.artifacts:
             if spec.expected_bytes:
-                partial = service._partial_path(manifest.digest, spec.sha256)
+                partial = service._partial_path(spec.sha256)
                 partial.parent.mkdir(parents=True, exist_ok=True)
                 partial.write_bytes(b"x")
     with sessions() as session:

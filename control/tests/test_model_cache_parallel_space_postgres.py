@@ -155,7 +155,7 @@ def test_received_bytes_count_only_while_their_partial_is_on_disk(
             set_digest = row.artifact_set_sha256
         assert set_digest is not None
         if partial_kept:
-            partial = service._partial_path(set_digest, digest)
+            partial = service._partial_path(digest)
             partial.parent.mkdir(parents=True, exist_ok=True)
             partial.write_bytes(b"w" * kept)
         claimed = service._claim_operations(

@@ -208,16 +208,7 @@ def test_interrupted_download_checkpoint_resumes_after_service_restart(
     assert partial.state == LifecycleState.BACKOFF
     assert partial.attempt == 1
     assert partial.progress["expected_bytes"] == len(data)
-    checkpoint_bytes = (
-        (
-            service.root
-            / "partials"
-            / str(partial.artifact_set_sha256)
-            / f"{artifact['sha256']}.part"
-        )
-        .stat()
-        .st_size
-    )
+    checkpoint_bytes = service._partial_path(str(artifact["sha256"])).stat().st_size
     assert partial.progress["downloaded_bytes"] == checkpoint_bytes
     # Replay uses the original plan identity even though the current preview
     # now sees a shorter remaining range.
@@ -230,7 +221,7 @@ def test_interrupted_download_checkpoint_resumes_after_service_restart(
     assert replay.id == partial.id
     assert replay.progress["downloaded_bytes"] == partial.progress["downloaded_bytes"]
     set_digest = partial.artifact_set_sha256 or ""
-    part = service.root / "partials" / set_digest / f"{artifact['sha256']}.part"
+    part = service._partial_path(str(artifact["sha256"]))
     assert 0 < part.stat().st_size < len(data)
 
     restarted = ModelCacheService(
