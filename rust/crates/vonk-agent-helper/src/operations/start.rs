@@ -278,7 +278,9 @@ impl<R: CommandRunner> OperationExecutor<R> {
         self.reset_runtime_tmp_if_requested(&validated.run_id)?;
         self.prepare_runtime_access(&validated)?;
         validated.model_digests = model_digests;
+        validated.compile_cache_run_generation = Some(identity.run_generation);
         self.bind_compile_cache(&mut validated)?;
+        let compile_cache_key = validated.compile_cache_key.clone();
         // The signed wire shape includes the executable once after the image
         // as a validation marker; Docker already receives it via --entrypoint.
         let mut compiled = validated.docker_arguments()?;
@@ -331,7 +333,16 @@ impl<R: CommandRunner> OperationExecutor<R> {
             Duration::from_secs(60)
         };
         let unread = match self.run_docker_with_timeout(&compiled, timeout) {
-            Ok(output) if !output.success => return Err(CommandFailure::exit(&output).into()),
+            Ok(output) if !output.success => {
+                let cause = CommandFailure::exit(&output);
+                if let Some(key) = compile_cache_key.as_deref() {
+                    self.record_compile_cache_start_failure(
+                        key,
+                        &commands::failure_signature(&cause),
+                    );
+                }
+                return Err(cause.into());
+            }
             Ok(output) => {
                 let identifier = std::str::from_utf8(&output.stdout).map(str::trim);
                 (!identifier.is_ok_and(|id| lower_hex(id, 64)))
@@ -349,7 +360,15 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 Reobserved::Running | Reobserved::Exited { .. } => eprintln!(
                     "vonk-agent-helper: run {logical_run_id} launch answer unread ({cause}); its container exists and is adopted"
                 ),
-                Reobserved::Absent => return Err(cause.into()),
+                Reobserved::Absent => {
+                    if let Some(key) = compile_cache_key.as_deref() {
+                        self.record_compile_cache_start_failure(
+                            key,
+                            &commands::failure_signature(&cause),
+                        );
+                    }
+                    return Err(cause.into());
+                }
                 Reobserved::Unknown(observation) => {
                     eprintln!(
                         "vonk-agent-helper: run {logical_run_id} launch answer unread ({cause}); re-observation unknown: {observation}"
@@ -476,6 +495,21 @@ impl<R: CommandRunner> OperationExecutor<R> {
             }
         };
         let cancelled = self.job_cancellation.was_cancelled(identity)?;
+        let run_id = identity.runtime_id.to_string();
+        let run_generation = Some(identity.run_generation);
+        if let JobEnd::Exited(code) = &end
+            && !cancelled
+        {
+            if *code == 0 {
+                self.record_compile_cache_run_success(&run_id, run_generation);
+            } else {
+                self.record_compile_cache_run_failure(
+                    &run_id,
+                    run_generation,
+                    &format!("exit:{code}"),
+                );
+            }
+        }
         let ended_by_helper = |evidence| RuntimeRequestOutcome {
             exit_code: Some(JOB_ENDED_BY_HELPER_EXIT_CODE),
             evidence,

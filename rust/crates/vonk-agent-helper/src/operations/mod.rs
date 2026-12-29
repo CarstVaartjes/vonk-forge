@@ -473,6 +473,11 @@ struct ValidatedDockerRun {
     job_timeout_seconds: Option<u16>,
     /// The authorized plan's model object digests; empty outside a START.
     model_digests: BTreeSet<String>,
+    /// The persistent compile-cache key this launch bound, when its cache was
+    /// available; start outcomes are attributed to this key.
+    compile_cache_key: Option<String>,
+    /// The start generation stored with this run's compile-cache attempt.
+    compile_cache_run_generation: Option<u64>,
 }
 
 struct NativeFabric {

@@ -575,6 +575,17 @@ impl<R: CommandRunner> OperationExecutor<R> {
             // Exit state and output of the same exact container id, read
             // before the agent removes it.
             let (logs, exit) = self.container_exit_evidence(container_id);
+            let signature = match &exit {
+                Ok(state) => state
+                    .exit_code
+                    .map_or_else(|| "exit:unknown".to_owned(), |code| format!("exit:{code}")),
+                Err(reason) => format!("exit-state-unavailable:{reason}"),
+            };
+            self.record_compile_cache_run_failure(
+                &validated.run_id,
+                expected_generation,
+                &signature,
+            );
             return Err(process_exited(logs, exit));
         }
         Ok(not_running)

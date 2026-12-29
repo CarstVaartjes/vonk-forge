@@ -15,6 +15,173 @@ const STORE: StoreName = StoreName::declared(Helper, "compile-cache");
 const FALLBACK_STORE: StoreName = StoreName::declared(Helper, "compile-cache-fallback");
 /// Beside a key's `data`, out of the container's reach.
 const MODELS_FILE: &str = "models.json";
+/// Beside a key's `data`: the last start's failure account, so a damaged
+/// cache is replaced after two consecutive identical start failures.
+const START_STATE_FILE: &str = "start-state.json";
+const START_STATE_SCHEMA_VERSION: u8 = 1;
+const MAX_START_STATE_BYTES: u64 = 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "phase", rename_all = "snake_case", deny_unknown_fields)]
+enum CompileCachePhase {
+    Clean,
+    Failed { signature: String, count: u32 },
+    HealPending { signature: String },
+    Healed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CompileCacheStartState {
+    schema_version: u8,
+    run_id: String,
+    run_generation: u64,
+    run_outcome_recorded: bool,
+    phase: CompileCachePhase,
+}
+
+impl Default for CompileCacheStartState {
+    fn default() -> Self {
+        Self {
+            schema_version: START_STATE_SCHEMA_VERSION,
+            run_id: String::new(),
+            run_generation: 0,
+            run_outcome_recorded: false,
+            phase: CompileCachePhase::Clean,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum CompileCacheEvent<'a> {
+    BeginAttempt {
+        run_id: &'a str,
+        run_generation: u64,
+    },
+    HealCleared,
+    HealSkippedEmpty,
+    StartFailed {
+        run_id: Option<&'a str>,
+        run_generation: Option<u64>,
+        signature: &'a str,
+    },
+    StartSucceeded {
+        run_id: Option<&'a str>,
+        run_generation: Option<u64>,
+    },
+    NormalStop {
+        run_id: Option<&'a str>,
+        run_generation: Option<u64>,
+        was_running: bool,
+    },
+}
+
+impl CompileCacheStartState {
+    fn matches_run(&self, run_id: Option<&str>, run_generation: Option<u64>) -> bool {
+        let Some(run_id) = run_id else {
+            return true;
+        };
+        self.run_id == run_id
+            && run_generation.is_none_or(|generation| self.run_generation == generation)
+    }
+
+    fn transition(&mut self, event: CompileCacheEvent<'_>) -> bool {
+        match event {
+            CompileCacheEvent::BeginAttempt {
+                run_id,
+                run_generation,
+            } => {
+                run_id.clone_into(&mut self.run_id);
+                self.run_generation = run_generation;
+                self.run_outcome_recorded = false;
+                true
+            }
+            CompileCacheEvent::HealCleared => {
+                if matches!(self.phase, CompileCachePhase::HealPending { .. }) {
+                    self.phase = CompileCachePhase::Healed;
+                    true
+                } else {
+                    false
+                }
+            }
+            CompileCacheEvent::HealSkippedEmpty => {
+                if matches!(self.phase, CompileCachePhase::HealPending { .. }) {
+                    self.phase = CompileCachePhase::Clean;
+                    true
+                } else {
+                    false
+                }
+            }
+            CompileCacheEvent::StartFailed {
+                run_id,
+                run_generation,
+                signature,
+            } => {
+                if !self.matches_run(run_id, run_generation)
+                    || (run_id.is_some() && self.run_outcome_recorded)
+                {
+                    return false;
+                }
+                self.run_outcome_recorded = true;
+                self.phase = match &self.phase {
+                    CompileCachePhase::Failed {
+                        signature: previous,
+                        count,
+                    } if previous == signature => {
+                        if *count >= 1 {
+                            CompileCachePhase::HealPending {
+                                signature: signature.to_owned(),
+                            }
+                        } else {
+                            CompileCachePhase::Failed {
+                                signature: signature.to_owned(),
+                                count: count.saturating_add(1),
+                            }
+                        }
+                    }
+                    CompileCachePhase::Clean | CompileCachePhase::Failed { .. } => {
+                        CompileCachePhase::Failed {
+                            signature: signature.to_owned(),
+                            count: 1,
+                        }
+                    }
+                    CompileCachePhase::HealPending { signature: pending } => {
+                        CompileCachePhase::HealPending {
+                            signature: pending.clone(),
+                        }
+                    }
+                    CompileCachePhase::Healed => CompileCachePhase::Healed,
+                };
+                true
+            }
+            CompileCacheEvent::StartSucceeded {
+                run_id,
+                run_generation,
+            } => {
+                if !self.matches_run(run_id, run_generation) {
+                    return false;
+                }
+                self.run_outcome_recorded = true;
+                self.phase = CompileCachePhase::Clean;
+                true
+            }
+            CompileCacheEvent::NormalStop {
+                run_id,
+                run_generation,
+                was_running,
+            } => {
+                if !self.matches_run(run_id, run_generation) || self.run_outcome_recorded {
+                    return false;
+                }
+                self.run_outcome_recorded = true;
+                if was_running || matches!(self.phase, CompileCachePhase::Failed { .. }) {
+                    self.phase = CompileCachePhase::Clean;
+                }
+                true
+            }
+        }
+    }
+}
 
 impl<R: CommandRunner> OperationExecutor<R> {
     /// Called only after exact-plan validation and proven container absence,
@@ -26,16 +193,25 @@ impl<R: CommandRunner> OperationExecutor<R> {
         let persistent = self.compile_cache_identity(run).and_then(|key| {
             let root = self.roots.data.store(STORE);
             cache_directory(&root)?;
-            let entry = root.join(key);
+            let entry = root.join(&key);
             cache_directory(&entry)?;
+            Self::begin_compile_cache_attempt(
+                &entry,
+                &run.run_id,
+                run.compile_cache_run_generation.unwrap_or(0),
+            );
             let cache_data = self.prepare_compile_cache_data(&entry, run.uid)?;
             File::open(&entry)?.set_modified(SystemTime::now())?;
             Self::record_cache_models(&entry, &run.model_digests);
-            Ok(cache_data)
+            Ok((key, cache_data))
         });
         let source = match persistent {
-            Ok(source) => source,
+            Ok((key, source)) => {
+                run.compile_cache_key = Some(key);
+                source
+            }
             Err(error) => {
+                run.compile_cache_key = None;
                 eprintln!(
                     "vonk-agent-helper: warning: run {} persistent compile cache unavailable: {error}; using a fresh per-run cache; next start retries persistence",
                     run.run_id
@@ -168,6 +344,354 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 entry.display()
             );
         }
+    }
+
+    /// Start a new attempt on this key: execute any pending heal while holding
+    /// the launch + entry lock, then attribute later outcomes to this exact run
+    /// generation. Best effort: a damaged cache cannot veto a launch.
+    fn begin_compile_cache_attempt(entry: &Path, run_id: &str, run_generation: u64) {
+        let result = (|| -> Result<(), OperationError> {
+            let _lock = Self::lock_compile_cache_entry(entry)?;
+            let mut state = Self::read_start_state(entry).unwrap_or_default();
+            if let CompileCachePhase::HealPending { signature } = state.phase.clone() {
+                match Self::clear_compile_cache_data(entry) {
+                    Ok(true) => {
+                        state.transition(CompileCacheEvent::HealCleared);
+                        eprintln!(
+                            "vonk-agent-helper: compile cache {} cleared after two identical start failures ({signature}); starting with a fresh cache",
+                            entry.display()
+                        );
+                    }
+                    Ok(false) => {
+                        // Nothing compiled existed beyond the empty `data/home`
+                        // skeleton: not a cache heal, so do not consume the
+                        // one-shot heal latch.
+                        state.transition(CompileCacheEvent::HealSkippedEmpty);
+                    }
+                    Err(error) => eprintln!(
+                        "vonk-agent-helper: warning: compile cache {} pending heal failed: {error}; next start retries",
+                        entry.display()
+                    ),
+                }
+            }
+            state.transition(CompileCacheEvent::BeginAttempt {
+                run_id,
+                run_generation,
+            });
+            Self::write_start_state(entry, &state)
+        })();
+        if let Err(error) = result {
+            eprintln!(
+                "vonk-agent-helper: warning: compile cache {} start state not recorded: {error}; failure recovery may retry",
+                entry.display()
+            );
+        }
+    }
+
+    /// Record one start failure for a persistent key. Two consecutive
+    /// identical signatures mark the cache `HealPending` so the next launch
+    /// clears `data` under the launch lock; `RunInspect` never deletes `data`.
+    pub(super) fn record_compile_cache_start_failure(&self, key: &str, signature: &str) {
+        if let Err(error) = self.apply_compile_cache_event(
+            key,
+            CompileCacheEvent::StartFailed {
+                run_id: None,
+                run_generation: None,
+                signature,
+            },
+            true,
+        ) {
+            eprintln!(
+                "vonk-agent-helper: warning: compile cache {key} start failure not recorded: {error}"
+            );
+        }
+    }
+
+    /// A successful start resets the failure streak and the one-heal latch.
+    #[cfg(test)]
+    pub(super) fn record_compile_cache_start_success(&self, key: &str) {
+        if let Err(error) = self.apply_compile_cache_event(
+            key,
+            CompileCacheEvent::StartSucceeded {
+                run_id: None,
+                run_generation: None,
+            },
+            false,
+        ) {
+            eprintln!(
+                "vonk-agent-helper: warning: compile cache {key} start success not recorded: {error}"
+            );
+        }
+    }
+
+    /// A normal stop never discards the cache; it resets the failure streak,
+    /// and when it stopped an actually running container it also resets the
+    /// one-heal latch so a serving run that ran healthy can self-heal again.
+    #[cfg(test)]
+    pub(super) fn record_compile_cache_normal_stop(&self, key: &str, was_running: bool) {
+        if let Err(error) = self.apply_compile_cache_event(
+            key,
+            CompileCacheEvent::NormalStop {
+                run_id: None,
+                run_generation: None,
+                was_running,
+            },
+            false,
+        ) {
+            eprintln!(
+                "vonk-agent-helper: warning: compile cache {key} normal stop not recorded: {error}"
+            );
+        }
+    }
+
+    fn apply_compile_cache_event(
+        &self,
+        key: &str,
+        event: CompileCacheEvent<'_>,
+        create_if_missing: bool,
+    ) -> Result<(), OperationError> {
+        if !lower_hex(key, 64) {
+            return Err(OperationError::InvalidOperation);
+        }
+        let entry = self.roots.data.store(STORE).join(key);
+        let _lock = match Self::lock_compile_cache_entry(&entry) {
+            Ok(lock) => lock,
+            Err(OperationError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(());
+            }
+            Err(OperationError::UnsafePath) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let mut state = match Self::read_start_state(&entry) {
+            Some(state) => state,
+            None if create_if_missing => CompileCacheStartState::default(),
+            None => return Ok(()),
+        };
+        if !state.transition(event) {
+            return Ok(());
+        }
+        Self::write_start_state(&entry, &state)
+    }
+
+    fn compile_cache_key_for_run(
+        &self,
+        run_id: &str,
+        run_generation: Option<u64>,
+    ) -> Option<String> {
+        let root = self.roots.data.store(STORE);
+        let entries = fs::read_dir(&root).ok()?;
+        for entry in entries.filter_map(Result::ok) {
+            let path = entry.path();
+            let Ok(metadata) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if !metadata.is_dir() || metadata.file_type().is_symlink() {
+                continue;
+            }
+            let Some(state) = Self::read_start_state(&path) else {
+                continue;
+            };
+            if state.matches_run(Some(run_id), run_generation) {
+                return path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .filter(|key| lower_hex(key, 64))
+                    .map(str::to_owned);
+            }
+        }
+        None
+    }
+
+    pub(super) fn record_compile_cache_run_failure(
+        &self,
+        run_id: &str,
+        run_generation: Option<u64>,
+        signature: &str,
+    ) {
+        let Some(key) = self.compile_cache_key_for_run(run_id, run_generation) else {
+            return;
+        };
+        if let Err(error) = self.apply_compile_cache_event(
+            &key,
+            CompileCacheEvent::StartFailed {
+                run_id: Some(run_id),
+                run_generation,
+                signature,
+            },
+            false,
+        ) {
+            eprintln!(
+                "vonk-agent-helper: warning: compile cache {key} run failure not recorded: {error}"
+            );
+        }
+    }
+
+    pub(super) fn record_compile_cache_run_success(
+        &self,
+        run_id: &str,
+        run_generation: Option<u64>,
+    ) {
+        let Some(key) = self.compile_cache_key_for_run(run_id, run_generation) else {
+            return;
+        };
+        if let Err(error) = self.apply_compile_cache_event(
+            &key,
+            CompileCacheEvent::StartSucceeded {
+                run_id: Some(run_id),
+                run_generation,
+            },
+            false,
+        ) {
+            eprintln!(
+                "vonk-agent-helper: warning: compile cache {key} run success not recorded: {error}"
+            );
+        }
+    }
+
+    pub(super) fn record_compile_cache_run_normal_stop(
+        &self,
+        run_id: &str,
+        run_generation: Option<u64>,
+        was_running: bool,
+    ) {
+        let Some(key) = self.compile_cache_key_for_run(run_id, run_generation) else {
+            return;
+        };
+        if let Err(error) = self.apply_compile_cache_event(
+            &key,
+            CompileCacheEvent::NormalStop {
+                run_id: Some(run_id),
+                run_generation,
+                was_running,
+            },
+            false,
+        ) {
+            eprintln!(
+                "vonk-agent-helper: warning: compile cache {key} normal stop not recorded: {error}"
+            );
+        }
+    }
+
+    fn lock_compile_cache_entry(entry: &Path) -> Result<HeldLock, OperationError> {
+        let dir = OpenOptions::new()
+            .read(true)
+            .custom_flags(
+                (rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::NOFOLLOW)
+                    .bits()
+                    .cast_signed(),
+            )
+            .open(entry)
+            .map_err(|error| {
+                if error.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error())
+                    || error.raw_os_error() == Some(rustix::io::Errno::NOTDIR.raw_os_error())
+                {
+                    OperationError::UnsafePath
+                } else {
+                    OperationError::Io(error)
+                }
+            })?;
+        let metadata = dir.metadata()?;
+        if metadata.uid() != rustix::process::geteuid().as_raw() {
+            return Err(OperationError::UnsafePath);
+        }
+        HeldLock::try_exclusive(dir).map_err(|error| OperationError::Io(errno_io(error)))
+    }
+
+    fn read_start_state(entry: &Path) -> Option<CompileCacheStartState> {
+        let path = entry.join(START_STATE_FILE);
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits().cast_signed())
+            .open(&path)
+            .ok()?;
+        let metadata = file.metadata().ok()?;
+        if !metadata.is_file()
+            || metadata.uid() != rustix::process::geteuid().as_raw()
+            || metadata.nlink() != 1
+            || metadata.len() > MAX_START_STATE_BYTES
+        {
+            return None;
+        }
+        let capacity = usize::try_from(metadata.len()).ok()?;
+        let mut bytes = Vec::with_capacity(capacity);
+        Read::take(file, MAX_START_STATE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        if bytes.len() as u64 > MAX_START_STATE_BYTES {
+            return None;
+        }
+        serde_json::from_slice::<CompileCacheStartState>(&bytes)
+            .ok()
+            .filter(|state| state.schema_version == START_STATE_SCHEMA_VERSION)
+    }
+
+    fn write_start_state(
+        entry: &Path,
+        state: &CompileCacheStartState,
+    ) -> Result<(), OperationError> {
+        let path = entry.join(START_STATE_FILE);
+        let bytes = serde_json::to_vec(state).map_err(|_| OperationError::InvalidOperation)?;
+        if bytes.len() as u64 > MAX_START_STATE_BYTES {
+            return Err(OperationError::InvalidOperation);
+        }
+        if fs::read(&path).is_ok_and(|current| current == bytes) {
+            return Ok(());
+        }
+        let mut staged = tempfile::NamedTempFile::new_in(entry)?;
+        staged.write_all(&bytes)?;
+        staged.as_file().sync_all()?;
+        staged.persist(&path).map_err(|error| error.error)?;
+        Ok(())
+    }
+
+    /// Whether `data` holds any compiled content beyond the empty `data/home`
+    /// skeleton created by `populate_compile_cache_data`.
+    fn compile_cache_has_compiled_content(data: &Path) -> Result<bool, OperationError> {
+        for entry in fs::read_dir(data)? {
+            let entry = entry?;
+            if entry.file_name() != "home" {
+                return Ok(true);
+            }
+            let home_path = entry.path();
+            let home_meta = fs::symlink_metadata(&home_path)?;
+            if !home_meta.is_dir() || home_meta.file_type().is_symlink() {
+                return Ok(true);
+            }
+            if fs::read_dir(&home_path)?.next().is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Remove the key's compiled bytes, keeping `models.json` and start state
+    /// beside where a fresh `data` is populated on the next start. Returns
+    /// whether any compiled cache content existed to discard.
+    fn clear_compile_cache_data(entry: &Path) -> Result<bool, OperationError> {
+        let data = entry.join("data");
+        let metadata = match fs::symlink_metadata(&data) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error.into()),
+        };
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            fs::remove_file(&data)?;
+            return Ok(true);
+        }
+        if !Self::compile_cache_has_compiled_content(&data)? {
+            return Ok(false);
+        }
+        let directory = OpenOptions::new()
+            .read(true)
+            .custom_flags(
+                (rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::NOFOLLOW)
+                    .bits()
+                    .cast_signed(),
+            )
+            .open(&data)?;
+        remove_directory_contents(&directory, metadata.dev())?;
+        fs::remove_dir(&data)?;
+        Ok(true)
     }
 
     fn prepare_compile_cache_data(
