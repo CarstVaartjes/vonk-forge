@@ -265,7 +265,7 @@ class RecipePackageClient:
         # An optional read-only GitHub token raises the listing quota from the
         # shared 60/h to 5000/h. It is read from its file on every listing, so
         # a rotation is adopted without a restart; one GitHub refused is left
-        # unused (unauthenticated) until the file changes.
+        # unused (unauthenticated) until the token value changes.
         self._token_path = token_path
         self._rejected_token: str | None = None
         self._clock = clock
@@ -720,8 +720,8 @@ class RecipePackageClient:
         )
         if token is not None and response.status_code == 401:
             # A refused token must not stall the sync: read unauthenticated
-            # now, report the refusal, and leave the token unused until the
-            # file changes.
+            # now, report the refusal, and leave that token value unused until
+            # the file holds a different token.
             self._rejected_token = token
             self._read_failure = _TOKEN_REFUSED
             response = self._client.get(url, headers=headers)
@@ -1355,7 +1355,7 @@ _MAX_PUBLISHER_WAIT_SECONDS = 3600.0
 _DEFAULT_PUBLISHER_WAIT_SECONDS = 60.0
 _TOKEN_REFUSED = RecipeLibraryReadFailure(
     RecipePackageCode.UNAVAILABLE,
-    "GitHub refused the release token; reading without it until the token file changes",
+    "GitHub refused the release token; reading without it until the token value changes",
     # The anonymous fallback keeps to the anonymous cadence: a refused token
     # must not turn the shared 60/h quota into a faster poll.
     retry_after_seconds=RECIPE_LIBRARY_UNAUTHENTICATED_SYNC_INTERVAL_SECONDS,

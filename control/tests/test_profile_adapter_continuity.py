@@ -16,6 +16,7 @@ from vonk_control.fleet_profile_contract.switch_state import (
     FleetProfileSwitchChildState,
     FleetProfileSwitchPendingChild,
     FleetProfileSwitchQueueItem,
+    FleetProfileSwitchSkipReason,
 )
 from vonk_control.fleet_profiles.persistence import _persisted_profile_progress
 from vonk_control.fleet_profiles.run_switch_adapter import RunSwitchFleetProfileAdapter
@@ -142,6 +143,7 @@ def test_partial_adoption_keeps_active_identity_and_skips_changed_queued_lane(
         stored = _persisted_profile_progress(row).switch_adapter
         assert stored is not None
         assert [child.operation_id for child in stored.pending_children] == [active_id]
+        assert stored.skip_for(1) is FleetProfileSwitchSkipReason.OUTSIDE_ADOPTED_SCOPE
     # Resume after a persisted checkpoint and a new adapter instance. The old
     # replaced item remains in history but its original index is never issued.
     with sessions.begin() as session:

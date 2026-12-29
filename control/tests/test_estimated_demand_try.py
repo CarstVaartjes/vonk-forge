@@ -54,7 +54,7 @@ def test_an_estimate_above_the_idle_maximum_is_tried_on_an_empty_spark() -> None
     # The claim is the estimate; the Spark is left below its floor, as the
     # estimate asked for.
     assert node.required_bytes == _OVER_MAX
-    assert node.selected_free_after_bytes == _FREE - _OVER_MAX
+    assert node.current_free_after_bytes == _FREE - _OVER_MAX
     assert len(_tried(plan)) == 1
 
 

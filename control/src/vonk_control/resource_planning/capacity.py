@@ -333,7 +333,6 @@ def _plan_memory_capacity(
                     node_id,
                     demand.total_bytes,
                     None,
-                    None,
                     False,
                     tuple(node_reasons),
                 )
@@ -354,7 +353,6 @@ def _plan_memory_capacity(
                     node_id,
                     _minimum_known([part.required_bytes for part in parts]),
                     _minimum_known([part.current_free_after_bytes for part in parts]),
-                    _minimum_known([part.selected_free_after_bytes for part in parts]),
                     all(part.allowed for part in parts),
                     tuple(
                         dict.fromkeys(
@@ -420,7 +418,6 @@ def _plan_memory_capacity(
                 NodeCapacityPlan(
                     node_id,
                     demand.total_bytes,
-                    None,
                     None,
                     False,
                     tuple(node_reasons),
@@ -536,7 +533,6 @@ def _plan_memory_capacity(
             NodeCapacityPlan(
                 node_id,
                 charged,
-                None if unknown_residuals else current,
                 None if unknown_residuals else current,
                 allowed,
                 tuple(node_reasons),

@@ -498,7 +498,11 @@ def test_postgres_completed_stop_does_not_block_adopting_the_solo(
                     "succeeded": {
                         "children": [{**child, "state": LifecycleState.SUCCEEDED}]
                     },
-                    "skipped": {"skipped_indices": [0]},
+                    "skipped": {
+                        "skipped_children": [
+                            {"queue_index": 0, "reason": "stop_already_reconciled"}
+                        ]
+                    },
                     "issued": {"pending_children": [child]},
                 }[receipt],
             }

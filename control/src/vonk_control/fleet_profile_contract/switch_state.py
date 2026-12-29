@@ -12,15 +12,18 @@ from pydantic import (
 )
 
 from vonk_agent_protocol.agent_words import (
+    ProfileChildPhase,
     ProfileSwitchChildKind,
 )
 from vonk_agent_protocol.identifiers import NodeId
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
+from vonk_agent_protocol.wire_model import WireEnum
 from vonk_control.fleet_profile_contract.definitions import FleetProfileAssignment
 from vonk_control.fleet_profile_contract.effects import FleetProfileChildProgress
 from vonk_control.fleet_profile_contract.vocabulary import FleetProfileOperationState
 from vonk_control.identifiers import UuidId
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
+from vonk_control.run_switch_contract.phase_results import RunSwitchStopResult
 from vonk_control.run_switch_contract.requests import RunSwitchProfileStopScope
 from vonk_control.strict_json import StrictModel
 
@@ -55,6 +58,21 @@ class FleetProfileSwitchPendingChild(StrictModel):
     kind: FleetProfileSwitchChildKind
 
 
+class FleetProfileSwitchSkipReason(WireEnum):
+    """Why a profile switch settled one queued child without issuing it."""
+
+    OUTSIDE_ADOPTED_SCOPE = "outside_adopted_scope"
+    STOP_ALREADY_RECONCILED = "stop_already_reconciled"
+    START_REFUSED = "start_refused"
+
+
+class FleetProfileSwitchSkippedChild(StrictModel):
+    """One queued child the adapter settled without issuing it."""
+
+    queue_index: int = Field(ge=0)
+    reason: FleetProfileSwitchSkipReason
+
+
 class FleetProfileSwitchChildState(StrictModel):
     """Terminal receipt for a child already completed by the adapter."""
 
@@ -66,6 +84,18 @@ class FleetProfileSwitchChildState(StrictModel):
         LifecycleState.SUCCEEDED, LifecycleState.FAILED, LifecycleState.CANCELLED
     ]
     result: FleetProfileSwitchChildResult | None = None
+
+    def stop_succeeded(self, run_id: str) -> bool:
+        """Whether this succeeded Stop child's receipt names this exact run."""
+        return (
+            self.kind == ProfileChildPhase.STOP.value
+            and self.state == LifecycleState.SUCCEEDED
+            and self.result is not None
+            and any(
+                isinstance(receipt, RunSwitchStopResult) and receipt.run_id == run_id
+                for receipt in self.result.run_switch.phase_results
+            )
+        )
 
 
 class FleetProfileAssignmentFailure(StrictModel):
@@ -100,11 +130,14 @@ class FleetProfileSwitchAdapterState(StrictModel):
     queue: list[FleetProfileSwitchQueueItem] = Field(max_length=128)
     position: int = Field(default=0, ge=0, le=128)
     pending_children: list[FleetProfileSwitchPendingChild] = Field(default_factory=list)
-    skipped_indices: list[int] = Field(default_factory=list)
-    children: list[FleetProfileSwitchChildState] = Field(
+    assignment_failures: list[FleetProfileAssignmentFailure] = Field(
         default_factory=list, max_length=128
     )
-    assignment_failures: list[FleetProfileAssignmentFailure] = Field(
+    skipped_children: list[FleetProfileSwitchSkippedChild] = Field(
+        default_factory=list,
+        max_length=128,
+    )
+    children: list[FleetProfileSwitchChildState] = Field(
         default_factory=list, max_length=128
     )
     actor: Annotated[str, StringConstraints(min_length=1, max_length=200)]
@@ -117,11 +150,29 @@ class FleetProfileSwitchAdapterState(StrictModel):
     stop_reissue_attempt: int = Field(default=0, ge=0, le=32)
     result: FleetProfileSwitchAdapterResult | None = None
 
+    def skip_for(self, queue_index: int) -> FleetProfileSwitchSkipReason | None:
+        """The typed reason this queue item was settled without issuing, if any."""
+        return next(
+            (
+                skip.reason
+                for skip in self.skipped_children
+                if skip.queue_index == queue_index
+            ),
+            None,
+        )
+
+    def record_skip(
+        self, queue_index: int, reason: FleetProfileSwitchSkipReason
+    ) -> None:
+        self.skipped_children.append(
+            FleetProfileSwitchSkippedChild(queue_index=queue_index, reason=reason)
+        )
+
     def settled_indices(self) -> set[int]:
         """Queue indices whose child has a terminal result or was skipped."""
-        return {child.queue_index for child in self.children} | set(
-            self.skipped_indices
-        )
+        return {child.queue_index for child in self.children} | {
+            skip.queue_index for skip in self.skipped_children
+        }
 
     @model_validator(mode="after")
     def identities_are_consistent(self) -> FleetProfileSwitchAdapterState:
@@ -132,7 +183,7 @@ class FleetProfileSwitchAdapterState(StrictModel):
         indices = [
             child.queue_index for child in (*self.pending_children, *self.children)
         ]
-        indices.extend(self.skipped_indices)
+        indices.extend(skip.queue_index for skip in self.skipped_children)
         if len(indices) != len(set(indices)):
             raise ValueError("queue child identities must be unique")
         operation_ids = [
@@ -158,6 +209,12 @@ class FleetProfileSwitchAdapterState(StrictModel):
         for child in (*self.pending_children, *self.children):
             if child.kind != self.queue[child.queue_index].kind:
                 raise ValueError("queue child kind differs from its reviewed item")
+        if any(
+            skip.reason == FleetProfileSwitchSkipReason.STOP_ALREADY_RECONCILED
+            and self.queue[skip.queue_index].kind != ProfileChildPhase.STOP.value
+            for skip in self.skipped_children
+        ):
+            raise ValueError("stop skip reason requires a stop queue item")
         return self
 
 

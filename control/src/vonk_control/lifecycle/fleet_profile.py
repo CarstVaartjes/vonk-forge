@@ -363,10 +363,9 @@ class FleetProfileAdapter:
         rows: list[Lifecycle] = [
             _recorded(child.operation_id, child.state) for child in document.children
         ]
-        occupied = {
-            child.queue_index
-            for child in (*document.pending_children, *document.children)
-        } | set(document.skipped_indices)
+        occupied = document.settled_indices() | {
+            child.queue_index for child in document.pending_children
+        }
         for child in document.pending_children:
             job = session.get(Job, child.operation_id)
             rows.append(

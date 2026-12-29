@@ -118,9 +118,6 @@ class RunSwitchCode(WireEnum):
     RESOURCE_DEMAND_EXCEEDS_CAPACITY = "run-switch.resource.demand_exceeds_capacity"
     RESOURCE_INSUFFICIENT = "run-switch.resource.insufficient"
     RESOURCE_INSUFFICIENT_CAPACITY = "run-switch.resource.insufficient_capacity"
-    RESOURCE_INSUFFICIENT_CAPACITY_AFTER_STOP = (
-        "run-switch.resource.insufficient_capacity_after_stop"
-    )
     RESOURCE_INSUFFICIENT_RESERVATION_BUDGET = (
         "run-switch.resource.insufficient_reservation_budget"
     )

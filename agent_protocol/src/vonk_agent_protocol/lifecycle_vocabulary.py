@@ -651,7 +651,6 @@ class ResourceBlockerCode(WireEnum):
     DEMAND_EXCEEDS_CAPACITY = "resource.demand_exceeds_capacity"
     INSUFFICIENT = "resource.insufficient"
     INSUFFICIENT_CAPACITY = "resource.insufficient_capacity"
-    INSUFFICIENT_CAPACITY_AFTER_STOP = "resource.insufficient_capacity_after_stop"
     INSUFFICIENT_RESERVATION_BUDGET = "resource.insufficient_reservation_budget"
     INSUFFICIENT_SWAP = "resource.insufficient_swap"
     RESIDENT_USAGE_UNKNOWN = "resource.resident_usage_unknown"

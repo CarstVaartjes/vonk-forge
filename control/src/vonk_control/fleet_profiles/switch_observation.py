@@ -31,6 +31,7 @@ from vonk_control.fleet_profile_contract.switch_state import (
     FleetProfileSwitchChildState,
     FleetProfileSwitchPendingChild,
     FleetProfileSwitchQueueItem,
+    FleetProfileSwitchSkipReason,
 )
 from vonk_control.fleet_profiles.assessment_support import _stored_state
 from vonk_control.fleet_profiles.continuing_effects import _adopted_application_scope
@@ -196,11 +197,10 @@ class RunSwitchFleetProfileAdapter:
                 session, application, state
             )
 
-        occupied = {
-            child.queue_index
-            for child in (*state.pending_children, *state.children)
-            if child.queue_index not in lost_children
-        } | set(state.skipped_indices)
+        occupied = (
+            state.settled_indices()
+            | {child.queue_index for child in state.pending_children}
+        ) - set(lost_children)
         state.position = next(
             (
                 index
@@ -222,7 +222,9 @@ class RunSwitchFleetProfileAdapter:
                 self._write_state(session, application, state)
                 return self._view_from_state(application, state)
             if adopted_scope is not None and not set(nodes) <= set(adopted_scope):
-                state.skipped_indices.append(index)
+                state.record_skip(
+                    index, FleetProfileSwitchSkipReason.OUTSIDE_ADOPTED_SCOPE
+                )
                 occupied.add(index)
                 continue
             # Preserve dependency order only where full target scopes overlap.
@@ -234,7 +236,9 @@ class RunSwitchFleetProfileAdapter:
                 run = session.get(RecipeRun, item.id)
                 if run is None or run.state not in STOPPABLE_RUN_STATES:
                     # The canonical run owner already reconciled this workload.
-                    state.skipped_indices.append(index)
+                    state.record_skip(
+                        index, FleetProfileSwitchSkipReason.STOP_ALREADY_RECONCILED
+                    )
                     occupied.add(index)
                     continue
             with session.no_autoflush:
@@ -284,7 +288,7 @@ class RunSwitchFleetProfileAdapter:
                         reason=f"{operation.reason.value}: {operation.note}"[:512],
                     )
                 )
-                state.skipped_indices.append(index)
+                state.record_skip(index, FleetProfileSwitchSkipReason.START_REFUSED)
                 occupied.add(index)
                 continue
             if index in lost_children:

@@ -503,7 +503,7 @@ def test_postgres_original_stop_is_adopted_across_replacements_and_fresh_receipt
         if child.operation_id == healthy_child.operation_id
     )
     assert healthy_pending in completed.pending_children
-    assert healthy_pending.queue_index not in completed.skipped_indices
+    assert completed.skip_for(healthy_pending.queue_index) is None
     assert any(
         item.queue_index == stop_index
         and item.operation_id == stop_id
