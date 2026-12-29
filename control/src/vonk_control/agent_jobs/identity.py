@@ -100,9 +100,7 @@ def _active(
         )
     node, certificate = identity
     self._verify_contact_source(source, node, certificate)
-    parent = session.scalar(
-        select(Job).where(Job.id == parent_job_id).with_for_update(of=Job)
-    )
+    parent = session.get(Job, parent_job_id)
     operation = session.scalar(
         select(StoredOperation)
         .where(StoredOperation.id == operation_id)

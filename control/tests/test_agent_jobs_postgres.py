@@ -750,9 +750,17 @@ def test_postgres_enqueue_cannot_race_parent_finalization(
     assert child_count == 1
 
 
-def test_postgres_enqueue_locks_parent_before_completion_and_parent_aggregation(
+def test_postgres_enqueue_version_fences_concurrent_parent_aggregation(
     service, postgres_engine
 ) -> None:
+    """An enqueue that commits during aggregation forces an optimistic re-plan.
+
+    The finisher reads its parent's operations before the sibling exists. The
+    enqueue commits a new parent version, so the finisher's stale aggregate is
+    rejected by the version fence and its transition re-plans to include the
+    new order.
+    """
+
     sessions, clock = service
     enqueueing = AgentJobService(sessions, clock=clock)
     finishing = AgentJobService(sessions, clock=clock)
@@ -762,22 +770,22 @@ def test_postgres_enqueue_locks_parent_before_completion_and_parent_aggregation(
     )
     claim = claim_agent(finishing, NODE_A, "serial-a")
     assert claim is not None
-    parent_locked = threading.Event()
-    release_enqueue = threading.Event()
+    aggregate_read = threading.Event()
+    release_finisher = threading.Event()
     enqueue_results: list[object] = []
     finish_errors: list[Exception] = []
 
-    def pause_after_enqueue_parent_lock(
+    def pause_after_aggregation_read(
         _conn, _cursor, statement, _parameters, _context, _many
     ) -> None:
-        # Completion reads the node; the parent Job lock orders it.
         if (
-            threading.current_thread().name == "enqueuer"
-            and "FROM jobs" in statement
-            and "FOR UPDATE OF jobs" in statement
+            threading.current_thread().name == "finisher"
+            and "FROM agent_operations" in statement
+            and "ORDER BY agent_operations.created_at" in statement
+            and not aggregate_read.is_set()
         ):
-            parent_locked.set()
-            assert release_enqueue.wait(timeout=30)
+            aggregate_read.set()
+            assert release_finisher.wait(timeout=30)
 
     def enqueue() -> None:
         try:
@@ -797,7 +805,7 @@ def test_postgres_enqueue_locks_parent_before_completion_and_parent_aggregation(
 
     def finish() -> None:
         try:
-            finishing.succeed(claim, STOP_RESULT)
+            finishing.succeed(claim.fence, STOP_RESULT)
         except (
             AssertionError,
             OSError,
@@ -807,27 +815,20 @@ def test_postgres_enqueue_locks_parent_before_completion_and_parent_aggregation(
         ) as error:
             finish_errors.append(error)
 
-    event.listen(
-        postgres_engine, "after_cursor_execute", pause_after_enqueue_parent_lock
-    )
+    event.listen(postgres_engine, "after_cursor_execute", pause_after_aggregation_read)
     try:
-        enqueuer = threading.Thread(target=enqueue, name="enqueuer")
         finisher = threading.Thread(target=finish, name="finisher")
-        enqueuer.start()
-        assert parent_locked.wait(timeout=30)
         finisher.start()
-        time.sleep(0.25)
-        assert finisher.is_alive(), "completion must order behind enqueue's parent lock"
-        release_enqueue.set()
-        enqueuer.join(timeout=30)
+        assert aggregate_read.wait(timeout=30)
+        enqueue()
+        release_finisher.set()
         finisher.join(timeout=30)
     finally:
-        release_enqueue.set()
+        release_finisher.set()
         event.remove(
-            postgres_engine, "after_cursor_execute", pause_after_enqueue_parent_lock
+            postgres_engine, "after_cursor_execute", pause_after_aggregation_read
         )
 
-    assert not enqueuer.is_alive()
     assert not finisher.is_alive()
     assert not finish_errors
     assert len(enqueue_results) == 1

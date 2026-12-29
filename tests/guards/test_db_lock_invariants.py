@@ -197,6 +197,52 @@ def test_artifact_jobs_use_optimistic_writes_not_row_locks() -> None:
     )
 
 
+def job_locks(source: str) -> list[int]:
+    return _optimistic_model_locks(source, model="Job", table="jobs")
+
+
+def test_agent_jobs_use_optimistic_writes_not_row_locks() -> None:
+    locks = {
+        path.relative_to(ROOT).as_posix(): lines
+        for path in sorted((SRC / "agent_jobs").rglob("*.py"))
+        if (lines := job_locks(path.read_text(encoding="utf-8")))
+    }
+    assert locks == {}
+    assert job_locks("s.scalar(select(Job).with_for_update(of=Job))")
+    assert job_locks("s.get(Job, job_id, with_for_update=True)")
+    assert job_locks('AdmissionRowLock("prior", Job, select(Job))')
+    assert job_locks("s.execute(text('SELECT 1 FROM jobs FOR UPDATE'))")
+
+
+def route_publication_owner_locks(source: str) -> list[int]:
+    return _optimistic_model_locks(
+        source,
+        model="RoutePublicationOwner",
+        table="route_publication_owner",
+    )
+
+
+def test_route_publication_owner_uses_optimistic_writes_not_row_locks() -> None:
+    locks = {
+        path.relative_to(ROOT).as_posix(): lines
+        for path in sorted((SRC / "recipe_routes").rglob("*.py"))
+        if (lines := route_publication_owner_locks(path.read_text(encoding="utf-8")))
+    }
+    assert locks == {}
+    assert route_publication_owner_locks(
+        "s.scalar(select(RoutePublicationOwner).with_for_update())"
+    )
+    assert route_publication_owner_locks(
+        "s.get(RoutePublicationOwner, 1, with_for_update=True)"
+    )
+    assert route_publication_owner_locks(
+        'AdmissionRowLock("prior", RoutePublicationOwner, select(RoutePublicationOwner))'
+    )
+    assert route_publication_owner_locks(
+        "s.execute(text('SELECT 1 FROM route_publication_owner FOR UPDATE'))"
+    )
+
+
 def model_cache_operation_locks(source: str) -> list[int]:
     return _optimistic_model_locks(
         source, model="ModelCacheOperation", table="model_cache_operations"

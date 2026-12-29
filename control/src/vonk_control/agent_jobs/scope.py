@@ -37,14 +37,15 @@ def _lock_operation_scopes(
     nowait: bool = False,
     lock_rows: bool = True,
 ) -> dict[str, tuple[str, tuple[str, ...]]] | None:
-    """Check hinted target nodes, then lock parents; callers pin operations.
+    """Check hinted target nodes and read their parent scopes unlocked.
 
     ``nowait`` is for foreground admission writers: they take the declared
-    scope locks without queueing and a busy row raises ``AdmissionLockBusy``.
+    node locks without queueing and a busy row raises ``AdmissionLockBusy``.
     Background reconcilers pass ``lock_rows=False``: they read the current
     scope without locking and claim only their own queue/attempt rows with
     conditional UPDATEs (``agent_jobs.reconciler_writes``), so they never block
-    a capacity admission.
+    a capacity admission. The parent ``Job`` is versioned and never row-locked
+    here; callers fence their own writes through optimistic transitions.
     """
     rows = (
         session.execute(
@@ -110,20 +111,12 @@ def _lock_target_scopes(
                     AgentNode,
                     select(AgentNode).where(AgentNode.node_id.in_(nodes)),
                 ),
-                AdmissionRowLock(
-                    "target-parent-jobs",
-                    Job,
-                    select(Job).where(
-                        Job.id.in_(
-                            sorted({parent_id for parent_id, _ in scopes.values()})
-                        )
-                    ),
-                ),
             ),
         )
         locked = list(locked_rows.get("target-agent-nodes", ()))
     elif not lock_nodes:
-        # The locked parent Job below fences the scope.
+        # The operation and attempt row locks below fence the work; the
+        # parent scope is read unlocked and its writes are versioned.
         locked = list(
             session.scalars(
                 select(AgentNode)
@@ -147,7 +140,9 @@ def _lock_target_scopes(
     parent_ids = sorted({parent_id for parent_id, _ in scopes.values()})
     if not parent_ids:
         parents = {}
-    elif not lock_rows:
+    else:
+        # The parent scope is immutable and read without a row lock; any write
+        # to the Job is fenced by its optimistic version.
         parents = {
             job.id: job
             for job in session.scalars(
@@ -155,21 +150,6 @@ def _lock_target_scopes(
                 .where(Job.id.in_(parent_ids))
                 .order_by(Job.id)
                 .execution_options(populate_existing=True)
-            )
-        }
-    else:
-        parents = {
-            job.id: job
-            for job in (
-                locked_rows.get("target-parent-jobs", ())
-                if locked_rows is not None
-                else session.scalars(
-                    select(Job)
-                    .where(Job.id.in_(parent_ids))
-                    .order_by(Job.id)
-                    .with_for_update(of=Job)
-                    .execution_options(populate_existing=True)
-                )
             )
         }
     return not any(

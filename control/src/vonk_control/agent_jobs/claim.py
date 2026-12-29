@@ -10,6 +10,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from sqlalchemy import and_, select
+from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation
 from vonk_agent_protocol.agent_words import Disposition
@@ -82,6 +83,7 @@ from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation as StoredOperation
 from vonk_control.models.operations import AgentOperationAttempt
 from vonk_control.operations.progress import stored_progress
+from vonk_control.optimistic import Stale, transition
 from vonk_control.own_cleanup import CLEANUP_KINDS
 from vonk_control.recovery_policy import WAIT_STEP
 from vonk_control.waits.persisted import schedule_wait
@@ -100,7 +102,7 @@ def _claim_once(
     source: AgentSource | None,
     claim_fence: str | None = None,
 ) -> AgentClaim | None:
-    with self._claim_lock, self._sessions.begin() as session:
+    def decide(session: Session) -> AgentClaim | None:
         now = self._clock()
         if (
             claim_fence is not None
@@ -716,3 +718,9 @@ def _claim_once(
                 "deadline": deadline,
             }
         )
+
+    with self._claim_lock:
+        outcome = transition(self._sessions, decide)
+    if isinstance(outcome, Stale):
+        return None
+    return outcome.value

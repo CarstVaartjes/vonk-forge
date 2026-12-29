@@ -74,22 +74,22 @@ def _raise_busy(error: OperationalError, *, table: str) -> NoReturn:
 
 
 def _claim_parents(session: Session, parent_ids: Sequence[str]) -> dict[str, Job]:
-    """Claim live versioned parent rows NOWAIT without taking admission keys."""
+    """Read live versioned parent rows unlocked without taking admission keys.
+
+    Parents are mutated optimistically: the mapper's version fence rejects a
+    concurrent change and the caller's transaction re-plans.
+    """
 
     if not parent_ids:
         return {}
-    try:
-        rows = tuple(
-            session.scalars(
-                select(Job)
-                .where(Job.id.in_(parent_ids))
-                .order_by(Job.id)
-                .with_for_update(of=Job, nowait=True)
-                .execution_options(populate_existing=True)
-            )
+    rows = tuple(
+        session.scalars(
+            select(Job)
+            .where(Job.id.in_(parent_ids))
+            .order_by(Job.id)
+            .execution_options(populate_existing=True)
         )
-    except OperationalError as error:
-        _raise_busy(error, table="jobs")
+    )
     return {parent.id: parent for parent in rows if parent.state in job_states.LIVE}
 
 
