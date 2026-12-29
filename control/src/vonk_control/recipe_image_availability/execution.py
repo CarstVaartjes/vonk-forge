@@ -479,7 +479,6 @@ def _update_model_progress(
         model_operation = session.scalar(
             select(ModelCacheOperation)
             .where(ModelCacheOperation.id == child_id)
-            .with_for_update(nowait=True)
             .execution_options(populate_existing=True)
         )
         if model_operation is None and self._model_cache is not None:

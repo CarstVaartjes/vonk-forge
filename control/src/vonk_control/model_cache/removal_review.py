@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.reason_codes.evidence import ArtifactLifecycleCode
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
@@ -43,6 +44,7 @@ from vonk_control.model_cache.contract import (
     ModelCacheSetState,
 )
 from vonk_control.model_cache.errors import (
+    ModelCacheContendedUnknown,
     ModelCacheRemovalOwnerInvalid,
     ModelCacheStorageInvalid,
 )
@@ -136,7 +138,7 @@ class RemovalReviewMixin:
                 )
 
         try:
-            with admitting(), cache._lock, cache._session(write=True) as session:
+            with admitting(), cache._session(write=True) as session:
                 existing = session.scalar(
                     select(ModelCacheOperation).where(
                         ModelCacheOperation.request_key == request_key
@@ -180,6 +182,10 @@ class RemovalReviewMixin:
                     request_key, actor=actor, selector=normalized_selector
                 )
             )
+        except StaleDataError as error:
+            raise ModelCacheContendedUnknown(
+                "a superseded download changed concurrently; retry the removal"
+            ) from error
         for superseded_id in superseded:
             cache.signal_cancelled_operation(superseded_id)
         return cache.get_operation(operation_id)
@@ -203,7 +209,7 @@ class RemovalReviewMixin:
         cache = cast("ModelCacheService", self)
 
         request_key = _request_key(request_key)
-        with cache._lock, cache._session(write=True) as session:
+        with cache._session(write=True) as session:
             operation = cache._accept_model_removal(
                 session,
                 actor=actor,
@@ -227,7 +233,7 @@ class RemovalReviewMixin:
         """Remove an abandoned exact set even if its catalog model is gone."""
         cache = cast("ModelCacheService", self)
         request_key = _request_key(request_key)
-        with cache._lock, cache._session(write=True) as session:
+        with cache._session(write=True) as session:
             operation = cache._accept_model_removal(
                 session,
                 actor=actor,

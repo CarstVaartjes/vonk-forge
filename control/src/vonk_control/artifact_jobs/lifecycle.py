@@ -640,14 +640,16 @@ def supersede_removal_nowait(
     model = ModelCacheOperation if owner_kind == "model-cache-operation" else Job
     locked: dict[str, ModelCacheOperation | Job] = {}
     for row_id in sorted((request_id, gate.removal_owner_id)):
-        row = _reference_sql(
-            lambda row_id=row_id: session.scalar(
-                select(model)
-                .where(model.id == row_id)
-                .execution_options(populate_existing=True)
-                .with_for_update(nowait=True)
-            )
+        statement = (
+            select(model)
+            .where(model.id == row_id)
+            .execution_options(populate_existing=True)
         )
+        # A ModelCacheOperation row is versioned: an optimistic writer fences
+        # it without a row lock. Jobs still serialize their owner transitions.
+        if model is not ModelCacheOperation:
+            statement = statement.with_for_update(nowait=True)
+        row = _reference_sql(lambda statement=statement: session.scalar(statement))
         if row is None:
             return False
         locked[row_id] = row
@@ -710,14 +712,14 @@ def release_dead_removal_nowait(
     ):
         return False
     model = ModelCacheOperation if owner_kind == "model-cache-operation" else Job
-    owner = _reference_sql(
-        lambda: session.scalar(
-            select(model)
-            .where(model.id == row.removal_owner_id)
-            .execution_options(populate_existing=True)
-            .with_for_update(nowait=True)
-        )
+    statement = (
+        select(model)
+        .where(model.id == row.removal_owner_id)
+        .execution_options(populate_existing=True)
     )
+    if model is not ModelCacheOperation:
+        statement = statement.with_for_update(nowait=True)
+    owner = _reference_sql(lambda statement=statement: session.scalar(statement))
     if owner is not None:
         terminal = (
             model_cache_states.words(

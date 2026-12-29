@@ -235,7 +235,7 @@ class ModelCacheService(
             on_end=self._project_end,
         )
         self._reconciler = Reconciler(
-            ModelCacheStore(self._session, self._lifecycle, self),
+            ModelCacheStore(self._session, self._sessions, self._lifecycle, self),
             dict.fromkeys(CacheOperationKind, self._lifecycle),
             clock=lambda: self._clock(),  # noqa: PLW0108 -- tests replace service._clock; read it late
             enabled=True,

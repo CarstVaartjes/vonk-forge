@@ -65,6 +65,7 @@ from vonk_control.models.execution import RecipeInstallation
 from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import ArtifactDistributionAssignment
+from vonk_control.optimistic import Stale
 from vonk_control.validation_detail import validation_error_detail
 
 if TYPE_CHECKING:
@@ -78,18 +79,20 @@ class RemovalExecutionMixin:
         self, operation_id: str, residue: Residue, *, now: datetime
     ) -> None:
         cache = cast("ModelCacheService", self)
-        with cache._session(write=True) as session:
+
+        def decide(session: Session) -> None:
             row = session.scalar(
                 select(ModelCacheOperation)
                 .where(
                     ModelCacheOperation.id == operation_id,
                     ModelCacheOperation.kind == "remove",
                 )
-                .with_for_update(skip_locked=True)
                 .execution_options(populate_existing=True)
             )
             if row is not None:
                 cache._retire_unreadable(row, residue, now=now)
+
+        cache._transition(decide)
 
     def _advance_model_removal(
         self,
@@ -163,9 +166,7 @@ class RemovalExecutionMixin:
         now = now or cache._clock()
         with cache._session() as session:
             # Observe contention before reference scans or storage effects.
-            operation = session.get(
-                ModelCacheOperation, operation_id, with_for_update={"nowait": True}
-            )
+            operation = session.get(ModelCacheOperation, operation_id)
             if operation is None or operation.kind != "remove":
                 return False
             if operation.state not in model_cache_states.LIVE:
@@ -175,7 +176,7 @@ class RemovalExecutionMixin:
                 # Damaged and not re-derivable: the row ends (kept for
                 # inspection) and unrelated removals carry on.
                 # The terminal writer uses its own short transaction. Release
-                # this read's FOR UPDATE first, or PostgreSQL skips our own row.
+                # this read transaction first so it re-reads the committed row.
                 session.rollback()
                 cache._retire_removal(operation_id, checkpoint, now=now)
                 return False
@@ -380,14 +381,12 @@ class RemovalExecutionMixin:
                 operation_id, detail=f"{type(error).__name__}: {error}", cause=error
             )
             return False
-        with cache._session(write=True) as session:
-            identities = (
-                *(ArtifactIdentity("model-set", str(item)) for item in selected_sets),
-                *(
-                    ArtifactIdentity("model-object", str(item))
-                    for item in delete_objects
-                ),
-            )
+        identities = (
+            *(ArtifactIdentity("model-set", str(item)) for item in selected_sets),
+            *(ArtifactIdentity("model-object", str(item)) for item in delete_objects),
+        )
+
+        def finish(session: Session) -> tuple[bool, str | None]:
             if identities and not lock_removal_fences(
                 session,
                 identities,
@@ -396,23 +395,29 @@ class RemovalExecutionMixin:
                 fence=fence,
                 now=now,
             ):
-                return False
+                return True, _SKIPPED
             operation = session.scalar(
                 select(ModelCacheOperation)
                 .where(ModelCacheOperation.id == operation_id)
-                .with_for_update(nowait=True)
                 .execution_options(populate_existing=True)
             )
             if operation is None or operation.kind != "remove":
-                return False
+                return True, _SKIPPED
             payload = cache._payload_or_retire(operation, now=now)
             if payload is None or payload.removal_fence != fence:
-                return False
+                return True, _SKIPPED
             if operation.state not in model_cache_states.LIVE:
-                return False
-            wait = cache._finish_model_removal_in_session(
+                return True, _SKIPPED
+            return True, cache._finish_model_removal_in_session(
                 session, operation, now=now, owned=owned, stored=stored
             )
+
+        outcome = cache._transition(finish)
+        if isinstance(outcome, Stale):
+            return False
+        ran, wait = outcome.value
+        if not ran or wait == _SKIPPED:
+            return False
         if wait == _REWOUND:
             return True  # progress, not a wait: the next step re-runs the batch
         if wait is not None:
@@ -427,7 +432,8 @@ class RemovalExecutionMixin:
         self, operation_id: str, *, reason: str, now: datetime
     ) -> None:
         cache = cast("ModelCacheService", self)
-        with cache._session(write=True) as session:
+
+        def decide(session: Session) -> None:
             operation = session.scalar(
                 select(ModelCacheOperation)
                 .where(
@@ -435,7 +441,6 @@ class RemovalExecutionMixin:
                     ModelCacheOperation.kind == "remove",
                     ModelCacheOperation.state.in_(model_cache_states.LIVE),
                 )
-                .with_for_update(skip_locked=True)
                 .execution_options(populate_existing=True)
             )
             if operation is None:
@@ -449,6 +454,8 @@ class RemovalExecutionMixin:
                 now,
             )
             operation.last_error = reason
+
+        cache._transition(decide)
         cache.reconcile_removal_gates()
 
     def _finish_model_removal_in_session(
@@ -593,6 +600,7 @@ def _externally_listed(
 
 _OBJECT_BATCH_LIMIT = 64
 _REWOUND = "rewound: a released set still has stored objects"
+_SKIPPED = "skipped: removal changed before it could finish"
 
 
 def _untouched(checkpoint: ModelCacheRemovalPayload) -> bool:

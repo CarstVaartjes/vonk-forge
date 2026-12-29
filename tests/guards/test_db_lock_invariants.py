@@ -197,6 +197,110 @@ def test_artifact_jobs_use_optimistic_writes_not_row_locks() -> None:
     )
 
 
+def model_cache_operation_locks(source: str) -> list[int]:
+    return _optimistic_model_locks(
+        source, model="ModelCacheOperation", table="model_cache_operations"
+    )
+
+
+def test_model_cache_operations_use_optimistic_writes_not_row_locks() -> None:
+    locks = {
+        path.relative_to(ROOT).as_posix(): lines
+        for path in sorted(SRC.rglob("*.py"))
+        if (lines := model_cache_operation_locks(path.read_text(encoding="utf-8")))
+    }
+    assert locks == {}
+    assert model_cache_operation_locks(
+        "s.scalar(select(ModelCacheOperation).with_for_update(of=ModelCacheOperation))"
+    )
+    assert model_cache_operation_locks(
+        "s.get(ModelCacheOperation, operation_id, with_for_update=True)"
+    )
+    assert model_cache_operation_locks(
+        'AdmissionRowLock("prior", ModelCacheOperation, select(ModelCacheOperation))'
+    )
+    assert model_cache_operation_locks(
+        "s.execute(text('SELECT 1 FROM model_cache_operations FOR UPDATE'))"
+    )
+
+
+def _is_model_cache_lock(expression: ast.AST) -> bool:
+    return (isinstance(expression, ast.Attribute) and expression.attr == "_lock") or (
+        isinstance(expression, ast.Name) and expression.id == "_lock"
+    )
+
+
+def _opens_database_session(node: ast.Call) -> bool:
+    func = node.func
+    if isinstance(func, ast.Name):
+        return func.id in {
+            "Session",
+            "sessionmaker",
+            "create_engine",
+            "transition",
+            "optimistic_transition",
+        }
+    if not isinstance(func, ast.Attribute):
+        return False
+    if func.attr in {
+        "_session",
+        "_sessions",
+        "_transition",
+        "transition",
+        "sessionmaker",
+    }:
+        return True
+    if func.attr in {"begin", "connect"}:
+        return any(
+            isinstance(child, ast.Attribute) and child.attr == "_sessions"
+            for child in ast.walk(func.value)
+        )
+    return False
+
+
+def model_cache_lock_sessions(source: str) -> list[int]:
+    """DB session openers inside a model cache ``_lock`` critical section."""
+    tree = ast.parse(source)
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.With) or not any(
+            _is_model_cache_lock(item.context_expr) for item in node.items
+        ):
+            continue
+        found.extend(
+            child.lineno
+            for statement in node.body
+            for child in ast.walk(statement)
+            if isinstance(child, ast.Call) and _opens_database_session(child)
+        )
+    return sorted(set(found))
+
+
+def test_model_cache_locks_hold_no_database_session() -> None:
+    violations = {
+        path.relative_to(ROOT).as_posix(): lines
+        for path in sorted((SRC / "model_cache").rglob("*.py"))
+        if (lines := model_cache_lock_sessions(path.read_text(encoding="utf-8")))
+    }
+    assert violations == {}
+    assert model_cache_lock_sessions(
+        "with cache._lock:\n    with cache._session() as session:\n        pass"
+    )
+    assert model_cache_lock_sessions("with cache._lock:\n    cache._sessions.begin()")
+    assert model_cache_lock_sessions(
+        "with cache._lock:\n    cache._transition(lambda session: None)"
+    )
+    assert model_cache_lock_sessions(
+        "with cache._lock:\n    transition(cache._sessions, decide)"
+    )
+    assert (
+        model_cache_lock_sessions(
+            "with cache._lock:\n    cache._transfer_stop(operation_id)"
+        )
+        == []
+    )
+
+
 def test_whole_table_locks_only_at_their_reviewed_owners() -> None:
     table_lock = re.compile(r"\bLOCK\s+TABLE\b")
     owners = {

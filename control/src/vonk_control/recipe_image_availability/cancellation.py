@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, cast
 from sqlalchemy import or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.sql.elements import ColumnElement
 
 from vonk_agent_protocol.lifecycle_vocabulary import (
@@ -326,10 +327,10 @@ def _model_child_cancellation_pending(
 ) -> tuple[bool, bool]:
     """Stop only a ModelCache child whose exact request belongs here.
 
-    The ModelCache operation row serializes consumer registration and
-    detachment. A concurrent parent must register under the same row lock
-    before it relies on the child; if cancellation wins, that parent sees
-    the child fence and starts its own fresh request.
+    The ModelCache operation's version fence serializes consumer registration
+    and detachment. A concurrent parent registers against the same row version
+    before it relies on the child; if cancellation wins, that parent sees the
+    child fence and starts its own fresh request.
     """
 
     if self._model_cache is None:
@@ -415,7 +416,6 @@ def _model_child_cancellation_pending(
             model_child = session.scalar(
                 select(ModelCacheOperation)
                 .where(ModelCacheOperation.id == candidate.id)
-                .with_for_update(nowait=True)
                 .execution_options(populate_existing=True)
             )
             if (
@@ -465,6 +465,8 @@ def _model_child_cancellation_pending(
                 reason=cancellation.reason,
             )
             cancelled_child_id = model_child.id
+    except StaleDataError:
+        return True, False
     except DBAPIError as error:
         if getattr(error.orig, "sqlstate", None) == "55P03":
             return True, False

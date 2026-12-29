@@ -54,7 +54,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from sqlalchemy import select, true
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.lifecycle_vocabulary import (
@@ -69,7 +69,7 @@ from vonk_agent_protocol.reason_codes.model_cache import (
 from vonk_control.agent_operation_facts import aware
 from vonk_control.lifecycle.adapter import Dispatch
 from vonk_control.lifecycle.agent_operation import same_order
-from vonk_control.lifecycle.core import transition
+from vonk_control.lifecycle.core import transition as lifecycle_transition
 from vonk_control.lifecycle.evidence import Damaged
 from vonk_control.lifecycle.reconciler import settle
 from vonk_control.lifecycle.types import (
@@ -92,6 +92,8 @@ from vonk_control.model_cache.contract import (
     ModelCacheOperationPayload,
 )
 from vonk_control.models.cache import ModelCacheOperation
+from vonk_control.optimistic import Stale
+from vonk_control.optimistic import transition as optimistic_transition
 from vonk_control.strict_json import serialize_json_value
 from vonk_control.waits.persisted import initialize_wait, lifecycle_wait, schedule_wait
 from vonk_control.waits.stall_window import stall_deadline
@@ -647,7 +649,7 @@ class ModelCacheAdapter:
         """The core's decision for ``event`` without writing it (tests, probes)."""
 
         row = self.lifecycle(operation, aware(now))
-        return transition(row, event, self, aware(now))
+        return lifecycle_transition(row, event, self, aware(now))
 
     # ------------------------------------------------------- owner's events
 
@@ -813,11 +815,13 @@ class ModelCacheStore:
     def __init__(
         self,
         scope: Callable[..., AbstractContextManager[Session]],
+        sessions: sessionmaker[Session],
         adapter: ModelCacheAdapter,
         effects: CacheEffects,
         operation_id: str | None = None,
     ) -> None:
         self._scope = scope
+        self._sessions = sessions
         self._adapter = adapter
         self._effects = effects
         self._operation_id = operation_id
@@ -877,14 +881,14 @@ class ModelCacheStore:
         return due
 
     def save(self, before: Lifecycle, after: Lifecycle) -> bool:
-        """Persist a decision under the row's lock, if the row is still ``before``."""
+        """Persist a decision if the row is still the exact ``before`` order."""
 
         now = self._adapter.now()
-        with self._scope(write=True) as session:
+
+        def decide(session: Session) -> bool:
             operation = session.scalar(
                 select(ModelCacheOperation)
                 .where(ModelCacheOperation.id == before.id)
-                .with_for_update()
                 .execution_options(populate_existing=True)
             )
             if operation is None:
@@ -893,13 +897,18 @@ class ModelCacheStore:
             if not same_order(before, current):
                 return False
             self._adapter.apply(operation, before, after, now)
-        return True
+            return True
+
+        outcome = optimistic_transition(self._sessions, decide)
+        return False if isinstance(outcome, Stale) else outcome.value
 
     def record_residue(self, row: Lifecycle, reason: str) -> None:
-        with self._scope(write=True) as session:
+        def decide(session: Session) -> None:
             operation = session.get(ModelCacheOperation, row.id)
             if operation is not None:
                 operation.last_error = reason[:_MAX_REASON]
+
+        optimistic_transition(self._sessions, decide)
 
 
 __all__ = [

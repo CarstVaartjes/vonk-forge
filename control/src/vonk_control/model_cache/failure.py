@@ -5,8 +5,10 @@ from __future__ import annotations
 import errno
 import re
 import shutil
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, cast
+
+from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.lifecycle_vocabulary import (
@@ -50,6 +52,7 @@ from vonk_control.model_cache.states import derive_set_state
 from vonk_control.models.cache import ModelCacheOperation, ModelCacheSet
 from vonk_control.operations.blockers import make_blocker
 from vonk_control.operations.contract import AvailabilityRecoveryAction
+from vonk_control.optimistic import Stale
 from vonk_control.waits.contract import typed_wait_reason
 from vonk_control.waits.persisted import schedule_wait
 
@@ -93,31 +96,38 @@ class FailureMixin:
                 )
             except OSError, RuntimeError, ValueError:
                 pass
-        failure_code = getattr(error, "code", None)
+        raw_code = getattr(error, "code", None)
+        failure_code: str = raw_code if isinstance(raw_code, str) else ""
         if isinstance(error, OSError) and error.errno == errno.ENOSPC:
             failure_code = ModelCacheCode.CAPACITY
-        if (
-            not isinstance(failure_code, str)
-            or re.fullmatch(r"[a-z][a-z0-9_.:-]{0,95}", failure_code) is None
-        ):
+        if re.fullmatch(r"[a-z][a-z0-9_.:-]{0,95}", failure_code) is None:
             failure_code = ModelCacheCode.OPERATION_FAILED
-        cancellation_pending = False
         digest_mismatch = failure_code == ModelCacheCode.DIGEST_MISMATCH
         source_status = getattr(error, "source_status", None)
-        # Object presence is read before the transaction takes its row locks.
+        credential_fingerprint = (
+            error.credential_fingerprint if isinstance(error, ModelCacheError) else None
+        )
+        configured_fingerprint = (
+            cache._huggingface_credential_fingerprint()
+            if failure_code in _CREDENTIAL_FAILURE_CODES
+            else None
+        )
+        # Object presence is read before the optimistic transaction opens.
         all_valid = all(cache._object_is_stored(spec) for spec in manifest.artifacts)
         verified_bytes = cache._verified_bytes(set_digest)
-        with cache._session(write=True) as session:
-            operation = session.get(
-                ModelCacheOperation, operation_id, with_for_update=True
-            )
+        pending_cooldowns: list[tuple[str, datetime]] = []
+
+        def decide(session: Session) -> bool:
+            nonlocal detail, failure_code
+            pending_cooldowns.clear()
+            operation = session.get(ModelCacheOperation, operation_id)
             if operation is not None and operation.state == LifecycleState.CANCELLED:
-                return
+                return False
             if transfer_attempt is not None and (
                 source_status in _SOURCE_GONE_STATUSES or digest_mismatch
             ):
                 if operation is None:
-                    return
+                    return False
                 claim = cache._lifecycle.lifecycle(operation, now)
                 if (
                     claim.state is not State.RUNNING
@@ -129,7 +139,7 @@ class FailureMixin:
                     # The same failed Future may be reported again after a
                     # lost commit acknowledgement. Only its exact live attempt
                     # can contribute a new provider file or digest observation.
-                    return
+                    return False
             cancellation_pending = (
                 operation is not None and _operation_cancellation(operation) is not None
             )
@@ -279,8 +289,10 @@ class FailureMixin:
                             operation.id, access_checks
                         )
                         until = now + timedelta(seconds=provider_hint)
-                    for kind in provider_kinds(manifest.artifacts, artifact_key):
-                        cache._record_provider_cooldown(kind, until)
+                    pending_cooldowns.extend(
+                        (kind, until)
+                        for kind in provider_kinds(manifest.artifacts, artifact_key)
+                    )
                 operation.last_error = detail[:512]
                 # The core owns the schedule (bounded backoff, never earlier than
                 # the provider's own hint) and the end of a terminal failure.
@@ -300,7 +312,7 @@ class FailureMixin:
                     interrupted=False,
                 )
                 if settled.state not in (State.BACKOFF, State.FAILED):
-                    return  # a report under a fence that is not this worker's
+                    return False  # a report under a fence that is not this worker's
                 bounded_retry = settled.state is State.BACKOFF
                 next_retry = operation.next_action_at if bounded_retry else None
                 retry_delay = (
@@ -327,12 +339,7 @@ class FailureMixin:
                     retry = retry.model_copy(
                         update={
                             "credential_fingerprint": (
-                                (
-                                    error.credential_fingerprint
-                                    if isinstance(error, ModelCacheError)
-                                    else None
-                                )
-                                or cache._huggingface_credential_fingerprint()
+                                credential_fingerprint or configured_fingerprint
                             )
                         }
                     )
@@ -398,7 +405,14 @@ class FailureMixin:
                         now,
                     )
                 )
-        if cancellation_pending:
+            return cancellation_pending
+
+        outcome = cache._transition(decide)
+        if isinstance(outcome, Stale):
+            return
+        for kind, until in pending_cooldowns:
+            cache._record_provider_cooldown(kind, until)
+        if outcome.value:
             cache._try_settle_cancellation(operation_id)
 
     @staticmethod

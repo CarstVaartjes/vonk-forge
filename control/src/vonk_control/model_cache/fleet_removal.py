@@ -8,9 +8,9 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, cast
 
-from sqlalchemy import or_, select, update
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, load_only
+from sqlalchemy.orm.attributes import flag_modified
 from vonk_forge_contracts import ModelDefinition
 
 from vonk_agent_protocol.agent_words import Disposition, RunSwitchReasonScopeName
@@ -38,7 +38,6 @@ from vonk_control.cache_removal_review import (
 )
 from vonk_control.catalog.queries import active_head_revision
 from vonk_control.catalog.revision_contract import read_catalog_document
-from vonk_control.conditional_update import conditional_update
 from vonk_control.content_identity import installations_using_models, recipes_bound_to
 from vonk_control.inventory.repository import spark_model_objects
 from vonk_control.jobs import states as job_states
@@ -67,7 +66,7 @@ from vonk_control.model_cache.lineage import (
 )
 from vonk_control.model_cache.persistence import (
     _operation_removal,
-    _write_operation_payload,
+    _store_operation_payload,
 )
 from vonk_control.model_cache.removal_execution import _untouched
 from vonk_control.model_cache.source_helpers import _model_selector, _request_key
@@ -90,6 +89,7 @@ from vonk_control.models.execution import (
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.telemetry import NodeInventorySnapshot
+from vonk_control.optimistic import Stale
 from vonk_control.recipe_operations.errors import RecipeRequestInvalid
 from vonk_control.recipe_operations.execution_contract import (
     parse_stored_installation_plan,
@@ -103,7 +103,7 @@ from vonk_control.runs.states import (
     ACTIVE_RUN_STATES,
     UNPROVEN_ENDED_RUN_STATES,
 )
-from vonk_control.strict_json import read_stored_model, serialize_json_value
+from vonk_control.strict_json import read_stored_model
 from vonk_control.unused_storage_collection.evidence import _Evidence
 from vonk_control.unused_storage_collection.references import (
     _installation_kept,
@@ -698,7 +698,7 @@ class FleetRemovalMixin:
             and asset.disposition == CacheAssetDisposition.REMOVE
         }
         try:
-            with admitting(), cache._lock, cache._session(write=True) as session:
+            with admitting(), cache._session(write=True) as session:
 
                 def verify(session: Session, _selected: tuple[str, ...]) -> None:
                     current_shared: set[str] = set()
@@ -935,56 +935,36 @@ class FleetRemovalMixin:
                         pending = f"Waiting for Spark {target.node_id} store retention to evict the reviewed objects; next inventory confirms removal."
                     else:
                         checkpoint.confirmed_nodes.append(target.node_id)
-        try:
-            with admitting(), cache._session(write=True) as session:
-                row = session.get(ModelCacheOperation, operation_id)
-                if row is None or row.state not in {
-                    LifecycleState.QUEUED,
-                    LifecycleState.RUNNING,
-                    LifecycleState.BACKOFF,
-                }:
-                    return False
-                current = _operation_removal(row)
-                if isinstance(current, Residue):
-                    return False
-                if current.removal_fence != payload.removal_fence:
-                    return False
-                changed_at = aware(cache._clock())
-                previous = aware(row.updated_at)
-                if changed_at <= previous:
-                    changed_at = previous + timedelta(microseconds=1)
-                fence_matches = (
-                    ModelCacheOperation.fence.is_(None)
-                    if row.fence is None
-                    else ModelCacheOperation.fence == row.fence
-                )
-                updated_payload = serialize_json_value(
-                    _write_operation_payload(
-                        CacheOperationKind.REMOVE,
-                        current.model_copy(update={"fleet": checkpoint}),
-                    )
-                )
-                won = conditional_update(
-                    session,
-                    update(ModelCacheOperation)
-                    .where(
-                        ModelCacheOperation.id == operation_id,
-                        ModelCacheOperation.kind == CacheOperationKind.REMOVE,
-                        ModelCacheOperation.state == row.state,
-                        ModelCacheOperation.attempt == row.attempt,
-                        fence_matches,
-                        ModelCacheOperation.updated_at == row.updated_at,
-                        ModelCacheOperation.payload["removal_fence"].as_string()
-                        == current.removal_fence,
-                    )
-                    .values(payload=updated_payload, updated_at=changed_at),
-                )
-                if not won:
-                    return False
-        except OperationalError as error:
-            if getattr(error.orig, "sqlstate", None) == "55P03":
+
+        def save_fleet_checkpoint(session: Session) -> bool:
+            row = session.get(ModelCacheOperation, operation_id)
+            if row is None or row.state not in {
+                LifecycleState.QUEUED,
+                LifecycleState.RUNNING,
+                LifecycleState.BACKOFF,
+            }:
                 return False
-            raise
+            current = _operation_removal(row)
+            if isinstance(current, Residue):
+                return False
+            if current.removal_fence != payload.removal_fence:
+                return False
+            changed_at = aware(cache._clock())
+            previous = aware(row.updated_at)
+            if changed_at <= previous:
+                changed_at = previous + timedelta(microseconds=1)
+            _store_operation_payload(
+                row,
+                CacheOperationKind.REMOVE,
+                current.model_copy(update={"fleet": checkpoint}),
+            )
+            row.updated_at = changed_at
+            flag_modified(row, "updated_at")
+            return True
+
+        outcome = cache._transition(save_fleet_checkpoint)
+        if isinstance(outcome, Stale) or not outcome.value:
+            return False
         if pending is not None:
             cache._defer_model_removal(
                 operation_id, detail=pending, cause=Disposition.WAIT
