@@ -12847,6 +12847,7 @@
         "resource.demand_exceeds_capacity",
         "resource.insufficient",
         "resource.insufficient_capacity",
+        "resource.insufficient_capacity_after_stop",
         "resource.insufficient_reservation_budget",
         "resource.insufficient_swap",
         "resource.resident_usage_unknown"
@@ -13163,6 +13164,7 @@
         "run-switch.resource.demand_exceeds_capacity",
         "run-switch.resource.insufficient",
         "run-switch.resource.insufficient_capacity",
+        "run-switch.resource.insufficient_capacity_after_stop",
         "run-switch.resource.insufficient_reservation_budget",
         "run-switch.resource.insufficient_swap",
         "run-switch.resource.resident_usage_unknown",

@@ -14416,6 +14416,8 @@ pub enum ResourceBlockerCode {
     ResourceInsufficient,
     #[serde(rename = "resource.insufficient_capacity")]
     ResourceInsufficientCapacity,
+    #[serde(rename = "resource.insufficient_capacity_after_stop")]
+    ResourceInsufficientCapacityAfterStop,
     #[serde(rename = "resource.insufficient_reservation_budget")]
     ResourceInsufficientReservationBudget,
     #[serde(rename = "resource.insufficient_swap")]
@@ -14430,6 +14432,9 @@ impl ::std::fmt::Display for ResourceBlockerCode {
             Self::ResourceDemandExceedsCapacity => f.write_str("resource.demand_exceeds_capacity"),
             Self::ResourceInsufficient => f.write_str("resource.insufficient"),
             Self::ResourceInsufficientCapacity => f.write_str("resource.insufficient_capacity"),
+            Self::ResourceInsufficientCapacityAfterStop => {
+                f.write_str("resource.insufficient_capacity_after_stop")
+            }
             Self::ResourceInsufficientReservationBudget => {
                 f.write_str("resource.insufficient_reservation_budget")
             }
@@ -14446,6 +14451,9 @@ impl ::std::str::FromStr for ResourceBlockerCode {
             "resource.demand_exceeds_capacity" => Ok(Self::ResourceDemandExceedsCapacity),
             "resource.insufficient" => Ok(Self::ResourceInsufficient),
             "resource.insufficient_capacity" => Ok(Self::ResourceInsufficientCapacity),
+            "resource.insufficient_capacity_after_stop" => {
+                Ok(Self::ResourceInsufficientCapacityAfterStop)
+            }
             "resource.insufficient_reservation_budget" => {
                 Ok(Self::ResourceInsufficientReservationBudget)
             }
@@ -15294,6 +15302,8 @@ pub enum RunSwitchCode {
     RunSwitchResourceInsufficient,
     #[serde(rename = "run-switch.resource.insufficient_capacity")]
     RunSwitchResourceInsufficientCapacity,
+    #[serde(rename = "run-switch.resource.insufficient_capacity_after_stop")]
+    RunSwitchResourceInsufficientCapacityAfterStop,
     #[serde(rename = "run-switch.resource.insufficient_reservation_budget")]
     RunSwitchResourceInsufficientReservationBudget,
     #[serde(rename = "run-switch.resource.insufficient_swap")]
@@ -15705,6 +15715,9 @@ impl ::std::fmt::Display for RunSwitchCode {
             Self::RunSwitchResourceInsufficient => f.write_str("run-switch.resource.insufficient"),
             Self::RunSwitchResourceInsufficientCapacity => {
                 f.write_str("run-switch.resource.insufficient_capacity")
+            }
+            Self::RunSwitchResourceInsufficientCapacityAfterStop => {
+                f.write_str("run-switch.resource.insufficient_capacity_after_stop")
             }
             Self::RunSwitchResourceInsufficientReservationBudget => {
                 f.write_str("run-switch.resource.insufficient_reservation_budget")
@@ -16154,6 +16167,9 @@ impl ::std::str::FromStr for RunSwitchCode {
             "run-switch.resource.insufficient" => Ok(Self::RunSwitchResourceInsufficient),
             "run-switch.resource.insufficient_capacity" => {
                 Ok(Self::RunSwitchResourceInsufficientCapacity)
+            }
+            "run-switch.resource.insufficient_capacity_after_stop" => {
+                Ok(Self::RunSwitchResourceInsufficientCapacityAfterStop)
             }
             "run-switch.resource.insufficient_reservation_budget" => {
                 Ok(Self::RunSwitchResourceInsufficientReservationBudget)
@@ -36914,6 +36930,9 @@ impl ResourceBlockerCode {
             Self::ResourceDemandExceedsCapacity => "resource.demand_exceeds_capacity",
             Self::ResourceInsufficient => "resource.insufficient",
             Self::ResourceInsufficientCapacity => "resource.insufficient_capacity",
+            Self::ResourceInsufficientCapacityAfterStop => {
+                "resource.insufficient_capacity_after_stop"
+            }
             Self::ResourceInsufficientReservationBudget => {
                 "resource.insufficient_reservation_budget"
             }
@@ -36950,6 +36969,8 @@ impl<'de> ::serde::Deserialize<'de> for ResourceBlockerCode {
             ResourceInsufficient,
             #[serde(rename = "resource.insufficient_capacity")]
             ResourceInsufficientCapacity,
+            #[serde(rename = "resource.insufficient_capacity_after_stop")]
+            ResourceInsufficientCapacityAfterStop,
             #[serde(rename = "resource.insufficient_reservation_budget")]
             ResourceInsufficientReservationBudget,
             #[serde(rename = "resource.insufficient_swap")]
@@ -36963,6 +36984,9 @@ impl<'de> ::serde::Deserialize<'de> for ResourceBlockerCode {
             Raw::ResourceDemandExceedsCapacity => Self::ResourceDemandExceedsCapacity,
             Raw::ResourceInsufficient => Self::ResourceInsufficient,
             Raw::ResourceInsufficientCapacity => Self::ResourceInsufficientCapacity,
+            Raw::ResourceInsufficientCapacityAfterStop => {
+                Self::ResourceInsufficientCapacityAfterStop
+            }
             Raw::ResourceInsufficientReservationBudget => {
                 Self::ResourceInsufficientReservationBudget
             }
@@ -37782,6 +37806,9 @@ impl RunSwitchCode {
             Self::RunSwitchResourceInsufficientCapacity => {
                 "run-switch.resource.insufficient_capacity"
             }
+            Self::RunSwitchResourceInsufficientCapacityAfterStop => {
+                "run-switch.resource.insufficient_capacity_after_stop"
+            }
             Self::RunSwitchResourceInsufficientReservationBudget => {
                 "run-switch.resource.insufficient_reservation_budget"
             }
@@ -38161,6 +38188,8 @@ impl<'de> ::serde::Deserialize<'de> for RunSwitchCode {
             RunSwitchResourceInsufficient,
             #[serde(rename = "run-switch.resource.insufficient_capacity")]
             RunSwitchResourceInsufficientCapacity,
+            #[serde(rename = "run-switch.resource.insufficient_capacity_after_stop")]
+            RunSwitchResourceInsufficientCapacityAfterStop,
             #[serde(rename = "run-switch.resource.insufficient_reservation_budget")]
             RunSwitchResourceInsufficientReservationBudget,
             #[serde(rename = "run-switch.resource.insufficient_swap")]
@@ -38519,6 +38548,9 @@ impl<'de> ::serde::Deserialize<'de> for RunSwitchCode {
             Raw::RunSwitchResourceInsufficient => Self::RunSwitchResourceInsufficient,
             Raw::RunSwitchResourceInsufficientCapacity => {
                 Self::RunSwitchResourceInsufficientCapacity
+            }
+            Raw::RunSwitchResourceInsufficientCapacityAfterStop => {
+                Self::RunSwitchResourceInsufficientCapacityAfterStop
             }
             Raw::RunSwitchResourceInsufficientReservationBudget => {
                 Self::RunSwitchResourceInsufficientReservationBudget

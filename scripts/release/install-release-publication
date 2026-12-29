@@ -23,7 +23,10 @@ from publication.verification import accept, combine_nas_evidence
 # run with only the standard library. Import the project command modules when
 # the project packages are available so both CLI and in-process main(argv) work.
 _PROJECT_COMMANDS: dict[str, Callable[[argparse.Namespace], object]] = {}
-if importlib.util.find_spec("vonk_agent_protocol") is not None:
+if (
+    importlib.util.find_spec("vonk_agent_protocol") is not None
+    and importlib.util.find_spec("pydantic") is not None
+):
     from publication.assembly import assemble
     from publication.refresh import refresh
 

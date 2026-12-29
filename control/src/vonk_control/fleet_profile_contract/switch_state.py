@@ -133,6 +133,8 @@ class FleetProfileSwitchAdapterState(StrictModel):
     assignment_failures: list[FleetProfileAssignmentFailure] = Field(
         default_factory=list, max_length=128
     )
+    # Retained empty on v1/v5 vonkctl schemas until the next schema version bump.
+    skipped_indices: list[int] = Field(default_factory=list, max_length=128)
     skipped_children: list[FleetProfileSwitchSkippedChild] = Field(
         default_factory=list,
         max_length=128,
