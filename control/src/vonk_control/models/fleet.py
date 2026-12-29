@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Mapping
 from datetime import datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from pydantic import JsonValue, TypeAdapter
 from sqlalchemy import (
@@ -287,6 +287,10 @@ class FleetProfileApplication(Base):
     """Restart-safe application of one digest-bound Fleet profile preview."""
 
     __tablename__ = "fleet_profile_applications"
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    __mapper_args__: ClassVar = {"version_id_col": version}
     wait_evidence: Mapped[WaitEvidence | Residue | None] = wait_evidence_column(
         __tablename__
     )
