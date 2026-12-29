@@ -505,6 +505,8 @@ def test_a_stored_load_does_not_need_to_name_the_running_image(
     _assert_served(sim, profile_id, number)
 
 
+# Drives three full Postgres standing-reconcile repair cycles against the real simulator.
+@pytest.mark.slow(30)
 def test_a_repair_that_alternates_its_host_port_waits_for_the_same_plan(
     sim: Simulation, monkeypatch
 ) -> None:
