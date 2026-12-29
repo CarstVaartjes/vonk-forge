@@ -42,6 +42,9 @@ ACK_ROOT = Path("/supervisor")
 ACK = ACK_ROOT / "ack.json"
 POLL_SECONDS = 2
 TERMINATE_SECONDS = ROUTE_SHUTDOWN_SECONDS
+# The old child drains in-flight requests during the SIGTERM wait, before the
+# supervisor reserves ROUTE_KILL_REAP_SECONDS to reap a bounded SIGKILL.
+GRACEFUL_SHUTDOWN_SECONDS = TERMINATE_SECONDS - ROUTE_KILL_REAP_SECONDS
 STARTUP_SECONDS = ROUTE_STARTUP_SECONDS
 STARTUP_ATTEMPTS = 10
 STARTUP_RETRY_SECONDS = 1
@@ -389,6 +392,8 @@ def _supervise(*, startup_deadline: float | None = None) -> int:
                 "0.0.0.0",
                 "--port",
                 "4000",
+                "--timeout-graceful-shutdown",
+                str(GRACEFUL_SHUTDOWN_SECONDS),
             ],
             stdin=subprocess.DEVNULL,
         )

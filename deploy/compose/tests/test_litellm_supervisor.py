@@ -637,6 +637,53 @@ def test_withdrawal_is_acknowledged_drained_before_the_new_child_is_healthy(
     ]
 
 
+def test_supervisor_passes_the_bounded_graceful_drain_budget_to_litellm(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _module()
+    bootstrap = tmp_path / "bootstrap.json"
+    bootstrap.write_text('{"model_list":[]}\n')
+    commands: list[list[str]] = []
+
+    class Child:
+        pid = 123
+        returncode = 23
+
+        @staticmethod
+        def poll() -> int:
+            return 23
+
+    def spawn(command: list[str], **_kwargs) -> Child:
+        commands.append(command)
+        return Child()
+
+    monkeypatch.setattr(module, "_active_request", lambda **_kwargs: None)
+    monkeypatch.setattr(module, "_selected", lambda **_kwargs: bootstrap)
+    monkeypatch.setattr(module, "_await_healthy", lambda _child, **_kwargs: True)
+    monkeypatch.setattr(module.subprocess, "Popen", spawn)
+    monkeypatch.setattr(module.signal, "signal", lambda *_args: None)
+
+    assert module.main() == 23
+    assert module.GRACEFUL_SHUTDOWN_SECONDS == 25
+    assert module.GRACEFUL_SHUTDOWN_SECONDS == (
+        module.TERMINATE_SECONDS - module.ROUTE_KILL_REAP_SECONDS
+    )
+    assert commands == [
+        [
+            "litellm",
+            "--config",
+            str(bootstrap),
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "4000",
+            "--timeout-graceful-shutdown",
+            str(module.GRACEFUL_SHUTDOWN_SECONDS),
+        ]
+    ]
+
+
 def test_compose_mounts_one_read_only_route_volume_and_starts_bounded_supervisor() -> (
     None
 ):
