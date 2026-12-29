@@ -385,6 +385,7 @@ class ProjectionMixin:
                         started_node.observation_process_running = None
                         started_node.observation_failure_diagnostics = None
                         started_node.observation_observed_at = None
+                        started_node.observation_received_at = None
                         started_node.observation_endpoint_ready = None
         elif job.kind == WireAgentOperation.RECIPE_RECONCILE.value:
             installation = session.get(RecipeInstallation, owner_id)

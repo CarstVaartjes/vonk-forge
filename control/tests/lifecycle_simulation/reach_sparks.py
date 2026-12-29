@@ -144,7 +144,11 @@ class ReachSparks(Sparks):
             with self.world.sessions.begin() as session:
                 # A complete report with no run in it: every rank it had is gone.
                 prepare_exact_recipe_run_observation_nodes(
-                    session, spark.node_id, self.world.clock(), set()
+                    session,
+                    spark.node_id,
+                    self.world.clock(),
+                    set(),
+                    now=self.world.clock(),
                 )
         due = [held for held in leases.held if held.rounds <= 0]
         leases.held = [held for held in leases.held if held.rounds > 0]

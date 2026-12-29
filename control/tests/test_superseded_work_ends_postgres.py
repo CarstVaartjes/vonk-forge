@@ -162,7 +162,9 @@ def test_a_pair_run_that_lost_a_rank_is_stopped_by_the_newer_load(
     now = clock[0]
     # Spark 2's processes die: its complete report names no run.
     with sessions.begin() as session:
-        prepare_exact_recipe_run_observation_nodes(session, nodes[1], now, set())
+        prepare_exact_recipe_run_observation_nodes(
+            session, nodes[1], now, set(), now=now
+        )
     assert _ranks(sessions, old.owner_id)[nodes[0]] == "running"
     _routes_service, routes = bind_route_publications(
         sessions, lifecycle, ConcurrentPublisher()

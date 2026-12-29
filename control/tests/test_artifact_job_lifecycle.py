@@ -440,6 +440,7 @@ def _report_rank_absent(run: RecipeRun, rank: RunNode, now: datetime) -> None:
     rank.observed_run_generation = run.run_generation
     rank.observation_process_running = False
     rank.observation_observed_at = now
+    rank.observation_received_at = now
 
 
 def test_an_exact_stop_after_a_job_failed_keeps_its_outcome_and_resolves_residue(

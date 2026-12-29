@@ -106,7 +106,7 @@ def wake_evidence_waits(
                 select(NodeInventorySnapshot.id)
                 .where(
                     NodeInventorySnapshot.node_id == awaited.node_id,
-                    NodeInventorySnapshot.observed_at > _aware(awaited.observed_after),
+                    NodeInventorySnapshot.received_at > _aware(awaited.observed_after),
                 )
                 .limit(1)
             )

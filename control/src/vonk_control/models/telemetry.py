@@ -98,6 +98,7 @@ class NodeSnapshot(Base):
             name="ck_inventory_memory_pool",
         ),
         Index("ix_inventory_node_observed", "node_id", "observed_at"),
+        Index("ix_inventory_node_received", "node_id", "received_at"),
     )
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=lambda: str(uuid.uuid4())

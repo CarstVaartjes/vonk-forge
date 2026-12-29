@@ -497,7 +497,7 @@ def _reserve_in_session(
     if spark_free_bytes(
         snapshot.disk_free_bytes, snapshot.unused_model_bytes
     ) - outstanding_disk_reservation_bytes(
-        session, plan.builder_node_id, inventory_observed_at=snapshot.observed_at
+        session, plan.builder_node_id, inventory_observed_at=snapshot.received_at
     ) < disk_bytes + _build_disk_reserve(snapshot.disk_total_bytes):
         raise RecipeBuildUnknown(
             RecipeBuildCode.INSUFFICIENT_DISK, "builder disk capacity changed"

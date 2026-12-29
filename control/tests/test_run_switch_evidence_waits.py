@@ -237,16 +237,16 @@ def test_the_post_stop_gate_names_the_spark_and_the_collection_it_judged(
     gate = RecipeLifecyclePhaseExecutor(
         lifecycle, sessions, ClusterMappingService(sessions), lambda: now[0]
     )
-    threshold = stopped_at + MAX_INVENTORY_FUTURE_SKEW
+    threshold = stopped_at
 
-    # Only pre-stop inventory: the next collection after the threshold settles it.
+    # Only pre-stop inventory: the next report received after the stop settles it.
     with pytest.raises(RunSwitchPostStopInventoryPending) as pending:
         gate._require_post_stop_inventory(plan)
     assert pending.value.node_id == node_id
     assert pending.value.observed_after == threshold
 
-    # A collection inside the skew allowance is judged and cannot settle it.
-    _report(sessions, node_id, now[0], now[0])
+    # A report received at the stop timestamp itself cannot settle it.
+    _report(sessions, node_id, stopped_at, stopped_at)
     with pytest.raises(RunSwitchPostStopInventoryPending) as pending:
         gate._require_post_stop_inventory(plan)
     assert pending.value.observed_after == threshold

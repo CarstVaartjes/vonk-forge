@@ -332,8 +332,13 @@ class RunNode(Base):
     #: ``None`` means no current observation has been applied.
     observation_process_running: Mapped[bool | None] = mapped_column(Boolean)
     #: Observation time is separate from row updates so unrelated lifecycle
-    #: writes cannot make an old absence observation look fresh.
+    #: writes cannot make an old absence observation look fresh. The agent
+    #: stamp orders evidence from the Spark; freshness ages by the Controller's
+    #: own receive time kept beside it.
     observation_observed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    observation_received_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )
     observation_endpoint_ready: Mapped[bool | None] = mapped_column(Boolean)

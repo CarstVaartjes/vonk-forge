@@ -338,6 +338,41 @@ def git_in_tests(patch: str, root: Path = ROOT) -> list[str]:
     return found
 
 
+_CROSS_CLOCK_SCOPE = "control/src/vonk_control/"
+_CROSS_CLOCK_COMPARE = re.compile(
+    r"""(?:\bobserved_at\b|\bobservation_observed_at\b|\binventory_observed_at\b)"""
+    r"""\s*(?:<=|>=|<|>)\s*"""
+    r"""[^\n#]*(?:\bupdated_at\b|\bstopped_at\b|\bdeadline\b|\bsince\b)"""
+    r"""|(?:\bupdated_at\b|\bstopped_at\b|\bdeadline\b|\bsince\b)"""
+    r"""[^\n#]*(?:<=|>=|<|>)\s*"""
+    r"""[^\n#]*(?:\bobserved_at\b|\bobservation_observed_at\b|\binventory_observed_at\b)"""
+)
+
+
+def cross_clock_freshness(patch: str, root: Path = ROOT) -> list[str]:
+    """``path:line`` of each added line comparing agent observed_at to Controller time."""
+    found = []
+    for path, numbers in added_lines(patch).items():
+        if (
+            not path.startswith(_CROSS_CLOCK_SCOPE)
+            or Path(path).suffix != ".py"
+            or not numbers
+        ):
+            continue
+        file = root / path
+        if not file.is_file():
+            continue
+        lines = file.read_text(encoding="utf-8").splitlines()
+        found.extend(
+            f"{path}:{number}"
+            for number in sorted(numbers)
+            if number <= len(lines)
+            and not lines[number - 1].lstrip().startswith("#")
+            and _CROSS_CLOCK_COMPARE.search(lines[number - 1])
+        )
+    return found
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("patch", help="unified diff file")
@@ -377,7 +412,16 @@ def main() -> int:
             f"{site}: tests never invoke git; pass explicit inputs or a fake binary on PATH",
             file=sys.stderr,
         )
-    return 1 if found or waits or case_limits or digests or test_git else 0
+    cross_clock = cross_clock_freshness(patch)
+    for site in cross_clock:
+        print(
+            f"{site}: freshness must compare Controller receive times only,"
+            " never an agent observed_at against a Controller timestamp",
+            file=sys.stderr,
+        )
+    return (
+        1 if found or waits or case_limits or digests or test_git or cross_clock else 0
+    )
 
 
 if __name__ == "__main__":

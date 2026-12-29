@@ -405,7 +405,7 @@ class InstallPlanningService:
                 charges = outstanding_disk_charges(
                     session,
                     mapping_node.node_id,
-                    inventory_observed_at=snapshot.observed_at if snapshot else None,
+                    inventory_observed_at=snapshot.received_at if snapshot else None,
                     excluded_profile_application_ids=(profile_application_id,)
                     if profile_application_id is not None
                     else (),
@@ -515,6 +515,7 @@ class InstallPlanningService:
                     free_after,
                     tuple(blockers),
                     tuple(warnings),
+                    inventory_received_at=snapshot.received_at if snapshot else None,
                 )
             )
         identity = _installation_plan_identity(

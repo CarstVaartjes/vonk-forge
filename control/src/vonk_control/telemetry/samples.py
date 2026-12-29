@@ -512,11 +512,13 @@ class TelemetryRepository:
         identities = tuple(dict.fromkeys(node_ids))
         if not identities:
             return {}
+        scan_floor = since - TELEMETRY_ACCEPTANCE_WINDOW
         rows = session.scalars(
             select(NodeTelemetrySample)
             .where(
                 NodeTelemetrySample.node_id.in_(identities),
-                NodeTelemetrySample.observed_at >= since,
+                NodeTelemetrySample.observed_at >= scan_floor,
+                NodeTelemetrySample.received_at >= since,
             )
             .order_by(NodeTelemetrySample.node_id, NodeTelemetrySample.observed_at)
         ).all()
