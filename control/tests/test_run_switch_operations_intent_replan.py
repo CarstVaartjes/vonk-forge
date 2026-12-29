@@ -904,19 +904,22 @@ def _unmapped_runtime_plan(tmp_path: Path):
 
 
 def test_runtime_plan_mapping_stale_plan_replans(tmp_path: Path) -> None:
-    """A recipe revision deactivated after preview re-plans the mapping phase."""
+    """A stale cluster-mapping plan after preview re-plans the mapping phase."""
 
-    sessions, service, plan, phase, operation = _unmapped_runtime_plan(tmp_path)
+    _sessions, service, plan, phase, operation = _unmapped_runtime_plan(tmp_path)
     assert operation.result is not None
     assert service._phase_executor is not None
-    with sessions.begin() as session:
-        assert plan.recipe_revision_id is not None
-        revision = session.get(CatalogDocumentRevision, plan.recipe_revision_id)
-        assert revision is not None
-        revision.state = "candidate"
+    assert plan.mapping is not None
+    stale_plan = plan.model_copy(
+        update={
+            "mapping": plan.mapping.model_copy(
+                update={"topology_name": "stale-topology"}
+            )
+        }
+    )
     with pytest.raises(RunSwitchRetryLater) as replan:
         service._phase_executor.execute(
-            plan,
+            stale_plan,
             phase,
             item_index=0,
             actor="admin",
