@@ -680,11 +680,6 @@ def _assert_lost_contention_is_redone(
             row.updated_at = switch.clock.now + timedelta(seconds=lost + 1)
         return owner
 
-    def lose_spark(step: Any) -> Any:
-        with switch.sessions.begin() as other:
-            other.get(AgentNode, switch.node_id, with_for_update=True)
-            return step()
-
     def lose_reference(_step: Any) -> Any:
         raise ArtifactReferenceUnsettled(
             ArtifactLifecycleCode.REFERENCE_BUSY, "busy", retryable=True
@@ -700,7 +695,6 @@ def _assert_lost_contention_is_redone(
         else:
             name, lose = {
                 "operation row": ("_lock_phase_owner", lose_operation),
-                "Spark row": ("lock_admission_rows", lose_spark),
                 "reference lock": ("require_reference_open", lose_reference),
             }[contended]
             monkeypatch.setattr(publish, name, outrun(getattr(publish, name), lose))
@@ -730,7 +724,39 @@ def test_a_long_preparation_that_loses_its_publication_is_published_again(
     _assert_lost_contention_is_redone(tmp_path, monkeypatch, contended)
 
 
-@pytest.mark.parametrize("contended", ["operation row", "Spark row"])
+def test_fenced_publish_refuses_overwrite_when_spark_ordinal_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Concurrent Spark intent change makes _fenced_job_update refuse publication."""
+
+    failed = RuntimeImagePreparationUnknown(RecipeImageCode.PREPARATION_FAILED, "once")
+    switch = _background_image_switch(tmp_path, failures=[failed])
+    original_fenced = publish._fenced_job_update
+    outcomes: list[bool] = []
+
+    def bump_ordinal_once(*args: Any, **kwargs: Any) -> bool:
+        if not outcomes:
+            with switch.sessions.begin() as other:
+                node = other.get(AgentNode, switch.node_id)
+                assert node is not None
+                node.workload_intent_ordinal += 1
+        updated = original_fenced(*args, **kwargs)
+        outcomes.append(updated)
+        return updated
+
+    monkeypatch.setattr(publish, "_fenced_job_update", bump_ordinal_once)
+    with closing(switch.worker.composite):
+        _drive_until(switch, lambda view: view.result.retry_reason is not None)
+        _prepare_for_three_windows(switch)
+        (future, _started), *_ = switch.worker.composite._runtime_image_futures.values()
+        wait([future], timeout=10)
+        switch.drive()
+        held = switch.view()
+        assert outcomes == [False]
+        assert not _past_image(held)
+
+
+@pytest.mark.parametrize("contended", ["operation row"])
 def test_a_long_preparation_refused_a_row_is_published_again_on_postgres(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contended: str, postgres_engine
 ) -> None:

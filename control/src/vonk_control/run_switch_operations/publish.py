@@ -8,17 +8,11 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_words import ProfileChildJobKind
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.reason_codes.evidence import ArtifactLifecycleCode
 from vonk_agent_protocol.state_machines import NodeIdentityState
-from vonk_control.admission_locking import (
-    AdmissionLockBusy,
-    AdmissionRowLock,
-    lock_admission_rows,
-)
 from vonk_control.artifact_jobs.lifecycle import (
     ArtifactIdentity,
     ArtifactLifecycleError,
@@ -49,7 +43,10 @@ from vonk_control.run_switch_operations.identity_helpers import (
 from vonk_control.run_switch_operations.image_receipts import (
     _require_profile_runtime_image,
 )
-from vonk_control.run_switch_operations.ownership import _lock_phase_owner
+from vonk_control.run_switch_operations.ownership import (
+    _fenced_job_update,
+    _lock_phase_owner,
+)
 from vonk_control.run_switch_operations.planning_helpers import (
     _now,
     _run_switch_payload,
@@ -147,28 +144,16 @@ def _persist_run_switch_runtime_image_reference(
 
     now = _now(clock)
     with sessions.begin() as session:
-        try:
-            # The canonical admission lock: NO KEY mode, so a child row's
-            # foreign-key check (KEY SHARE) from agent contact never refuses it.
-            nodes = lock_admission_rows(
-                session,
-                (
-                    AdmissionRowLock(
-                        "runtime-image-targets",
-                        AgentNode,
-                        select(AgentNode).where(AgentNode.node_id.in_(target_nodes)),
-                    ),
-                ),
-            )["runtime-image-targets"]
-        except AdmissionLockBusy as error:
-            raise _reference_busy("target", wait_reason(error)) from error
-        except DBAPIError as error:
-            state = getattr(error.orig, "sqlstate", None) or getattr(
-                error.orig, "pgcode", None
+        # Read target node identity without admission row locks. Capacity
+        # admission may commit node updates while this transaction runs; the
+        # fenced Job UPDATE below rechecks the exact node set, state and claim.
+        nodes = tuple(
+            session.scalars(
+                select(AgentNode)
+                .where(AgentNode.node_id.in_(target_nodes))
+                .execution_options(populate_existing=True)
             )
-            if state == "42501" or (isinstance(state, str) and state.startswith("28")):
-                raise
-            raise _reference_busy("target", wait_reason(error)) from error
+        )
         if len(nodes) != len(target_nodes) or any(
             node.state != NodeIdentityState.ACTIVE and node.revoked_at is None
             for node in nodes
@@ -345,9 +330,14 @@ def _persist_run_switch_runtime_image_reference(
         if current.runtime_image_reference_intent == intent:
             return
         current.runtime_image_reference_intent = intent
-        job.result = _persisted_result(current)
-        job.updated_at = now
-        try:
-            session.flush()
-        except StaleDataError as error:
-            raise _reference_busy("operation") from error
+        if not _fenced_job_update(
+            session,
+            job,
+            {
+                "result": _persisted_result(current),
+                "updated_at": now,
+            },
+            node_ids=target_nodes,
+            ordinal=ordinal,
+        ):
+            raise _reference_busy("operation")

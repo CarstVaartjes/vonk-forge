@@ -30,6 +30,9 @@ RECONCILER_MODULES = (
     *sorted((SRC / "model_cache").rglob("*.py")),
     SRC / "recipe_operations/offline_stop.py",
     SRC / "recipe_operations/projection.py",
+    *sorted((SRC / "run_switch_journal_repair").rglob("*.py")),
+    *sorted((SRC / "run_switch_operations").rglob("*.py")),
+    *sorted((SRC / "recipe_routes").rglob("*.py")),
 )
 _RAW_NODE_LOCK = re.compile(
     r"agent_nodes.*\bFOR\s+(NO\s+KEY\s+)?UPDATE\b|\bLOCK\s+TABLE\s+agent_nodes\b",
