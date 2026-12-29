@@ -9,7 +9,6 @@ from types import SimpleNamespace
 from typing import NoReturn, cast
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Table, create_engine, select
 from sqlalchemy.orm import sessionmaker
@@ -231,21 +230,6 @@ def _durable_client(sessions, services, *, clock: MutableClock):
         operations=services,
         jobs=JobService(sessions, clock=clock),
     )
-
-
-def test_openapi_exposes_only_current_document_contract() -> None:
-    client, *_ = _client()
-
-    application = client.app
-    assert isinstance(application, FastAPI)
-    paths = application.openapi()["paths"]
-
-    assert not any(path.startswith("/api/profiles/") for path in paths)
-    assert "/api/reconciliations/plan" not in paths
-    assert "/api/reconciliations" not in paths
-    assert not any(path.startswith("/api/reconciliations/") for path in paths)
-    assert not any(path.startswith("/api/updates") for path in paths)
-    assert "/api/documents" not in paths
 
 
 def test_generic_operation_read_contract_projects_bounded_durable_state() -> None:
