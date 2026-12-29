@@ -361,16 +361,9 @@ class CatalogEntityService:
         display: RecipeDisplay | ModelDisplay,
         *,
         actor: str,
-        content_digest: str | None = None,
     ) -> CatalogDocumentRevision:
         parsed, clean, kind, publisher, slug = _parse(document)
-        if content_digest is not None and clean != document:
-            raise CatalogValidationError(
-                CatalogCode.DOCUMENT_INVALID,
-                "content digest does not describe the stored document",
-            )
-        if content_digest is None:
-            content_digest = document_sha256(clean)
+        content_digest = document_sha256(clean)
         try:
             require_display_of(display, parsed.identity)
         except ValueError as error:
@@ -430,11 +423,6 @@ class CatalogEntityService:
         content_digest: str | None = None,
     ) -> CatalogDocumentRevision:
         parsed, clean, kind, publisher, slug = _parse(document)
-        if content_digest is not None and clean != document:
-            raise CatalogValidationError(
-                CatalogCode.DOCUMENT_INVALID,
-                "content digest does not describe the stored document",
-            )
         if content_digest is None:
             content_digest = document_sha256(clean)
         now, actor = self._clock(), _actor(actor)
@@ -820,10 +808,8 @@ def _revision(
     actor: str,
     now: datetime,
     *,
-    content_digest: str | None = None,
+    content_digest: str,
 ) -> CatalogDocumentRevision:
-    if content_digest is None:
-        content_digest = document_sha256(clean)
     artifact_key = download = installed = None
     if isinstance(parsed, ModelDefinition):
         files = _model_artifact_files(parsed)
