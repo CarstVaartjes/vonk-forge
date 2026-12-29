@@ -321,7 +321,10 @@ text of this section:
   (`release/publication/`) and keeps its entry point path; inside the package
   the root is `parents[3]`.
 - Every test names a wrong implementation it catches; prefer behavioural
-  boundaries and real producer/store/consumer seams. A bug fix ships with a
+  boundaries and real producer/store/consumer seams. Do not re-test what strict
+  `WireModel`/`WireEnum` + `pyright` already enforce, do not add new AST/grep
+  guards outside security, locking, or data-loss boundaries, and do not add
+  brittle step-order YAML assertions for workflows. A bug fix ships with a
   regression shown to fail before the fix. See
   [what earns a test](docs/testing-and-ci.md#what-earns-a-test).
 - Completion means the authorized user workflow works across producers,
