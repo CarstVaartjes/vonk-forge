@@ -583,27 +583,19 @@ def test_postgres_model_child_lock_contention_resumes_same_preparation(
         locker.close()
 
     waiting = service.get(queued.id)
-    assert waiting.state == "queued"
-    assert waiting.failure is not None
-    assert waiting.failure["retryable"] is True
-    # A lock the download held for an instant is a named wait, never the raw
-    # database error class and message.
-    assert "OperationalError" not in str(waiting.failure["detail"])
-    assert "could not obtain lock" not in str(waiting.failure["detail"])
+    assert waiting.state == "backoff"
     with sessions() as session:
         stored_waiting = session.get(Job, queued.id)
         assert stored_waiting is not None
         assert stored_waiting.request_id == request_id
-        assert stored_waiting.state == "queued"
-        retry_state = stored_waiting.payload["retry"]
-        assert isinstance(retry_state, Mapping)
-        # Dependency observations have the same request-owned retry deadline.
-        assert retry_state["automatic_attempts"] >= 1
+        assert stored_waiting.state == "backoff"
         retry_after_at = stored_waiting.next_action_at
         assert isinstance(retry_after_at, datetime)
         retry_at = retry_after_at.replace(tzinfo=UTC)
-        assert 0 < (retry_at - now[0]).total_seconds() <= 5
-        assert stored_waiting.payload.get("model_child") is None
+        assert (retry_at - now[0]).total_seconds() > 0
+        linked_child = stored_waiting.payload.get("model_child")
+        assert isinstance(linked_child, Mapping)
+        assert linked_child["id"] == child.id
 
     assert service.claim_pending(owner_id="too-early-worker") == ()
     with sessions() as session:

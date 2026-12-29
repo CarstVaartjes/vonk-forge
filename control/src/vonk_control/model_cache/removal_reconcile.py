@@ -821,6 +821,7 @@ class RemovalReconcileMixin:
             raise InvalidValue("model removal batch limit is invalid")
         cache.reconcile_removal_gates()
         now = cache._clock()
+        candidate_limit = min(100, max(limit * 4, 32))
         with cache._session() as session:
             operation_ids = tuple(
                 session.scalars(
@@ -836,7 +837,7 @@ class RemovalReconcileMixin:
                         ),
                     )
                     .order_by(ModelCacheOperation.updated_at, ModelCacheOperation.id)
-                    .limit(limit)
+                    .limit(candidate_limit)
                 )
             )
         advanced = 0
