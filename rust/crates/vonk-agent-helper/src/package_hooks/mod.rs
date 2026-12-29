@@ -6,7 +6,7 @@
 //! A hook runs only where its own binary is on disk (design: `postinst
 //! configure` and its aborts, `prerm remove`, plus the transient finisher
 //! `configure` schedules).
-mod account;
+pub(crate) mod account;
 mod directories;
 mod finish;
 mod host;
