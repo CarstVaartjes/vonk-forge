@@ -33,7 +33,12 @@ from vonk_agent_protocol.host_helper import (
     host_helper_grant_signing_bytes,
 )
 from vonk_agent_protocol.recipe_operations import RecipeStartPayload, RecipeStopPayload
-from vonk_agent_protocol.route_activation import SupervisorPhase
+from vonk_agent_protocol.route_activation import (
+    ActivationManifest,
+    ActivationMarker,
+    ActivationState,
+    SupervisorPhase,
+)
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.agent_contacts import record_contact
 from vonk_control.agent_jobs.service import AgentJobService
@@ -44,7 +49,7 @@ from vonk_control.distributed_recovery.coordinator import DistributedRecoveryCoo
 from vonk_control.execution_plan.service import (
     ControllerExecutionPlanService,
 )
-from vonk_control.gateway.litellm import LiteLlmGeneration, ServedModelInfo
+from vonk_control.gateway.litellm import ServedModelInfo
 from vonk_control.host_authority.helper import (
     HostHelperGrantIssuer,
     HostRuntimeAuthorityService,
@@ -76,7 +81,10 @@ from vonk_control.recipe_operations.observation_helpers import (
     prepare_exact_recipe_run_observation_nodes,
 )
 from vonk_control.recipe_operations.service import RecipeOperationService
-from vonk_control.recipe_routes.publisher import AtomicRecipeRoutePublisher
+from vonk_control.recipe_routes.publisher import (
+    AtomicRecipeRoutePublisher,
+    _AtomicRecipeGeneration,
+)
 from vonk_control.recipe_routes.service import RecipeRouteService
 from vonk_control.runs.admission import RunAdmissionService
 from vonk_control.runtime.adapters import resolve_runtime_adapter
@@ -153,33 +161,59 @@ class ConcurrentPublisher(AtomicRecipeRoutePublisher):
     def __init__(self) -> None:
         self._guard = threading.Lock()
         self._generation = 0
+        self._active_marker_digest: str | None = None
         self.aliases: list[tuple[str, ...]] = []
 
     def served_model_info(self):
         return ServedModelInfo()
 
-    def publish_recipe(self, candidate, *, required=SupervisorPhase.READY):
-        state = candidate.state
+    def active_marker_digest(self) -> str | None:
+        with self._guard:
+            return self._active_marker_digest
+
+    def _record(
+        self,
+        route_digest: str,
+        aliases: tuple[str, ...],
+        state: ActivationState,
+    ) -> _AtomicRecipeGeneration:
         with self._guard:
             self._generation += 1
-            self.aliases.append(tuple(sorted(state.aliases)))
-            return LiteLlmGeneration(
+            self.aliases.append(aliases)
+            manifest = ActivationManifest(
+                schema_version=2,
+                generation=self._generation,
+                state=state,
+                authority_id=self._AUTHORITY_ID,
+                plan_digest=route_digest,
+                evidence_set_digest=route_digest,
+                routes_sha256=route_digest,
+                litellm_sha256=route_digest,
+            )
+            marker = ActivationMarker(
+                **manifest.model_dump(),
+                directory=f"{self._generation:08d}-{route_digest}",
+                manifest_sha256=manifest.digest,
+            )
+            self._active_marker_digest = marker.digest
+            return _AtomicRecipeGeneration(
                 self._generation,
-                state.digest,
-                state.digest,
+                route_digest,
+                route_digest,
                 "memory",
+                marker,
             )
 
+    def publish_recipe(self, candidate, *, required=SupervisorPhase.READY):
+        state = candidate.state
+        return self._record(
+            state.digest,
+            tuple(sorted(state.aliases)),
+            "published",
+        )
+
     def publish_empty(self, route_digest):
-        with self._guard:
-            self._generation += 1
-            self.aliases.append(())
-            return LiteLlmGeneration(
-                self._generation,
-                route_digest,
-                route_digest,
-                "memory",
-            )
+        return self._record(route_digest, (), "maintenance")
 
 
 NOW = datetime(2026, 8, 7, 12, tzinfo=UTC)

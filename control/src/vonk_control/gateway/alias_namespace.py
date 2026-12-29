@@ -27,7 +27,10 @@ from vonk_agent_protocol.state_machines import DesiredAssignmentState
 from vonk_control.fleet_profile_contract.applications import (
     FleetProfileApplicationProgress,
 )
-from vonk_control.fleet_profiles.states import LIVE as LIVE_APPLICATION_STATES
+from vonk_control.fleet_profiles.states import (
+    LIVE as LIVE_APPLICATION_STATES,
+)
+from vonk_control.fleet_profiles.states import cancel_in_flight
 from vonk_control.gateway.external_contract import ExternalEntryCode
 from vonk_control.models.execution import RecipeRun
 from vonk_control.models.fleet import FleetProfileApplication, FleetProfileSelection
@@ -163,4 +166,8 @@ def switching_aliases(session: Session) -> frozenset[str]:
     progress = read_row_column(application, "progress")
     if not isinstance(progress, FleetProfileApplicationProgress):
         return frozenset()  # a damaged receipt is retired by the profile worker
+    if progress.cancellation is not None and cancel_in_flight(
+        progress.cancellation.state
+    ):
+        return frozenset()
     return frozenset(_running_aliases(progress))
