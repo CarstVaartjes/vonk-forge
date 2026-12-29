@@ -7,6 +7,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::operations::WORKLOAD_SECCOMP;
+
 pub const PROBE_BINARY: &str = "/usr/lib/vonk-forge/vonk-runtime-probe";
 
 struct Cleanup(PathBuf);
@@ -149,6 +151,7 @@ pub fn run_arguments(name: &str, image: &str, tmp: &Path) -> Vec<String> {
         "--network=none",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges:true",
+        WORKLOAD_SECCOMP,
         "--read-only",
         "--user=65534:65534",
         "--pids-limit=64",

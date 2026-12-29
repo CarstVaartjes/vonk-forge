@@ -138,7 +138,7 @@ def _inventory(
         fabric_address=f"10.0.0.{int(suffix, 16)}",
         fabric_bandwidth_mbps=100_000,
         nvidia_driver_version="580.1",
-        container_runtime_version="1.2.3",
+        container_runtime_version="29.6.2",
         artifact_store_read_only=False,
         capabilities=["runtime.vonk.v1", "recipe.image.pull.v1"],
         evidence_digest=((suffix + f"{free_bytes:x}") * 64)[:64],
