@@ -4,6 +4,13 @@ from __future__ import annotations
 
 import fcntl
 import stat
+from concurrent.futures import (
+    FIRST_COMPLETED,
+    CancelledError,
+    Future,
+    ThreadPoolExecutor,
+    wait,
+)
 from typing import TYPE_CHECKING, cast
 
 import httpx2
@@ -428,17 +435,13 @@ class TransferMixin:
                 current_artifact_key=None,
                 transfer=transfer,
             )
-            # Each background operation has its own SQLAlchemy sessions and
-            # digest-specific partial paths.  The single Controller-wide pool
-            # bounds concurrent transfer work across all selected operations.
-            for spec in unique_specs:
-                cache._download_one_unique(
-                    spec,
-                    set_digest,
-                    operation_id=operation_id,
-                    force=force,
-                    interrupt_after_bytes=interrupt_after_bytes,
-                )
+            cache._download_unique_specs(
+                unique_specs,
+                set_digest,
+                operation_id=operation_id,
+                force=force,
+                interrupt_after_bytes=interrupt_after_bytes,
+            )
             # Count logical manifest entries after all unique objects have
             # completed. Shared digests therefore remain one network transfer
             # while every selected file still reaches the complete stage.
@@ -484,6 +487,81 @@ class TransferMixin:
                 failed_artifact_key=getattr(error, "failed_artifact_key", None),
                 transfer_attempt=transfer_attempt,
             )
+
+    def _download_unique_specs(
+        self,
+        unique_specs: list[ArtifactSpec],
+        set_digest: str,
+        *,
+        operation_id: str,
+        force: bool,
+        interrupt_after_bytes: int | None,
+    ) -> None:
+        """Fetch one model's unique files, overlapping them within the stream bound.
+
+        The synchronous maintenance path previously fetched each file in turn.
+        A bounded set of files of one set now runs together, and every network
+        stream they open still takes its permit from the shared
+        ``StreamGovernor``.  A byte interruption stays sequential so its
+        durable checkpoint keeps the single-file semantics.
+        """
+        cache = cast("ModelCacheService", self)
+        workers = min(
+            len(unique_specs),
+            cache._max_parallel_downloads,
+            cache._streams.max_streams,
+        )
+        if workers <= 1 or interrupt_after_bytes is not None:
+            for spec in unique_specs:
+                cache._download_one_unique(
+                    spec,
+                    set_digest,
+                    operation_id=operation_id,
+                    force=force,
+                    interrupt_after_bytes=interrupt_after_bytes,
+                )
+            return
+        errors: dict[int, BaseException] = {}
+        with ThreadPoolExecutor(
+            max_workers=workers, thread_name_prefix="vonk-model-file"
+        ) as executor:
+            pending: dict[Future[None], int] = {}
+            next_index = 0
+            failed = False
+            while pending or (not failed and next_index < len(unique_specs)):
+                while (
+                    not failed
+                    and next_index < len(unique_specs)
+                    and len(pending) < workers
+                ):
+                    spec = unique_specs[next_index]
+                    future = executor.submit(
+                        cache._download_one_unique,
+                        spec,
+                        set_digest,
+                        operation_id=operation_id,
+                        force=force,
+                        interrupt_after_bytes=interrupt_after_bytes,
+                    )
+                    pending[future] = next_index
+                    next_index += 1
+                if not pending:
+                    break
+                done, _ = wait(tuple(pending), return_when=FIRST_COMPLETED)
+                for future in done:
+                    index = pending.pop(future)
+                    try:
+                        future.result()
+                    except CancelledError:
+                        continue
+                    except BaseException as error:  # noqa: BLE001 -- re-raised after siblings settle
+                        errors[index] = error
+                        failed = True
+                if failed:
+                    for future in pending:
+                        future.cancel()
+        if errors:
+            raise errors[min(errors)]
 
     def _download_one_unique(
         self,
@@ -553,7 +631,9 @@ class TransferMixin:
         interrupt_after_bytes: int | None,
     ) -> None:
         cache = cast("ModelCacheService", self)
-        with cache._session() as session:
+        # Serialized with the process write locks below so a single shared
+        # SQLite fixture connection is never used by two threads at once.
+        with cache._lock, cache._session() as session:
             operation = session.get(ModelCacheOperation, operation_id)
             assert operation is not None
             if operation.state == LifecycleState.CANCELLED or _operation_cancellation(
@@ -597,7 +677,7 @@ class TransferMixin:
                 interrupt_after_bytes=interrupt_after_bytes,
             )
         if is_repair:
-            with cache._session(write=True) as session:
+            with cache._lock, cache._session(write=True) as session:
                 operation = session.get(
                     ModelCacheOperation, operation_id, with_for_update=True
                 )

@@ -262,7 +262,7 @@ class SplitTransferMixin:
 
     def _operation_cancellation_pending(self, operation_id: str) -> bool:
         cache = cast("ModelCacheService", self)
-        with cache._session() as session:
+        with cache._lock, cache._session() as session:
             operation = session.get(ModelCacheOperation, operation_id)
             return bool(
                 operation is not None
@@ -380,7 +380,7 @@ class SplitTransferMixin:
         """The partials directory an operation's retained bytes live under."""
         cache = cast("ModelCacheService", self)
 
-        with cache._session() as session:
+        with cache._lock, cache._session() as session:
             operation = session.get(ModelCacheOperation, operation_id)
             if operation is None or operation.kind != "repair":
                 return set_digest

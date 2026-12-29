@@ -252,7 +252,7 @@ class CheckpointsMixin:
         # stays bounded -- the set-level projection is recomputed once when the
         # operation finalizes or the entry is read, never per object, which
         # would make one set quadratic in its own membership.
-        with cache._session(write=True) as session:
+        with cache._lock, cache._session(write=True) as session:
             row = session.get(ModelCacheSet, set_digest)
             if row is not None:
                 row.updated_at = now

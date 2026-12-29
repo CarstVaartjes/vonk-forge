@@ -638,8 +638,11 @@ def test_missing_source_observations_follow_exact_file_and_survive_restart(
         if request.url.path == "/first.bin":
             status, payload = (404 if served["/first.bin"] <= 1 else 200), first_payload
         else:
+            # The files of a set transfer concurrently: the sibling's first
+            # request in the attempt that reports the first file's failure is
+            # issued too, though only one failure is recorded for the attempt.
             status, payload = (
-                (404 if served["/second.bin"] <= 5 else 200),
+                (404 if served["/second.bin"] <= _SOURCE_GONE_ATTEMPTS + 1 else 200),
                 second_payload,
             )
         return httpx2.Response(
@@ -665,7 +668,7 @@ def test_missing_source_observations_follow_exact_file_and_survive_restart(
         )
         for _ in range(1):
             service.run_pending()
-        assert served == {"/first.bin": 2, "/second.bin": 1}
+        assert served == {"/first.bin": 2, "/second.bin": 2}
         assert service.get_operation(operation.id).state == "queued"
         service.close()
         service = ModelCacheService(
@@ -680,7 +683,7 @@ def test_missing_source_observations_follow_exact_file_and_survive_restart(
             service.run_pending()
             assert service.get_operation(operation.id).state == "queued"
         service.run_pending()
-        assert served["/second.bin"] == _SOURCE_GONE_ATTEMPTS
+        assert served["/second.bin"] == _SOURCE_GONE_ATTEMPTS + 1
         gone = service.get_operation(operation.id)
         assert gone.state == "failed"
         assert gone.failure is not None
