@@ -19,6 +19,7 @@ from vonk_control.fleet_profile_contract.applications import (
 )
 from vonk_control.fleet_profile_contract.definitions import FleetProfileAssignment
 from vonk_control.fleet_profile_contract.review import FleetProfilePreview
+from vonk_control.fleet_profiles import states as fleet_profile_states
 from vonk_control.fleet_profiles.assessment_support import (
     _preview_blockers,
     _profile_preview_is_waitable,
@@ -54,6 +55,7 @@ from vonk_control.operations.blockers import (
     bound_blockers,
     make_blocker,
 )
+from vonk_control.optimistic import Applied, Stale, transition
 from vonk_control.settings import PROFILE_STALL_WINDOW_SECONDS
 from vonk_control.waits.persisted import schedule_wait
 from vonk_control.waits.stall_window import Verdict, progress_verdict
@@ -186,20 +188,15 @@ class FleetProfileService:
         """
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
 
-        with self._sessions.begin() as session:
-            row = session.get(
-                FleetProfileApplication, application_id, with_for_update=True
-            )
-            if row is not None and row.state in {
-                _LifecycleState.QUEUED,
-                _LifecycleState.RUNNING,
-            }:
-                progress = _persisted_profile_progress(row)
-                if progress.cancellation is None:
-                    self._defer_on_residue(
-                        row, progress, residue, _aware(self._clock())
-                    )
-        return True
+        def defer(session: Session) -> None:
+            row = session.get(FleetProfileApplication, application_id)
+            if row is None or row.state not in fleet_profile_states.IN_FLIGHT:
+                return
+            progress = _persisted_profile_progress(row)
+            if progress.cancellation is None:
+                self._defer_on_residue(row, progress, residue, _aware(self._clock()))
+
+        return not isinstance(transition(self._sessions, defer), Stale)
 
     def _replan_blocked_application(
         self, application_id: str, blocked: FleetProfilePreview, actor: str
@@ -282,15 +279,14 @@ class FleetProfileService:
                 application_id, fresh, actor, replan_on_stall=False
             )
             return None
-        with self._sessions.begin() as session:
-            row = session.get(
-                FleetProfileApplication, application_id, with_for_update=True
-            )
+
+        def bind_plan(session: Session) -> bool:
+            row = session.get(FleetProfileApplication, application_id)
             if row is None:
-                return None
+                return False
             progress = _persisted_profile_progress(row)
             if not _owns_pending_admission(row, progress):
-                return None
+                return False
             pending_digest = _digest(
                 {
                     "schema_version": 2,
@@ -323,7 +319,12 @@ class FleetProfileService:
                 [],
             ).model_dump(mode="json")
             row.updated_at = _aware(self._clock())
-        return fresh
+            return True
+
+        bound = transition(self._sessions, bind_plan)
+        if isinstance(bound, Stale):
+            return None
+        return fresh if bound.value else None
 
     def _follow_newest_recipe_revisions(self, application_id: str, actor: str) -> bool:
         """Re-plan a load that has not started anything on the newest recipes.
@@ -421,10 +422,9 @@ class FleetProfileService:
             else "Recipe updated; re-planned."
         )
         now = _aware(self._clock())
-        with self._sessions.begin() as session:
-            row = session.get(
-                FleetProfileApplication, application_id, with_for_update=True
-            )
+
+        def record_followed(session: Session) -> bool:
+            row = session.get(FleetProfileApplication, application_id)
             if row is None:
                 return False
             progress = _persisted_profile_progress(row)
@@ -469,7 +469,12 @@ class FleetProfileService:
             self._lifecycle.project(
                 row, now, state=_LifecycleState.QUEUED, reason=reason, session=session
             )
-        return True
+            return True
+
+        recorded = transition(self._sessions, record_followed)
+        if isinstance(recorded, Stale):
+            return False
+        return recorded.value
 
     def _followed_intent(
         self,
@@ -540,12 +545,10 @@ class FleetProfileService:
         """
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
 
-        with self._sessions.begin() as session:
-            row = session.get(
-                FleetProfileApplication, application_id, with_for_update=True
-            )
+        def hand_over(session: Session) -> str | None:
+            row = session.get(FleetProfileApplication, application_id)
             if row is None or not self._lifecycle.retry_pending(row):
-                return
+                return None
             earlier = (row.status_reason or "").strip()
             reason = (
                 f"{moves}: load {follower_id} follows it"
@@ -559,4 +562,8 @@ class FleetProfileService:
                 by=follower_id,
                 session=session,
             )
-        _LOGGER.info("profile application %s: %s", application_id, reason)
+            return reason
+
+        handed = transition(self._sessions, hand_over)
+        if isinstance(handed, Applied) and handed.value is not None:
+            _LOGGER.info("profile application %s: %s", application_id, handed.value)

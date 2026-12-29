@@ -57,6 +57,7 @@ from vonk_control.fleet_profiles.projection_support import _aware
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.operations.blockers import OperationBlocker, make_blocker
+from vonk_control.optimistic import Stale, transition
 from vonk_control.storage_demands import StorageRelief
 from vonk_control.waits.stall_window import latest_progress
 
@@ -83,10 +84,9 @@ class FleetProfileService:
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
 
         now = _aware(self._clock())
-        with self._sessions.begin() as session:
-            row = session.get(
-                FleetProfileApplication, application_id, with_for_update=True
-            )
+
+        def resume(session: Session) -> FleetProfileApplicationView | None:
+            row = session.get(FleetProfileApplication, application_id)
             if (
                 row is None
                 or not self._lifecycle.retry_pending(row)
@@ -125,6 +125,11 @@ class FleetProfileService:
             )
             session.flush()
             return self._application_view(row)
+
+        resumed = transition(self._sessions, resume)
+        if isinstance(resumed, Stale):
+            return None
+        return resumed.value
 
     def retry_eligible(self, application_id: str) -> bool:
         """Whether this receipt is still the current recoverable profile intent."""
@@ -267,13 +272,18 @@ class FleetProfileService:
                     exc_info=True,
                 )
         if cancelled:
-            with self._sessions.begin() as session:
+
+            def annotate(session: Session) -> None:
                 row = session.get(FleetProfileApplication, application_id)
                 if row is not None and row.state == LifecycleState.CANCELLED.value:
                     row.status_reason = (
                         (row.status_reason or "")
                         + f" Cancelled pending preparation: {', '.join(cancelled)}."
                     )[:512]
+
+            annotated = transition(self._sessions, annotate)
+            if isinstance(annotated, Stale):
+                return
 
     def _request_preparations(
         self,
@@ -349,11 +359,9 @@ class FleetProfileService:
         """A preparation progressed for this load: its wait window restarts."""
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
 
-        with self._sessions.begin() as session:
-            row = session.get(
-                FleetProfileApplication, application_id, with_for_update=True
-            )
-            if row is None:
+        def note(session: Session) -> None:
+            row = session.get(FleetProfileApplication, application_id)
+            if row is None or row.state not in fleet_profile_states.LIVE:
                 return
             progress = _persisted_profile_progress(row)
             latest = latest_progress(
@@ -366,6 +374,10 @@ class FleetProfileService:
             row.progress = progress.model_copy(
                 update={"preparation_progressed_at": latest}
             ).model_dump(mode="json")
+
+        noted = transition(self._sessions, note)
+        if isinstance(noted, Stale):
+            return
 
     def _request_storage(self, preview: FleetProfilePreview) -> list[OperationBlocker]:
         """Ask for the disk a load was refused for, and say how that is going.

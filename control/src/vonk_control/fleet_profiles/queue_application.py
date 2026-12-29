@@ -11,7 +11,6 @@ from sqlalchemy import select
 from vonk_agent_protocol.agent_words import (
     Disposition,
     ProfileAction,
-    ProfileCancellationCause,
     ProfileChildPhase,
     ProfileOperationKind,
     ProfileReasonSeverity,
@@ -167,9 +166,9 @@ class FleetProfileService:
                     preview.profile_id, reason=InvalidRequestReason.NOT_FOUND
                 )
             existing = session.scalar(
-                select(FleetProfileApplication)
-                .where(FleetProfileApplication.request_key == request_key)
-                .with_for_update(nowait=True)
+                select(FleetProfileApplication).where(
+                    FleetProfileApplication.request_key == request_key
+                )
             )
             existing_progress = (
                 _persisted_profile_progress(existing) if existing is not None else None
@@ -190,9 +189,7 @@ class FleetProfileService:
             selected_roster_digest: str | None = None
             if retry_of_application_id is not None:
                 retry_parent = session.get(
-                    FleetProfileApplication,
-                    retry_of_application_id,
-                    with_for_update={"nowait": True},
+                    FleetProfileApplication, retry_of_application_id
                 )
                 if retry_parent is None:
                     raise MissingRecord(
@@ -226,10 +223,10 @@ class FleetProfileService:
                 if pending and existing_progress is not None:
                     pending_ordinal = existing_progress.workload_intent_ordinal
                     pending_fence = existing_progress.fenced_node_ids
-                if pending and existing.state in {
-                    LifecycleState.CANCELLED.value,
-                    ProfileCancellationCause.SUPERSEDED.value,
-                }:
+                if (
+                    pending
+                    and existing.state in fleet_profile_states.CANCELLED_OR_SUPERSEDED
+                ):
                     raise FleetProfileInvalid(
                         "Profile application was superseded by a later intent",
                         reason=InvalidRequestReason.SUPERSEDED,
@@ -634,7 +631,6 @@ class FleetProfileService:
                     select(FleetProfileApplication)
                     .where(FleetProfileApplication.state.in_(fleet_profile_states.LIVE))
                     .order_by(FleetProfileApplication.id)
-                    .with_for_update(nowait=True)
                 ):
                     if prior_application.id == retry_of_application_id:
                         # The retried load is superseded by this retry below.

@@ -245,9 +245,7 @@ class FleetProfileService:
                     else true()
                 )
                 .where(
-                    FleetProfileApplication.state.in_(
-                        (LifecycleState.QUEUED.value, LifecycleState.RUNNING.value)
-                    ),
+                    FleetProfileApplication.state.in_(fleet_profile_states.IN_FLIGHT),
                     cancellation_state.not_in(fleet_profile_states.CANCEL_IN_FLIGHT),
                     admission_pending.is_(False),
                 )
@@ -774,10 +772,10 @@ class FleetProfileService:
 
             def record_failure(session: Session) -> bool:
                 failed = session.get(FleetProfileApplication, start.application_id)
-                if failed is not None and failed.state in {
-                    LifecycleState.QUEUED.value,
-                    LifecycleState.RUNNING.value,
-                }:
+                if (
+                    failed is not None
+                    and failed.state in fleet_profile_states.IN_FLIGHT
+                ):
                     try:
                         cancellation = _persisted_profile_progress(failed).cancellation
                     except FleetProfileConflict:
@@ -845,10 +843,7 @@ class FleetProfileService:
 
         def record_started(session: Session) -> bool:
             current = session.get(FleetProfileApplication, start.application_id)
-            if current is None or current.state not in {
-                LifecycleState.QUEUED.value,
-                LifecycleState.RUNNING.value,
-            }:
+            if current is None or current.state not in fleet_profile_states.IN_FLIGHT:
                 return True
             try:
                 current_progress = _persisted_profile_progress(current)
