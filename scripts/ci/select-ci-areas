@@ -52,6 +52,7 @@ CORE_TEST_DIRECTORIES = frozenset(
         "tests/install",
         "tests/nas_setup",
         "control/tests",
+        "control/tests/lifecycle_simulation",
         "control/tests/security",
     }
 )

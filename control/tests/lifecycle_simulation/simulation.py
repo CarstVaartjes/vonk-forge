@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import random
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import NoReturn
 
@@ -71,6 +71,14 @@ class Simulation:
     def run(self, steps: int) -> None:
         for _ in range(steps):
             self.step()
+        self.quiesce()
+        self.fresh_load()
+
+    def replay(self, steps: Sequence[actions.Step]) -> None:
+        """Play a fixed action trace, then quiesce and serve a fresh load."""
+
+        for step in steps:
+            self.play(step)
         self.quiesce()
         self.fresh_load()
 
