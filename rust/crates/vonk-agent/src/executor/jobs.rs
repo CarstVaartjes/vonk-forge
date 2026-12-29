@@ -419,30 +419,52 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
                     );
                 }
                 self.report_phase(claim, ProgressPhase::Downloading).await;
+                let mut destinations = Vec::with_capacity(request.inputs.len());
                 for input in &request.inputs {
-                    let destination =
-                        match self.runtime.job_input_destination(&job_scope, &input.name) {
-                            Ok(path) => path,
-                            Err(error) => {
-                                return job_step_before_launch(
-                                    FailureStage::JobInputs,
-                                    "job input destination",
-                                    &error,
-                                );
+                    match self.runtime.job_input_destination(&job_scope, &input.name) {
+                        Ok(destination) => destinations.push(destination),
+                        Err(error) => {
+                            return job_step_before_launch(
+                                FailureStage::JobInputs,
+                                "job input destination",
+                                &error,
+                            );
+                        }
+                    }
+                }
+                let input_transfers =
+                    request
+                        .inputs
+                        .iter()
+                        .zip(destinations)
+                        .map(|(input, destination)| {
+                            let lease = lease_deadline.clone();
+                            let cancel = cancellation.clone();
+                            move || {
+                                let lease = lease;
+                                let cancel = cancel;
+                                async move {
+                                    distribution::run_with_authority(
+                                        self.client.download_recipe_job_input(
+                                            request.job_id,
+                                            &input.sha256,
+                                            u64::from(input.size_bytes),
+                                            &destination,
+                                            |bytes| {
+                                                self.client.add_progress_bytes(claim.fence, bytes);
+                                            },
+                                        ),
+                                        lease,
+                                        cancel,
+                                    )
+                                    .await
+                                }
                             }
-                        };
-                    let result = distribution::run_with_authority(
-                        self.client.download_recipe_job_input(
-                            request.job_id,
-                            &input.sha256,
-                            u64::from(input.size_bytes),
-                            &destination,
-                            |bytes| self.client.add_progress_bytes(claim.fence, bytes),
-                        ),
-                        lease_deadline.clone(),
-                        cancellation.clone(),
-                    )
-                    .await;
+                        });
+                let outcomes =
+                    run_job_transfers(input_transfers, |outcome| !matches!(outcome, Some(Ok(()))))
+                        .await;
+                for (_index, result) in outcomes {
                     match result {
                         Some(Ok(())) => {}
                         // The job has not run: a definite refusal of its input
@@ -642,20 +664,33 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             );
         }
         self.report_phase(claim, ProgressPhase::Uploading).await;
-        for output in &receipt.output_manifest.files {
-            let uploaded = distribution::run_with_authority(
-                self.client.upload_recipe_job_output(
-                    request.job_id,
-                    &output.name,
-                    &output.media_type,
-                    &output.sha256,
-                    u64::from(output.size_bytes),
-                    &output_root.join(&output.name),
-                ),
-                lease_deadline.clone(),
-                cancellation.clone(),
-            )
-            .await;
+        let output_transfers = receipt.output_manifest.files.iter().map(|output| {
+            let lease = lease_deadline.clone();
+            let cancel = cancellation.clone();
+            let path = output_root.join(&output.name);
+            move || {
+                let lease = lease;
+                let cancel = cancel;
+                async move {
+                    distribution::run_with_authority(
+                        self.client.upload_recipe_job_output(
+                            request.job_id,
+                            &output.name,
+                            &output.media_type,
+                            &output.sha256,
+                            u64::from(output.size_bytes),
+                            &path,
+                        ),
+                        lease,
+                        cancel,
+                    )
+                    .await
+                }
+            }
+        });
+        let outcomes =
+            run_job_transfers(output_transfers, |outcome| !matches!(outcome, Some(Ok(())))).await;
+        for (_index, uploaded) in outcomes {
             if !matches!(uploaded, Some(Ok(()))) {
                 // The content-addressed PUT is idempotent at the Controller;
                 // lost acknowledgements are reconciled by the same PUT. Its
@@ -690,6 +725,46 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             job_failure(receipt)
         }
     }
+}
+
+/// Independent job transfers in flight at once.
+const JOB_TRANSFER_CONCURRENCY: usize = 4;
+
+/// Run independent job transfers with bounded concurrency, returning each
+/// started transfer's outcome in input order. A failed transfer stops new
+/// transfers from starting; already-started transfers settle before the caller
+/// walks the ordered outcomes, so the earliest failed input still decides the
+/// reported failure and every completed transfer cleans up its own state.
+async fn run_job_transfers<T, Fut, Make, Failed>(
+    transfers: impl IntoIterator<Item = Make>,
+    failed: Failed,
+) -> Vec<(usize, T)>
+where
+    Fut: Future<Output = T>,
+    Make: FnOnce() -> Fut,
+    Failed: Fn(&T) -> bool,
+{
+    let mut pending = transfers.into_iter().enumerate();
+    let mut active = stream::FuturesUnordered::new();
+    let mut outcomes = Vec::new();
+    let mut stop_starting = false;
+    loop {
+        while !stop_starting && active.len() < JOB_TRANSFER_CONCURRENCY {
+            let Some((index, make)) = pending.next() else {
+                break;
+            };
+            active.push(async move { (index, make().await) });
+        }
+        let Some((index, outcome)) = active.next().await else {
+            break;
+        };
+        if failed(&outcome) {
+            stop_starting = true;
+        }
+        outcomes.push((index, outcome));
+    }
+    outcomes.sort_unstable_by_key(|(index, _)| *index);
+    outcomes
 }
 
 /// The one Stop of a `JobRun`, sent for cancellation and for cleanup alike: it

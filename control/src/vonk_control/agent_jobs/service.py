@@ -6,6 +6,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from datetime import datetime
+from typing import Protocol
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
@@ -139,6 +140,12 @@ from vonk_control.own_cleanup import CLEANUP_KINDS
 from vonk_control.settings import DATABASE_WAIT_BUDGETS
 
 
+class _RolloutAdvancer(Protocol):
+    def __call__(
+        self, session: Session, parent: Job, *, lock_rows: bool = True
+    ) -> None: ...
+
+
 class AgentJobService:
     """Transactional queue with focused persistence and orchestration modules."""
 
@@ -159,7 +166,7 @@ class AgentJobService:
         self._clock = clock
         self._monotonic = monotonic
         self._result_consumer = result_consumer
-        self._advance_rollout: Callable[[Session, Job], None] | None = None
+        self._advance_rollout: _RolloutAdvancer | None = None
         self._reconcile_rollouts: Callable[[int], bool] | None = None
         self._advance_node: Callable[[str], None] | None = None
         self._configuration_lock = threading.Lock()
@@ -195,6 +202,7 @@ class AgentJobService:
         payload: object,
         *,
         operation_id: str,
+        lock_rows: bool = True,
     ) -> StoredOperation:
         return enqueue_in_session(
             self,
@@ -205,6 +213,7 @@ class AgentJobService:
             authority_revision,
             payload,
             operation_id=operation_id,
+            lock_rows=lock_rows,
         )
 
     def notify_available(self) -> None:
@@ -282,7 +291,7 @@ class AgentJobService:
 
     def set_rollout_owner(
         self,
-        advance: Callable[[Session, Job], None],
+        advance: _RolloutAdvancer,
         advance_node: Callable[[str], None],
         *,
         reconcile: Callable[[int], bool] | None = None,
@@ -421,9 +430,17 @@ class AgentJobService:
         now: datetime,
         *,
         superseded_by: int | None,
+        lock_parent: bool = True,
     ) -> None:
         return _reconcile_dead_running_operation(
-            self, session, operation, attempt, node, now, superseded_by=superseded_by
+            self,
+            session,
+            operation,
+            attempt,
+            node,
+            now,
+            superseded_by=superseded_by,
+            lock_parent=lock_parent,
         )
 
     def _settle_lapsed(
@@ -530,9 +547,10 @@ class AgentJobService:
         node_id: str,
         *,
         nowait: bool = False,
+        lock_rows: bool = True,
     ) -> dict[str, tuple[str, tuple[str, ...]]] | None:
         return _lock_operation_scopes(
-            cls, session, operation_ids, node_id, nowait=nowait
+            cls, session, operation_ids, node_id, nowait=nowait, lock_rows=lock_rows
         )
 
     @classmethod
@@ -544,9 +562,15 @@ class AgentJobService:
         *,
         nowait: bool = False,
         lock_nodes: bool = True,
+        lock_rows: bool = True,
     ) -> bool:
         return _lock_target_scopes(
-            session, scopes, node_id, nowait=nowait, lock_nodes=lock_nodes
+            session,
+            scopes,
+            node_id,
+            nowait=nowait,
+            lock_nodes=lock_nodes,
+            lock_rows=lock_rows,
         )
 
     def heartbeat(
@@ -827,8 +851,14 @@ class AgentJobService:
     ) -> bool:
         return _identity_is_active(node, certificate, now)
 
-    def _aggregate_parent(self, session: Session, parent_job_id: str) -> None:
-        return _aggregate_parent(self, session, parent_job_id)
+    def _aggregate_parent(
+        self, session: Session, parent_job_id: str, *, lock_parent: bool = True
+    ) -> None:
+        return _aggregate_parent(self, session, parent_job_id, lock_parent=lock_parent)
 
-    def _aggregate_parent_state(self, session: Session, parent_job_id: str) -> None:
-        return _aggregate_parent_state(self, session, parent_job_id)
+    def _aggregate_parent_state(
+        self, session: Session, parent_job_id: str, *, lock_parent: bool = True
+    ) -> None:
+        return _aggregate_parent_state(
+            self, session, parent_job_id, lock_parent=lock_parent
+        )

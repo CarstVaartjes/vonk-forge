@@ -278,6 +278,7 @@ class OfflineStopMixin:
                                     job.authority_revision,
                                     json.loads(canonical_message(item.payload)),
                                     operation_id=item.operation_id,
+                                    lock_rows=False,
                                 )
                         online_pending = any(
                             item.operation_id not in children
@@ -306,6 +307,7 @@ class OfflineStopMixin:
                                 job.authority_revision,
                                 json.loads(canonical_message(item.payload)),
                                 operation_id=item.operation_id,
+                                lock_rows=False,
                             )
                 if not online_pending:
                     service._finish_offline_stop(

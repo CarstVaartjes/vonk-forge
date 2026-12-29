@@ -13,12 +13,7 @@ from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.state_machines import NodeIdentityState
 from vonk_control import agent_operation_states as aos
-from vonk_control.admission_locking import (
-    AdmissionLockBusy,
-    AdmissionRowLock,
-    label_transaction,
-    lock_admission_rows,
-)
+from vonk_control.admission_locking import label_transaction
 from vonk_control.agent_jobs.endings import end_unobserved_order
 from vonk_control.agent_jobs.observation_receipts import (
     OBSERVATION_KINDS,
@@ -28,7 +23,15 @@ from vonk_control.agent_jobs.observation_receipts import (
 )
 from vonk_control.agent_jobs.ownership import observation_ownership
 from vonk_control.agent_jobs.persistence import _OrderStore
+from vonk_control.agent_jobs.reconciler_writes import (
+    current_attempt,
+    guard_job,
+    guard_operation,
+    is_reconciler_conflict,
+    limit_lock_wait,
+)
 from vonk_control.agent_jobs.retirement import operator_resume_candidates_in_session
+from vonk_control.agent_jobs.stored import column_value
 from vonk_control.agent_jobs.waits import refresh_queue_waits
 from vonk_control.agent_operation_facts import (
     attempt_holds_order as _attempt_holds_order,
@@ -201,52 +204,76 @@ def _sweep_lapsed_attempts(
                 if not owned:
                     continue
                 label_transaction(session, "order-sweep")
+                limit_lock_wait(session)
                 scopes = self._lock_operation_scopes(
-                    session, (operation_id,), node_id, nowait=True
+                    session,
+                    (operation_id,),
+                    node_id,
+                    nowait=True,
+                    lock_rows=False,
                 )
                 if scopes is None or scopes[operation_id][0] != parent_job_id:
                     continue
-                locked = lock_admission_rows(
-                    session,
-                    (
-                        AdmissionRowLock(
-                            "sweep-order",
-                            StoredOperation,
-                            select(StoredOperation).where(
-                                StoredOperation.id == operation_id
-                            ),
-                        ),
-                        AdmissionRowLock(
-                            "sweep-attempt",
-                            AgentOperationAttempt,
-                            select(AgentOperationAttempt).where(
-                                AgentOperationAttempt.operation_id == operation_id,
-                                AgentOperationAttempt.attempt
-                                == select(StoredOperation.current_attempt)
-                                .where(StoredOperation.id == operation_id)
-                                .scalar_subquery(),
-                            ),
-                        ),
-                    ),
-                )
-                operation = next(iter(locked["sweep-order"]), None)
+                parent = session.get(Job, parent_job_id)
+                operation = session.get(StoredOperation, operation_id)
                 node = session.get(AgentNode, node_id)
-                if operation is None or node is None or operation.state not in aos.LIVE:
+                if (
+                    parent is None
+                    or operation is None
+                    or node is None
+                    or operation.state not in aos.LIVE
+                    or operation.parent_job_id != parent_job_id
+                    or self._target_scope(column_value(parent, "targets"))
+                    != scopes[operation_id][1]
+                ):
                     continue
-                attempt = next(
-                    (
-                        row
-                        for row in locked["sweep-attempt"]
-                        if row.attempt == operation.current_attempt
-                    ),
-                    None,
+                attempt = current_attempt(session, operation)
+                now = self._clock()
+                needs_action = (
+                    not cancellation_stop_current(session, parent, operation)
+                    or retained_observation_receipt(operation, attempt) is not None
+                    or (
+                        operation.state in aos.PARKED
+                        and operation.recovery_deadline is not None
+                        and _aware(operation.recovery_deadline) <= _aware(now)
+                    )
+                    or (
+                        operation.state not in aos.PARKED
+                        and not _attempt_holds_order(
+                            operation,
+                            attempt,
+                            now,
+                            superseded=_superseding_intent(operation, node) is not None,
+                        )
+                    )
                 )
+                if not needs_action:
+                    continue
+                if not guard_job(session, parent):
+                    continue
+                parent = session.get(Job, parent_job_id, populate_existing=True)
+                if not guard_operation(session, operation, attempt):
+                    continue
+                operation = session.get(
+                    StoredOperation, operation_id, populate_existing=True
+                )
+                if operation is None:
+                    continue
+                attempt = current_attempt(session, operation, refresh=True)
+                node = session.get(AgentNode, node_id, populate_existing=True)
+                if (
+                    node is None
+                    or operation.state not in aos.LIVE
+                    or operation.parent_job_id != parent_job_id
+                    or parent is None
+                    or self._target_scope(column_value(parent, "targets"))
+                    != scopes[operation_id][1]
+                ):
+                    continue
                 now = self._clock()
                 receipt = retained_observation_receipt(operation, attempt)
-                parent = session.get(Job, parent_job_id)
-                if parent is not None and not cancellation_stop_current(
-                    session, parent, operation
-                ):
+                progressed_here = False
+                if not cancellation_stop_current(session, parent, operation):
                     end_unobserved_order(
                         self,
                         session,
@@ -256,13 +283,12 @@ def _sweep_lapsed_attempts(
                         now,
                         reason=WaitReason.SCOPE_CHANGED,
                         note="inherited cancellation Stop owner changed",
+                        lock_parent=False,
                     )
-                    progressed = True
-                    continue
-                if (
+                    progressed_here = True
+                elif (
                     receipt is not None
                     and attempt is not None
-                    and parent is not None
                     and adopt_observation_receipt(
                         self,
                         session,
@@ -273,29 +299,30 @@ def _sweep_lapsed_attempts(
                         receipt,
                         now,
                         state=receipt_state(operation.kind, receipt),
+                        lock_parent=False,
                     )
                 ):
-                    progressed = True
-                    continue
-                if operation.state != aos.RUNNING:
-                    continue
-                superseded_by = _superseding_intent(operation, node)
-                if _attempt_holds_order(
-                    operation, attempt, now, superseded=superseded_by is not None
-                ):
-                    continue
-                self._reconcile_dead_running_operation(
-                    session,
-                    operation,
-                    attempt,
-                    node,
-                    now,
-                    superseded_by=superseded_by,
-                )
+                    progressed_here = True
+                elif operation.state == aos.RUNNING:
+                    superseded_by = _superseding_intent(operation, node)
+                    if not _attempt_holds_order(
+                        operation, attempt, now, superseded=superseded_by is not None
+                    ):
+                        self._reconcile_dead_running_operation(
+                            session,
+                            operation,
+                            attempt,
+                            node,
+                            now,
+                            superseded_by=superseded_by,
+                            lock_parent=False,
+                        )
+                        progressed_here = True
+            if progressed_here:
                 progressed = True
-        except AdmissionLockBusy:
-            continue  # an admission owns the node; the next pass retries
         except Exception as error:
+            if is_reconciler_conflict(error):
+                continue
             if disposition(error) not in {Disposition.WAIT, Disposition.OBSERVE}:
                 raise
             # The candidate transaction rolled back. The cursor wraps, so the
@@ -389,6 +416,7 @@ def _sweep_gone_targets(self: AgentJobService, limit: int) -> bool:
         )
     changed = False
     for operation_id, node_id, parent_id in candidates:
+        changed_here = False
         try:
             with (
                 observation_ownership(self) as owned,
@@ -397,50 +425,46 @@ def _sweep_gone_targets(self: AgentJobService, limit: int) -> bool:
                 if not owned:
                     continue
                 label_transaction(session, "gone-target")
-                rows = lock_admission_rows(
-                    session,
-                    (
-                        AdmissionRowLock(
-                            "gone-target",
-                            AgentNode,
-                            select(AgentNode).where(AgentNode.node_id == node_id),
-                        ),
-                        AdmissionRowLock(
-                            "gone-parent", Job, select(Job).where(Job.id == parent_id)
-                        ),
-                        AdmissionRowLock(
-                            "gone-order",
-                            StoredOperation,
-                            select(StoredOperation).where(
-                                StoredOperation.id == operation_id
-                            ),
-                        ),
-                    ),
+                limit_lock_wait(session)
+                parent = session.get(Job, parent_id)
+                if parent is None or not guard_job(session, parent):
+                    continue
+                parent = session.get(Job, parent_id, populate_existing=True)
+                operation = session.get(StoredOperation, operation_id)
+                if operation is None:
+                    continue
+                attempt = current_attempt(session, operation)
+                if not guard_operation(session, operation, attempt):
+                    continue
+                operation = session.get(
+                    StoredOperation, operation_id, populate_existing=True
                 )
-                nodes = rows["gone-target"]
+                if operation is None or operation.state in terminal:
+                    continue
+                attempt = current_attempt(session, operation, refresh=True)
+                node = session.get(AgentNode, node_id, populate_existing=True)
                 if (
-                    nodes
-                    and nodes[0].state == NodeIdentityState.ACTIVE
-                    and nodes[0].revoked_at is None
+                    node is not None
+                    and node.state == NodeIdentityState.ACTIVE
+                    and node.revoked_at is None
                 ):
                     continue
-                orders = rows["gone-order"]
-                if not orders or orders[0].state in terminal:
-                    continue
-                operation = orders[0]
-                attempt = AgentOperationAdapter.attempt_of(session, operation)
-                parents = rows["gone-parent"]
                 end_unobserved_order(
                     self,
                     session,
                     operation,
                     attempt,
-                    parents[0] if parents else None,
+                    parent,
                     self._clock(),
                     reason=WaitReason.SCOPE_CHANGED,
                     note="agent target is gone or revoked",
+                    lock_parent=False,
                 )
+                changed_here = True
+            if changed_here:
                 changed = True
-        except AdmissionLockBusy:
-            continue  # the next worker pass retries without holding a slot
+        except Exception as error:
+            if is_reconciler_conflict(error):
+                continue
+            raise
     return changed

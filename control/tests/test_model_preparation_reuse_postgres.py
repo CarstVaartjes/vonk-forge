@@ -16,6 +16,7 @@ from vonk_control.model_primitives import Base
 from vonk_control.models.cache import ModelCacheOperation
 from vonk_control.models.catalog import CatalogDocument
 from vonk_control.models.fleet import User
+from vonk_control.stored.json_values import write_guard_mode
 
 from .recipe_image_availability_support import _add_revision, _recipe
 from .test_cache_removal_cancellation_postgres import (
@@ -41,7 +42,7 @@ def test_older_active_operation_is_reused_behind_many_newer_unrelated_ones(
     _register_model(sessions, model)
     revision_id = uuid.uuid4().hex[:24]
     now = datetime.now(UTC)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             CatalogDocument(
                 id="document-" + revision_id,

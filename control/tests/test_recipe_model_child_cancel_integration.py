@@ -26,6 +26,7 @@ from vonk_control.models.catalog import CatalogDocument
 from vonk_control.models.fleet import User
 from vonk_control.models.jobs import Job
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 
 from .recipe_image_availability_support import (
     _add_revision,
@@ -78,6 +79,7 @@ from vonk_control.model_cache.service import ModelCacheService
 from vonk_control.models.jobs import Job
 from vonk_control.recipe_image_availability.service import RecipeImageAvailabilityService
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_forge_contracts import RecipeDefinition
 
 config = json.loads(Path(sys.argv[1]).read_text())
@@ -268,7 +270,7 @@ def test_recipe_parent_waits_for_model_child_effect_after_controller_restart(
         "roles": ["weights"],
         "model_content_sha256": model_digest,
     }
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             CatalogDocument(
                 id="document-" + recipe_revision_id,

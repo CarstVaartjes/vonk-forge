@@ -30,6 +30,7 @@ from vonk_control.run_switch_operations.child_wake import CHILD_ROWS, ChildEndWa
 from vonk_control.run_switch_operations.planning_helpers import _aware
 from vonk_control.run_switch_operations.result_helpers import _read_progress
 from vonk_control.run_switch_operations.results import _persisted_result
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.stored.rows import read_row_column
 from vonk_control.waits.persisted import read_wait
 
@@ -156,7 +157,7 @@ def test_ending_child_makes_its_run_switch_due_and_one_redrive_consumes_it(
     service, executor, operation_id, child_id = _waiting_on_transfer(tmp_path)
     service.wake_on_child_end()
     sessions = service._sessions
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(_ROW_FACTORIES[model](child_id, "running"))
     assert _due(sessions, operation_id) is None  # nothing ended yet
 

@@ -26,6 +26,7 @@ from vonk_control.runs.states import (
     transition_rank,
     transition_run,
 )
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.stored.states import RouteHold
 
 NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
@@ -331,7 +332,7 @@ def test_runtime_image_reference_findings_retains_unproven_ended_runs(
     archive_digest = "b" * 64
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
-    with Session(engine) as session:
+    with write_guard_mode(strict=False), Session(engine) as session:
         installation = RecipeInstallation(
             id="00000000-0000-4000-8000-000000000021",
             recipe_revision_id="00000000-0000-4000-8000-000000000022",

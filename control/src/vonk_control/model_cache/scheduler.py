@@ -54,6 +54,7 @@ from vonk_control.model_cache.persistence import (
     _store_operation_payload,
     _updated,
 )
+from vonk_control.model_cache.states import derive_set_state
 from vonk_control.model_cache.storage import RunningTransfers, TransferNeed
 from vonk_control.model_cache.views import _BackgroundTransfer
 from vonk_control.models.cache import ModelCacheOperation, ModelCacheSet
@@ -479,7 +480,11 @@ class SchedulerMixin:
                     row = session.get(ModelCacheSet, set_digest)
                     if row is not None:
                         cache._remember_verified_models(session, row, manifest)
-                        row.state = ModelCacheSetState.CACHED
+                        derive_set_state(
+                            row,
+                            session=session,
+                            resting=ModelCacheSetState.CACHED,
+                        )
                         row.verified_bytes = manifest.expected_bytes
                         row.verified_at = now
                         row.updated_at = now

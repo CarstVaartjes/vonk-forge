@@ -26,6 +26,7 @@ from vonk_control.models.fleet import AgentNode
 from vonk_control.models.operations import ArtifactDistributionAssignment
 from vonk_control.recipe_builds.service import RecipeBuildService
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 
 from .recipe_builds_support import setup as recipe_build_setup
 from .runtime_image_fixtures import place_test_image
@@ -66,7 +67,7 @@ def _blobs(storage: FilesystemRuntimeImageStorage) -> set[Path]:
 
 
 def _build(sessions, address: str, *, state: str, updated_at: datetime) -> None:
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             RecipeBuild(
                 id=str(uuid.uuid4()),

@@ -95,7 +95,8 @@ const WORKLOAD_WORKDIR: [&str; 2] = ["--workdir", "/tmp"];
 /// The same package ships this helper and the profile. Helper-owned and
 /// outside the run identity digest: a run started before this option keeps
 /// its profile until it restarts and is still adopted as is.
-const WORKLOAD_SECCOMP: &str = "--security-opt=seccomp=/usr/lib/vonk-forge/workload-seccomp.json";
+pub(crate) const WORKLOAD_SECCOMP: &str =
+    "--security-opt=seccomp=/usr/lib/vonk-forge/workload-seccomp.json";
 
 /// The exit a job reports when the helper itself ended it -- at its deadline or
 /// on the Controller's cancellation (the `timeout(1)` convention). Never a

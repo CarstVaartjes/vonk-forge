@@ -164,6 +164,7 @@ def _reconcile_dead_running_operation(
     now: datetime,
     *,
     superseded_by: int | None,
+    lock_parent: bool = True,
 ) -> None:
     """Decide a running order whose attempt can no longer report.
 
@@ -188,7 +189,7 @@ def _reconcile_dead_running_operation(
         # agent upgrade is retried behind its dpkg fence, and an irreversible
         # order waits only if an operator has an action for it.
         self._settle_lapsed(session, operation, attempt, reason, now)
-    self._aggregate_parent(session, operation.parent_job_id)
+    self._aggregate_parent(session, operation.parent_job_id, lock_parent=lock_parent)
 
 
 def _settle_lapsed(

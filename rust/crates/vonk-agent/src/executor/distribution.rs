@@ -28,33 +28,60 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             .map(|object| object.bytes)
             .sum::<u64>();
         let destination = self.runtime.data_root.store(crate::stores::DISTRIBUTION);
+        // Model objects and the runtime image are independent transfers. They
+        // overlap under one transfer phase so their byte progress adds up on
+        // the order's single progress counters instead of resetting between
+        // phases. A download failure still decides precedence and drops an
+        // unfinished pull, whose next attempt reconciles the same image.
+        self.client
+            .set_progress_phase(claim.fence, ProgressPhase::Copying);
+        self.client.set_progress_bytes(claim.fence, 0, bytes);
+        if *cancellation.borrow() {
+            return cancelled("controller cancelled during distribution");
+        }
+        let mut downloaded_bytes = 0_u64;
         let download = run_with_authority(
             self.client.download_assignment_with_progress(
                 &request.plan_digest,
                 assignment,
                 &destination,
                 |item| {
-                    self.client.set_progress_phase(claim.fence, item.phase);
-                    self.client.set_progress_bytes(
-                        claim.fence,
-                        item.bytes,
-                        item.total_bytes.unwrap_or(bytes),
-                    );
+                    let delta = item.bytes.saturating_sub(downloaded_bytes);
+                    downloaded_bytes = item.bytes;
+                    self.client.add_progress_bytes(claim.fence, delta);
                     self.client
                         .set_progress_fetched(claim.fence, item.fetched.0, item.fetched.1);
                 },
             ),
             lease_deadline.clone(),
             cancellation.clone(),
-        )
-        .await;
+        );
+        // Docker pulls are content-addressed and idempotent: reissuing the exact
+        // digest reconciles interrupted pulls and reuses already imported layers.
+        let pull = run_with_authority(
+            self.pull_runtime_image_overlapped(
+                claim,
+                &assignment.oci_image_digest,
+                &assignment.oci_image_config_digest,
+            ),
+            lease_deadline.clone(),
+            cancellation.clone(),
+        );
+        let (download, pulled) = run_distribution_transfers(download, pull).await;
         let evidence = match download {
             Some(Ok(value)) => value,
             // A credential being replaced, a full disk: the shared disposition
             // and its one failure-kind mapping decide (a wait, never authority).
             Some(Err(error)) => return distribution_order_failure_result(&error),
-            None if *cancellation.borrow() => {
+            None if *cancellation.borrow() && pulled.is_some() => {
                 return cancelled("controller cancelled during distribution");
+            }
+            None if *cancellation.borrow() => {
+                return ExecutionResult::unknown(
+                    WaitReason::RuntimeEffectUnconfirmed,
+                    "superseded distribution effects await observation",
+                    UnknownEvidence::at(FailureStage::ArtifactDistribution),
+                );
             }
             None => {
                 return temporary_preparation_failure(
@@ -64,18 +91,6 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
                 );
             }
         };
-        // Docker pulls are content-addressed and idempotent: reissuing the exact
-        // digest reconciles interrupted pulls and reuses already imported layers.
-        let pulled = run_with_authority(
-            self.pull_runtime_image(
-                claim,
-                &evidence.oci_image_digest,
-                &evidence.oci_image_config_digest,
-            ),
-            lease_deadline.clone(),
-            cancellation.clone(),
-        )
-        .await;
         match pulled {
             Some(Ok(())) => distribution_success(evidence),
             Some(Err(error)) if temporary_observation_error(&error) => {
@@ -99,6 +114,37 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
                 attempt_end_cause(&lease_deadline),
             ),
         }
+    }
+}
+
+/// Overlap one model download and one runtime image pull. Download keeps error
+/// precedence: a failed download ends without waiting for an unfinished pull,
+/// dropping that pull and its loopback store; a completed pull still waits for
+/// the download to settle. Cancellation ends both observers through the same
+/// authority wrapper.
+async fn run_distribution_transfers<D, P, T, U>(
+    download: D,
+    pull: P,
+) -> (
+    Option<Result<T, ClientError>>,
+    Option<Result<U, crate::host_runtime::HostRuntimeError>>,
+)
+where
+    D: Future<Output = Option<Result<T, ClientError>>>,
+    P: Future<Output = Option<Result<U, crate::host_runtime::HostRuntimeError>>>,
+{
+    let mut download = std::pin::pin!(download);
+    let mut pull = std::pin::pin!(pull);
+    tokio::select! {
+        biased;
+        result = &mut download => {
+            if matches!(&result, Some(Ok(_))) {
+                (result, (&mut pull).await)
+            } else {
+                (result, None)
+            }
+        }
+        result = &mut pull => ((&mut download).await, result),
     }
 }
 

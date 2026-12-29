@@ -19,6 +19,7 @@ mod host_tuning;
 pub mod identity;
 pub mod image_store;
 pub mod inventory;
+mod io_uring;
 pub mod memory_readings;
 pub mod network;
 mod nvidia_modules;

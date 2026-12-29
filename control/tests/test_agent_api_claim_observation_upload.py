@@ -44,6 +44,7 @@ from vonk_control.models.catalog import (
 )
 from vonk_control.models.fleet import AgentCertificate, AgentNode
 from vonk_control.source_bundles import SourceBundleUnknown, generate_source_bundle
+from vonk_control.stored.json_values import write_guard_mode
 
 from .agent_api_support import NODE_A, NODE_B, Jobs, agent_headers
 from .node_contacts import contact_row
@@ -205,7 +206,7 @@ def test_builder_can_download_only_its_authorized_canonical_source_bundle(
     revision_id = str(uuid.uuid4())
     document, digest = _canonical_recipe_fixture("bundle-download")
     recipe = RecipeDefinition.model_validate(document)
-    with services.sessions.begin() as session:
+    with write_guard_mode(strict=False), services.sessions.begin() as session:
         session.add(
             CatalogDocument(
                 id=recipe_id,
@@ -323,7 +324,7 @@ def test_builder_uploads_digest_verified_docker_archive_without_a_registry(
     image_digest = "sha256:" + "d" * 64
     document, digest = _canonical_recipe_fixture("image-upload")
     recipe = RecipeDefinition.model_validate(document)
-    with services.sessions.begin() as session:
+    with write_guard_mode(strict=False), services.sessions.begin() as session:
         session.add(
             CatalogDocument(
                 id=recipe_id,
@@ -516,7 +517,7 @@ def test_recipe_image_fsync_does_not_block_concurrent_agent_requests(
     layout_digest = hashlib.sha256(payload).hexdigest()
     document, digest = _canonical_recipe_fixture("nonblocking-image-upload")
     recipe = RecipeDefinition.model_validate(document)
-    with services.sessions.begin() as session:
+    with write_guard_mode(strict=False), services.sessions.begin() as session:
         session.add(
             CatalogDocument(
                 id=recipe_id,

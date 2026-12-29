@@ -832,6 +832,7 @@ class ProjectionMixin:
                             job.authority_revision,
                             json.loads(canonical_message(next_payload)),
                             operation_id=next_operation_id,
+                            lock_rows=False,
                         )
                     RecipeOperationAdapter().project(job, now)
                     return True

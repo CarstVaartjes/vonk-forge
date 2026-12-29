@@ -52,7 +52,9 @@ from vonk_control.agent_upgrades.stored import (
 
 
 class DispatchMixin:
-    def _advance(self, session: Session, parent: Job) -> None:
+    def _advance(
+        self, session: Session, parent: Job, *, lock_rows: bool = True
+    ) -> None:
         """Own the rollout projection: dispatch, defer, or conclude.
 
         Every Spark gets its own order at once and upgrades independently: an
@@ -82,7 +84,14 @@ class DispatchMixin:
         order = _stored_node_order(parent)
         if result.superseded_by is None and package is not None and order is not None:
             dispatched = service._dispatch(
-                session, parent, operations, package, order, skipped, deferred
+                session,
+                parent,
+                operations,
+                package,
+                order,
+                skipped,
+                deferred,
+                lock_rows=lock_rows,
             )
             service._record(parent, result, skipped)
             if dispatched:
@@ -162,6 +171,8 @@ class DispatchMixin:
         order: list[str],
         skipped: dict[str, str],
         deferred: list[str],
+        *,
+        lock_rows: bool = True,
     ) -> bool:
         """Queue every eligible Spark's order at once; return whether one was queued.
 
@@ -186,15 +197,14 @@ class DispatchMixin:
                 continue
             # Only a Spark about to be queued is locked; a waiting order's
             # Spark is merely checked for drift.
-            node = (
-                session.get(AgentNode, node_id)
-                if waiting is not None
-                else session.scalar(
+            if waiting is not None or not lock_rows:
+                node = session.get(AgentNode, node_id)
+            else:
+                node = session.scalar(
                     select(AgentNode)
                     .where(AgentNode.node_id == node_id)
                     .with_for_update(of=AgentNode)
                 )
-            )
             if node is None:
                 skipped[node_id] = "does not exist"
             elif service._at_target(node, package):
@@ -219,7 +229,9 @@ class DispatchMixin:
             if service._ineligible_reason(node, package, now) is not None:
                 deferred.append(node_id)
                 continue
-            not_queued = service._enqueue_node(session, parent, node_id)
+            not_queued = service._enqueue_node(
+                session, parent, node_id, lock_rows=lock_rows
+            )
             if not_queued is not None:
                 skipped[node_id] = not_queued
                 continue
@@ -288,7 +300,9 @@ class DispatchMixin:
             and evidence.get("status") == "upgraded"
         )
 
-    def _enqueue_node(self, session: Session, parent: Job, node_id: str) -> str | None:
+    def _enqueue_node(
+        self, session: Session, parent: Job, node_id: str, *, lock_rows: bool = True
+    ) -> str | None:
         """Queue the upgrade order for one Spark.
 
         Returns why this Spark is skipped instead (a stored package or rollback
@@ -331,5 +345,6 @@ class DispatchMixin:
             parent.authority_revision,
             payload,
             operation_id=str(uuid.uuid4()),
+            lock_rows=lock_rows,
         )
         return None

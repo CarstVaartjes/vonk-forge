@@ -182,7 +182,7 @@ def _seed_recipes_with_images(fixture, *, recipes: int, history: int) -> int:
 def _cache_own_sets(sessions) -> None:
     """Every current recipe's own artifact set is cached, as its download stores it."""
 
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         heads = session.scalars(
             select(CatalogDocumentHead.active_revision_id).where(
                 CatalogDocumentHead.kind == "recipe"

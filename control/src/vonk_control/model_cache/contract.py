@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Literal
 
 from pydantic import (
     AwareDatetime,
-    BaseModel,
     ConfigDict,
     Field,
-    TypeAdapter,
     ValidationError,
     field_validator,
     model_validator,
@@ -29,7 +27,6 @@ from vonk_control.machine_states import ModelFileStateField
 from vonk_control.model_cache.fleet_removal_contract import FleetModelRemovalCheckpoint
 from vonk_control.operations.blockers import OperationBlocker
 from vonk_control.operations.contract import AvailabilityOperationFailure
-from vonk_control.recipe_image_availability.clocks_contract import readable_or_none
 from vonk_control.settings import RECIPE_LIBRARY_SYNC_INTERVAL_SECONDS
 from vonk_control.strict_json import StrictJSONModel, StrictModel, read_stored_model
 from vonk_control.waits.contract import QueueWait
@@ -334,63 +331,6 @@ class _ModelCacheOperationPayload(StrippedStrictModel):
     force_refresh: bool = False
     #: What a queued or interrupted operation is waiting for; empty otherwise.
     blockers: list[OperationBlocker] = Field(default_factory=list, max_length=16)
-
-
-_AWARE_TIME = TypeAdapter(AwareDatetime)
-_NAME = TypeAdapter(Annotated[str, Field(min_length=1)])
-_ATTEMPTS = TypeAdapter(Annotated[int, Field(strict=True, ge=1)])
-
-
-class StoredCacheRetryClock(BaseModel):
-    """The retry bookkeeping of a stored operation, however the rest reads."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    automatic_attempts: Annotated[
-        int | None, readable_or_none(_ATTEMPTS, json_fallback=False)
-    ] = None
-
-
-class StoredCacheCancelClock(BaseModel):
-    """When a cancel was requested and under which request key."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    requested_at: Annotated[
-        AwareDatetime | None, readable_or_none(_AWARE_TIME, json_fallback=False)
-    ] = None
-    request_key: Annotated[str | None, readable_or_none(_NAME, json_fallback=False)] = (
-        None
-    )
-
-
-class StoredCacheClocks(BaseModel):
-    """The lifecycle-relevant slice of a stored operation payload.
-
-    A tolerant projection, not a second contract: the full payload is
-    :data:`ModelCacheOperationPayload`.  The lifecycle core reads the retry
-    attempts and the cancel request from here, so a row whose
-    envelope no longer validates still keeps its cancel and its schedule.
-    Anything unreadable is absent.
-    """
-
-    model_config = ConfigDict(extra="ignore")
-
-    retry: Annotated[
-        StoredCacheRetryClock | None,
-        readable_or_none(TypeAdapter(StoredCacheRetryClock), json_fallback=False),
-    ] = None
-    cancellation: Annotated[
-        StoredCacheCancelClock | None,
-        readable_or_none(TypeAdapter(StoredCacheCancelClock), json_fallback=False),
-    ] = None
-
-    @classmethod
-    def read(cls, document: object) -> StoredCacheClocks:
-        try:
-            return cls.model_validate(document)
-        except ValidationError:
-            return cls()
 
 
 class ModelCacheDownloadPayload(_ModelCacheOperationPayload):

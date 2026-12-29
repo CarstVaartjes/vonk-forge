@@ -60,6 +60,7 @@ from vonk_control.models.fleet import (
 )
 from vonk_control.models.mapping import ClusterMapping, ClusterMappingNode
 from vonk_control.operation_api.durable import durable_operation_services
+from vonk_control.stored.json_values import write_guard_mode
 
 from .conftest import load_tools_module
 from .fleet_profiles_support import _installed_pair_plan
@@ -547,7 +548,7 @@ def test_invalid_profile_history_is_reported_without_false_alias_not_found(
         )
     )
 
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         application = session.get(FleetProfileApplication, application_id)
         assert application is not None
         application.plan = {}

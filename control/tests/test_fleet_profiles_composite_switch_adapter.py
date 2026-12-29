@@ -46,6 +46,7 @@ from vonk_control.models.mapping import ClusterMapping, ClusterMappingNode
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
 from vonk_control.run_switch_operations.results import _persisted_result
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
+from vonk_control.stored.json_values import write_guard_mode
 
 from .fleet_profiles_support import (
     NOW,
@@ -72,7 +73,7 @@ def test_composite_switch_owns_unlisted_scoped_runtime_conflict_once() -> None:
     dual_revision_id, _solo_revision_id = _seed_dual_solo_without_runtime_state(
         sessions
     )
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         dual_recipe_digest = session.scalar(
             select(CatalogDocumentRevision.content_digest).where(
                 CatalogDocumentRevision.id == dual_revision_id

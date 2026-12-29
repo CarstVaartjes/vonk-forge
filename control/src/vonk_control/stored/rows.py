@@ -85,13 +85,12 @@ _WRITE_GUARD = _WriteGuardInstallation()
 def install_write_guard(*, strict: bool | None = None) -> None:
     """Check every ORM write of a JSON column against its contract.
 
-    The Controller runs ``strict=False``: a document its contract refuses is
-    reported once per column and shape and stored unchanged, because
-    bookkeeping never blocks work (the reader returns a typed unknown for it).
-    The test suite runs ``strict=True``, so a producer that writes a shape no
-    contract describes fails where it writes. Without ``strict`` the mode is
-    left as it is: every engine installs the guard, and a later engine must
-    not relax a mode chosen once for the process.
+    The guard defaults to ``strict=True`` so any producer that writes a shape
+    its contract refuses fails where it writes. A test that damages a row on
+    purpose opts out narrowly with ``write_guard_mode(strict=False)``.
+    Without ``strict`` the mode is left as it is: every engine installs the
+    guard, and a later engine must not relax a mode chosen once for the
+    process.
     """
 
     if strict is not None:

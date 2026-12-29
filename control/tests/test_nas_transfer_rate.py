@@ -40,7 +40,7 @@ def _sessions() -> sessionmaker[Session]:
     engine = create_engine("sqlite+pysqlite:///:memory:")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine, expire_on_commit=False)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         for node_id in (FAST, SLOW):
             session.add(
                 AgentNode(
@@ -86,7 +86,7 @@ def _transfer(
     progress: object = None,
 ) -> None:
     operation_id = str(uuid.uuid4())
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             AgentOperation(
                 id=operation_id,

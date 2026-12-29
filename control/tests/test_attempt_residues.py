@@ -55,6 +55,7 @@ from vonk_control.run_switch_contract.requests import (
     RunSwitchCleanupPreviewRequest,
 )
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
+from vonk_control.stored.json_values import write_guard_mode
 
 from .profile_due_fixtures import next_profile_due
 from .recipe_operations_support import ConcurrentPublisher, setup_services
@@ -813,7 +814,7 @@ def test_other_work_on_its_sparks_does_not_restart_a_leftovers_grace(
     load = _load(tmp_path)
     installation_id = _leave_incomplete(load, state="failed")
     tick = load.lifecycle._clock() + LEFTOVER_GRACE + timedelta(minutes=1)
-    with load.sessions.begin() as session:
+    with write_guard_mode(strict=False), load.sessions.begin() as session:
         nodes = sorted(
             session.scalars(
                 select(InstallationNode.node_id).where(
@@ -845,7 +846,7 @@ def test_other_work_on_its_sparks_does_not_restart_a_leftovers_grace(
 def _unrelated_live_work_on(load, installation_id: str) -> None:
     """A running job of someone else on the installation's Sparks."""
 
-    with load.sessions.begin() as session:
+    with write_guard_mode(strict=False), load.sessions.begin() as session:
         nodes = sorted(
             session.scalars(
                 select(InstallationNode.node_id).where(

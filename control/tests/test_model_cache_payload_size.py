@@ -19,6 +19,7 @@ from vonk_control.lifecycle.model_cache import ModelCacheAdapter
 from vonk_control.model_primitives import Base
 from vonk_control.models.cache import ModelCacheOperation
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
+from vonk_control.stored.json_values import write_guard_mode
 
 from .model_cache_support import _artifact, cache  # noqa: F401
 from .recipe_image_availability_support import (
@@ -135,7 +136,7 @@ def test_a_refused_model_queue_request_ends_the_preparation_with_its_detail(
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         _add_revision(session, "revision-refused", recipe)
     starts: list[object] = []
 
@@ -158,7 +159,11 @@ def test_a_refused_model_queue_request_ends_the_preparation_with_its_detail(
             # A real check violation, decided by the shared classification.
             starts.append(object())
             now = datetime.now(UTC)
-            with admitting(), sessions.begin() as session:
+            with (
+                write_guard_mode(strict=False),
+                admitting(),
+                sessions.begin() as session,
+            ):
                 session.add(
                     ModelCacheAdapter.new_operation(
                         request_key=str(uuid.uuid4()),

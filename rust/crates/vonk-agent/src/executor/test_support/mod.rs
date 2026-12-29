@@ -72,3 +72,6 @@ pub(super) use fixtures_0::*;
 
 mod orphan_fakes;
 pub(super) use orphan_fakes::*;
+
+mod boundary;
+pub(super) use boundary::*;

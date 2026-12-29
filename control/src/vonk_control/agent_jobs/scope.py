@@ -35,13 +35,16 @@ def _lock_operation_scopes(
     node_id: str,
     *,
     nowait: bool = False,
+    lock_rows: bool = True,
 ) -> dict[str, tuple[str, tuple[str, ...]]] | None:
     """Check hinted target nodes, then lock parents; callers pin operations.
 
-    ``nowait`` is for background writers: they must never queue for a node an
-    admission is trying to take (a queued writer refuses every NOWAIT
-    admission behind it), so a busy node raises ``AdmissionLockBusy`` and the
-    caller skips it until the next pass.
+    ``nowait`` is for foreground admission writers: they take the declared
+    scope locks without queueing and a busy row raises ``AdmissionLockBusy``.
+    Background reconcilers pass ``lock_rows=False``: they read the current
+    scope without locking and claim only their own queue/attempt rows with
+    conditional UPDATEs (``agent_jobs.reconciler_writes``), so they never block
+    a capacity admission.
     """
     rows = (
         session.execute(
@@ -68,7 +71,7 @@ def _lock_operation_scopes(
     # The blocking callers are agent contacts: they read the target nodes and
     # never hold the rows admission and publication lock.
     if not cls._lock_target_scopes(
-        session, scopes, node_id, nowait=nowait, lock_nodes=False
+        session, scopes, node_id, nowait=nowait, lock_nodes=False, lock_rows=lock_rows
     ):
         return None
     return scopes
@@ -81,12 +84,24 @@ def _lock_target_scopes(
     *,
     nowait: bool = False,
     lock_nodes: bool = True,
+    lock_rows: bool = True,
 ) -> bool:
     nodes = sorted(
         {node_id} | {target for _, scope in scopes.values() for target in scope}
     )
     locked_rows = None
-    if nowait:
+    if not lock_rows:
+        # Background reconcilers only read the current scope; their own
+        # conditional row guards serialize the decision's queue writes.
+        locked = list(
+            session.scalars(
+                select(AgentNode)
+                .where(AgentNode.node_id.in_(nodes))
+                .order_by(AgentNode.node_id)
+                .execution_options(populate_existing=True)
+            )
+        )
+    elif nowait:
         locked_rows = lock_admission_rows(
             session,
             (
@@ -130,8 +145,20 @@ def _lock_target_scopes(
     if [node.node_id for node in locked] != nodes:
         return False
     parent_ids = sorted({parent_id for parent_id, _ in scopes.values()})
-    parents = (
-        {
+    if not parent_ids:
+        parents = {}
+    elif not lock_rows:
+        parents = {
+            job.id: job
+            for job in session.scalars(
+                select(Job)
+                .where(Job.id.in_(parent_ids))
+                .order_by(Job.id)
+                .execution_options(populate_existing=True)
+            )
+        }
+    else:
+        parents = {
             job.id: job
             for job in (
                 locked_rows.get("target-parent-jobs", ())
@@ -145,9 +172,6 @@ def _lock_target_scopes(
                 )
             )
         }
-        if parent_ids
-        else {}
-    )
     return not any(
         parent_id not in parents
         or _target_scope(column_value(parents[parent_id], "targets")) != scope

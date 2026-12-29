@@ -81,6 +81,7 @@ from vonk_control.source_bundles import (
     DatabaseSourceBundleStore,
     generate_source_bundle,
 )
+from vonk_control.stored.json_values import write_guard_mode
 
 NOW = datetime(2026, 10, 1, 12, tzinfo=UTC)
 OLD = NOW - GRACE - timedelta(hours=2)
@@ -246,7 +247,7 @@ class Catalog:
     ) -> tuple[str, str]:
         """An installation of the revision with one run and its mapping."""
 
-        with self.sessions.begin() as session:
+        with write_guard_mode(strict=False), self.sessions.begin() as session:
             mapping = ClusterMapping(
                 recipe_revision_id=revision_id,
                 topology_name="single",
@@ -376,7 +377,7 @@ class Catalog:
             return installed.id, workload.id
 
     def job(self, payload: object, *, state: str, updated: datetime) -> None:
-        with self.sessions.begin() as session:
+        with write_guard_mode(strict=False), self.sessions.begin() as session:
             session.add(
                 Job(
                     request_id=str(uuid.uuid4()),
@@ -415,7 +416,7 @@ class Catalog:
         plan = plan.model_copy(
             update={"build_id": build_id, "recipe_revision_id": revision_id}
         )
-        with self.sessions.begin() as session:
+        with write_guard_mode(strict=False), self.sessions.begin() as session:
             session.add(
                 RecipeBuild(
                     id=build_id,

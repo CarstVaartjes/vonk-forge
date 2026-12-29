@@ -62,6 +62,7 @@ from vonk_control.models.telemetry import (
     NodeTelemetrySample,
 )
 from vonk_control.recipe_operations.execution_contract import installation_plan_document
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.telemetry.samples import TelemetrySampleView
 
 from .fleet_projection_support import (
@@ -90,7 +91,7 @@ def test_projection_preserves_all_current_installation_groups_beyond_512() -> No
     revision_id = "00000000-0000-4000-8000-000000000302"
     mapping_id = "00000000-0000-4000-8000-000000000303"
     build_id = "00000000-0000-4000-8000-000000000304"
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             AgentNode(
                 node_id=NODE_A,
@@ -306,7 +307,7 @@ def _installed_byte_group(
         node_id=NODE_A,
         node=node,
     )
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             AgentNode(
                 node_id=NODE_A,
@@ -669,7 +670,8 @@ def _cpu_clock_codes(
         assert latest is not None
         session.add(NodeTelemetryLatest(node_id=NODE_A, sample_id=latest.id))
     node = FleetProjection(sessions, clock=lambda: NOW).read().nodes[0]
-    return [w.code for w in node.warnings], [w.detail for w in node.warnings]
+    warnings = [w for w in node.warnings if w.code.startswith("cpu.")]
+    return [w.code for w in warnings], [w.detail for w in warnings]
 
 
 def _oom_codes(*readings: tuple[int, str, int], skew_minutes: int = 0) -> list[str]:
@@ -839,7 +841,7 @@ def test_fleet_names_the_spark_that_copies_from_the_nas_far_slower(
     sessions = sessionmaker(engine, expire_on_commit=False)
     # spark-bbbb: 48.8 GB in 553 s; spark-aaaa: 25.8 GB in 7089 s (2026-10-17).
     transfers = {NODE_A: (48_755_056_484, 553.3), NODE_B: (25_800_000_000, 7089.0)}
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             Job(
                 id="job",
@@ -1099,6 +1101,7 @@ def _host_node(
     host_settings: dict[str, object] | None,
     *,
     fabric: dict[str, object] | None = None,
+    container_runtime_version: str = "unknown",
 ) -> FleetNode:
     """Report one agent inventory through the store and project its node."""
     engine = create_engine("sqlite+pysqlite:///:memory:")
@@ -1164,7 +1167,7 @@ def _host_node(
                     "fabric_bandwidth_mbps": report.fabric_bandwidth_mbps,
                     "schema_version": 1,
                     "nvidia_driver_version": "unknown",
-                    "container_runtime_version": "unknown",
+                    "container_runtime_version": container_runtime_version,
                 }
             )
         )
@@ -1205,6 +1208,64 @@ def test_a_kernel_writing_the_hardware_clock_needs_attention_until_fixed() -> No
     ]
     assert _host_codes(headless | {"kernel_writes_rtc": False}) == []
     assert _host_codes(headless) == []
+
+
+def test_a_kernel_refusing_io_uring_is_advised_never_gated() -> None:
+    # Catches the sysctl lost in storage, 0 warned, or unknown invented.
+    headless: dict[str, object] = {
+        "display_manager_active": False,
+        "graphical_default_target": False,
+    }
+    for value in (1, 2):
+        node = _host_node(headless | {"io_uring_disabled": value})
+        (warning,) = [
+            item
+            for item in node.warnings
+            if item.code == ProjectionCode.HOST_IO_URING_DISABLED
+        ]
+        assert warning.severity == "warning"
+        assert f"kernel.io_uring_disabled is {value}" in warning.detail
+        assert warning.recommendation is not None
+        assert "kernel.io_uring_disabled=0" in warning.recommendation
+        assert [w.code for w in node.warnings if w.code.startswith("host.")] == [
+            ProjectionCode.HOST_IO_URING_DISABLED
+        ]
+    assert _host_codes(headless | {"io_uring_disabled": 0}) == []
+    assert _host_codes(headless) == []
+
+
+def test_docker_away_from_the_vendored_seccomp_profile_is_advised() -> None:
+    # Catches a lost runtime version, unknown warned, or a hard gate.
+    headless: dict[str, object] = {
+        "display_manager_active": False,
+        "graphical_default_target": False,
+    }
+    for reported in ("29.2.1", "Docker version 29.2.1, build test"):
+        node = _host_node(
+            None,
+            container_runtime_version=reported,
+        )
+        (warning,) = [
+            item
+            for item in node.warnings
+            if item.code == ProjectionCode.HOST_SECCOMP_PROFILE_DRIFT
+        ]
+        assert warning.severity == "warning"
+        assert "29.2.1" in warning.detail
+        assert "29.6.2" in warning.detail
+        assert warning.recommendation is not None
+        assert "packaging/seccomp/workload.json" in warning.recommendation
+    for reported in (
+        "29.6.2",
+        "Docker version 29.6.2, build test",
+        "unknown",
+    ):
+        node = _host_node(headless, container_runtime_version=reported)
+        assert [
+            item.code
+            for item in node.warnings
+            if item.code == ProjectionCode.HOST_SECCOMP_PROFILE_DRIFT
+        ] == []
 
 
 def _shared_tuning() -> dict[str, object]:

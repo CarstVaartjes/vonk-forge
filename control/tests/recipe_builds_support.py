@@ -53,7 +53,9 @@ class RecordingQueue:
         payload: object,
         *,
         operation_id: str,
+        lock_rows: bool = True,
     ) -> AgentOperation:
+        del lock_rows
         parent = session.get(Job, parent_job_id)
         assert parent is not None
         record = AgentOperation(

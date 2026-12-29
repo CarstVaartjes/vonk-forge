@@ -132,7 +132,7 @@ def build_engine(database_url: str, *, component: str = "control") -> Engine:
 
     budgets = DATABASE_WAIT_BUDGETS
     # Every JSON column write is checked against its contract (stored_columns);
-    # a document no contract describes is reported once, never refused.
+    # the guard defaults to strict so invalid writes fail at the writer.
 
     install_write_guard()
     if "postgres" in database_url:

@@ -22,6 +22,7 @@ from vonk_control.model_cache.partials_collection import ModelPartialsCollector
 from vonk_control.model_cache.service import ModelCacheService
 from vonk_control.model_cache.split_transfer import REPAIR_PARTIALS_PREFIX
 from vonk_control.models.cache import ModelCacheOperation
+from vonk_control.stored.json_values import write_guard_mode
 
 from .model_cache_support import _artifact, _download, _remove_model, cache
 from .removal_settle import advance_until_ended
@@ -132,7 +133,7 @@ def _request_fresh(service: ModelCacheService, tmp_path: Path) -> None:
 
 
 def _live_row(sessions: sessionmaker[Session], set_digest: str) -> None:
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             ModelCacheOperation(
                 id=str(uuid4()),

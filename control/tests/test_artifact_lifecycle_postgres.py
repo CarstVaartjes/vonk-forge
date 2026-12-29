@@ -25,6 +25,7 @@ from vonk_control.artifact_reference_scan.model_sets import require_model_sets_o
 from vonk_control.model_primitives import Base
 from vonk_control.models.cache import ArtifactLifecycleGate, ModelCacheSet
 from vonk_control.models.jobs import Job
+from vonk_control.stored.json_values import write_guard_mode
 
 
 @pytest.fixture
@@ -344,7 +345,7 @@ def test_dead_removal_gate_reconciles_before_fresh_reference_admission(
     now = datetime.now(UTC)
     identity = ArtifactIdentity("runtime-image", "b" * 64)
     owner_id = "8f19e31a-7155-45da-9f1b-c7da400180b7"
-    with artifact_sessions.begin() as session:
+    with write_guard_mode(strict=False), artifact_sessions.begin() as session:
         if owner_state is not None:
             session.add(
                 Job(
@@ -397,7 +398,7 @@ def test_reaper_rechecks_owner_and_does_not_clear_a_restarted_removal(
     now = datetime.now(UTC)
     identity = ArtifactIdentity("runtime-image", "c" * 64)
     owner_id = "8f19e31a-7155-45da-9f1b-c7da400180b7"
-    with artifact_sessions.begin() as session:
+    with write_guard_mode(strict=False), artifact_sessions.begin() as session:
         session.add(
             Job(
                 id=owner_id,

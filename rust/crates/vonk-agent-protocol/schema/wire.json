@@ -5697,6 +5697,20 @@
           "title": "Graphical Default Target",
           "type": "boolean"
         },
+        "io_uring_disabled": {
+          "anyOf": [
+            {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Io Uring Disabled"
+        },
         "kernel_writes_rtc": {
           "anyOf": [
             {
@@ -10536,6 +10550,8 @@
         "host.gpu-clock-uncapped",
         "host.memory-fragmented",
         "host.hardware-clock-writes",
+        "host.io-uring-disabled",
+        "host.seccomp-profile-drift",
         "host.oom-kill",
         "host.swap-short",
         "model.store_layout",

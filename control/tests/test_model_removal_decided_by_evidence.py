@@ -33,6 +33,7 @@ from vonk_control.models.cache import (
 from vonk_control.models.execution import RecipeInstallation
 from vonk_control.recipe_operations.execution_contract import installation_plan_document
 from vonk_control.recovery_policy import RecoveryPolicy
+from vonk_control.stored.json_values import write_guard_mode
 
 from .model_cache_support import _artifact, _download, _remove_model
 from .test_catalog_revision_collection import NODE, NOW, Catalog
@@ -280,7 +281,8 @@ def test_an_unreadable_installation_plan_keeps_only_its_own_model(
         other, other_model, _other_set, other_path = _cached_model(
             service, world, tmp_path, "other"
         )
-        damaged = _installation(world, kept_set, plan={})
+        with write_guard_mode(strict=False):
+            damaged = _installation(world, kept_set, plan={})
 
         unrelated = _settle_removal(
             service, service.get_operation(_remove(service, other))
@@ -312,7 +314,7 @@ def test_an_installation_keeps_the_image_its_own_plan_runs(postgres_engine, tmp_
         assert {item.owner_id for item in found[archive]} >= {installation}
         assert not found[unrelated]
 
-        with world.sessions.begin() as session:
+        with write_guard_mode(strict=False), world.sessions.begin() as session:
             row = session.get(RecipeInstallation, installation)
             assert row is not None
             row.plan = {}

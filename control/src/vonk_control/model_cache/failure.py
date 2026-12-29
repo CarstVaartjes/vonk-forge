@@ -46,6 +46,7 @@ from vonk_control.model_cache.persistence import (
 )
 from vonk_control.model_cache.progress import cache_phase, progress_document
 from vonk_control.model_cache.provider_waits import hinted_until, provider_kinds
+from vonk_control.model_cache.states import derive_set_state
 from vonk_control.models.cache import ModelCacheOperation, ModelCacheSet
 from vonk_control.operations.blockers import make_blocker
 from vonk_control.operations.contract import AvailabilityRecoveryAction
@@ -137,10 +138,14 @@ class FailureMixin:
             )
             if row is not None:
                 row.verified_bytes = verified_bytes
-                row.state = (
-                    ModelCacheSetState.CACHED
-                    if all_valid
-                    else ModelCacheSetState.NEEDS_REPAIR
+                derive_set_state(
+                    row,
+                    session=session,
+                    resting=(
+                        ModelCacheSetState.CACHED
+                        if all_valid
+                        else ModelCacheSetState.NEEDS_REPAIR
+                    ),
                 )
                 row.updated_at = now
                 row.last_error = detail[:512]

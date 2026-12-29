@@ -18,6 +18,7 @@ fn serving_probe_has_no_device_mount_capability_or_network_grants() {
         "--network=none",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges:true",
+        "--security-opt=seccomp=/usr/lib/vonk-forge/workload-seccomp.json",
         "--read-only",
         "--pull=never",
         "--user=65534:65534",
@@ -44,4 +45,19 @@ fn serving_probe_tmp_is_its_staging_directory_on_disk() {
             .any(|pair| pair == ["--mount", "type=bind,src=/staging/tmp,dst=/tmp"]),
         "{args:?}"
     );
+}
+
+/// The probe runs under the exact packaged workload profile workloads get.
+#[test]
+fn serving_probe_uses_the_workload_seccomp_profile() {
+    let args = run_arguments("probe-name", "probe-image", Path::new("/probe-tmp"));
+    assert_eq!(
+        args.iter()
+            .filter(|argument| argument.starts_with("--security-opt=seccomp="))
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        [WORKLOAD_SECCOMP],
+        "{args:?}"
+    );
+    assert!(WORKLOAD_SECCOMP.ends_with("/usr/lib/vonk-forge/workload-seccomp.json"));
 }

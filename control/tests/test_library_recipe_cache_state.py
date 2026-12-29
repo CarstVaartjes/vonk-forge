@@ -289,7 +289,7 @@ def test_a_recipe_prepares_while_its_set_downloads_then_is_cached(
         row.artifact_set_sha256, kind="download", state="running", at=NOW, completed=40
     )
     _put_image(service, True)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add_all([row, world.build()])
         session.flush()
         session.add(download)
@@ -341,7 +341,7 @@ def test_a_republished_package_shows_its_own_build(cache):
             )
         return _recipe(projection).local.controller
 
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add_all([world.recipe_set(service, "cached"), earlier])
         bundle = earlier.source_bundle_sha256
     assert shown_with_bundle(bundle) == "cached"
@@ -351,7 +351,7 @@ def test_a_republished_package_shows_its_own_build(cache):
     current = world.build("building")
     current.source_bundle_sha256 = republished
     current.build_input_sha256 = "4" * 64
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(current)
     assert shown_with_bundle(republished) == "preparing"
 
@@ -401,7 +401,7 @@ def test_library_cached_means_admission_and_load_planning_find_nothing_missing(
     world = _World(sessions, count=count)
     row = world.recipe_set(service, set_state)
     _put_image(service, image_state == "present")
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add_all([row, world.build()])
         session.flush()
         if set_state == "downloading":
@@ -550,7 +550,7 @@ def test_a_sibling_recipe_sharing_the_prebuilt_image_and_models_is_cached(
     }
     row = world.recipe_set(service, "cached", revisions[first])
     _put_image(service, True)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add_all([row, world.build(revision_id=revisions[first])])
 
     recipes = _recipes(
@@ -585,7 +585,7 @@ def test_a_sibling_recipe_follows_the_shared_set_while_it_downloads(
         row.artifact_set_sha256, kind="download", state="running", at=NOW, completed=40
     )
     _put_image(service, True)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add_all([row, world.build(revision_id=revisions[first])])
         session.flush()
         session.add(download)
@@ -619,7 +619,7 @@ def test_image_presence_never_reads_a_builds_plan_or_policy(
     world.add_sibling()
     row = world.recipe_set(service, "cached")
     _put_image(service, True)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add_all([row, world.build()])
     statements: list[str] = []
 
@@ -659,7 +659,7 @@ def test_cache_resolution_reads_the_shared_catalog_parse_without_copying(
     world.add_sibling()
     row = world.recipe_set(service, "cached")
     _put_image(service, True)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add_all([row, world.build()])
     copies: list[str] = []
     copy_model = RecipeDefinition.model_copy
@@ -754,7 +754,7 @@ def test_an_unresolvable_set_reads_unknown_not_cached_from_its_build(
     world = _World(sessions, count=1)
     world.add_sibling()
     _put_image(service, True)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(world.build(revision_id=world.sibling_revision_id))
     monkeypatch.setattr(local_state, "_RESOLVED_RECIPE_SETS", {})
 
@@ -782,7 +782,7 @@ def test_cache_resolution_loads_documents_only_where_it_reads_them(
     world = _World(sessions, count=1)
     row = world.recipe_set(service, "cached")
     _put_image(service, True)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add_all([row, world.build()])
     statements: list[str] = []
 
@@ -926,7 +926,7 @@ def test_a_cancelled_download_is_not_a_failure_and_holds_nothing(cache):
         at=NOW,
         completed=10,
     )
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(cancelled)
     recipe = _recipe(_projection(sessions))
 

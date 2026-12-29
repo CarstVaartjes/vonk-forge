@@ -92,7 +92,6 @@ from vonk_control.model_cache import states as model_cache_states
 from vonk_control.model_cache.contract import (
     ModelCacheCancellationObservation,
     ModelCacheOperationPayload,
-    StoredCacheClocks,
 )
 from vonk_control.models.cache import ModelCacheOperation
 from vonk_control.strict_json import serialize_json_value
@@ -167,15 +166,20 @@ class CacheEffects(Protocol):
 
 
 def cancellation_of(
-    document: object, now: datetime
+    payload: ModelCacheOperationPayload | None, now: datetime
 ) -> tuple[datetime | None, str | None]:
     """The monotonic cancel request recorded in the payload: instant and key."""
 
-    cancellation = StoredCacheClocks.read(document).cancellation
+    cancellation = None if payload is None else payload.cancellation
     if cancellation is None:
         return None, None
-    requested = cancellation.requested_at or now
-    return aware(requested), cancellation.request_key
+    try:
+        parsed = datetime.fromisoformat(cancellation.requested_at)
+    except TypeError, ValueError:
+        requested = now
+    else:
+        requested = aware(parsed) if parsed.tzinfo is not None else now
+    return requested, cancellation.request_key
 
 
 class ModelCacheAdapter:
@@ -223,9 +227,9 @@ class ModelCacheAdapter:
     ) -> ModelCacheOperationPayload | None:
         """The operation's payload; ``None`` when its envelope does not read.
 
-        Bookkeeping never raises here (rule 5).  The clocks the core needs (retry
-        attempts, cancel request) are read from the stored document by
-        :class:`StoredCacheClocks`, which keeps them when the rest is damaged.
+        Bookkeeping never raises here (rule 5).  Retry attempts and the cancel
+        request are read from this one validated payload; a damaged envelope
+        reads as absent and the core falls back to the operation row.
         """
 
         try:
@@ -243,11 +247,11 @@ class ModelCacheAdapter:
         """The lifecycle row of a stored operation, defaulting what a legacy row lacks."""
 
         now = aware(now)
-        clocks = StoredCacheClocks.read(operation.payload)
-        attempts = clocks.retry.automatic_attempts if clocks.retry is not None else None
+        payload = self._payload(operation)
+        attempts = None if payload is None else payload.retry.automatic_attempts
         if attempts is None:
             attempts = max(int(operation.attempt or 1), 1)
-        requested_at, request_key = cancellation_of(operation.payload, now)
+        requested_at, request_key = cancellation_of(payload, now)
         fence = operation.fence
         lease = (
             None
@@ -299,7 +303,6 @@ class ModelCacheAdapter:
             # The stored ending fences the intent, not the physical writer.
             # Only the actual owner's persisted observation proves stop;
             # missing evidence remains unknown. Exact locks govern fresh work.
-            payload = self._payload(operation)
             effect = (
                 payload.cancellation.observation.effect
                 if payload is not None

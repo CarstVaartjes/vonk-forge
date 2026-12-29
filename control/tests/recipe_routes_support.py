@@ -38,6 +38,7 @@ from vonk_control.models.routes import (
 from vonk_control.presence import ManagementAddressPolicy
 from vonk_control.recipe_routes.publisher import AtomicRecipeRoutePublisher
 from vonk_control.recipe_routes.service import RecipeRouteService
+from vonk_control.stored.json_values import write_guard_mode
 
 from .display_fixtures import reword
 from .node_contacts import contact_row
@@ -294,23 +295,24 @@ def setup(
             created_at=NOW,
             updated_at=NOW,
         )
-        session.add(build)
-        session.flush()
-        installation = RecipeInstallation(
-            recipe_revision_id=revision.id,
-            mapping_id=mapping.id,
-            mapping_generation=1,
-            recipe_build_id=build.id,
-            image_digest=build.image_digest,
-            plan_digest="b" * 64,
-            plan={},
-            state="installed",
-            actor="admin",
-            created_at=NOW,
-            updated_at=NOW,
-        )
-        session.add(installation)
-        session.flush()
+        with write_guard_mode(strict=False):
+            session.add(build)
+            session.flush()
+            installation = RecipeInstallation(
+                recipe_revision_id=revision.id,
+                mapping_id=mapping.id,
+                mapping_generation=1,
+                recipe_build_id=build.id,
+                image_digest=build.image_digest,
+                plan_digest="b" * 64,
+                plan={},
+                state="installed",
+                actor="admin",
+                created_at=NOW,
+                updated_at=NOW,
+            )
+            session.add(installation)
+            session.flush()
         session.add_all(
             InstallationNode(
                 installation_id=installation.id,
@@ -468,21 +470,22 @@ def add_running_run(
                 created_at=NOW,
             )
         )
-        installation = RecipeInstallation(
-            recipe_revision_id=source_installation.recipe_revision_id,
-            mapping_id=mapping.id,
-            mapping_generation=1,
-            recipe_build_id=source_installation.recipe_build_id,
-            image_digest=source_installation.image_digest,
-            plan_digest=f"{identity + 4:x}" * 64,
-            plan={},
-            state="installed",
-            actor="admin",
-            created_at=NOW,
-            updated_at=NOW,
-        )
-        session.add(installation)
-        session.flush()
+        with write_guard_mode(strict=False):
+            installation = RecipeInstallation(
+                recipe_revision_id=source_installation.recipe_revision_id,
+                mapping_id=mapping.id,
+                mapping_generation=1,
+                recipe_build_id=source_installation.recipe_build_id,
+                image_digest=source_installation.image_digest,
+                plan_digest=f"{identity + 4:x}" * 64,
+                plan={},
+                state="installed",
+                actor="admin",
+                created_at=NOW,
+                updated_at=NOW,
+            )
+            session.add(installation)
+            session.flush()
         session.add(
             InstallationNode(
                 installation_id=installation.id,

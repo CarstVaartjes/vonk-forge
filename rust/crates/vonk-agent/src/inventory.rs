@@ -530,6 +530,7 @@ impl<R: ProcessRunner> InventoryCollector<'_, R> {
                 // a thread here would save milliseconds.
                 host.kernel_writes_rtc =
                     crate::hardware_clock::observe(self.runner, Path::new("/"));
+                host.io_uring_disabled = crate::io_uring::observe(Path::new("/"));
                 host.tuning = Some(crate::host_tuning::observe(
                     self.runner,
                     Path::new("/"),
@@ -599,6 +600,7 @@ fn host_settings<R: ProcessRunner>(
         memory_fragmentation: None,
         fabric_devices: Vec::new(),
         kernel_writes_rtc: None,
+        io_uring_disabled: None,
     })
 }
 

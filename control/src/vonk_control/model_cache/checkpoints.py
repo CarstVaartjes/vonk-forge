@@ -35,6 +35,7 @@ from vonk_control.model_cache.persistence import (
     _store_operation_payload,
 )
 from vonk_control.model_cache.progress import cache_phase, progress_document
+from vonk_control.model_cache.states import derive_set_state
 from vonk_control.models.cache import ModelCacheOperation, ModelCacheSet
 from vonk_control.operations.progress import STALE_AFTER_SECONDS, STALL_AFTER_SECONDS
 
@@ -241,7 +242,12 @@ class CheckpointsMixin:
                         operation.progress_advanced_at = now
                 row = session.get(ModelCacheSet, set_digest)
                 if row is not None:
-                    row.state = phase
+                    derive_set_state(
+                        row,
+                        session=session,
+                        resting=ModelCacheSetState.INCOMPLETE,
+                        in_flight=phase,
+                    )
                     row.updated_at = now
 
     def _mark_artifact_verified(self, set_digest: str) -> None:
@@ -347,7 +353,11 @@ class CheckpointsMixin:
             if not cancellation_pending:
                 row = session.get(ModelCacheSet, set_digest)
                 if row is not None:
-                    row.state = ModelCacheSetState.INCOMPLETE
+                    derive_set_state(
+                        row,
+                        session=session,
+                        resting=ModelCacheSetState.INCOMPLETE,
+                    )
                     row.verified_bytes = verified_bytes
                     row.updated_at = now
                     row.last_error = detail[:512]

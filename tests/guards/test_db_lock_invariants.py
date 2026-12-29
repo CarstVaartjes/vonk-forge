@@ -20,8 +20,13 @@ AGENT_FACING = (
 )
 # Startup column adoption and the first-administrator bootstrap.
 TABLE_LOCK_OWNERS = {"exact_integer_adoption.py", "security/browser_auth.py"}
-# Background reconciler modules off admission keys (Lock Plan L4c).
-L4C_RECONCILER_MODULES = (
+# Background reconcilers claim only their own queue rows with conditional
+# UPDATEs; they never take the admission keys or lock its node rows.
+RECONCILER_MODULES = (
+    SRC / "agent_jobs/reconcile.py",
+    SRC / "agent_jobs/persistence.py",
+    SRC / "agent_jobs/supersession.py",
+    SRC / "agent_upgrades/recovery.py",
     *sorted((SRC / "model_cache").rglob("*.py")),
     SRC / "recipe_operations/offline_stop.py",
     SRC / "recipe_operations/projection.py",
@@ -127,9 +132,9 @@ def _admission_lock_names(source: str) -> list[int]:
     return sorted(found)
 
 
-def test_l4c_reconcilers_never_take_admission_locks_or_node_rows() -> None:
-    assert all(path.is_file() for path in L4C_RECONCILER_MODULES)
-    for path in L4C_RECONCILER_MODULES:
+def test_background_reconcilers_never_take_admission_locks_or_node_rows() -> None:
+    assert all(path.is_file() for path in RECONCILER_MODULES)
+    for path in RECONCILER_MODULES:
         source = path.read_text(encoding="utf-8")
         assert _admission_lock_names(source) == [], path
         assert agent_node_locks(source) == [], path
