@@ -33,6 +33,7 @@ from vonk_agent_protocol.recipe_jobs import (
 from vonk_agent_protocol.state_machines import InstallationState, RunState
 from vonk_control import agent_operation_states as aos
 from vonk_control.admission_locking import ConstraintReplay, admitting
+from vonk_control.agent_operation_facts import aware
 from vonk_control.artifact_jobs import states as ajs
 from vonk_control.artifact_jobs.contracts import (
     ArtifactJobCapabilitiesResponse,
@@ -90,6 +91,7 @@ from vonk_control.models.execution import (
 from vonk_control.models.jobs import Job
 from vonk_control.models.mapping import ClusterMapping
 from vonk_control.models.operations import AgentOperation
+from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_operations.errors import (
     RecipeOperationConflict,
     RecipeRetryLater,
@@ -120,7 +122,7 @@ class ArtifactJobService(OutputService):
 
     def _reconcile_storage_fenced(self, *, batch_limit: int) -> StorageReconciliation:
         cutoff = self._clock() - timedelta(seconds=self._retention_seconds)
-        with self._sessions.begin() as session:
+        with self._sessions() as session:
             expired = tuple(
                 session.scalars(
                     select(ArtifactJob)
@@ -171,28 +173,53 @@ class ArtifactJobService(OutputService):
         )
         removed_blob_records = 0
         expired_jobs = 0
+        contended = False
         if not result.remaining_work:
-            with self._sessions.begin() as session:
-                session.execute(
-                    delete(ArtifactJobFile).where(
-                        ArtifactJobFile.artifact_job_id.in_(expired_ids)
-                    )
-                )
+
+            def retire(session: Session) -> tuple[int, int]:
+                deleted_ids: list[str] = []
                 for job_id in expired_ids:
                     job = session.get(ArtifactJob, job_id)
-                    if job is not None:
-                        session.delete(job)
-                        expired_jobs += 1
+                    if (
+                        job is None
+                        or job.state not in ajs.ENDED
+                        or job.completed_at is None
+                        or aware(job.completed_at) >= cutoff
+                        or aware(job.updated_at) >= cutoff
+                    ):
+                        continue
+                    session.delete(job)
+                    deleted_ids.append(job_id)
+                if not deleted_ids:
+                    return 0, 0
+                session.execute(
+                    delete(ArtifactJobFile).where(
+                        ArtifactJobFile.artifact_job_id.in_(deleted_ids)
+                    )
+                )
+                still_referenced = set(
+                    session.scalars(
+                        select(ArtifactJobFile.blob_sha256).where(
+                            ArtifactJobFile.blob_sha256.in_(reclaimable)
+                        )
+                    )
+                )
                 orphan_rows = tuple(
                     session.scalars(
                         select(ArtifactJobBlob).where(
-                            ArtifactJobBlob.sha256.in_(reclaimable)
+                            ArtifactJobBlob.sha256.in_(reclaimable - still_referenced)
                         )
                     )
                 )
                 for blob in orphan_rows:
                     session.delete(blob)
-                removed_blob_records = len(orphan_rows)
+                return len(deleted_ids), len(orphan_rows)
+
+            outcome = transition(self._sessions, retire)
+            if isinstance(outcome, Stale):
+                contended = True
+            else:
+                expired_jobs, removed_blob_records = outcome.value
         return StorageReconciliation(
             **result.model_dump(exclude={"remaining_work"}),
             expired_jobs=expired_jobs,
@@ -201,6 +228,7 @@ class ArtifactJobService(OutputService):
                 len(expired) == batch_limit
                 or removed_blob_records == batch_limit
                 or result.remaining_work
+                or contended
             ),
         )
 
@@ -269,27 +297,39 @@ class ArtifactJobService(OutputService):
             )
         supplied_parameters = dict(parameters)
         now = self._clock()
+
+        def create_once(session: Session) -> ArtifactJobView:
+            return self._create_in_session(
+                session,
+                run_id=run_id,
+                interface=interface,
+                supplied_parameters=supplied_parameters,
+                requested_inputs=parsed_inputs,
+                output_limits=output_limits,
+                timeout_seconds=timeout_seconds,
+                actor=actor,
+                request_id=request_id,
+                total=total,
+                now=now,
+            )
+
         try:
-            with admitting(), self._sessions.begin() as session:
-                return self._create_in_session(
-                    session,
-                    run_id=run_id,
-                    interface=interface,
-                    supplied_parameters=supplied_parameters,
-                    requested_inputs=parsed_inputs,
-                    output_limits=output_limits,
-                    timeout_seconds=timeout_seconds,
-                    actor=actor,
-                    request_id=request_id,
-                    total=total,
-                    now=now,
+            with admitting():
+                outcome = transition(self._sessions, create_once)
+            if isinstance(outcome, Stale):
+                raise ArtifactJobUnavailableError(
+                    "artifact job creation is contended; retry later",
+                    reason=WaitReason.SCOPE_CHANGED,
                 )
+            return outcome.value
         except ConstraintReplay as duplicate:
             # A concurrent controller process may win the globally unique
             # request key after our initial lookup. Re-open a transaction and
             # apply the same semantic replay comparison to the committed row.
-            with self._sessions.begin() as session:
-                existing = duplicate.replay(
+            replay_error = duplicate
+
+            def replay(session: Session) -> ArtifactJobView:
+                existing = replay_error.replay(
                     lambda: session.scalar(
                         select(ArtifactJob).where(ArtifactJob.request_id == request_id)
                     )
@@ -308,6 +348,14 @@ class ArtifactJobService(OutputService):
                     now=now,
                     existing=existing,
                 )
+
+            outcome = transition(self._sessions, replay)
+            if isinstance(outcome, Stale):
+                raise ArtifactJobUnavailableError(
+                    "artifact job creation replay is contended; retry later",
+                    reason=WaitReason.SCOPE_CHANGED,
+                ) from duplicate
+            return outcome.value
 
     def _create_in_session(
         self,
@@ -503,13 +551,24 @@ class ArtifactJobService(OutputService):
                     job_id, actor=actor, request_id=request_id, app_job=app_job
                 )
             except UnknownOutcomeError as error:
+                if error.typed_reason == WaitReason.SCOPE_CHANGED:
+                    raise
                 unavailable = error
         assert unavailable is not None
-        with self._sessions.begin() as session:
-            job = session.get(ArtifactJob, job_id, with_for_update=True)
+
+        def end(session: Session) -> ArtifactJobView:
+            job = session.get(ArtifactJob, job_id)
             if job is None:
                 raise MissingRecord(job_id, reason=InvalidRequestReason.NOT_FOUND)
             return self._end_preparation(session, job)
+
+        outcome = transition(self._sessions, end)
+        if isinstance(outcome, Stale):
+            raise ArtifactJobUnavailableError(
+                "artifact job submission is contended; retry later",
+                reason=WaitReason.SCOPE_CHANGED,
+            ) from unavailable
+        return outcome.value
 
     def _reinstall_lost_installation(
         self, job_id: str, *, actor: str, request_id: str
@@ -580,8 +639,9 @@ class ArtifactJobService(OutputService):
     ) -> ArtifactJobView:
         self._reinstall_lost_installation(job_id, actor=actor, request_id=request_id)
         now = self._clock()
-        with self._sessions.begin() as session:
-            artifact_job = session.get(ArtifactJob, job_id, with_for_update=True)
+
+        def decide(session: Session) -> ArtifactJobView | None:
+            artifact_job = session.get(ArtifactJob, job_id)
             if artifact_job is None:
                 raise MissingRecord(job_id, reason=InvalidRequestReason.NOT_FOUND)
             if artifact_job.operation_id is not None:
@@ -805,6 +865,16 @@ class ArtifactJobService(OutputService):
                 now=now,
             )
             ArtifactJobAdapter.mark_submitted(artifact_job, operation.id, now)
+            return None
+
+        outcome = transition(self._sessions, decide)
+        if isinstance(outcome, Stale):
+            raise ArtifactJobUnavailableError(
+                "artifact job submission is contended; retry later",
+                reason=WaitReason.SCOPE_CHANGED,
+            )
+        if outcome.value is not None:
+            return outcome.value
         self._recipe_operations.notify_agents()
         return self.get(job_id)
 
@@ -893,7 +963,7 @@ class ArtifactJobService(OutputService):
                 "cancellation request key was already used differently",
                 reason=InvalidRequestReason.CONFLICT,
             )
-        if state in {ajs.SUCCEEDED, ajs.FAILED}:
+        if state in ajs.UNCANCELLABLE:
             raise ArtifactJobInvalid(
                 "artifact job has already ended", reason=InvalidRequestReason.CONFLICT
             )
@@ -923,9 +993,11 @@ class ArtifactJobService(OutputService):
                     str(error), reason=InvalidRequestReason.CONFLICT
                 ) from error
         now = self._clock()
-        with self._sessions.begin() as session:
-            job = session.get(ArtifactJob, job_id, with_for_update=True)
-            assert job is not None
+
+        def accept_cancel(session: Session) -> ArtifactJobView:
+            job = session.get(ArtifactJob, job_id)
+            if job is None:
+                raise MissingRecord(job_id, reason=InvalidRequestReason.NOT_FOUND)
             if ajs.is_ended(job):
                 retained = read_result_evidence(job.result_evidence)
                 if retained is None or (
@@ -938,32 +1010,37 @@ class ArtifactJobService(OutputService):
                         reason=InvalidRequestReason.CONFLICT,
                     )
                 return self._view_in_session(session, job)
-            if not ajs.is_ended(job):
-                adapter = ArtifactJobAdapter(session, clock=self._clock)
-                evidence = ArtifactJobResultEvidence(
-                    cancel_request_id=request_id,
-                    cancel_actor=actor,
-                    cancel_reason=cancellation_reason,
+            adapter = ArtifactJobAdapter(session, clock=self._clock)
+            evidence = ArtifactJobResultEvidence(
+                cancel_request_id=request_id,
+                cancel_actor=actor,
+                cancel_reason=cancellation_reason,
+            )
+            if parent_missing:
+                evidence = evidence.merged(
+                    ArtifactJobResultEvidence(active_scope_may_remain=True)
                 )
-                if parent_missing:
-                    evidence = evidence.merged(
-                        ArtifactJobResultEvidence(active_scope_may_remain=True)
-                    )
-                if job.operation_id is None or parent_missing:
-                    # The core ends unissued work; missing ownership retains its
-                    # unknown physical scope until bounded reconciliation.
-                    adapter.settle(
-                        job,
-                        CancelRequested(request_id, cancellation_reason),
-                        now,
-                        reason=cancellation_reason,
-                        evidence=evidence,
-                    )
-                else:
-                    # The order carries the cancel; the job mirrors what it decided
-                    # (``cancelling`` until the agent's receipt, or until the core
-                    # ends the order after its stop budget).
-                    adapter.project(
-                        job, now, reason=cancellation_reason, evidence=evidence
-                    )
+            if job.operation_id is None or parent_missing:
+                # The core ends unissued work; missing ownership retains its
+                # unknown physical scope until bounded reconciliation.
+                adapter.settle(
+                    job,
+                    CancelRequested(request_id, cancellation_reason),
+                    now,
+                    reason=cancellation_reason,
+                    evidence=evidence,
+                )
+            else:
+                # The order carries the cancel; the job mirrors what it decided
+                # (``cancelling`` until the agent's receipt, or until the core
+                # ends the order after its stop budget).
+                adapter.project(job, now, reason=cancellation_reason, evidence=evidence)
             return self._view_in_session(session, job)
+
+        outcome = transition(self._sessions, accept_cancel)
+        if isinstance(outcome, Stale):
+            raise ArtifactJobUnavailableError(
+                "artifact job cancellation is contended; retry later",
+                reason=WaitReason.SCOPE_CHANGED,
+            )
+        return outcome.value

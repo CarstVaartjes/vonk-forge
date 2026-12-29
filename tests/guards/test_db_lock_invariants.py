@@ -103,21 +103,17 @@ def test_agent_facing_modules_never_lock_agent_nodes() -> None:
     assert agent_node_locks("s.execute(text('SELECT 1 FROM agent_nodes FOR UPDATE'))")
 
 
-_RAW_FLEET_PROFILE_APPLICATION_LOCK = re.compile(
-    r"fleet_profile_applications.*\bFOR\s+(NO\s+KEY\s+)?UPDATE\b"
-    r"|\bLOCK\s+TABLE\s+fleet_profile_applications\b",
-    re.IGNORECASE | re.DOTALL,
-)
-
-
-def _names_fleet_profile_application(node: ast.AST) -> bool:
+def _names_model(node: ast.AST, model: str) -> bool:
     return any(
-        isinstance(child, ast.Name) and child.id == "FleetProfileApplication"
-        for child in ast.walk(node)
+        isinstance(child, ast.Name) and child.id == model for child in ast.walk(node)
     )
 
 
-def fleet_profile_application_locks(source: str) -> list[int]:
+def _optimistic_model_locks(source: str, *, model: str, table: str) -> list[int]:
+    raw_lock = re.compile(
+        rf"{table}.*\bFOR\s+(NO\s+KEY\s+)?UPDATE\b|\bLOCK\s+TABLE\s+{table}\b",
+        re.IGNORECASE | re.DOTALL,
+    )
     tree = ast.parse(source)
     found = []
     for node in ast.walk(tree):
@@ -126,13 +122,13 @@ def fleet_profile_application_locks(source: str) -> list[int]:
         func = node.func
         if isinstance(func, ast.Attribute) and func.attr == "with_for_update":
             targets = [k.value for k in node.keywords if k.arg == "of"] or [func.value]
-            if any(_names_fleet_profile_application(target) for target in targets):
+            if any(_names_model(target, model) for target in targets):
                 found.append(node.lineno)
         elif (
             isinstance(func, ast.Attribute)
             and func.attr == "get"
             and node.args
-            and _names_fleet_profile_application(node.args[0])
+            and _names_model(node.args[0], model)
             and any(k.arg == "with_for_update" for k in node.keywords)
         ) or (
             (
@@ -140,17 +136,21 @@ def fleet_profile_application_locks(source: str) -> list[int]:
                 or (isinstance(func, ast.Attribute) and func.attr == "AdmissionRowLock")
             )
             and any(
-                _names_fleet_profile_application(arg)
+                _names_model(arg, model)
                 for arg in (*node.args, *(kw.value for kw in node.keywords))
             )
         ):
             found.append(node.lineno)
     found += [
-        node.lineno
-        for node in _sql_strings(tree)
-        if _RAW_FLEET_PROFILE_APPLICATION_LOCK.search(ast.unparse(node))
+        node.lineno for node in _sql_strings(tree) if raw_lock.search(ast.unparse(node))
     ]
     return sorted(found)
+
+
+def fleet_profile_application_locks(source: str) -> list[int]:
+    return _optimistic_model_locks(
+        source, model="FleetProfileApplication", table="fleet_profile_applications"
+    )
 
 
 def test_fleet_profile_applications_use_optimistic_writes_not_row_locks() -> None:
@@ -171,6 +171,29 @@ def test_fleet_profile_applications_use_optimistic_writes_not_row_locks() -> Non
     )
     assert fleet_profile_application_locks(
         "s.execute(text('SELECT 1 FROM fleet_profile_applications FOR UPDATE'))"
+    )
+
+
+def artifact_job_locks(source: str) -> list[int]:
+    return _optimistic_model_locks(source, model="ArtifactJob", table="artifact_jobs")
+
+
+def test_artifact_jobs_use_optimistic_writes_not_row_locks() -> None:
+    locks = {
+        path.relative_to(ROOT).as_posix(): lines
+        for path in sorted(SRC.rglob("*.py"))
+        if (lines := artifact_job_locks(path.read_text(encoding="utf-8")))
+    }
+    assert locks == {}
+    assert artifact_job_locks(
+        "s.scalar(select(ArtifactJob).with_for_update(of=ArtifactJob))"
+    )
+    assert artifact_job_locks("s.get(ArtifactJob, job_id, with_for_update=True)")
+    assert artifact_job_locks(
+        'AdmissionRowLock("prior", ArtifactJob, select(ArtifactJob))'
+    )
+    assert artifact_job_locks(
+        "s.execute(text('SELECT 1 FROM artifact_jobs FOR UPDATE'))"
     )
 
 

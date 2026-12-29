@@ -135,9 +135,7 @@ class JobRunCompletionMixin:
                     BookkeepingReason.EVIDENCE_UNAVAILABLE,
                     "profile JobRun Stop result does not prove absence",
                 )
-            artifact = session.get(
-                ArtifactJob, target.artifact_job_id, with_for_update=True
-            )
+            artifact = session.get(ArtifactJob, target.artifact_job_id)
             source_job = session.get(Job, target.source_job_id, with_for_update=True)
             source_operation = session.get(
                 AgentOperation, target.source_operation_id, with_for_update=True

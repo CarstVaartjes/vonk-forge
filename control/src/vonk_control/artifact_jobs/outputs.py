@@ -9,6 +9,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from vonk_agent_protocol.agent_operations import AgentFailureKind, AgentFailureResult
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
@@ -65,6 +66,7 @@ from vonk_control.lifecycle.types import Effect, Outcome, Reported
 from vonk_control.models.execution import ArtifactJob, ArtifactJobFile
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.optimistic import Stale, transition
 
 
 class ArtifactJobService(InputService):
@@ -101,8 +103,9 @@ class ArtifactJobService(InputService):
                             self._clock(),
                         )
                         return path, declaration.media_type, declaration.size_bytes
-        with self._sessions.begin() as session:
-            job = session.get(ArtifactJob, job_id, with_for_update=True)
+
+        def observe(session: Session) -> None:
+            job = session.get(ArtifactJob, job_id)
             if job is not None:
                 adapter = ArtifactJobAdapter(session, clock=self._clock)
                 parent, operation, _attempt = adapter.order_of(session, job)
@@ -113,6 +116,13 @@ class ArtifactJobService(InputService):
                     and operation.state in agent_operation_states.LIVE
                 ):
                     self._observe_result(adapter, operation, parent, job, self._clock())
+
+        outcome = transition(self._sessions, observe)
+        if isinstance(outcome, Stale):
+            raise ArtifactJobUnavailableError(
+                "artifact input observation is contended; retry later",
+                reason=WaitReason.SCOPE_CHANGED,
+            )
         raise ArtifactJobUnavailableError(
             "artifact input observation is unavailable",
             reason=WaitReason.OBSERVATION_UNAVAILABLE,
@@ -249,10 +259,9 @@ class ArtifactJobService(InputService):
         # The blob store has already verified the declared digest and length at
         # ingress. Its typed receipt is the authority for the attached content.
         now = self._clock()
-        with self._sessions.begin() as session:
-            job = self._authorized_agent_job(
-                session, job_id, node_id, lock=True, owner_only=True
-            )
+
+        def attach(session: Session) -> None:
+            job = self._authorized_agent_job(session, job_id, node_id, owner_only=True)
             limits = self._stored_output_limits(session, job, repair=True)
             if isinstance(limits, Residue):
                 raise ArtifactJobUnavailableError(
@@ -301,6 +310,14 @@ class ArtifactJobService(InputService):
                 )
             )
             job.updated_at = now
+            flag_modified(job, "updated_at")
+
+        outcome = transition(self._sessions, attach)
+        if isinstance(outcome, Stale):
+            raise ArtifactJobUnavailableError(
+                "artifact output attachment is contended; retry later",
+                reason=WaitReason.SCOPE_CHANGED,
+            )
 
     def result_blob(
         self, job_id: str, name: str, sha256: str, *, owner: str | None = None
@@ -412,9 +429,7 @@ class ArtifactJobService(InputService):
         if parent is None or parent.kind != WireAgentOperation.RECIPE_JOB_RUN.value:
             return
         artifact_job = session.scalar(
-            select(ArtifactJob)
-            .where(ArtifactJob.operation_id == parent.id)
-            .with_for_update(of=ArtifactJob)
+            select(ArtifactJob).where(ArtifactJob.operation_id == parent.id)
         )
         if artifact_job is None:
             # A result for an order whose artifact job row is gone has nothing to
