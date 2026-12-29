@@ -74,48 +74,6 @@ def _drive(service, agent_jobs, clock, job_id: str, *, until: str) -> str:
     return service.get(job_id).state
 
 
-def _write_parked_wait(sessions, job_id: str, *, cancel_requested: bool) -> None:
-    """The rows the pre-core writers left for a job waiting for an operator."""
-
-    with sessions.begin() as session:
-        job = session.get(ArtifactJob, job_id)
-        assert job is not None
-        assert job.operation_id is not None
-        job.state = "needs-operator"
-        job.status_reason = "artifact cancellation could not safely stop the scope"
-        job.result_evidence = {
-            "failure_kind": "cancellation-stop-uncertain",
-            "recoverable": True,
-            "active_scope_may_remain": True,
-        }
-        parent = session.get(Job, job.operation_id)
-        assert parent is not None
-        parent.state = "needs-operator"
-        if cancel_requested:
-            parent.result = {
-                **dict(parent.result or {}),
-                "cancel_requested": True,
-                "cancel_request_id": CANCEL_KEY,
-                "cancel_requested_at": NOW.isoformat(),
-            }
-        order = session.scalar(
-            select(AgentOperation).where(AgentOperation.parent_job_id == parent.id)
-        )
-        assert order is not None
-        order.state = "needs-operator"
-        order.next_action_at = None
-        order.observe_count = 0
-        attempt = session.scalar(
-            select(AgentOperationAttempt).where(
-                AgentOperationAttempt.operation_id == order.id,
-                AgentOperationAttempt.attempt == order.current_attempt,
-            )
-        )
-        assert attempt is not None
-        attempt.state = "observing"
-        attempt.observation_cause = "reported-unknown"
-
-
 def _adopted(sessions, service, job_id: str):
     adapter = ArtifactJobAdapter(sessions=sessions, clock=lambda: NOW)
     with sessions() as session:
@@ -141,6 +99,14 @@ def test_stored_jobs_map_onto_the_core(tmp_path) -> None:
     adapter = ArtifactJobAdapter(sessions=sessions, clock=lambda: NOW)
     assert adapter.irreversible(row) is True
     assert adapter.actions(row) == ("stop",)
+
+
+def test_an_unknown_stored_word_is_observed() -> None:
+    job = ArtifactJob(id="job", state="not-a-state", operation_id="op")
+    assert ajs.state_of(job) == ajs.OBSERVING
+    adapter = ArtifactJobAdapter(object())  # type: ignore[arg-type]
+    row = adapter.lifecycle(job, None, None, None, NOW)
+    assert row.state is State.OBSERVING
 
 
 def test_unsubmitted_jobs_have_nothing_to_stop(tmp_path) -> None:
@@ -282,53 +248,6 @@ def test_a_live_job_does_not_block_fresh_submission_or_share_its_execution_slot(
 # ------------------------------------------------------- legacy adoption
 
 
-@pytest.mark.usefixtures("damaged_json_rows")
-def test_a_legacy_waiting_job_with_a_cancel_heals_to_cancelled(tmp_path) -> None:
-    sessions, _ops, service, agent_jobs, clock, submitted, _claim, _run = _issued_job(
-        tmp_path, 330
-    )
-    _write_parked_wait(sessions, submitted.id, cancel_requested=True)
-    row, view = _adopted(sessions, service, submitted.id)
-    assert row.state is State.NEEDS_OPERATOR
-    assert row.cancel_requested
-    # Nobody has to act on it: the legacy label reads as the cancel it is.
-    assert _cancelling(view)
-    assert view.supported_actions == ()
-    assert _drive(service, agent_jobs, clock, submitted.id, until="cancelled") == (
-        "cancelled"
-    )
-    ended = service.get(submitted.id)
-    assert ended.result_evidence is not None
-    assert ended.result_evidence.active_scope_may_remain is True
-
-
-def test_a_legacy_waiting_job_ends_without_blocking_fresh_intent(tmp_path) -> None:
-    """The audit's C8: a waiting job used to be uncancellable."""
-
-    sessions, _ops, service, agent_jobs, clock, submitted, _claim, _run = _issued_job(
-        tmp_path, 340
-    )
-    _write_parked_wait(sessions, submitted.id, cancel_requested=False)
-    view = service.get(submitted.id)
-    assert view.state != ajs.NEEDS_OPERATOR
-    assert view.supported_actions == ("stop",)
-    service.cancel(
-        submitted.id, actor="operator", request_id=OTHER_KEY, reason="stop it"
-    )
-    # Adoption may already end the exhausted legacy observation before cancel.
-    ended = _drive(service, agent_jobs, clock, submitted.id, until=ajs.FAILED)
-    assert ended in ajs.ENDED
-    evidence = service.get(submitted.id).result_evidence
-    assert evidence is not None
-    assert evidence.active_scope_may_remain
-    fresh = create_artifact_job(
-        service,
-        **artifact_create_request(_run, "00000000-0000-4000-8000-000000000342"),
-    )
-    assert fresh.id != submitted.id
-    assert fresh.operation_id is None
-
-
 def test_a_running_job_with_a_live_lease_is_left_alone(tmp_path) -> None:
     sessions, _ops, service, agent_jobs, _clock, submitted, _claim, _run = _issued_job(
         tmp_path, 350
@@ -375,7 +294,7 @@ def test_a_restart_in_the_middle_of_a_cancel_is_harmless(tmp_path) -> None:
     )
     agent_jobs.record_result(
         cancellation_result(
-            claim, submitted, state="waiting-for-operator", reason="could not stop"
+            claim, submitted, state="observing", reason="could not stop"
         )
     )
     assert _cancelling(service.get(submitted.id))
@@ -472,9 +391,7 @@ def test_typed_lease_expiry_does_not_claim_absence_without_exact_stop_receipt(
 @pytest.mark.parametrize("attempt", [0, 1, 3])
 @pytest.mark.parametrize("cancelled", [False, True])
 def test_no_stored_job_state_waits_without_an_action(state, attempt, cancelled) -> None:
-    """The class guard: every core row that projects onto ``waiting-for-operator``
-    advertises ``stop``, and every other row projects onto a state that needs
-    nobody (it completes by itself)."""
+    """Every core row projects onto a declared artifact-job state .."""
 
     row = Lifecycle(id="job", kind="artifact-job", state=state, attempt=attempt)
     if cancelled:
@@ -482,7 +399,7 @@ def test_no_stored_job_state_waits_without_an_action(state, attempt, cancelled) 
     job = ArtifactJob(state="queued", operation_id="op")
     adapter = ArtifactJobAdapter(object())  # type: ignore[arg-type]
     stored = adapter._stored_state(job, row)
-    assert stored != ajs.NEEDS_OPERATOR
+    assert stored in {*ajs.LIVE, *ajs.ENDED}
 
 
 def test_an_exact_stop_receipt_resolves_a_recorded_residue(tmp_path) -> None:
@@ -494,7 +411,7 @@ def test_an_exact_stop_receipt_resolves_a_recorded_residue(tmp_path) -> None:
     )
     agent_jobs.record_result(
         cancellation_result(
-            claim, submitted, state="waiting-for-operator", reason="could not stop"
+            claim, submitted, state="observing", reason="could not stop"
         )
     )
     assert _drive(service, agent_jobs, clock, submitted.id, until="cancelled") == (

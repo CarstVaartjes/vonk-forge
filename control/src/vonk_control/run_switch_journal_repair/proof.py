@@ -194,7 +194,6 @@ def _prove(
             LifecycleState.QUEUED.value,
             LifecycleState.RUNNING.value,
             LifecycleState.OBSERVING.value,
-            LifecycleState.NEEDS_OPERATOR.value,
             LifecycleState.SUCCEEDED.value,
             LifecycleState.FAILED.value,
             LifecycleState.CANCELLED.value,

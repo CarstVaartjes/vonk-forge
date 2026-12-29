@@ -134,7 +134,7 @@ def _parked_start(
     *,
     attempt_number: int = 1,
     current_attempt: int = 1,
-    operation_state: str = "needs-operator",
+    operation_state: str = "observing",
     updated_at: datetime = _NOW,
     progress: dict[str, object] | None = None,
 ) -> str:
@@ -286,7 +286,7 @@ def test_refused_request_bound_is_retrievable_through_the_operator_log(tmp_path)
 @pytest.mark.usefixtures("damaged_json_rows")
 def test_lease_expiry_is_retrievable_through_the_operator_log_path(tmp_path):
     # Wrong implementation: the projection selected attempt states
-    # ("failed", "waiting-for-operator"), but a lease lapse parks the operation
+    # ("failed", "observing"), but a lease lapse parks the operation
     # while leaving the attempt "expired" -- so the exact live blocker, a start
     # that was still running when its lease stopped being renewed, produced no
     # operator-visible log entry at all.
@@ -367,7 +367,7 @@ def test_a_resumed_operation_does_not_report_a_stale_expiry_instant(tmp_path):
 
 def test_a_superseded_lapse_that_kept_its_receipt_stays_readable(tmp_path):
     # Wrong implementation: the projection selected the parked current attempt
-    # and the ``failed``/``waiting-for-operator`` states only, so an attempt
+    # and the ``failed``/``observing`` states only, so an attempt
     # that lapsed its lease and kept the agent's own late failure receipt
     # disappeared from the operator surface the moment a later attempt existed
     # -- the same attempt the evidence download must also keep.

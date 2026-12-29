@@ -2,7 +2,7 @@
 
 World fixtures expose a Session (or session factory) as ``sessions``. Small
 in-memory worlds may expose ``holds`` with explicit owner state instead.
-Nothing is mutated by hold inspection; missing owners and operator waits fail.
+Nothing is mutated by hold inspection; missing or ended owners fail.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
 from vonk_control.reservations.owners import reservation_owner
 
 NON_BLOCKING_ENDS = frozenset({"cancelled", "superseded", "succeeded", "failed"})
-OPERATOR_WAIT_STATES = frozenset({"needs-operator", "waiting-for-operator"})
 ADMITTED_STATES = frozenset(
     {"queued", "running", "observing", "backoff", "succeeded", "pending", "accepted"}
 )
@@ -43,7 +42,7 @@ def _assert_holds(holds: Iterable[Hold]) -> None:
     for hold in holds:
         assert hold.owner_id, f"orphaned {hold.kind}: owner absent"
         assert hold.owner_state, f"orphaned {hold.kind}: owner absent"
-        assert hold.owner_state not in NON_BLOCKING_ENDS | OPERATOR_WAIT_STATES, (
+        assert hold.owner_state not in NON_BLOCKING_ENDS, (
             f"orphaned {hold.kind}: {hold.owner_id} is {hold.owner_state}"
         )
 
@@ -82,7 +81,7 @@ def _assert_session(session: Session) -> None:
             f"unresolved reservation owner: {owner.describe()}"
         )
         assert not owner.dead, f"orphaned reservation: {owner.describe()}"
-        assert owner.state not in NON_BLOCKING_ENDS | OPERATOR_WAIT_STATES, (
+        assert owner.state not in NON_BLOCKING_ENDS, (
             f"ended reservation owner: {owner.describe()}"
         )
     for operation in session.scalars(
@@ -168,7 +167,6 @@ def assert_ended_without_blocking[World, Receipt](
     assert original_key, "operation must carry a request key"
     ended = end(operation)
     ended_state = _receipt_state(ended)
-    assert ended_state not in OPERATOR_WAIT_STATES, "ending requires operator action"
     assert ended_state in NON_BLOCKING_ENDS, f"operation did not end: {ended_state}"
     if ended_state == "failed" and assert_reason is not None:
         assert_reason(ended)

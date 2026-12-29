@@ -57,7 +57,7 @@ def env(tmp_path):
 def _park(sessions, job_id: str, *, attempts: int = 1) -> None:
     with sessions.begin() as session:
         job = session.get(Job, job_id)
-        job.state = LifecycleState.NEEDS_OPERATOR.value
+        job.state = LifecycleState.OBSERVING.value
         job.current_attempt = attempts
 
 
@@ -133,23 +133,23 @@ def test_heartbeat_extends_only_the_current_fence(env) -> None:
     assert jobs.claim("w2", 30, kinds=("probe",)) is None
 
 
-def test_a_waiting_job_adopts_without_advertising_a_manual_action(env) -> None:
+def test_an_observed_job_adopts_without_advertising_a_manual_action(env) -> None:
     jobs, sessions, _ = env
     job = jobs.enqueue("probe", "a", "r", ["n"], {})
     _park(sessions, job.id)
     adapter = JobAdapter()
     with sessions() as session:
         row = adapter.adopt(session.get(Job, job.id))
-    assert row.state is State.NEEDS_OPERATOR
+    assert row.state is State.OBSERVING
     assert adapter.actions(row) == ()
-    # rule 1: a generic job is never irreversible, so the first decision retries it
+    # rule 1: a generic job is never irreversible, so the observation retries it
     decision = transition(row, Tick(), adapter, NOW)
-    assert decision.row.state is State.BACKOFF
+    assert decision.row.state is State.OBSERVING
+    retried = transition(decision.row, Observed(Effect.UNKNOWN), adapter, NOW).row
+    assert retried.state is State.BACKOFF
 
 
-@pytest.mark.parametrize(
-    "word", ["waiting-for-operator", "waiting", "cancelling", "partial", "expired"]
-)
+@pytest.mark.parametrize("word", ["waiting", "cancelling", "partial", "expired"])
 def test_the_adapter_re_evaluates_a_word_it_does_not_know(word: str) -> None:
     """A unit test of the adapter's fallback, not of what a table can hold.
 
@@ -175,7 +175,9 @@ def test_the_adapter_re_evaluates_a_word_it_does_not_know(word: str) -> None:
     assert job_states.core(word) is None
     adapter = JobAdapter()
     row = adapter.adopt(job)
-    retried = transition(row, Tick(), adapter, NOW).row
+    observed = transition(row, Tick(), adapter, NOW).row
+    assert observed.state is State.OBSERVING
+    retried = transition(observed, Observed(Effect.UNKNOWN), adapter, NOW).row
     assert retried.state is State.BACKOFF
     assert retried.next_action_at is not None
     due = transition(retried, Tick(), adapter, retried.next_action_at)
@@ -218,11 +220,7 @@ def test_no_event_leaves_a_generic_job_waiting_for_an_operator() -> None:
                 )
                 for event in events:
                     after = transition(row, event, adapter, NOW).row
-                    if state is not State.NEEDS_OPERATOR:
-                        assert after.state is not State.NEEDS_OPERATOR, (
-                            state,
-                            event,
-                        )
+                    assert after.state in State
 
 
 def test_new_job_is_the_one_constructor(env) -> None:

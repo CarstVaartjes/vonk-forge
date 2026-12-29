@@ -228,7 +228,7 @@ def _retry(
     retry_after: datetime | None = None,
     consumes_retry: bool = True,
 ) -> Decision:
-    """Rule 1: schedule the next attempt; never an operator wait."""
+    """Rule 1: schedule the next attempt; never park for a person."""
 
     count = row.retry_count + int(consumes_retry)
     return Decision(
@@ -560,7 +560,7 @@ def _observed(
         return _advance_cancel(
             row, now, observed=event.effect, reason=event.reason, issue_stop=False
         )
-    if row.state not in {State.OBSERVING, State.NEEDS_OPERATOR}:
+    if row.state is not State.OBSERVING:
         return Decision(row)
     deadline_reader = getattr(adapter, "recovery_deadline", None)
     deadline = row.recovery_deadline or (
@@ -628,8 +628,8 @@ def _operator(
             observed=None,
             reason=event.reason or ActionName.STOP,
         )
-    if row.state not in {State.NEEDS_OPERATOR, State.OBSERVING}:
-        return Decision(row)  # only a wait (or an observation of one) is acted on
+    if row.state is not State.OBSERVING:
+        return Decision(row)  # only an observation is acted on
     if event.name in _RETRY_ACTIONS:
         return Decision(
             replace(
@@ -691,28 +691,5 @@ def _tick(row: Lifecycle, adapter: KindAdapter[Any], now: datetime) -> Decision:
                 replace(row, observe_count=count, next_action_at=_due(row, count, now)),
                 commands,
             )
-        case State.NEEDS_OPERATOR:
-            return _reevaluate_parked(row, adapter, now)
         case _:
             return Decision(row)
-
-
-def _reevaluate_parked(
-    row: Lifecycle, adapter: KindAdapter[Any], now: datetime
-) -> Decision:
-    """Rules 1 to 3 for a parked row, e.g. a legacy ``waiting-for-operator``."""
-
-    if row.effect is Effect.ESTABLISHED:
-        return _observed(
-            replace(row, state=State.OBSERVING),
-            Observed(Effect.ESTABLISHED),
-            adapter,
-            now,
-        )
-    if row.effect is Effect.STOPPED and not adapter.irreversible(row):
-        return _retry(row, now, adapter, effect=Effect.NONE, reason=row.reason)
-    if blind_retry_is_safe(row, adapter):
-        return _retry(row, now, adapter, effect=row.effect, reason=row.reason)
-    if row.observe_count >= OBSERVE_BUDGET:
-        return _lost(row, now, row.reason, (Observe(),))
-    return _observe(row, now, row.reason)

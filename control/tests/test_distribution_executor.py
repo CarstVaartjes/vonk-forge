@@ -932,7 +932,7 @@ def test_abandon_closes_only_a_parked_distribution_child(
         operation = (
             session.query(AgentOperation).filter_by(parent_job_id=child.id).one()
         )
-        parked = "needs-operator"
+        parked = "observing"
         operation.state = "running" if running else parked
         operation.current_attempt = 1
         child.state = parked

@@ -434,7 +434,7 @@ class RecordingArtifactExecutor:
         """Mirror the durable executor: only a parked child is closed."""
 
         child = self.children.get(operation_id)
-        if child is None or child.state != "needs-operator":
+        if child is None or child.state != "observing":
             return False
         self.children[operation_id] = replace(
             child,
@@ -1011,7 +1011,7 @@ def _parked_start_switch(tmp_path: Path, *, healthy: bool):
         # produced may still be serving.
         child = session.get(Job, started.id)
         assert child is not None
-        child.state = "needs-operator"
+        child.state = "observing"
         row = session.get(Job, operation.operation_id)
         assert row is not None
         row.state = "running"

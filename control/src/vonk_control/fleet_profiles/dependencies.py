@@ -51,7 +51,7 @@ _CHILD_PENDING_STATES = frozenset(
         ProfileEffectState.PENDING.value,
         *SERVING_RUN_STATES,
         InstallationState.INSTALLING,
-        *job_states.words(LifecycleState.NEEDS_OPERATOR),
+        LifecycleState.OBSERVING.value,
     }
 )
 

@@ -187,18 +187,17 @@ def test_failure_evidence_is_bounded_and_secret_free() -> None:
     assert len(canonical_message(safe)) <= 8192
 
 
-def test_uncertain_operations_require_inspection_before_resume() -> None:
-    recovery = recovery_for_state("waiting-for-operator", uncertain=True)
+def test_uncertain_operations_require_inspection_and_refuse_resume() -> None:
+    recovery = recovery_for_state("observing", uncertain=True)
     assert recovery.uncertain is True
     assert recovery.actions == [OperationRecoveryAction.INSPECT]
     advertised = recovery_for_operation(
-        "waiting-for-operator",
+        "observing",
         uncertain=True,
         supported_actions=["resume", "cancel", "unknown"],
     )
     assert advertised.actions == [
         OperationRecoveryAction.INSPECT,
-        OperationRecoveryAction.RESUME,
         OperationRecoveryAction.CANCEL,
     ]
 

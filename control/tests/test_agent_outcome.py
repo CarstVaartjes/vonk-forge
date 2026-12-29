@@ -98,28 +98,28 @@ LEGACY = [
     ),
     (
         "recipe.stop",
-        "waiting-for-operator",
+        "observing",
         {"reason": "workload stop remains unconfirmed"},
         OutcomeUnknown,
         WaitReason.LEGACY_UNCLASSIFIED,
     ),
     (
         "agent.upgrade.v1",
-        "waiting-for-operator",
+        "observing",
         {"reason": AGENT_UPGRADE_AWAITING_IDENTITY_REASON},
         OutcomeUnknown,
         WaitReason.UPGRADE_AWAITING_IDENTITY,
     ),
     (
         "agent.upgrade.v1",
-        "waiting-for-operator",
+        "observing",
         {"reason": AGENT_UPGRADE_AWAITING_IDENTITY_PREDECESSOR_REASON},
         OutcomeUnknown,
         WaitReason.UPGRADE_AWAITING_IDENTITY,
     ),
     (
         "recipe.stop",
-        "waiting-for-operator",
+        "observing",
         {
             "reason": "agent restarted with an operation in progress",
             "error_code": "agent_restart_interrupted",

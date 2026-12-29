@@ -67,8 +67,7 @@ def agent_upgrade_next_action(*, retry_queued: bool) -> str:
     if retry_queued:
         return (
             "Wait for the controller-managed retry behind its safety delay; it will "
-            "not dispatch before the reported retry time. Do not manually resume "
-            "the rollout again."
+            "not dispatch before the reported retry time."
         )
     return (
         "No action is required: the controller retries this Spark automatically "

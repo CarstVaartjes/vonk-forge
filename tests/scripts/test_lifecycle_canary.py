@@ -112,28 +112,6 @@ def test_a_stuck_admission_ends_and_a_fresh_load_completes() -> None:
     assert canary.follow("app-1", label="fresh") == LifecycleState.SUCCEEDED.value
 
 
-def test_an_operator_wait_without_an_action_fails() -> None:
-    module = _module()
-    document = {
-        "items": [{"id": "j", "state": "needs-operator", "supported_actions": []}]
-    }
-    assert module.operator_waits_without_action(document)
-    advertised = {
-        "items": [{"id": "j", "state": "needs-operator", "supported_actions": ["stop"]}]
-    }
-    assert module.operator_waits_without_action(advertised) == []
-
-
-def test_the_final_activity_scan_fails_the_run() -> None:
-    activity = {"items": [{"id": "j", "state": "needs-operator"}]}
-    control = FakeControl(
-        [["succeeded"], ["cancelled"], ["succeeded"]], activity=activity
-    )
-    _, canary = _canary(control)
-    assert canary.run_all() == 1
-    assert any("no operator action" in failure for failure in canary.failures)
-
-
 def test_a_failed_load_fails_the_run() -> None:
     control = FakeControl([["failed"], ["cancelled"], ["succeeded"]])
     _, canary = _canary(control)

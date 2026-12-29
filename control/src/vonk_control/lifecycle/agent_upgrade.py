@@ -16,8 +16,6 @@ core state                stored rollout
 ``queued``                ``queued`` (an order is queued, running or retrying)
 ``running``               ``running``: legacy worker dispatch only, healed
 ``backoff``/``observing`` ``queued``
-``needs-operator``        any word this adapter does not know: healed and never
-                          written (no rollout action exists)
 ``succeeded``/``failed``  ``succeeded``/``failed``
 ``cancelled``             ``cancelled`` (superseded by a newer request)
 ========================  =====================================================
@@ -61,7 +59,6 @@ _STORED = {
     State.RUNNING: "running",
     State.BACKOFF: "queued",
     State.OBSERVING: "queued",
-    State.NEEDS_OPERATOR: "queued",  # never written as a wait: it is healed
     State.SUCCEEDED: "succeeded",
     State.FAILED: "failed",
     State.CANCELLED: "cancelled",
@@ -82,9 +79,9 @@ class AgentUpgradeAdapter:
         """Map a stored (possibly legacy) rollout onto the core.
 
         A legacy ``running`` rollout (a worker dispatch) is observed, one with a
-        word this adapter does not know is ``needs-operator`` and is re-evaluated by
-        the first decision (nothing advertises an action, so it is projected from
-        its orders).  A superseding request is the monotonic cancel request.
+        word this adapter does not know is observed again by the first decision
+        (it is projected from its orders).  A superseding request is the monotonic
+        cancel request.
         """
 
         stored_state = stored.state
@@ -98,8 +95,8 @@ class AgentUpgradeAdapter:
             state = State.FAILED
         elif stored_state == "cancelled":
             state = State.CANCELLED
-        else:  # a word this adapter does not know: re-evaluated as a wait
-            state = State.NEEDS_OPERATOR
+        else:  # a word this adapter does not know: observe it again
+            state = State.OBSERVING
         result = stored.result if isinstance(stored.result, Mapping) else {}
         superseded = result.get("superseded_by")
         issued = stored.current_attempt > 0
@@ -250,7 +247,7 @@ class AgentUpgradeAdapter:
         self, job: Job, now: datetime, *, reason: str | None = None
     ) -> Lifecycle:
         """An ended rollout whose orders are still owed work runs again (the
-        operator's ``resume`` of a rollout the generic worker once failed)."""
+        generic worker once failed it as an unsupported job kind)."""
 
         before = self.adopt(job)
         after = replace(before, state=State.QUEUED, effect=Effect.ISSUED)

@@ -25,7 +25,6 @@ from vonk_control.agent_jobs.evidence import (
     _reconciled_dead_attempt_reason,
 )
 from vonk_control.agent_jobs.predicates import _claim_predicate
-from vonk_control.agent_jobs.retirement import operator_resume_candidates_in_session
 from vonk_control.agent_jobs.retry import superseded_cancellation_deadline
 from vonk_control.agent_jobs.stored import (
     column_field,
@@ -65,7 +64,7 @@ def _cancel_superseded_operation(
 ) -> None:
     """Drive a superseded, non-terminal order to its known terminal state.
 
-    A ``waiting-for-operator`` operation has no live attempt, so it can
+    An observed or backoff operation has no live attempt, so it can
     never deliver the cancellation receipt that a pending supersession
     waits for.  The *order* outcome is already known - cancelled - even if
     the effect is unobserved, so the operation becomes terminal instead of
@@ -187,7 +186,8 @@ def _reconcile_dead_running_operation(
         # The core decides: a restart-safe order is retried (re-issued through
         # the exact-resume path, which reconciles the old effect first), an
         # agent upgrade is retried behind its dpkg fence, and an irreversible
-        # order waits only if an operator has an action for it.
+        # order is observed at a bounded rate until its effect is known or its
+        # bound ends it.
         self._settle_lapsed(session, operation, attempt, reason, now)
     self._aggregate_parent(session, operation.parent_job_id, lock_parent=lock_parent)
 
@@ -202,14 +202,12 @@ def _settle_lapsed(
     """Decide an attempt that can no longer report, through the core.
 
     Every order is a ``LeaseLapsed``: retried when restart-safe or an upgrade,
-    observed and then waiting for an operator only when it is irreversible and
-    an operator has an action for it (a one-shot job's action is ``stop``).  The
-    lapsed attempt stays fenced, so its late results are rejected.
+    otherwise observed at a bounded rate until the effect is known or the
+    observation bound ends it.  The lapsed attempt stays fenced, so its late
+    results are rejected.
     """
 
-    adapter = AgentOperationAdapter(
-        session, resume_candidates=operator_resume_candidates_in_session
-    )
+    adapter = AgentOperationAdapter(session)
     parent = session.get(Job, operation.parent_job_id)
     adapter.settle(operation, attempt, parent, LeaseLapsed(reason=reason), now)
 

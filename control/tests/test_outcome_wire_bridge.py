@@ -195,7 +195,7 @@ def test_rust_knows_every_reason_code() -> None:
 @pytest.mark.parametrize(
     ("kind", "document"),
     [
-        ("vocabulary", {"state": "waiting-for-operator"}),
+        ("vocabulary", {"state": "not-a-state"}),
         ("reason-codes", {"model_cache_code": "model_cache.made_up"}),
         ("agent-result", {"fence": FENCE, "state": "failed", "result": UNKNOWN}),
         (
@@ -210,7 +210,7 @@ def test_rust_knows_every_reason_code() -> None:
             "agent-result",
             {
                 "fence": FENCE,
-                "state": "waiting-for-operator",
+                "state": "observing",
                 "result": {**UNKNOWN, "wait_reason": "operator-should-look"},
             },
         ),
@@ -218,7 +218,7 @@ def test_rust_knows_every_reason_code() -> None:
             "agent-result",
             {
                 "fence": FENCE,
-                "state": "waiting-for-operator",
+                "state": "observing",
                 "result": {**UNKNOWN, "kind": "failed"},
             },
         ),

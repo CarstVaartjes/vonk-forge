@@ -54,7 +54,7 @@ _AGENT_LOG_ENTRY_LIMIT = 4_096
 _ATTEMPT_OUTCOME: Mapping[str, tuple[str, LogLevel]] = {
     "failed": ("failed", "error"),
     ObservationCause.LEASE_LAPSED.value: ("lease expired", "warning"),
-    ObservationCause.REPORTED_UNKNOWN.value: ("waiting for operator", "warning"),
+    ObservationCause.REPORTED_UNKNOWN.value: ("outcome unknown", "warning"),
 }
 
 

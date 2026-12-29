@@ -1,13 +1,10 @@
 """Canonical public operator acceptance references and existing-Job decisions."""
 
 from enum import StrEnum
-from typing import Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from vonk_agent_protocol.identifiers import Digest
-from vonk_agent_protocol.lifecycle_vocabulary import OperatorActionName
-from vonk_control.identifiers import UuidId
 from vonk_control.strict_json import StrictModel
 
 
@@ -41,7 +38,6 @@ class ReceiptPolicy(StrEnum):
     ARTIFACT_JOB = "artifact-job"
     ARTIFACT_SUBMIT = "artifact-submit"
     ARTIFACT_CANCEL = "artifact-cancel"
-    JOB = "job"
     FLEET_NODE = "fleet-node"
     FLEET_ACTION = "fleet-action"
     ENROLLMENT_REVOKE = "enrollment-revoke"
@@ -77,29 +73,6 @@ class AcceptanceReceipt(StrictModel):
     request_id: str | None = Field(default=None, min_length=1, max_length=128)
     revision: int | None = Field(default=None, ge=1)
     content_digest: Digest | None = None
-
-
-class JobOperatorDecision(StrictModel):
-    request_id: UuidId
-    actor: str = Field(min_length=1, max_length=200)
-    action: Literal[OperatorActionName.RETIRE]
-
-
-class JobOperatorDecisions(StrictModel):
-    decisions: list[JobOperatorDecision]
-
-    @model_validator(mode="after")
-    def unique_request_identities(self) -> Self:
-        if len({decision.request_id for decision in self.decisions}) != len(
-            self.decisions
-        ):
-            raise ValueError("job operator request identities must be unique")
-        return self
-
-
-class JobOperatorReceipt(JobOperatorDecision):
-    job_id: str
-    content_digest: Digest
 
 
 class SecurityEdge(StrEnum):

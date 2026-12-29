@@ -728,7 +728,7 @@ def test_lease_expired_attempt_keeps_its_receipt_after_a_later_attempt(
     """A lapse's own late receipt survives the attempt that supersedes it.
 
     Wrong implementation caught: the collector selected attempt states
-    ``failed``/``waiting-for-operator`` only, so an attempt that lapsed its
+    ``failed``/``observing`` only, so an attempt that lapsed its
     lease stopped earning evidence the moment a later attempt existed, even
     though the attempt kept the agent's own late failure result.  That is the
     recorded ``7c2ae819`` distribution, whose failed first attempt became
@@ -1017,9 +1017,9 @@ def test_a_parked_lease_lapse_is_retained_from_the_controllers_own_reason(tmp_pa
     """A parked lapse with no receipt keeps the Controller's own account.
 
     Wrong implementation caught: the collector selected the ``failed`` and
-    ``waiting-for-operator`` attempt states only, so an order parked by a lease
-    lapse -- the attempt ``expired`` with no receipt, the operation
-    ``waiting-for-operator`` -- earned no evidence at all even though the
+    ``observing`` attempt states only, so an order parked by a lease
+    lapse -- the attempt ``observing`` with no receipt, the operation
+    ``observing`` -- earned no evidence at all even though the
     Controller's own status reason names the exact lapse.  That is the recorded
     ``7c2ae819`` shape for as long as the order waited for a later attempt.
     """
@@ -1041,7 +1041,7 @@ def test_a_parked_lease_lapse_is_retained_from_the_controllers_own_reason(tmp_pa
                 payload_digest="b" * 64,
                 payload={},
                 authority_revision=COMMIT,
-                state="needs-operator",
+                state="observing",
                 status_reason=reason,
                 current_attempt=1,
                 created_at=NOW,

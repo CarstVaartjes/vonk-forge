@@ -434,22 +434,6 @@
 .activity-job-steps li > small {
   grid-column: 1 / -1;
 }
-.activity-job-resume {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.8rem;
-  border: 1px solid color-mix(in srgb, var(--warn) 32%, var(--panel));
-  border-radius: var(--r-in);
-  background: color-mix(in srgb, var(--warn) 8%, var(--panel));
-}
-.activity-job-resume p {
-  margin-top: 0.2rem;
-  color: var(--muted);
-  font-size: 0.73rem;
-}
 .activity-job-message {
   padding: 0.65rem 0.75rem;
   border: 1px solid var(--line-strong);
@@ -741,7 +725,6 @@
   .activity-event article > header,
   .activity-event-meta,
   .activity-job-header,
-  .activity-job-resume,
   .activity-upgrade-diagnostics > header {
     align-items: flex-start;
     flex-direction: column;
@@ -761,8 +744,7 @@
   .activity-job-progress {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .activity-job-header .button,
-  .activity-job-resume .button {
+  .activity-job-header .button {
     width: 100%;
   }
   .activity-table td {

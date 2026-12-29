@@ -101,7 +101,6 @@ from vonk_control.agent_jobs.results import (
     record_result,
     succeed,
 )
-from vonk_control.agent_jobs.retirement import operator_resume_candidates_in_session
 from vonk_control.agent_jobs.retry import superseded_cancellation_deadline
 from vonk_control.agent_jobs.scope import (
     _lock_operation_scopes,
@@ -737,9 +736,7 @@ class AgentJobService:
                 attempt.progress = progress_document(
                     sample_progress(retained, final_progress, _aware(now))
                 )
-            adapter = AgentOperationAdapter(
-                session, resume_candidates=operator_resume_candidates_in_session
-            )
+            adapter = AgentOperationAdapter(session)
             adapter.record_report(attempt, state, message.result)
             event = self._report_event(
                 operation, attempt, parent, outcome, message.result, now

@@ -375,7 +375,7 @@ def test_interrupted_follow_keeps_the_remote_identity_and_does_not_cancel(capsys
     assert document["result"] == {
         "id": identity,
         "state": "running",
-        "schema_version": 2,
+        "schema_version": 3,
     }
     assert all(method == "GET" for method, _ in client.calls)
 

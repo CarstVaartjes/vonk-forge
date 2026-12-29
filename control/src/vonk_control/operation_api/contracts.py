@@ -42,7 +42,6 @@ from vonk_control.operations.contract import (
     OperationRecovery,
 )
 from vonk_control.operations.item_contract import OperationOwnerReference, OperationRow
-from vonk_control.operator_acceptance.receipt_contract import JobOperatorReceipt
 from vonk_control.strict_json import StrictModel
 from vonk_control.waits.contract import QueueWait
 
@@ -284,12 +283,6 @@ class JobDetailResponse(StrictModel):
     recovery: OperationRecovery | None = None
 
 
-class OperatorJobMutation(Protocol):
-    def __call__(
-        self, job_id: str, /, *, receipt: JobOperatorReceipt | None = None
-    ) -> None: ...
-
-
 @dataclass(frozen=True)
 class OperationApiServices:
     """Optional projections backed by accepted durable control state only."""
@@ -306,7 +299,6 @@ class OperationApiServices:
     get_operation: Callable[[str], OperationRow] | None = None
     operation_providers: tuple[OperationProviderProtocol, ...] = ()
     cursor_codec: CursorCodec | None = None
-    retire_job: OperatorJobMutation | None = None
     profile_endpoint: (
         Callable[[int, str | None, str], FleetProfileEndpointsView] | None
     ) = None

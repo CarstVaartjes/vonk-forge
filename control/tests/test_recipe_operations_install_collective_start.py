@@ -417,7 +417,7 @@ def test_collective_readiness_past_its_budget_fails_the_start_instead_of_waiting
 
     Production: both rank launches succeeded, the owner-only readiness order
     lapsed its lease, was re-issued until the hour of budget was gone, then sat
-    in ``waiting-for-operator`` forever (and behind a cancelled parent).  The
+    in ``observing`` forever (and behind a cancelled parent).  The
     next agent poll must fail it with a named reason and fail the start.
     """
 

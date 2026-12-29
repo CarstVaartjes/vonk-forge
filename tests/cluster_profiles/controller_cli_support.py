@@ -130,11 +130,9 @@ class FakeClient:
             "/api/operations",
         }
         job_path = re.fullmatch(r"/api/jobs/[^/]+", path)
-        job_request_path = re.fullmatch(r"/api/jobs/[^/]+/requests/[^/]+", path)
         known = (
             path in known_get
             or job_path is not None
-            or job_request_path is not None
             or profile_path is not None
             or application_path is not None
             or application_cancel_path is not None

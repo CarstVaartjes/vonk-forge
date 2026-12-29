@@ -91,7 +91,7 @@ def test_every_outcome_arm_round_trips_through_the_wire_result(
     [
         ("failed", UNKNOWN),
         ("succeeded", UNKNOWN),
-        ("waiting-for-operator", CANCELLED),
+        ("observing", CANCELLED),
         ("failed", CANCELLED),
         ("cancelled", FAILED),
         ("failed", DONE),
@@ -111,7 +111,7 @@ def test_the_tag_decides_the_arm_and_an_untagged_body_is_legacy() -> None:
     both = {**UNKNOWN, "code": "operation_failed"}
     with pytest.raises(ValidationError):
         adapter.validate_python(both)
-    legacy = AgentResult.parse(_report("waiting-for-operator", {"reason": "legacy"}))
+    legacy = AgentResult.parse(_report("observing", {"reason": "legacy"}))
     assert isinstance(legacy.result, AgentFailureResult)
 
 
@@ -133,23 +133,21 @@ def test_a_failed_outcome_is_closed(changes: dict[str, Any]) -> None:
 def test_an_unknown_outcome_needs_a_typed_wait_reason() -> None:
     for changes in ({"wait_reason": "operator-should-look"}, {"wait_reason": None}):
         with pytest.raises(AgentProtocolError):
-            AgentResult.parse(_report("waiting-for-operator", {**UNKNOWN, **changes}))
+            AgentResult.parse(_report("observing", {**UNKNOWN, **changes}))
     document = {k: v for k, v in UNKNOWN.items() if k != "wait_reason"}
     with pytest.raises(AgentProtocolError):
-        AgentResult.parse(_report("waiting-for-operator", document))
+        AgentResult.parse(_report("observing", document))
 
 
 def test_the_stored_body_is_the_shape_every_reader_already_understands() -> None:
-    unknown = AgentResult.parse(_report("waiting-for-operator", UNKNOWN))
+    unknown = AgentResult.parse(_report("observing", UNKNOWN))
     assert isinstance(unknown.result, OutcomeUnknown)
     body = outcome_body(unknown.result)
     assert body["reason"] == UNKNOWN["reason"]
     assert body["wait_reason"] == "stop-unconfirmed"
     assert body["failure_kind"] == "uncertain-effect"
     # It validates as the stored legacy body of the operation.
-    validate_result_for_operation(
-        AgentOperation.RECIPE_STOP, body, state="waiting-for-operator"
-    )
+    validate_result_for_operation(AgentOperation.RECIPE_STOP, body, state="observing")
 
     cancelled = AgentResult.parse(_report("cancelled", CANCELLED))
     assert isinstance(cancelled.result, OutcomeFailed)
@@ -186,7 +184,7 @@ def test_a_typed_done_is_checked_against_the_operation_that_ran() -> None:
 
 def test_a_host_path_in_result_prose_is_redacted_not_refused() -> None:
     parsed = AgentResult.parse(
-        _report("waiting-for-operator", {**UNKNOWN, "reason": "stuck at /etc/x"})
+        _report("observing", {**UNKNOWN, "reason": "stuck at /etc/x"})
     )
     assert isinstance(parsed.result, OutcomeUnknown)
     assert parsed.result.reason == "stuck at <host-path>"
@@ -269,9 +267,3 @@ def test_a_raisable_category_wraps_the_wire_error_of_its_reason() -> None:
         UnknownOutcomeError("x"),
     ):
         assert bare.typed_error() is None  # no closed reason named yet
-
-
-def test_retired_unknown_spelling_is_adopted_on_read_only() -> None:
-    message = AgentResult.parse(_report("waiting-for-operator", UNKNOWN))
-    assert message.state == "observing"
-    assert '"state":"observing"' in message.model_dump_json()

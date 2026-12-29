@@ -5,10 +5,6 @@ import {
   UNSUCCESSFUL_LIFECYCLE_STATES,
 } from "../api/vocabulary.generated";
 
-/** A wait for a person. */
-export function isOperatorWait(state: string | undefined): boolean {
-  return state === LifecycleState.NEEDS_OPERATOR;
-}
 export type ActivityStatus =
   "recorded" | "in_progress" | "attention" | "unsuccessful" | "called_off" | "unknown";
 export type ActivitySummary = {
@@ -21,7 +17,6 @@ export type ActivitySummary = {
 function lifecycleStatus(state: string): ActivityStatus | undefined {
   if (UNSUCCESSFUL_LIFECYCLE_STATES.has(state)) return "unsuccessful";
   if (state === LifecycleState.CANCELLED) return "called_off";
-  if (state === LifecycleState.NEEDS_OPERATOR) return "attention";
   if (TERMINAL_LIFECYCLE_STATES.has(state)) return "recorded";
   if (LIVE_LIFECYCLE_STATES.has(state)) return "in_progress";
   return undefined;

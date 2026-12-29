@@ -49,8 +49,8 @@ def _report_event(
 ) -> Reported:
     """What an agent's report tells the lifecycle core.
 
-    An ``unknown`` outcome (the legacy ``waiting-for-operator``) is the agent
-    saying "I could not confirm the effect", whatever failure kind (or none)
+    An ``unknown`` outcome is the agent saying "I could not confirm the effect",
+    whatever failure kind (or none)
     its body carries: it is an uncertain effect, which the core retries for
     restart-safe work (after the exact-resume inspection) and observes for
     the rest.  A cancel the parent asked for, and a spent start budget, end

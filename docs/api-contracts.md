@@ -510,9 +510,9 @@ TypeScript types and the runtime constants in
 the adapters and `failures.classification` import them; none keeps a second
 list. Add a word to the contract and regenerate; never spell one by hand.
 
-The stored `state` of a lifecycle subject speaks the nine words of
+The stored `state` of a lifecycle subject speaks the eight words of
 `LifecycleState` (`queued`, `running`, `observing`, `backoff`, `succeeded`,
-`failed`, `cancelled`, `superseded`, `needs-operator`) and nothing else; the
+`failed`, `cancelled`, `superseded`) and nothing else; the
 state CHECK constraints admit only those words. Every reader of a stored state goes
 through `vonk_agent_protocol.lifecycle_vocabulary.adopt_state(subject, stored)` (selections through
 `stored_words`). A word outside the vocabulary is unknown: the subject's adapter
@@ -620,7 +620,7 @@ Every agent operation result is one `OperationOutcome`
 
 `AgentResult.state` keeps its four wire words, and the outcome decides which is
 truthful (`done` is `succeeded`, a confirmed cancellation is `cancelled`, any
-other `failed` is `failed`, `unknown` is `waiting-for-operator` on the wire); a
+other `failed` is `failed`, `unknown` is `observing` on the wire); a
 report whose word disagrees with its outcome is refused on both sides. The
 Controller projects a typed outcome back to the body shape every stored-row reader
 already understands, and stores the unknown report as an `observing` attempt with

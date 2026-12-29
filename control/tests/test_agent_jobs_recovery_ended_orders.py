@@ -33,7 +33,6 @@ from vonk_agent_protocol.reason_codes.profiles import ProjectionCode
 from vonk_agent_protocol.reason_codes.runs import SupersedeCode
 from vonk_agent_protocol.state_machines import NodeIdentityState
 from vonk_agent_protocol.wire_model import canonical_message
-from vonk_control.agent_jobs.retirement import _release_retired_owner_in_session
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.agent_jobs.stored import column_message, column_value
 from vonk_control.agent_jobs.waits import record_queue_waits
@@ -47,7 +46,6 @@ from vonk_control.lifecycle.agent_operation import (
 )
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.lifecycle.types import Outcome
-from vonk_control.models.execution import RecipeRun
 from vonk_control.models.fleet import AgentCertificate, AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
@@ -60,7 +58,6 @@ from vonk_control.runtime.preflight import (
     latest_result,
     request_digest,
 )
-from vonk_control.stored.json_values import write_guard_mode
 
 from .agent_fences import fenced_attempt, fenced_operation
 from .agent_jobs_support import (
@@ -452,36 +449,6 @@ def test_gone_target_ends_without_retaining_queue_ownership(service, issued):
         fresh=fresh,
         request_key=lambda row: row.id,
     )
-
-
-def test_retiring_bookkeeping_preserves_a_working_route(service):
-    """An unobserved retired order is never evidence to withdraw a serving run."""
-
-    _jobs, sessions, clock = service
-    owner = parent(sessions, clock)
-    run_id = str(uuid.uuid4())
-    with write_guard_mode(strict=False), sessions.begin() as session:
-        run = RecipeRun(
-            id=run_id,
-            installation_id="installation",
-            mapping_id="mapping",
-            mapping_generation=1,
-            alias="working",
-            plan_digest=COMMIT,
-            plan={},
-            state="running",
-            route_state="published",
-            actor="operator",
-            created_at=clock.now,
-            updated_at=clock.now,
-        )
-        session.add(run)
-        stored_owner = session.get(Job, owner.id)
-        stored_owner.payload = {"owner_kind": "run", "owner_id": run_id}
-        _release_retired_owner_in_session(session, stored_owner, clock.now)
-        assert run.state == "running"
-        assert run.route_state == "published"
-        assert run.route_error is None
 
 
 def test_non_blocking_guard_still_rejects_a_live_unknown_claim(service):

@@ -804,65 +804,6 @@ def test_fleet_loginfo_without_follow_prints_each_line_once_on_stdout(
         assert line not in captured.err
 
 
-def test_fleet_upgrade_follows_exact_job_and_stops_at_operator_blocker() -> None:
-    job_id = "upgrade-job"
-    request_key = "11111111-1111-4111-8111-111111111111"
-    node_a = "spk_" + "a" * 32
-    node_b = "spk_" + "b" * 32
-    client = FakeClient(
-        {
-            ("POST", "/api/fleet/upgrade"): {
-                "action": "upgrade",
-                "state": "queued",
-                "operation_id": job_id,
-                "plan_digest": "a" * 64,
-                "request_key": request_key,
-                "targets": [node_a, node_b],
-            },
-            ("GET", f"/api/jobs/{job_id}"): {
-                "id": job_id,
-                "state": "needs-operator",
-                "kind": "agent-upgrade",
-                "targets": [node_a, node_b],
-                "status_reason": f"Spark {node_a} requires operator review",
-                "operations": [
-                    {
-                        "id": "operation-a",
-                        "node_id": node_a,
-                        "state": "needs-operator",
-                    }
-                ],
-                "progress": {"running": 0, "completed": 0, "failed": 1, "total": 1},
-            },
-        }
-    )
-
-    status, result = run(
-        (
-            "fleet",
-            "upgrade",
-            "--all",
-            "--yes",
-            "--request-key",
-            request_key,
-            "--json",
-            "--interval-seconds",
-            "0.01",
-        ),
-        client,
-    )
-
-    assert status == 2
-    assert result["status_reason"] == f"Spark {node_a} requires operator review"
-    assert [call[1] for call in client.calls] == [
-        "/api/fleet/upgrade",
-        f"/api/jobs/{job_id}",
-    ]
-    assert client.calls[-1][3] == {"limit": 100}
-    assert isinstance(result["operations"], list)
-    assert len(result["operations"]) == 1
-
-
 def _sticky_upgrade_follow(
     snapshot_overrides: dict[str, object], monkeypatch: pytest.MonkeyPatch
 ):
@@ -870,7 +811,7 @@ def _sticky_upgrade_follow(
     job_id = "upgrade-job"
     request_key = "44444444-4444-4444-8444-444444444444"
     nodes = ["spk_" + letter * 32 for letter in "abcd"]
-    states = ("running", "queued", "queued", "needs-operator")
+    states = ("running", "queued", "queued", "observing")
     client = FakeClient(
         {
             ("POST", "/api/fleet/upgrade"): {

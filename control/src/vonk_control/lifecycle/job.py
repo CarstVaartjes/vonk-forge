@@ -30,7 +30,6 @@ core state                stored job
 ========================  =====================================================
 ``queued``/``backoff``    ``queued``
 ``running``/``observing`` ``running``
-``needs-operator``        ``waiting-for-operator``: legacy only
 ``succeeded``/``failed``  ``succeeded``/``failed``
 ``cancelled``             ``cancelled``
 ========================  =====================================================
@@ -38,8 +37,7 @@ core state                stored job
 A generic job is never irreversible: its claim is "claim an expired lease again",
 and its handlers are idempotent by contract (an irreversible effect lives in an
 agent order, which has its own adapter).  So rule 1 retries it, and rule 3 can
-never park it: a legacy ``waiting-for-operator`` job is re-evaluated by the first
-decision and retried.
+never park it: a stored word outside the vocabulary is observed and retried.
 """
 
 from __future__ import annotations
@@ -77,14 +75,12 @@ from vonk_control.models.jobs import Job, JobAttempt
 from vonk_control.waits.persisted import initialize_wait, lifecycle_wait, wait_due
 
 KIND = "job"
-WAITING = LifecycleState.NEEDS_OPERATOR.value
 _MAX_REASON = 1024
 _STORED = {
     State.QUEUED: "queued",
     State.BACKOFF: "queued",
     State.RUNNING: "running",
     State.OBSERVING: "running",
-    State.NEEDS_OPERATOR: WAITING,
     State.SUCCEEDED: "succeeded",
     State.FAILED: "failed",
     State.CANCELLED: "cancelled",
@@ -125,11 +121,11 @@ class JobAdapter:
         """Map a stored job (and its current attempt) onto the core.
 
         A ``running`` job keeps its lease (a live one is never touched); a word
-        the adapter does not know is ``needs-operator`` and re-evaluated by the
-        first decision (rule 1: nothing is irreversible, so it is retried).
+        the adapter does not know is observed again (rule 1: nothing is
+        irreversible, so it is retried).
         """
 
-        state = job_states.core(job.state) or State.NEEDS_OPERATOR
+        state = job_states.core(job.state) or State.OBSERVING
         live = attempt is not None and state is State.RUNNING
         if state is State.SUCCEEDED:
             effect = Effect.ESTABLISHED
@@ -350,4 +346,4 @@ class JobAdapter:
         return True
 
 
-__all__ = ["KIND", "WAITING", "JobAdapter"]
+__all__ = ["KIND", "JobAdapter"]

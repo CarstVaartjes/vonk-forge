@@ -62,10 +62,9 @@ class AgentOperation(Base):
     status_reason: Mapped[str | None] = mapped_column(String(512))
     current_attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     #: The one retry, observation and cancel clock of the lifecycle core.  On a
-    #: ``waiting-for-operator`` order it is the instant its next attempt may be
-    #: claimed (an automatic retry, a safety fence or an operator's resume); it is
-    #: cleared by the claim.  ``NULL`` on a waiting order means a real operator
-    #: wait.
+    #: retry order it is the instant its next attempt may be claimed (an automatic
+    #: retry or a safety fence); it is cleared by the claim.  ``NULL`` on an
+    #: observing order means look at it on the next pass.
     #: How many times the lifecycle core has looked at this waiting order since it
     #: last ran (an observation, or a stop of a cancelled order).  Above zero the
     #: order is being observed, not retried: it is not claimable and its

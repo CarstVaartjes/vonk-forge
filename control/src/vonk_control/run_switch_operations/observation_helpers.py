@@ -44,7 +44,7 @@ def _established_start_effect(
         lifecycle is None
         or phase.kind != "start"
         or not isinstance(child, RecipeOperationView)
-        or child.state not in job_states.words(LifecycleState.NEEDS_OPERATOR)
+        or child.state not in job_states.words(LifecycleState.OBSERVING)
     ):
         return None
     try:
@@ -64,7 +64,7 @@ def _established_stop_effect(
         lifecycle is None
         or phase.kind != ProfileChildPhase.STOP
         or not isinstance(child, RecipeOperationView)
-        or child.state not in job_states.words(LifecycleState.NEEDS_OPERATOR)
+        or child.state not in job_states.words(LifecycleState.OBSERVING)
     ):
         return None
     try:
@@ -89,7 +89,7 @@ def _start_still_progressing(
         lifecycle is None
         or phase.kind != "start"
         or not isinstance(child, RecipeOperationView)
-        or child.state not in job_states.words(LifecycleState.NEEDS_OPERATOR)
+        or child.state not in job_states.words(LifecycleState.OBSERVING)
     ):
         return False
     try:

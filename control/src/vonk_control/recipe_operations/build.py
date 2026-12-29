@@ -343,7 +343,6 @@ class BuildMixin:
                         Job.state.in_(
                             job_states.words(
                                 LifecycleState.FAILED,
-                                LifecycleState.NEEDS_OPERATOR,
                                 LifecycleState.CANCELLED,
                             )
                         ),

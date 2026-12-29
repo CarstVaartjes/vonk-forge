@@ -9,7 +9,6 @@ from pydantic import Field
 COMMIT_PATTERN = r"^[0-9a-f]{40}$"
 _ACTIVE_PUBLICATION_STATES = frozenset({"completed"})
 _ADMIN_OPERATION_IDS = {
-    ("get", "/api/jobs/{job_id}/requests/{request_id}"): "getJobOperatorReceipt",
     ("get", "/api/cli/contract"): "getCliUpdateContract",
     ("get", "/api/platform"): "getPlatformObservation",
     ("get", "/api/fleet"): "getFleetStatus",

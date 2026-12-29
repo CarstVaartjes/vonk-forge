@@ -303,7 +303,7 @@ def exercise_upgrade_reconnect(service, older_work) -> None:
                 canonical_message(
                     {
                         "fence": first.fence,
-                        "state": "waiting-for-operator",
+                        "state": "observing",
                         "result": {
                             "error_code": "agent_restart_interrupted",
                             "failure_kind": "uncertain-effect",
@@ -406,7 +406,7 @@ def _restart_interrupted_result(claim, operation_kind: str):
         json.dumps(
             {
                 "fence": claim.fence,
-                "state": "waiting-for-operator",
+                "state": "observing",
                 "result": {**_RESTART_INTERRUPTED, "operation": operation_kind},
             }
         )

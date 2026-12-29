@@ -24,8 +24,6 @@ core state             stored operation
                        ``lease_deadline``
 ``observing``          the current stored state with ``observe_count > 0``: only
                        a cancel observes (a stop and its confirmation)
-``needs-operator``     never built for this kind (see below); a legacy row that
-                       maps here is re-evaluated and retried on its first tick
 ``succeeded`` etc.     ``succeeded`` / ``failed`` / ``cancelled``
 =====================  ========================================================
 
@@ -33,8 +31,8 @@ Nothing is irreversible: a download or repair resumes its exact transfer ledger
 (content-addressed objects, each published once under its lock), a removal
 resumes its fenced checkpoint (``removal_fence`` plus ``object_index`` and
 ``set_index``; repeating a step is a no-op).  So rule 1 retries every uncertain
-outcome and the core never parks one of these for an operator: there is no
-``waiting-for-operator`` here and no operator action to advertise.  A failure the
+outcome and the core never parks one of these for a person: there is no
+operator action to advertise.  A failure the
 cache itself calls terminal (an invalid credential or an untrusted source) is a
 definite ``failed``. Upstream account-access denials remain visible dependencies:
 the same exact source is checked again at a bounded low-frequency cadence, or
@@ -500,8 +498,6 @@ class ModelCacheAdapter:
             case State.RUNNING:
                 state = "running"
                 lease = after.lease_deadline
-            case State.NEEDS_OPERATOR:
-                state = model_cache_states.BACKOFF
             case State.SUCCEEDED:
                 state = "succeeded"
             case State.FAILED:
@@ -869,7 +865,7 @@ class ModelCacheStore:
                     wanted = (
                         row.lease_deadline is not None and row.lease_deadline <= now
                     )
-                elif row.state in (State.OBSERVING, State.NEEDS_OPERATOR):
+                elif row.state is State.OBSERVING:
                     wanted = row.next_action_at is None or row.next_action_at <= now
                 else:
                     # A due retry is claimed by the transfer pool, not here.

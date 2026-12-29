@@ -425,7 +425,7 @@ def test_observed_stop_settles_lost_child_acknowledgement_and_admits_fresh(tmp_p
         job.state = LifecycleState.RUNNING
         parked = session.get(Job, child.id)
         assert parked is not None
-        parked.state = LifecycleState.NEEDS_OPERATOR
+        parked.state = LifecycleState.OBSERVING
         run = session.get(RecipeRun, run_id)
         assert run is not None
         run.state = RunState.STOPPED

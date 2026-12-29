@@ -1283,14 +1283,14 @@ def test_latest_request_supersedes_an_older_paused_rollout(
     with sessions.begin() as session:
         old = session.get(AgentOperation, fenced_operation(sessions, old_claim).id)
         assert old is not None
-        old.state = "needs-operator"
+        old.state = "observing"
         old.created_at -= timedelta(minutes=1)
         payload = json.loads(json.dumps(old.payload))
         payload["rollback"]["attempt_nonce"] = "0" * 64
         old.payload = payload
         waiting = session.get(Job, old_job.id)
         assert waiting is not None
-        waiting.state = "needs-operator"
+        waiting.state = "observing"
     plan = upgrades.preview(None, PACKAGE_MODEL)
     current = upgrades.apply(
         None,

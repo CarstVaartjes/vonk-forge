@@ -12,13 +12,12 @@ only place the Controller still interprets an untyped body:
 * ``failed`` is a definite failure (a one-shot job's process receipt keeps its
   receipt);
 * ``observing`` means "I could not confirm the effect": an ``unknown``
-  outcome whatever body it carries. Retired wait spellings are adopted on read.
+  outcome whatever body it carries.
 
 The legacy half is for one release, so agents already on the Sparks keep
-working; delete it (and the legacy wait spelling) once no deployable agent
-package predates the typed outcome. The outcome projects back to the canonical
-stored body and state word (:func:`stored_report`); unknown receipts are stored
-as observations.
+working; delete it once no deployable agent package predates the typed outcome.
+The outcome projects back to the canonical stored body and state word
+(:func:`stored_report`); unknown receipts are stored as observations.
 """
 
 from __future__ import annotations
@@ -28,7 +27,6 @@ from pydantic import ValidationError
 from vonk_agent_protocol.agent_operations import AgentFailureResult, AgentOperation
 from vonk_agent_protocol.contracts import AgentResult, validate_result_for_operation
 from vonk_agent_protocol.lifecycle_vocabulary import (
-    RETIRED_RESULT_STATE_SPELLINGS,
     AgentResultState,
     FailureCode,
     OutcomeKind,
@@ -91,7 +89,6 @@ def agent_outcome(
     mapping.  An invalid body raises :class:`AgentProtocolError`.
     """
 
-    state = RETIRED_RESULT_STATE_SPELLINGS.get(state, state)
     if isinstance(result, (OutcomeDone, OutcomeFailed, OutcomeUnknown)):
         if outcome_state(result) != state:
             raise AgentProtocolError("agent outcome does not match its state")

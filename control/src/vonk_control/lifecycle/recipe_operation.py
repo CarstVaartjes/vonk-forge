@@ -17,14 +17,12 @@ evidence and the admission; this module is the **only** writer of the parent job
   complete it (they are stopped, observed and bounded by the core's stop budget);
 * :meth:`RecipeOperationAdapter.cancel_race` is the build whose completion raced
   its cancel: the cancel stays in flight (``running``) while the cleanup sweeper
-  finishes it, instead of waiting for an operator (audit C7);
+  finishes it (audit C7);
 * :meth:`RecipeOperationAdapter.lifecycle` (the ``adopt`` hook) maps a stored,
   possibly legacy, parent onto the core.
 
-Stored vocabulary is unchanged.  A parent never writes ``waiting-for-operator``
-here: the only operator waits of a recipe operation are the orders' own (a build
-or a JobRun whose effect is unknown, with ``resume``/``retire`` or Stop), and the
-parent mirrors them through ``agent_jobs``' aggregate.
+Stored vocabulary is unchanged.  A parent never parks for a person: its orders retry and
+observe automatically, and the parent mirrors them through ``agent_jobs``' aggregate.
 """
 
 from __future__ import annotations
@@ -65,7 +63,6 @@ _STORED = {
     State.RUNNING: "running",
     State.BACKOFF: "running",
     State.OBSERVING: "running",
-    State.NEEDS_OPERATOR: "running",  # never written: no action exists here
     State.SUCCEEDED: "succeeded",
     State.FAILED: "failed",
     State.CANCELLED: "cancelled",
@@ -102,11 +99,11 @@ class RecipeOperationAdapter:
         """The lifecycle row of a stored parent, defaulting what a legacy row lacks.
 
         ``issued`` is whether any order of the parent has started (a never-run
-        parent cancels at once).  A legacy ``waiting-for-operator`` parent is
-        ``needs-operator`` and is re-evaluated by its first decision.
+        parent cancels at once).  A word this adapter does not know is observed
+        again by its first decision.
         """
 
-        state = job_states.core(job.state) or State.NEEDS_OPERATOR
+        state = job_states.core(job.state) or State.OBSERVING
         result = job.result if isinstance(job.result, Mapping) else {}
         requested = None
         key = None
@@ -271,7 +268,7 @@ class RecipeOperationAdapter:
     ) -> Lifecycle:
         """Rule 4: a parent whose orders never ran is cancelled now; otherwise the
         request is recorded and the orders (stopped and bounded by their core)
-        complete it.  Never an operator wait."""
+        complete it.  It never parks for a person."""
 
         before = self.lifecycle(job, issued=issued, now=now)
         if before.terminal:
@@ -299,18 +296,6 @@ class RecipeOperationAdapter:
         decision = transition(flagged, Observed(Effect.UNKNOWN), self, aware(now))
         self._write(job, decision.row, now, None, keep=True)
         return decision.row
-
-    def heal(self, job: Job, now: datetime) -> bool:
-        """A legacy ``waiting-for-operator`` parent that is cancelling is shown as
-        ``running`` again; the sweeper (or its orders) completes the cancel."""
-
-        if not job_states.means(job.state, State.NEEDS_OPERATOR) or not cancel_flagged(
-            job
-        ):
-            return False
-        before = self.lifecycle(job, issued=True, now=now)
-        self._write(job, replace(before, state=State.OBSERVING), now, None, keep=True)
-        return True
 
 
 __all__ = ["KIND", "RecipeOperationAdapter", "cancel_flagged"]

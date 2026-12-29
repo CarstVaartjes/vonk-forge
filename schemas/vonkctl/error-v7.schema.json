@@ -402,7 +402,7 @@
       "title": "Retryable"
     },
     "schema_version": {
-      "const": 6,
+      "const": 7,
       "title": "Schema Version",
       "type": "integer"
     },
@@ -514,6 +514,6 @@
     "error_type",
     "schema_version"
   ],
-  "title": "vonkctl error document (schema_version 6)",
+  "title": "vonkctl error document (schema_version 7)",
   "type": "object"
 }

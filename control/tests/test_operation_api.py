@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import uuid
 from dataclasses import dataclass
@@ -15,10 +14,6 @@ from sqlalchemy.orm import sessionmaker
 
 from tests.token_support import TokenCodec
 from vonk_agent_protocol.claims import AgentRuntimeIdentity
-from vonk_agent_protocol.wire_model import canonical_message
-from vonk_control import agent_operation_states as aos
-from vonk_control.agent_jobs.contracts import OperatorRetirementRefused
-from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.agent_upgrades.status import (
     agent_upgrade_next_action,
 )
@@ -39,11 +34,9 @@ from vonk_control.fleet_profiles.service import FleetProfileService
 from vonk_control.fleet_projection.common import FleetSnapshot
 from vonk_control.jobs.queue import JobService
 from vonk_control.model_primitives import Base
-from vonk_control.models.execution import RecipeRun, ResourceReservation
 from vonk_control.models.fleet import (
     AgentCertificate,
     AgentNode,
-    AgentNodeContact,
     FleetProfile,
     FleetProfileApplication,
 )
@@ -76,15 +69,12 @@ from vonk_control.operation_api.responses import (
     operation_detail_response,
 )
 from vonk_control.operations.item_contract import operation_item
-from vonk_control.recovery_policy import RecoveryPolicy
 from vonk_control.stored.json_values import write_guard_mode
 
-from .agent_fences import fenced_attempt, park_for_operator
 from .observation_transfer_peer import fleet_authority, observation_document
 from .recipe_stop_fixtures import recipe_stop_payload
 from .runtime_identity_support import (
     PACKAGED_RUNTIME_IDENTITY,
-    claim_agent,
     inventory_items_fixture,
     set_inventory_identity,
 )
@@ -783,117 +773,6 @@ def test_job_status_has_typed_progress_fields_without_payloads() -> None:
     assert "result" not in encoded
 
 
-def test_durable_retire_retains_uncertain_run_capacity(tmp_path) -> None:
-    """Ending an exhausted order does not prove its remote effect stopped."""
-
-    clock = MutableClock(datetime(2026, 8, 5, 12, 0, tzinfo=UTC))
-    sessions, jobs, services, operation, job_id = _parked_stop_services(
-        tmp_path, clock=clock
-    )
-    owner_id = str(uuid.uuid4())
-    with write_guard_mode(strict=False), sessions.begin() as session:
-        parent = session.get(Job, job_id)
-        assert parent is not None
-        parent.payload = {
-            **parent.payload,
-            "owner_kind": "run",
-            "owner_id": owner_id,
-        }
-        session.add(
-            RecipeRun(
-                id=owner_id,
-                installation_id=str(uuid.uuid4()),
-                mapping_id=str(uuid.uuid4()),
-                mapping_generation=1,
-                alias="retire-me",
-                plan_digest=COMMIT,
-                plan={},
-                state="starting",
-                route_state="withdrawn",
-                actor="operator",
-                created_at=clock.now,
-                updated_at=clock.now,
-            )
-        )
-        session.add(
-            ResourceReservation(
-                node_id=PARKED_NODE_ID,
-                kind="unified-memory",
-                resource_key=COMMIT,
-                amount_bytes=1024,
-                owner_kind="run",
-                owner_id=owner_id,
-                state="active",
-                plan_digest=COMMIT,
-                created_at=clock.now,
-            )
-        )
-    _park_repeatedly(sessions, jobs, services, operation)
-
-    _retire_parked(services, job_id)
-
-    with sessions() as session:
-        stored = session.get(AgentOperation, operation.id)
-        parent = session.get(Job, job_id)
-        run = session.get(RecipeRun, owner_id)
-        reservation = session.scalar(
-            select(ResourceReservation).where(ResourceReservation.owner_id == owner_id)
-        )
-        assert stored is not None
-        assert parent is not None
-        assert run is not None
-        assert reservation is not None
-        assert stored.state == "failed"
-        assert stored.next_action_at is None
-        assert stored.next_action_at is None
-        assert stored.status_reason
-        assert parent.state == "failed"
-        assert parent.status_reason == stored.status_reason
-        assert run.state == "starting"
-        assert run.route_state == "withdrawn"
-        assert reservation.state == "active"
-        assert reservation.released_at is None
-
-
-def test_durable_retire_refuses_live_current_attempt_without_transition(
-    tmp_path,
-) -> None:
-    clock = MutableClock(datetime(2026, 8, 5, 12, 0, tzinfo=UTC))
-    sessions, jobs, services, operation, job_id = _parked_stop_services(
-        tmp_path, clock=clock
-    )
-    limit = _park_repeatedly(sessions, jobs, services, operation)
-    with sessions.begin() as session:
-        attempt = session.scalar(
-            select(AgentOperationAttempt).where(
-                AgentOperationAttempt.operation_id == operation.id,
-                AgentOperationAttempt.attempt == limit,
-            )
-        )
-        assert attempt is not None
-        attempt.state = "running"
-        attempt.lease_deadline = clock.now + timedelta(seconds=30)
-    with pytest.raises(OperatorRetirementRefused) as refused:
-        _retire_parked(services, job_id)
-
-    assert "a live attempt still holds its lease" in str(refused.value)
-    with sessions() as session:
-        parent = session.get(Job, job_id)
-        stored = session.get(AgentOperation, operation.id)
-        current_attempt = session.scalar(
-            select(AgentOperationAttempt).where(
-                AgentOperationAttempt.operation_id == operation.id,
-                AgentOperationAttempt.attempt == limit,
-            )
-        )
-        assert parent is not None
-        assert parent.state == "needs-operator"
-        assert stored is not None
-        assert stored.state in aos.PARKED
-        assert current_attempt is not None
-        assert current_attempt.state == "running"
-
-
 def test_durable_operation_keyset_pages_are_complete_and_aggregated(tmp_path) -> None:
     now = datetime(2026, 8, 5, 12, 0, tzinfo=UTC)
     engine = create_engine(f"sqlite:///{tmp_path / 'operation-pages.sqlite'}")
@@ -1133,7 +1012,7 @@ def test_agent_upgrade_projection_keeps_raw_reason_and_exact_identity_evidence(
     job = Job(
         request_id="33333333-3333-4333-8333-333333333333",
         kind="agent-upgrade",
-        state="needs-operator",
+        state="observing",
         actor="operator",
         authority_revision=COMMIT,
         targets=[NODE_ID],
@@ -1184,7 +1063,7 @@ def test_agent_upgrade_projection_keeps_raw_reason_and_exact_identity_evidence(
             payload_digest="f" * 64,
             payload=package,
             authority_revision=COMMIT,
-            state="needs-operator",
+            state="observing",
             current_attempt=2,
             created_at=now,
             updated_at=now,
@@ -1670,248 +1549,6 @@ def test_agent_upgrade_diagnostics_omit_unreadable_optional_package() -> None:
     assert diagnostics(corrupt) is None
     # A fresh operation remains observable after the malformed historical row.
     assert diagnostics(stored({})) is None
-
-
-def _parked_stop_services(tmp_path, *, clock: MutableClock, engine=None):
-    """Build the durable rows one real parked ``recipe.stop`` needs.
-
-    The agent queue that parks and claims stays apart from the operation
-    projection.
-    """
-
-    engine = engine or create_engine(
-        f"sqlite:///{tmp_path / 'parked-operation.sqlite'}",
-        connect_args={"check_same_thread": False},
-    )
-    Base.metadata.create_all(engine)
-    sessions = sessionmaker(engine, expire_on_commit=False)
-    payload = {"workload_intent_ordinal": 1}
-    with sessions.begin() as session:
-        session.add(
-            AgentNode(
-                node_id=PARKED_NODE_ID,
-                state="active",
-                workload_intent_ordinal=1,
-                inventory_snapshot=inventory_items_fixture(
-                    PARKED_NODE_ID,
-                    observed_at=None,
-                    identity=AgentRuntimeIdentity.model_validate(
-                        {
-                            **PACKAGED_RUNTIME_IDENTITY,
-                            "architecture": "linux-arm64",
-                            "semantic_version": "1.0.0",
-                            "build_digest": "sha256:" + "f" * 64,
-                            "binary_digest": "f" * 64,
-                        }
-                    ),
-                ),
-                contact=AgentNodeContact(protocol_version=3),
-            )
-        )
-        session.flush()
-        session.add(
-            AgentCertificate(
-                serial="serial-parked",
-                node_id=PARKED_NODE_ID,
-                not_before=clock.now - timedelta(seconds=1),
-                not_after=clock.now + timedelta(hours=1),
-                fingerprint="fingerprint-parked",
-            )
-        )
-        job = Job(
-            request_id="44444444-4444-4444-8444-444444444444",
-            kind="agent.operations",
-            state="queued",
-            actor="operator",
-            authority_revision=COMMIT,
-            targets=[PARKED_NODE_ID],
-            payload_digest=hashlib.sha256(canonical_message(payload)).hexdigest(),
-            payload=payload,
-            current_attempt=0,
-            created_at=clock.now,
-            updated_at=clock.now,
-        )
-        session.add(job)
-        session.flush()
-        job_id = job.id
-    jobs = AgentJobService(sessions, clock=clock)
-    operation = jobs.enqueue(
-        job_id, PARKED_NODE_ID, "recipe.stop", COMMIT, PARKED_PAYLOAD
-    )
-    services = durable_operation_services(
-        sessions,
-        tmp_path / "routes",
-        clock=clock,
-        cursors=TokenCodec(b"k" * 32).cursor_codec(),
-    )
-    return sessions, jobs, services, operation, job_id
-
-
-def _claim_parked(jobs):
-    return claim_agent(
-        jobs,
-        PARKED_NODE_ID,
-        "serial-parked",
-    )
-
-
-def _park_repeatedly(sessions, jobs, services, operation):
-    """Park an order that needs an authority decision."""
-
-    claim = _claim_parked(jobs)
-    assert claim is not None
-    assert fenced_attempt(sessions, claim).attempt == 1
-    park_for_operator(sessions, jobs, claim, "effect requires operator inspection")
-    with sessions() as session:
-        stored = session.get(AgentOperation, operation.id)
-        assert stored is not None
-        assert stored.next_action_at is None
-    return 1
-
-
-def _retire_parked(services, job_id: str) -> None:
-    """Call the optional retirement projection, failing if it is unavailable."""
-
-    retire = services.retire_job
-    assert retire is not None
-    retire(job_id)
-
-
-def test_durable_retire_fails_the_order_but_retains_uncertain_capacity(
-    tmp_path,
-) -> None:
-    """The retry budget says nothing about an abandoned container's liveness."""
-
-    clock = MutableClock(datetime(2026, 8, 5, 12, 0, tzinfo=UTC))
-    sessions, jobs, services, operation, job_id = _parked_stop_services(
-        tmp_path, clock=clock
-    )
-    owner_id = str(uuid.uuid4())
-    with write_guard_mode(strict=False), sessions.begin() as session:
-        parent = session.get(Job, job_id)
-        assert parent is not None
-        parent.payload = {
-            **parent.payload,
-            "owner_kind": "run",
-            "owner_id": owner_id,
-        }
-        session.add(
-            RecipeRun(
-                id=owner_id,
-                installation_id=str(uuid.uuid4()),
-                mapping_id=str(uuid.uuid4()),
-                mapping_generation=1,
-                alias="retire-me",
-                plan_digest=COMMIT,
-                plan={},
-                state="starting",
-                route_state="withdrawn",
-                actor="operator",
-                created_at=clock.now,
-                updated_at=clock.now,
-            )
-        )
-        session.add(
-            ResourceReservation(
-                node_id=PARKED_NODE_ID,
-                kind="unified-memory",
-                resource_key=COMMIT,
-                amount_bytes=1024,
-                owner_kind="run",
-                owner_id=owner_id,
-                state="active",
-                plan_digest=COMMIT,
-                created_at=clock.now,
-            )
-        )
-    _park_repeatedly(sessions, jobs, services, operation)
-
-    _retire_parked(services, job_id)
-
-    with sessions() as session:
-        stored = session.get(AgentOperation, operation.id)
-        parent = session.get(Job, job_id)
-        run = session.get(RecipeRun, owner_id)
-        reservation = session.scalar(
-            select(ResourceReservation).where(ResourceReservation.owner_id == owner_id)
-        )
-        assert stored is not None
-        assert parent is not None
-        assert run is not None
-        assert reservation is not None
-        assert stored.state == "failed"
-        assert stored.next_action_at is None
-        assert stored.next_action_at is None
-        assert stored.status_reason
-        assert parent.state == "failed"
-        assert parent.status_reason == stored.status_reason
-        assert run.state == "starting"
-        assert run.route_state == "withdrawn"
-        assert reservation.state == "active"
-        assert reservation.released_at is None
-
-
-def test_durable_retire_ends_a_parked_operation_without_a_budget_gate(
-    tmp_path,
-) -> None:
-    """The operator's latest decision leads; no attempt count must be spent first."""
-
-    clock = MutableClock(datetime(2026, 8, 5, 12, 0, tzinfo=UTC))
-    sessions, jobs, services, operation, job_id = _parked_stop_services(
-        tmp_path, clock=clock
-    )
-    _park_repeatedly(sessions, jobs, services, operation)
-
-    _retire_parked(services, job_id)
-
-    with sessions() as session:
-        stored = session.get(AgentOperation, operation.id)
-        parent = session.get(Job, job_id)
-        assert stored is not None
-        assert parent is not None
-        assert stored.state == "failed"
-        assert parent.state == "failed"
-
-
-def test_durable_retire_refuses_a_parked_operation_whose_lease_is_live(
-    tmp_path,
-) -> None:
-    """A held lease is live work, even when the parent row looks parked."""
-
-    clock = MutableClock(datetime(2026, 8, 5, 12, 0, tzinfo=UTC))
-    sessions, _jobs, services, operation, job_id = _parked_stop_services(
-        tmp_path, clock=clock
-    )
-    _claim_parked(_jobs)
-    parked = "needs-operator"
-    with sessions.begin() as session:
-        stored = session.get(AgentOperation, operation.id)
-        assert stored is not None
-        attempt = session.scalar(
-            select(AgentOperationAttempt).where(
-                AgentOperationAttempt.operation_id == operation.id
-            )
-        )
-        assert attempt is not None
-        # The parent was re-parked at the spent budget, but the attempt still
-        # holds an unexpired lease, so the effect is live and must not be
-        # abandoned.
-        stored.state = parked
-        stored.current_attempt = RecoveryPolicy().max_failures
-        stored.next_action_at = None
-        attempt.attempt = stored.current_attempt
-        attempt.state = "running"
-        parent = session.get(Job, job_id)
-        assert parent is not None
-        parent.state = parked
-
-    with pytest.raises(Exception) as _ending:
-        _retire_parked(services, job_id)
-
-    with sessions() as session:
-        stored = session.get(AgentOperation, operation.id)
-        assert stored is not None
-        assert stored.state == parked
 
 
 def test_zero_target_upgrade_job_still_projects_a_valid_progress_object() -> None:

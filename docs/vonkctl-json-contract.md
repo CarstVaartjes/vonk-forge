@@ -36,14 +36,14 @@ number belongs to the document kind, not to the vonkctl release.
 | `profile-list` | `profile list` | `FleetProfileList` | 2 | `profile-list-v2.schema.json` |
 | `profile` | `profile --profile N` | `FleetProfileReadView` | 2 | `profile-v2.schema.json` |
 | `profile-review` | `profile load --review`, and `profile load` when nothing changes | `FleetProfilePreviewResponse` | 3 | `profile-review-v3.schema.json` |
-| `profile-application` | `profile load`, `progress`, `cancel` | `FleetProfileApplicationView` | 2 | `profile-application-v2.schema.json` |
+| `profile-application` | `profile load`, `progress`, `cancel` | `FleetProfileApplicationView` | 3 | `profile-application-v3.schema.json` |
 | `profile-endpoints` | `profile endpoint` | `FleetProfileEndpointsView` | 1 | `profile-endpoints-v1.schema.json` |
 | `recipe-library` | `recipe`, `recipe library` | `RecipeLibraryResponse` | 4 | `recipe-library-v4.schema.json` |
 | `recipe-detail` | `recipe detail` | `RecipeDetailResponse` | 5 | `recipe-detail-v5.schema.json` |
-| `artifact-job` | `job create`, `detail`, `submit`, `cancel`, `run --no-wait` (and `run` when the job did not succeed) | `ArtifactJobResponse` | 1 | `artifact-job-v1.schema.json` |
-| `artifact-download` | `job download`, `job run` (finished) | `ArtifactDownloadDocument` | 1 | `artifact-download-v1.schema.json` |
-| `observation` | any followed command that timed out or was interrupted | `ObservationDocument` | 6 | `observation-v6.schema.json` |
-| `error` | any failure | `ErrorDocument` | 6 | `error-v6.schema.json` |
+| `artifact-job` | `job create`, `detail`, `submit`, `cancel`, `run --no-wait` (and `run` when the job did not succeed) | `ArtifactJobResponse` | 2 | `artifact-job-v2.schema.json` |
+| `artifact-download` | `job download`, `job run` (finished) | `ArtifactDownloadDocument` | 2 | `artifact-download-v2.schema.json` |
+| `observation` | any followed command that timed out or was interrupted | `ObservationDocument` | 7 | `observation-v7.schema.json` |
+| `error` | any failure | `ErrorDocument` | 7 | `error-v7.schema.json` |
 
 `schema_version` is required in every published schema. A document the
 Controller already answers is that Controller response plus `schema_version`;

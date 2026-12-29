@@ -11,8 +11,7 @@ owns the *projection* and the only writer of an artifact job's ``state``:
   count and the cancel request from the order;
 * :meth:`ArtifactJobAdapter.project` copies what the order decided onto the job, so
   there is no second, duplicated state to drift (a cancelled order that ended
-  after its stop budget ends its job; a legacy ``waiting-for-operator`` job
-  follows its order);
+  after its stop budget ends its job; an observed job follows its order);
 * :meth:`ArtifactJobAdapter.settle` feeds an owner's own event (a validated agent
   result, a cancel of work that never ran) through the core's ``transition`` and
   writes what it decides.
@@ -28,7 +27,6 @@ core state of the order   stored artifact job ``state``
 ``queued``                ``queued`` (``NULL`` before submit)
 ``running``               ``running``
 ``backoff``/``observing`` ``backoff``/``observing``
-``needs-operator``        ``observing`` (a legacy wait is re-evaluated)
 ``succeeded``             ``succeeded``
 ``failed``                ``failed``
 ``cancelled``             ``cancelled``
@@ -112,7 +110,6 @@ from vonk_control.waits.persisted import lifecycle_wait
 from vonk_control.waits.stall_window import stall_deadline
 
 KIND = "artifact-job"
-WAITING = ajs.NEEDS_OPERATOR
 TERMINAL_STATES = frozenset(ajs.ENDED)
 #: Stored states of a submitted job that still depends on its order.
 LIVE_STATES = frozenset(ajs.LIVE)
@@ -324,8 +321,6 @@ class ArtifactJobAdapter:
             state = State.RUNNING  # the Spark claims its own order (again)
         elif stored == ajs.BACKOFF:
             state = State.BACKOFF
-        elif stored == WAITING:
-            state = State.NEEDS_OPERATOR
         elif stored == "succeeded":
             state = State.SUCCEEDED
         elif stored == "failed":
@@ -464,10 +459,8 @@ class ArtifactJobAdapter:
         """The state, operator actions and cancel request an API reader sees for a job.
 
         The state is the stored one, read through the order: a claimed ``queued``
-        or ``backoff`` job is ``running`` (the Spark claims its own order), and a legacy
-        ``waiting-for-operator`` job whose cancel was already requested is
-        ``cancelling`` (it completes by itself; nobody has to act).  Actions are
-        derived by :meth:`actions`, never stored.
+        or ``backoff`` job is ``running`` (the Spark claims its own order).
+        Actions are derived by :meth:`actions`, never stored.
         """
 
         with self._read() as session:
@@ -476,9 +469,6 @@ class ArtifactJobAdapter:
         state = ajs.state_of(job)
         if state in ajs.AWAITING_CLAIM and row.state is State.RUNNING:
             state = ajs.RUNNING
-        elif state == WAITING:
-            # A retained label is an unknown observation, never an operator gate.
-            state = ajs.OBSERVING
         return state, self.actions(row), row.cancel_requested_at
 
     def supported_actions(self, job: ArtifactJob) -> tuple[str, ...]:
@@ -579,7 +569,7 @@ class ArtifactJobAdapter:
                 return None
             case State.QUEUED:
                 return ajs.QUEUED
-            case State.NEEDS_OPERATOR | State.OBSERVING:
+            case State.OBSERVING:
                 return ajs.OBSERVING
             case State.BACKOFF:
                 return ajs.BACKOFF
@@ -592,8 +582,6 @@ class ArtifactJobAdapter:
             return WaitReason.JOB_STOP_UNCONFIRMED
         if after.state in {State.OBSERVING, State.BACKOFF}:
             return WaitReason.JOB_STATE_UNCERTAIN
-        if target == WAITING:
-            return WaitReason.RUNTIME_EFFECT_UNCONFIRMED
         if target == "cancelled":
             if after.effect is Effect.UNKNOWN and after.attempt > 0:
                 return WaitReason.JOB_STOP_UNCONFIRMED
