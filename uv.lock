@@ -1434,7 +1434,7 @@ requires-dist = [
     { name = "sqlalchemy", specifier = ">=2.1.1" },
     { name = "uvicorn", specifier = ">=0.54.0" },
     { name = "vonk-agent-protocol", editable = "agent_protocol" },
-    { name = "vonk-forge-public-contracts", path = "inventory/wheels/vonk_forge_public_contracts-5.21.0-py3-none-any.whl" },
+    { name = "vonk-forge-public-contracts", path = "inventory/wheels/vonk_forge_public_contracts-5.22.0-py3-none-any.whl" },
 ]
 
 [package.metadata.requires-dev]
@@ -1455,13 +1455,13 @@ dev = [
 
 [[package]]
 name = "vonk-forge-public-contracts"
-version = "5.21.0"
-source = { path = "inventory/wheels/vonk_forge_public_contracts-5.21.0-py3-none-any.whl" }
+version = "5.22.0"
+source = { path = "inventory/wheels/vonk_forge_public_contracts-5.22.0-py3-none-any.whl" }
 dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { filename = "vonk_forge_public_contracts-5.21.0-py3-none-any.whl", hash = "sha256:8503b3df7b8e8678fd06c98a87411c25e333f597e26c647249019a572b74116f" },
+    { filename = "vonk_forge_public_contracts-5.22.0-py3-none-any.whl", hash = "sha256:74dd65a08cbc977b1a2846f71566429489e923e14c66a6f4c442851bada35933" },
 ]
 
 [package.metadata]

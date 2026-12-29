@@ -173,6 +173,7 @@ class AtomicRecipeRoutePublisher:
                         "upstream_model": upstream_model,
                         "upstream_provider": provider,
                         "model_info": entries[0].model_info,
+                        "additional_drop_params": params.additional_drop_params,
                     }
                 )
             }
@@ -204,13 +205,24 @@ class AtomicRecipeRoutePublisher:
             for item in runtime.model_list
             if isinstance(item, LocalRouteEntry)
         }
+        dropped = {
+            item.model_name: item.litellm_params.additional_drop_params
+            for item in runtime.model_list
+            if isinstance(item, LocalRouteEntry)
+        }
         return ServedModelInfo(
-            {
+            routes={
                 alias: (run_id, info[alias])
                 for alias, endpoint in routes.routes.items()
                 if alias in info
                 and (run_id := recipe_route_run_id(endpoint.operation_id)) is not None
-            }
+            },
+            drop_params={
+                alias: (run_id, dropped[alias])
+                for alias, endpoint in routes.routes.items()
+                if alias in dropped
+                and (run_id := recipe_route_run_id(endpoint.operation_id)) is not None
+            },
         )
 
     def _active_published_bundle(

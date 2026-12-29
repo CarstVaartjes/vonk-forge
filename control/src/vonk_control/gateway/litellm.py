@@ -210,6 +210,9 @@ class LiteLlmUpstreamParams(_ConfigModel):
         ge=MODEL_SWITCHING_RETRIES,
         le=MODEL_SWITCHING_RETRIES,
     )
+    # Published request fields the recipe says the engine refuses. LiteLLM
+    # drops them before forwarding, including fields outside model_info.
+    additional_drop_params: list[str] | None = None
 
 
 class OpenAiRequestParameter(StrEnum):
@@ -562,6 +565,7 @@ def render_config(
                 litellm_params=LiteLlmUpstreamParams(
                     model=f"{accepted.upstream_provider}/{accepted.upstream_model}",
                     api_base=routes.aliases[alias].rstrip("/"),
+                    additional_drop_params=accepted.additional_drop_params or None,
                 ),
                 model_info=accepted.model_info,
             )
@@ -611,6 +615,9 @@ class ServedModelInfo:
     """
 
     routes: Mapping[str, tuple[str, LiteLlmModelInfo | None]] = field(
+        default_factory=dict
+    )
+    drop_params: Mapping[str, tuple[str, list[str] | None]] = field(
         default_factory=dict
     )
     unreadable: bool = False
