@@ -18,6 +18,9 @@ from vonk_agent_protocol.reason_codes.profiles import ProfileReasonCode
 from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
 from vonk_agent_protocol.reason_codes.runs import SupersedeCode
 from vonk_agent_protocol.state_machines import DesiredAssignmentState, ReservationState
+from vonk_control.fleet_profile_contract.applications import (
+    FleetProfileApplicationProgress,
+)
 from vonk_control.fleet_profile_contract.definitions import (
     FleetProfileAssignment,
     FleetProfileInput,
@@ -591,42 +594,6 @@ def test_a_replaced_workload_keeps_serving_until_its_successor_starts() -> None:
     ]
 
 
-def test_legacy_switch_skipped_indices_keep_their_typed_reasons() -> None:
-    """Stored pre-reason documents migrate each skipped index to its meaning."""
-    identifier = _uuid(651)
-    state = FleetProfileSwitchAdapterState.model_validate(
-        {
-            "child_id": identifier,
-            "scope_node_ids": [_node_id(1)],
-            "assignment_ids": [],
-            "assignments": [],
-            "queue": [
-                {"kind": "stop", "id": identifier},
-                {"kind": "run", "id": identifier},
-                {"kind": "cleanup", "id": identifier},
-            ],
-            "skipped_indices": [0, 1, 2],
-            "assignment_failures": [{"queue_index": 1, "reason": "refused"}],
-            "actor": "admin",
-            "request_id": identifier,
-            "state": "running",
-        }
-    )
-    assert [skip.reason for skip in state.skipped_children] == [
-        FleetProfileSwitchSkipReason.STOP_ALREADY_RECONCILED,
-        FleetProfileSwitchSkipReason.START_REFUSED,
-        FleetProfileSwitchSkipReason.OUTSIDE_ADOPTED_SCOPE,
-    ]
-    assert state.settled_indices() == {0, 1, 2}
-    stored = state.model_dump(mode="json")
-    assert "skipped_indices" not in stored
-    assert stored["skipped_children"] == [
-        {"queue_index": 0, "reason": "stop_already_reconciled"},
-        {"queue_index": 1, "reason": "start_refused"},
-        {"queue_index": 2, "reason": "outside_adopted_scope"},
-    ]
-
-
 def test_a_stop_step_for_an_already_replaced_workload_is_skipped(
     tmp_path: Path,
 ) -> None:
@@ -672,6 +639,65 @@ def test_a_stop_step_for_an_already_replaced_workload_is_skipped(
     assert state is not None
     assert not state.pending_children
     assert current.state == "succeeded", current.status_reason
+
+
+def test_stop_already_reconciled_skip_is_recorded_with_typed_reason(
+    tmp_path: Path,
+) -> None:
+    """When a queued stop's run is already stopped, observation records STOP_ALREADY_RECONCILED."""
+    sessions, lifecycle, _queue, mapping_id, build_id, nodes = setup_services(tmp_path)
+    installation = installed_recipe(
+        lifecycle, mapping_id, build_id, nodes, request_id=_uuid(655)
+    )
+    run = started_recipe(
+        sessions, lifecycle, installation.owner_id, nodes, request_id=_uuid(656)
+    )
+    run_switch = RunSwitchOperationService(
+        sessions,
+        lifecycle=lifecycle,
+        clock=lifecycle._clock,
+        artifacts=CompleteArtifactInspector(),
+        artifact_phase_executor=RecordingArtifactExecutor(),
+        memory_floor_bytes=50,
+    )
+    adapter = RunSwitchFleetProfileAdapter(sessions, run_switch)
+    service = FleetProfileService(
+        sessions,
+        clock=lifecycle._clock,
+        switch_adapter=adapter,
+        assessment_provider=adapter.assess,
+    )
+    profile = service.create(
+        FleetProfileInput(name="All idle", assignments=[]), actor="admin"
+    )
+    service.preview(profile.id)
+    application = service.apply(profile.id, request_key=_uuid(657), actor="admin")
+    with sessions.begin() as session:
+        stored = session.get(RecipeRun, run.owner_id)
+        assert stored is not None
+        stored.state = "stopped"
+        row = session.get(FleetProfileApplication, application.id)
+        assert row is not None
+        progress = FleetProfileApplicationProgress.model_validate(row.progress)
+        progress.switch_adapter = FleetProfileSwitchAdapterState.model_validate(
+            {
+                "child_id": _uuid(658),
+                "scope_node_ids": sorted(nodes),
+                "assignment_ids": [],
+                "assignments": [],
+                "queue": [{"kind": "stop", "id": run.owner_id}],
+                "actor": "admin",
+                "request_id": _uuid(659),
+                "state": "running",
+            }
+        )
+        row.progress = progress.model_dump(mode="json")
+    adapter.advance(application.id)
+    current = service.application(application.id)
+    state = current.progress.switch_adapter
+    assert state is not None
+    assert state.skip_for(0) is FleetProfileSwitchSkipReason.STOP_ALREADY_RECONCILED
+    assert state.settled_indices() == {0}
 
 
 def test_every_application_state_is_active_or_named_ended() -> None:

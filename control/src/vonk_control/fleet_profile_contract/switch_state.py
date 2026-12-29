@@ -3,14 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import (
-    AliasChoices,
     Field,
     StringConstraints,
-    ValidationInfo,
-    field_validator,
     model_validator,
 )
 
@@ -139,7 +136,6 @@ class FleetProfileSwitchAdapterState(StrictModel):
     skipped_children: list[FleetProfileSwitchSkippedChild] = Field(
         default_factory=list,
         max_length=128,
-        validation_alias=AliasChoices("skipped_children", "skipped_indices"),
     )
     children: list[FleetProfileSwitchChildState] = Field(
         default_factory=list, max_length=128
@@ -177,35 +173,6 @@ class FleetProfileSwitchAdapterState(StrictModel):
         return {child.queue_index for child in self.children} | {
             skip.queue_index for skip in self.skipped_children
         }
-
-    @field_validator("skipped_children", mode="before")
-    @classmethod
-    def migrate_legacy_skipped_indices(cls, value: Any, info: ValidationInfo) -> Any:
-        """Read the pre-reason persisted ``skipped_indices`` list once."""
-        if not isinstance(value, list) or not value or type(value[0]) is not int:
-            return value
-        if any(type(index) is not int for index in value):
-            raise ValueError("skipped_indices must be a list of queue indices")
-        queue = info.data.get("queue", [])
-        failures = info.data.get("assignment_failures", [])
-        failed = {
-            failure.queue_index
-            for failure in failures
-            if failure.queue_index is not None
-        }
-        migrated = []
-        for index in value:
-            if index in failed:
-                reason = FleetProfileSwitchSkipReason.START_REFUSED
-            elif (
-                0 <= index < len(queue)
-                and queue[index].kind == ProfileChildPhase.STOP.value
-            ):
-                reason = FleetProfileSwitchSkipReason.STOP_ALREADY_RECONCILED
-            else:
-                reason = FleetProfileSwitchSkipReason.OUTSIDE_ADOPTED_SCOPE
-            migrated.append({"queue_index": index, "reason": reason.value})
-        return migrated
 
     @model_validator(mode="after")
     def identities_are_consistent(self) -> FleetProfileSwitchAdapterState:
