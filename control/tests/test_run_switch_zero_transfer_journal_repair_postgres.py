@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import subprocess
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -15,7 +16,7 @@ from uuid import uuid4
 
 import pytest
 from psycopg.errors import LockNotAvailable
-from sqlalchemy import delete, event, inspect, select, update
+from sqlalchemy import delete, event, inspect, select, text, update
 from sqlalchemy.engine import ExceptionContext
 
 from vonk_agent_protocol.contracts import AgentResult
@@ -23,6 +24,12 @@ from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.runs import JournalRepairCode
 from vonk_agent_protocol.wire_model import OperationProgress, canonical_message
 from vonk_control import terminal_history_collection
+from vonk_control.admission_locking import (
+    AdmissionRowLock,
+    acquire_admission_keys,
+    lock_admission_rows,
+    node_admission_key,
+)
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.db.startup import initialize_database
 from vonk_control.jobs.documents import RunSwitchRunIntent
@@ -33,7 +40,7 @@ from vonk_control.journal_models import (
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.model_primitives import Base
 from vonk_control.models.execution import ResourceReservation
-from vonk_control.models.fleet import AgentNode
+from vonk_control.models.fleet import AgentNode, FleetProfileApplication
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
 from vonk_control.operations.contract import OperationRecoveryAction
@@ -1427,3 +1434,95 @@ def test_a_live_child_install_keeps_its_repair_waiting_past_the_old_budget(
         clock[0] += REPAIR_BUDGET + timedelta(seconds=1)
         result = try_repair_zero_transfer_journal(sessions, switch_id, clock[0])
     assert result == JournalRepairDisposition.ENDED
+
+
+def test_capacity_admission_succeeds_while_journal_repair_transaction_is_held(
+    faulty_install, monkeypatch
+):
+    """A held repair transaction must not refuse or block capacity admission."""
+
+    (
+        sessions,
+        _lifecycle,
+        _profiles,
+        _planner,
+        _jobs,
+        clock,
+        nodes,
+        application,
+        switch_id,
+        _install_id,
+        _claim,
+        _identity,
+        raw,
+        _claims,
+        _native_ids,
+    ) = faulty_install
+    original_lock_discovery = repair_owner._lock_discovery
+    locked = Event()
+    release = Event()
+
+    def hold_after_discovery_lock(session, captured):
+        original_lock_discovery(session, captured)
+        locked.set()
+        assert release.wait(30), "test did not release journal repair"
+
+    monkeypatch.setattr(repair_owner, "_lock_discovery", hold_after_discovery_lock)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(
+            try_repair_zero_transfer_journal, sessions, switch_id, clock[0]
+        )
+        try:
+            assert locked.wait(30), "journal repair did not acquire its transaction"
+            started = time.monotonic()
+            with sessions.begin() as admission:
+                admission.execute(text("SET LOCAL lock_timeout = '2s'"))
+                assert (
+                    admission.get(
+                        FleetProfileApplication,
+                        application.id,
+                        with_for_update={"nowait": True},
+                    )
+                    is not None
+                )
+                node = admission.get(AgentNode, nodes[0])
+                assert node is not None
+                ordinal = node.workload_intent_ordinal
+                acquire_admission_keys(
+                    admission,
+                    (node_admission_key(nodes[0]),),
+                    holder="run-admission",
+                )
+                locked_nodes = lock_admission_rows(
+                    admission,
+                    (
+                        AdmissionRowLock(
+                            "nodes",
+                            AgentNode,
+                            select(AgentNode).where(AgentNode.node_id == nodes[0]),
+                        ),
+                    ),
+                )["nodes"]
+                assert tuple(row.node_id for row in locked_nodes) == (nodes[0],)
+                updated = admission.execute(
+                    update(AgentNode)
+                    .where(
+                        AgentNode.node_id == nodes[0],
+                        AgentNode.workload_intent_ordinal == ordinal,
+                        AgentNode.revoked_at.is_(None),
+                    )
+                    .values(workload_intent_ordinal=ordinal + 1)
+                )
+                assert updated.rowcount == 1
+            assert time.monotonic() - started < 5
+        finally:
+            release.set()
+        disposition = future.result(timeout=30)
+    assert disposition == JournalRepairDisposition.DEFERRED
+    with sessions() as session:
+        job = session.get(Job, switch_id)
+        assert job is not None
+        assert job.result == raw
+        node = session.get(AgentNode, nodes[0])
+        assert node is not None
+        assert node.workload_intent_ordinal == ordinal + 1

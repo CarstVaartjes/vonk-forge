@@ -7,11 +7,12 @@ import json
 from dataclasses import asdict, dataclass
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import CursorResult, select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.reason_codes.runs import JournalRepairCode
-from vonk_control.admission_locking import AdmissionRowLock, lock_admission_rows
+from vonk_control.admission_locking import AdmissionLockBusy, is_admission_contention
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.fleet import AgentNode, FleetProfileApplication
 from vonk_control.models.jobs import Job
@@ -158,42 +159,135 @@ def _discover(session: Session, operation_id: str) -> _Discovery | None:
     )
 
 
-def _lock_discovery(session: Session, captured: _Discovery) -> None:
-    requests = [
-        AdmissionRowLock(
-            "repair-nodes",
-            AgentNode,
-            select(AgentNode).where(AgentNode.node_id.in_(captured.targets)),
-        ),
-        AdmissionRowLock(
-            "repair-jobs", Job, select(Job).where(Job.id.in_(captured.job_ids))
-        ),
-        AdmissionRowLock(
-            "repair-native",
-            AgentOperation,
-            select(AgentOperation).where(AgentOperation.id.in_(captured.native_ids)),
-        ),
-        AdmissionRowLock(
-            "repair-attempts",
-            AgentOperationAttempt,
-            select(AgentOperationAttempt).where(
-                AgentOperationAttempt.id.in_(captured.attempt_ids)
-            ),
-        ),
-    ]
-    if captured.application_id is not None:
-        requests.append(
-            AdmissionRowLock(
-                "repair-profile",
-                FleetProfileApplication,
-                select(FleetProfileApplication).where(
-                    FleetProfileApplication.id == captured.application_id
-                ),
+def _busy(error: OperationalError, what: str) -> AdmissionLockBusy:
+    sqlstate = getattr(error.orig, "sqlstate", None) or getattr(
+        error.orig, "pgcode", None
+    )
+    return AdmissionLockBusy(
+        f"journal repair {what} is busy",
+        sqlstate=sqlstate if isinstance(sqlstate, str) else None,
+    )
+
+
+def _lock_rows[T](
+    session: Session, statement, model: type[T], what: str
+) -> tuple[T, ...]:
+    try:
+        return tuple(
+            session.scalars(
+                statement.with_for_update(of=model, nowait=True).execution_options(
+                    populate_existing=True
+                )
             )
         )
-    # One complete declaration, common namespace+immutable-PK order. Newly
-    # discovered identities are NEVER appended to this transaction's lock set.
-    lock_admission_rows(session, requests)
+    except OperationalError as error:
+        if is_admission_contention(error):
+            raise _busy(error, what) from error
+        raise
+
+
+def _lock_node_snapshot(session: Session, targets: tuple[str, ...]) -> None:
+    """Share-lock the node identity facts without excluding capacity admission.
+
+    Admission updates non-key node facts with FOR NO KEY UPDATE, which never
+    conflicts with FOR KEY SHARE. A concurrent FOR UPDATE node writer is a real
+    ownership transition, so it refuses the repair immediately.
+    """
+
+    try:
+        tuple(
+            session.scalars(
+                select(AgentNode)
+                .where(AgentNode.node_id.in_(targets))
+                .with_for_update(of=AgentNode, read=True, key_share=True, nowait=True)
+                .execution_options(populate_existing=True)
+            )
+        )
+    except OperationalError as error:
+        if is_admission_contention(error):
+            raise _busy(error, "node") from error
+        raise
+
+
+def _lock_discovery_jobs(session: Session, job_ids: tuple[str, ...]) -> None:
+    _lock_rows(
+        session,
+        select(Job).where(Job.id.in_(job_ids)),
+        Job,
+        "operation",
+    )
+
+
+def _lock_discovery_native(
+    session: Session,
+    native_ids: tuple[str, ...],
+    attempt_ids: tuple[str, ...],
+) -> None:
+    _lock_rows(
+        session,
+        select(AgentOperation).where(AgentOperation.id.in_(native_ids)),
+        AgentOperation,
+        "order",
+    )
+    _lock_rows(
+        session,
+        select(AgentOperationAttempt).where(AgentOperationAttempt.id.in_(attempt_ids)),
+        AgentOperationAttempt,
+        "attempt",
+    )
+
+
+def _lock_child_native_scope(session: Session, child_id: str | None) -> None:
+    if child_id is None:
+        return
+    operations = _lock_rows(
+        session,
+        select(AgentOperation).where(AgentOperation.parent_job_id == child_id),
+        AgentOperation,
+        "order",
+    )
+    if not operations:
+        return
+    _lock_rows(
+        session,
+        select(AgentOperationAttempt).where(
+            AgentOperationAttempt.operation_id.in_(
+                tuple(operation.id for operation in operations)
+            )
+        ),
+        AgentOperationAttempt,
+        "attempt",
+    )
+
+
+def _lock_discovery(session: Session, captured: _Discovery) -> None:
+    # Fence only the operation/native rows this repair can change, in canonical
+    # order. Nodes use FOR KEY SHARE, which is compatible with every capacity
+    # admission lock; the profile application is revalidated by fingerprint but
+    # never locked so profile capacity admission cannot refuse it.
+    _lock_node_snapshot(session, captured.targets)
+    _lock_discovery_jobs(session, captured.job_ids)
+    _lock_discovery_native(session, captured.native_ids, captured.attempt_ids)
+
+
+def _conditional_job_update(
+    session: Session, job: Job, values: dict[str, object]
+) -> bool:
+    """Advance one Job only when the version, state and attempt still match."""
+
+    result = session.execute(
+        update(Job)
+        .where(
+            Job.id == job.id,
+            Job.kind == job.kind,
+            Job.version == job.version,
+            Job.state == job.state,
+            Job.current_attempt == job.current_attempt,
+        )
+        .values(**values, version=job.version + 1)
+        .execution_options(synchronize_session=False)
+    )
+    return isinstance(result, CursorResult) and result.rowcount == 1
 
 
 def _plan_digest(job: Job) -> str:

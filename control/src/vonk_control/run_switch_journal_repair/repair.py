@@ -32,6 +32,7 @@ from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
 from vonk_control.run_switch_journal_repair.discovery import (
     REPAIR_WAIT,
     _candidate,
+    _conditional_job_update,
     _discover,
     _lock_discovery,
     _plan_digest,
@@ -40,7 +41,11 @@ from vonk_control.run_switch_journal_repair.discovery import (
 from vonk_control.run_switch_journal_repair.pending import _pending
 from vonk_control.run_switch_journal_repair.proof import _prove
 from vonk_control.run_switch_operations.results import _persisted_result
-from vonk_control.waits.persisted import clear_wait, read_wait
+from vonk_control.waits.persisted import read_wait
+
+
+class _DeferredRepair(Exception):
+    """A concurrent transition won before the conditional journal update."""
 
 
 def _try_repair_once(
@@ -174,8 +179,9 @@ def _try_repair_once(
                 native_samples=witnesses,
                 recorded_at=now,
             )
-            # The Job lock prevents concurrent checkpoint mutation; unique key
-            # makes recovery idempotent without a second live state document.
+            # The Job version/state/attempt fence prevents concurrent checkpoint
+            # mutation; the unique key makes recovery idempotent without a
+            # second live state document.
             previous = session.scalar(
                 select(RunSwitchJournalRepair).where(
                     RunSwitchJournalRepair.job_id == job.id,
@@ -183,15 +189,6 @@ def _try_repair_once(
                     RunSwitchJournalRepair.record_kind == "repair",
                 )
             )
-            if previous is None:
-                session.add(
-                    RunSwitchJournalRepair(
-                        job_id=job.id,
-                        original_digest=original_digest,
-                        evidence=evidence,
-                        created_at=now,
-                    )
-                )
             # Historical diagnostics never veto current verified witnesses.
             # An existing row may be unreadable or describe an earlier sample;
             # neither changes the accepted request or the proof above.
@@ -202,16 +199,37 @@ def _try_repair_once(
                     corrected["cancellation"] = retained_state.cancellation.model_dump(
                         mode="json"
                     )
-                session.delete(pending)
-            job.result = _persisted_result(
-                RunSwitchOperationResult.model_validate_json(
-                    journal_document(corrected)
+            if not _conditional_job_update(
+                session,
+                job,
+                {
+                    "result": _persisted_result(
+                        RunSwitchOperationResult.model_validate_json(
+                            journal_document(corrected)
+                        )
+                    ),
+                    "wait_evidence": None,
+                    "next_action_at": None,
+                    "updated_at": now,
+                    "status_reason": (
+                        None
+                        if (job.status_reason or "").startswith(REPAIR_WAIT)
+                        else job.status_reason
+                    ),
+                },
+            ):
+                raise _DeferredRepair
+            if previous is None:
+                session.add(
+                    RunSwitchJournalRepair(
+                        job_id=job.id,
+                        original_digest=original_digest,
+                        evidence=evidence,
+                        created_at=now,
+                    )
                 )
-            )
-            clear_wait(job)
-            job.updated_at = now
-            if (job.status_reason or "").startswith(REPAIR_WAIT):
-                job.status_reason = None
+            if pending is not None:
+                session.delete(pending)
             return JournalRepairDisposition.REPAIRED
-    except AdmissionLockBusy:
+    except AdmissionLockBusy, _DeferredRepair:
         return JournalRepairDisposition.DEFERRED

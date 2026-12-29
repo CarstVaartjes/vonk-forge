@@ -44,7 +44,6 @@ from vonk_control.inventory.repository import (
 )
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
-from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.run_switch_contract.progress_view import RECOVERY_STALL_WINDOW
 from vonk_control.run_switch_contract.requests import (
@@ -680,11 +679,6 @@ def _assert_lost_contention_is_redone(
             row.updated_at = switch.clock.now + timedelta(seconds=lost + 1)
         return owner
 
-    def lose_spark(step: Any) -> Any:
-        with switch.sessions.begin() as other:
-            other.get(AgentNode, switch.node_id, with_for_update=True)
-            return step()
-
     def lose_reference(_step: Any) -> Any:
         raise ArtifactReferenceUnsettled(
             ArtifactLifecycleCode.REFERENCE_BUSY, "busy", retryable=True
@@ -700,7 +694,6 @@ def _assert_lost_contention_is_redone(
         else:
             name, lose = {
                 "operation row": ("_lock_phase_owner", lose_operation),
-                "Spark row": ("lock_admission_rows", lose_spark),
                 "reference lock": ("require_reference_open", lose_reference),
             }[contended]
             monkeypatch.setattr(publish, name, outrun(getattr(publish, name), lose))
@@ -730,7 +723,7 @@ def test_a_long_preparation_that_loses_its_publication_is_published_again(
     _assert_lost_contention_is_redone(tmp_path, monkeypatch, contended)
 
 
-@pytest.mark.parametrize("contended", ["operation row", "Spark row"])
+@pytest.mark.parametrize("contended", ["operation row"])
 def test_a_long_preparation_refused_a_row_is_published_again_on_postgres(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contended: str, postgres_engine
 ) -> None:
