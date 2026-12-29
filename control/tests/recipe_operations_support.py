@@ -729,6 +729,7 @@ def mark_current_exact_observations(
             node.observed_run_generation = run.run_generation
             node.observation_process_running = True
             node.observation_observed_at = observed_at
+            node.observation_received_at = observed_at
             node.observation_endpoint_ready = (
                 True if node.role == "entrypoint" else None
             )

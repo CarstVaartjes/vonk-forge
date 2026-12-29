@@ -144,7 +144,7 @@ def test_pending_load_fits_after_build_stops_but_never_borrows_live_disk(
     _record_disk(
         sessions,
         nodes[0],
-        at=later,
+        at=later if fresh_disk else NOW + timedelta(seconds=1),
         free=2_000,
         observed_at=later if fresh_disk else NOW + timedelta(seconds=1),
     )
