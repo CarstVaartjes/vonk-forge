@@ -1086,159 +1086,463 @@ async fn a_job_holds_hygiene_drops_until_it_exits() {
     assert_eq!(asked.lock().unwrap().len(), made, "no drop after the exit");
 }
 
-#[tokio::test]
-async fn job_transfers_run_four_at_once_and_keep_input_order() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let active = Arc::new(AtomicUsize::new(0));
-    let peak = Arc::new(AtomicUsize::new(0));
-    let (release, released) = tokio::sync::watch::channel(false);
-    let transfers = (0..8).map(|index| {
-        let active = Arc::clone(&active);
-        let peak = Arc::clone(&peak);
-        let released = released.clone();
-        move || {
-            let active = active;
-            let peak = peak;
-            let mut released = released.clone();
-            async move {
-                let current = active.fetch_add(1, Ordering::SeqCst) + 1;
-                peak.fetch_max(current, Ordering::SeqCst);
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "the release sender lives until the transfer has completed"
-                )]
-                let _ = released.wait_for(|value| *value).await;
-                active.fetch_sub(1, Ordering::SeqCst);
-                Some(Ok::<usize, ()>(index))
-            }
-        }
-    });
-    let drive = async {
-        while active.load(Ordering::SeqCst) < JOB_TRANSFER_CONCURRENCY {
-            tokio::task::yield_now().await;
-        }
-        release.send_replace(true);
-    };
-    let (outcomes, ()) = tokio::time::timeout(Duration::from_secs(2), async {
-        tokio::join!(
-            run_job_transfers(transfers, |outcome| !matches!(outcome, Some(Ok(_)))),
-            drive
-        )
+/// The Controller-bound assignment for the job fixture's own plan.
+fn job_distribution_assignment(request: &vonk_agent_protocol::RecipeJobRunRequest) -> Value {
+    let plan = serde_json::to_value(&request.compiled_execution_plan).unwrap();
+    let artifact = &plan["artifacts"][0];
+    json!({
+        "objects": [{
+            "bytes": artifact["size_bytes"],
+            "kind": "model",
+            "name": artifact["path"],
+            "sha256": artifact["sha256"],
+        }],
+        "oci_image_digest": plan["runtime_image"]["image_digest"],
+        "oci_image_config_digest": plan["runtime_image"]["local_image_config_id"],
     })
-    .await
-    .expect("four independent transfers must run at once");
-    assert_eq!(peak.load(Ordering::SeqCst), JOB_TRANSFER_CONCURRENCY);
-    assert_eq!(active.load(Ordering::SeqCst), 0);
-    let ordered = outcomes
-        .into_iter()
-        .map(|(index, outcome)| (index, outcome.unwrap().unwrap()))
-        .collect::<Vec<_>>();
-    assert_eq!(
-        ordered,
-        (0..8).map(|index| (index, index)).collect::<Vec<_>>()
-    );
 }
 
-#[tokio::test]
-async fn job_transfers_keep_the_earliest_failed_index_when_a_later_one_completes_first() {
-    let (failed_three, observed_by_two) = tokio::sync::watch::channel(false);
-    let transfers = (0..4).map(|index| {
-        let failed_three = failed_three.clone();
-        let observed_by_two = observed_by_two.clone();
-        move || {
-            let failed_three = failed_three;
-            let mut observed_by_two = observed_by_two.clone();
-            async move {
-                match index {
-                    0 | 1 => Some(Ok(index)),
-                    2 => {
-                        #[expect(
-                            clippy::let_underscore_must_use,
-                            reason = "the channel stays alive until the earlier failure is observed"
-                        )]
-                        let _ = observed_by_two.wait_for(|value| *value).await;
-                        Some(Err(index))
-                    }
-                    3 => {
-                        failed_three.send_replace(true);
-                        Some(Err(index))
-                    }
-                    _ => unreachable!(),
-                }
+/// Four job input GETs are in flight at the Controller before any answers.
+/// One of those four fails while the others are still held, and the entry
+/// point settles the in-flight transfers and leaves the remaining inputs
+/// unfetched.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn job_input_gets_overlap_at_the_http_boundary_and_settle_on_failure() {
+    use std::sync::{Condvar as StdCondvar, Mutex as StdMutex};
+    struct InputState {
+        active: usize,
+        peak: usize,
+        barrier_released: bool,
+        timed_out: bool,
+        started: Vec<String>,
+        completed: usize,
+    }
+    let (claim, mut request) = job_claim();
+    let plan_digest = request.plan_digest.clone();
+    request.inputs = (0..8_u32)
+        .map(|index| {
+            serde_json::from_value(json!({
+                "media_type": "image/png",
+                "name": format!("input-{index}.png"),
+                "sha256": format!("{:064x}", index + 1),
+                "size_bytes": 3,
+                "slot": "image",
+            }))
+            .unwrap()
+        })
+        .collect();
+    request.input_total_bytes = 8 * 3;
+    let manifest = recipe_job_input_manifest(&request).unwrap();
+    request.input_manifest_sha256 = hex_sha256(&manifest);
+    let AgentClaimPayload::RecipeJobRunRequest(fixture_request) = &claim.payload else {
+        panic!("job fixture");
+    };
+    let assignment = job_distribution_assignment(fixture_request);
+    let artifact_sha = fixture_request.compiled_execution_plan.artifacts[0]
+        .sha256
+        .clone();
+    let artifact_bytes = fixture_request.compiled_execution_plan.artifacts[0].size_bytes;
+    let job_id = request.job_id;
+    let failing_sha = request.inputs[2].sha256.clone();
+    let expected_started = request.inputs[..4]
+        .iter()
+        .map(|input| input.sha256.clone())
+        .collect::<Vec<_>>();
+    let state = Arc::new((
+        StdMutex::new(InputState {
+            active: 0,
+            peak: 0,
+            barrier_released: false,
+            timed_out: false,
+            started: Vec::new(),
+            completed: 0,
+        }),
+        StdCondvar::new(),
+    ));
+    let http_state = Arc::clone(&state);
+    let grants = Arc::new(Mutex::new(Vec::new()));
+    let http_grants = Arc::clone(&grants);
+    let boundary = FakeBoundary::new(
+        move |request| {
+            let path = request.path();
+            if request.method == "GET"
+                && path == format!("/agent/distribution/manifests/{plan_digest}")
+            {
+                return FakeHttpReply::from_value(200, &assignment);
             }
-        }
-    });
-    let outcomes = tokio::time::timeout(
-        Duration::from_secs(2),
-        run_job_transfers(transfers, |outcome| !matches!(outcome, Some(Ok(_)))),
+            if request.method == "GET"
+                && path == format!("/agent/distribution/objects/{artifact_sha}")
+            {
+                return FakeHttpReply::body(
+                    206,
+                    vec![0_u8; usize::try_from(artifact_bytes).unwrap()],
+                )
+                .header("ETag", format!("\"sha256:{artifact_sha}\""))
+                .header(
+                    "Content-Range",
+                    format!("bytes 0-{}/{artifact_bytes}", artifact_bytes - 1),
+                );
+            }
+            if request.method == "POST" && path == "/agent/host-runtime/grant" {
+                let body: Value = serde_json::from_slice(&request.body).unwrap();
+                http_grants
+                    .lock()
+                    .unwrap()
+                    .push(body["action"].as_str().unwrap_or_default().to_owned());
+                return grant_reply(&request);
+            }
+            let prefix = format!("/agent/recipe-jobs/{job_id}/inputs/");
+            if request.method == "GET"
+                && let Some(sha) = path.strip_prefix(&prefix)
+            {
+                let deadline = Instant::now() + Duration::from_secs(2);
+                {
+                    let (lock, ready) = &*http_state;
+                    let mut state = lock.lock().unwrap();
+                    state.active += 1;
+                    state.peak = state.peak.max(state.active);
+                    state.started.push(sha.to_owned());
+                    if !state.barrier_released {
+                        if state.active >= 4 {
+                            state.barrier_released = true;
+                            ready.notify_all();
+                        } else {
+                            while !state.barrier_released {
+                                let remaining = deadline.saturating_duration_since(Instant::now());
+                                if remaining.is_zero() {
+                                    state.timed_out = true;
+                                    break;
+                                }
+                                let (guard, timeout) =
+                                    ready.wait_timeout(state, remaining).unwrap();
+                                state = guard;
+                                if timeout.timed_out() && !state.barrier_released {
+                                    state.timed_out = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                let reply = if sha == failing_sha {
+                    thread::sleep(Duration::from_millis(10));
+                    FakeHttpReply::empty(503).header("Retry-After", "0")
+                } else {
+                    thread::sleep(Duration::from_millis(60));
+                    FakeHttpReply::body(200, vec![1_u8, 2, 3])
+                };
+                let (lock, _) = &*http_state;
+                let mut state = lock.lock().unwrap();
+                state.completed += 1;
+                state.active -= 1;
+                return reply;
+            }
+            FakeHttpReply::empty(500)
+        },
+        |call| {
+            if call.is_grant() && call.grant_action() == Some("image-pull") {
+                return helper_executed(call.request_id());
+            }
+            helper_rejected(call.request_id(), HelperErrorCode::RuntimeRunMissing)
+        },
+    );
+    let data = tempdir().unwrap();
+    let executor = RecipeExecutor {
+        client: &boundary.client,
+        helper_socket: &boundary.helper_socket,
+        runtime: OciRuntime {
+            runner: &NoProcess,
+            data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
+        },
+        runtime_root: boundary.runtime_root.path(),
+    };
+    let (_lease_owner, lease) = tokio::sync::watch::channel(claim.deadline);
+    let (_cancel_owner, cancellation) = tokio::sync::watch::channel(false);
+    let result = tokio::time::timeout(
+        Duration::from_secs(10),
+        executor.execute_job_run(&claim, lease, cancellation, request),
     )
     .await
-    .expect("all four transfers settle");
-    assert_eq!(
-        outcomes,
-        vec![
-            (0, Some(Ok(0))),
-            (1, Some(Ok(1))),
-            (2, Some(Err(2))),
-            (3, Some(Err(3))),
-        ]
-    );
-    assert_eq!(
-        outcomes
+    .expect("the job input boundary settles after the failure");
+    {
+        let (lock, _) = &*state;
+        let state = lock.lock().unwrap();
+        assert!(
+            !state.timed_out,
+            "four input GETs never overlapped at the boundary"
+        );
+        assert_eq!(state.peak, 4, "four job input GETs were in flight at once");
+        let mut started = state.started.clone();
+        let mut expected_started = expected_started.clone();
+        started.sort();
+        expected_started.sort();
+        assert_eq!(
+            started, expected_started,
+            "only the first four inputs start and the rest stay unfetched"
+        );
+        assert_eq!(state.completed, 4, "every started input GET settles");
+        assert_eq!(state.active, 0, "no input GET remains in flight");
+    }
+    assert!(
+        grants
+            .lock()
+            .unwrap()
             .iter()
-            .find(|(_, outcome)| !matches!(outcome, Some(Ok(_))))
-            .map(|(index, _)| *index),
-        Some(2),
-        "the earliest indexed failure decides the reported failure"
+            .all(|action| action != "start"),
+        "the job process is never launched before its inputs arrive"
+    );
+    assert!(
+        grants
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|action| action == "image-pull"),
+        "preparation still pulls the runtime image"
+    );
+    let failure = result.failure().expect("the failing input decides");
+    assert_eq!(failure.stage, Some(FailureStage::JobInputs));
+    assert_eq!(
+        failure.failure_kind,
+        Some(AgentFailureKind::TemporaryDependency)
+    );
+    let diagnostic = failure.diagnostic.as_deref().unwrap_or_default();
+    assert!(
+        diagnostic.contains("job input download") && diagnostic.contains("503"),
+        "{diagnostic}"
     );
 }
 
-#[tokio::test]
-async fn failed_job_transfer_stops_starting_more_work() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let started = Arc::new(Mutex::new(Vec::new()));
-    let active = Arc::new(AtomicUsize::new(0));
-    let (release, released) = tokio::sync::watch::channel(false);
-    let transfers = (0..8).map(|index| {
-        let started = Arc::clone(&started);
-        let active = Arc::clone(&active);
-        let released = released.clone();
-        move || {
-            let started = started;
-            let active = active;
-            let mut released = released.clone();
-            async move {
-                started.lock().unwrap().push(index);
-                active.fetch_add(1, Ordering::SeqCst);
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "the release sender lives until the transfer has completed"
-                )]
-                let _ = released.wait_for(|value| *value).await;
-                active.fetch_sub(1, Ordering::SeqCst);
-                Some(Err::<usize, usize>(index))
-            }
-        }
-    });
-    let drive = async {
-        while active.load(Ordering::SeqCst) < JOB_TRANSFER_CONCURRENCY {
-            tokio::task::yield_now().await;
-        }
-        release.send_replace(true);
+/// Four job output PUTs are in flight at the Controller at once, their
+/// acknowledgements settle out of manifest order (one is retried twice), and
+/// the retained result carries the manifest files in sorted name order.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn job_output_puts_overlap_at_the_http_boundary_and_keep_manifest_order() {
+    use std::sync::{Condvar as StdCondvar, Mutex as StdMutex};
+    struct UploadState {
+        active: usize,
+        peak: usize,
+        barrier_released: bool,
+        timed_out: bool,
+        d_attempts: u32,
+        completed: Vec<String>,
+        received: Vec<(String, Vec<u8>)>,
+    }
+    let (claim, request) = job_claim();
+    let job_id = request.job_id;
+    let data = tempdir().unwrap();
+    let output_root = data
+        .path()
+        .join("runs")
+        .join(job_id.to_string())
+        .join("outputs");
+    fs::create_dir_all(&output_root).unwrap();
+    let expected = vec![
+        ("a.png".to_owned(), b"aa".to_vec()),
+        ("b.png".to_owned(), b"bbb".to_vec()),
+        ("c.png".to_owned(), b"cccc".to_vec()),
+        ("d.png".to_owned(), b"ddddd".to_vec()),
+    ];
+    for (name, bytes) in &expected {
+        fs::write(output_root.join(name), bytes).unwrap();
+    }
+    let runtime = OciRuntime {
+        runner: &NoProcess,
+        data_root: &DataRoot::new(StoreRoot::Agent, data.path()),
     };
-    let (outcomes, ()) = tokio::time::timeout(Duration::from_secs(2), async {
-        tokio::join!(
-            run_job_transfers(transfers, |outcome| !matches!(outcome, Some(Ok(_)))),
-            drive
-        )
-    })
-    .await
-    .expect("the first four transfers must start");
-    assert_eq!(*started.lock().unwrap(), vec![0, 1, 2, 3]);
-    assert_eq!(
-        outcomes,
-        (0..4)
-            .map(|index| (index, Some(Err(index))))
-            .collect::<Vec<_>>()
+    runtime.persist_job_intent(&request).unwrap();
+    let receipt = job_receipt(
+        &request,
+        0,
+        Instant::now(),
+        empty_job_output_manifest(),
+        None,
     );
+    runtime.persist_job_completion(&receipt).unwrap();
+    let by_sha = expected
+        .iter()
+        .map(|(name, bytes)| (hex_sha256(bytes), name.clone(), bytes.clone()))
+        .collect::<Vec<_>>();
+    let http_by_sha = by_sha.clone();
+    let state = Arc::new((
+        StdMutex::new(UploadState {
+            active: 0,
+            peak: 0,
+            barrier_released: false,
+            timed_out: false,
+            d_attempts: 0,
+            completed: Vec::new(),
+            received: Vec::new(),
+        }),
+        StdCondvar::new(),
+    ));
+    let http_state = Arc::clone(&state);
+    let prefix = format!("/agent/recipe-jobs/{job_id}/outputs/");
+    let boundary = FakeBoundary::new(
+        move |request| {
+            let path = request.path();
+            if request.method != "PUT" {
+                return FakeHttpReply::empty(500);
+            }
+            let Some(sha) = path.strip_prefix(&prefix) else {
+                return FakeHttpReply::empty(500);
+            };
+            let Some((_, name, expected_bytes)) = http_by_sha
+                .iter()
+                .find(|(candidate, _, _)| candidate == sha)
+            else {
+                return FakeHttpReply::empty(500);
+            };
+            if request.body.as_slice() != expected_bytes.as_slice()
+                || request.header("x-vonk-artifact-name") != Some(name.as_str())
+            {
+                return FakeHttpReply::empty(400);
+            }
+            let start = Instant::now();
+            let deadline = start + Duration::from_secs(2);
+            {
+                let (lock, ready) = &*http_state;
+                let mut state = lock.lock().unwrap();
+                state.active += 1;
+                state.peak = state.peak.max(state.active);
+                if !state.barrier_released {
+                    if state.active >= 4 {
+                        state.barrier_released = true;
+                        ready.notify_all();
+                    } else {
+                        while !state.barrier_released {
+                            let remaining = deadline.saturating_duration_since(Instant::now());
+                            if remaining.is_zero() {
+                                state.timed_out = true;
+                                break;
+                            }
+                            let (guard, timeout) = ready.wait_timeout(state, remaining).unwrap();
+                            state = guard;
+                            if timeout.timed_out() && !state.barrier_released {
+                                state.timed_out = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            let reply = if name == "d.png" {
+                let (lock, ready) = &*http_state;
+                let mut state = lock.lock().unwrap();
+                state.d_attempts += 1;
+                let attempt = state.d_attempts;
+                if attempt >= 3 {
+                    ready.notify_all();
+                }
+                if attempt < 3 {
+                    FakeHttpReply::empty(503).header("Retry-After", "0")
+                } else {
+                    FakeHttpReply::empty(204)
+                }
+            } else if name == "c.png" {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                let (lock, ready) = &*http_state;
+                let mut state = lock.lock().unwrap();
+                while state.d_attempts < 3 {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        state.timed_out = true;
+                        break;
+                    }
+                    let (guard, timeout) = ready.wait_timeout(state, remaining).unwrap();
+                    state = guard;
+                    if timeout.timed_out() && state.d_attempts < 3 {
+                        state.timed_out = true;
+                        break;
+                    }
+                }
+                FakeHttpReply::empty(204)
+            } else {
+                FakeHttpReply::empty(204)
+            };
+            let (lock, _) = &*http_state;
+            let mut state = lock.lock().unwrap();
+            state.received.push((sha.to_owned(), request.body.clone()));
+            if reply.status == 204 {
+                state.completed.push(name.clone());
+            }
+            state.active -= 1;
+            reply
+        },
+        |call| helper_rejected(call.request_id(), HelperErrorCode::RuntimeRunMissing),
+    );
+    let executor = RecipeExecutor {
+        client: &boundary.client,
+        helper_socket: &boundary.helper_socket,
+        runtime,
+        runtime_root: boundary.runtime_root.path(),
+    };
+    let (_lease_owner, lease) = tokio::sync::watch::channel(claim.deadline);
+    let (_cancel_owner, cancellation) = tokio::sync::watch::channel(false);
+    let result = tokio::time::timeout(
+        Duration::from_secs(15),
+        executor.execute_job_run(&claim, lease, cancellation, request),
+    )
+    .await
+    .expect("the job output boundary settles");
+    {
+        let (lock, _) = &*state;
+        let state = lock.lock().unwrap();
+        assert!(
+            !state.timed_out,
+            "four output PUTs never overlapped at the boundary"
+        );
+        assert_eq!(state.peak, 4, "four job output PUTs were in flight at once");
+        assert_eq!(state.active, 0, "no output PUT remains in flight");
+        assert_eq!(state.d_attempts, 3, "the transient output was retried");
+        assert_eq!(
+            state.completed.len(),
+            4,
+            "every output received its no-content acknowledgement"
+        );
+        let d = state
+            .completed
+            .iter()
+            .position(|name| name == "d.png")
+            .unwrap();
+        let c = state
+            .completed
+            .iter()
+            .position(|name| name == "c.png")
+            .unwrap();
+        assert!(
+            d < c,
+            "acknowledgements settle out of manifest order: {:?}",
+            state.completed
+        );
+        assert_eq!(state.received.len(), 6, "a, b, c once and d three times");
+        for (sha, expected_bytes) in &state.received {
+            let (_, _, bytes) = by_sha
+                .iter()
+                .find(|(candidate, _, _)| candidate == sha)
+                .unwrap();
+            assert_eq!(expected_bytes, bytes);
+        }
+    }
+    let ExecutionResult::Done(OutcomeDoneResult::RecipeJobRunResult(done)) = &result else {
+        panic!("the job completes after every output upload: {result:?}");
+    };
+    let names = done
+        .output_manifest
+        .files
+        .iter()
+        .map(|file| file.name.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        vec!["a.png", "b.png", "c.png", "d.png"],
+        "manifest files keep sorted name order despite out-of-order acknowledgements"
+    );
+    for file in &done.output_manifest.files {
+        let (_, bytes) = expected
+            .iter()
+            .find(|(name, _)| name == &file.name)
+            .unwrap();
+        assert_eq!(file.sha256, hex_sha256(bytes));
+        assert_eq!(file.size_bytes, u32::try_from(bytes.len()).unwrap());
+    }
 }

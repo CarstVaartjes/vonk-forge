@@ -36,6 +36,9 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
         self.client
             .set_progress_phase(claim.fence, ProgressPhase::Copying);
         self.client.set_progress_bytes(claim.fence, 0, bytes);
+        if *cancellation.borrow() {
+            return cancelled("controller cancelled during distribution");
+        }
         let mut downloaded_bytes = 0_u64;
         let download = run_with_authority(
             self.client.download_assignment_with_progress(
@@ -70,8 +73,15 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             // A credential being replaced, a full disk: the shared disposition
             // and its one failure-kind mapping decide (a wait, never authority).
             Some(Err(error)) => return distribution_order_failure_result(&error),
-            None if *cancellation.borrow() => {
+            None if *cancellation.borrow() && pulled.is_some() => {
                 return cancelled("controller cancelled during distribution");
+            }
+            None if *cancellation.borrow() => {
+                return ExecutionResult::unknown(
+                    WaitReason::RuntimeEffectUnconfirmed,
+                    "superseded distribution effects await observation",
+                    UnknownEvidence::at(FailureStage::ArtifactDistribution),
+                );
             }
             None => {
                 return temporary_preparation_failure(
