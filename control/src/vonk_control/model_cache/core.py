@@ -10,7 +10,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session, object_session
 
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
@@ -22,7 +21,6 @@ from vonk_control.lifecycle.evidence import (
 )
 from vonk_control.lifecycle.types import Lifecycle, State
 from vonk_control.logging import log_event
-from vonk_control.model_cache import states as model_cache_states
 from vonk_control.model_cache.artifacts import ArtifactSetManifest, _unique_artifacts
 from vonk_control.model_cache.constants import _LOGGER
 from vonk_control.model_cache.contract import (
@@ -41,6 +39,7 @@ from vonk_control.model_cache.persistence import (
 )
 from vonk_control.model_cache.progress import cache_phase, progress_document
 from vonk_control.model_cache.provider_waits import payload_kinds, provider_wait_end
+from vonk_control.model_cache.states import derive_set_state, set_has_live_operation
 from vonk_control.models.cache import ModelCacheOperation, ModelCacheSet
 from vonk_control.operations.contract import AvailabilityOperationFailure
 from vonk_control.stored.rows import read_row_column
@@ -361,22 +360,19 @@ class CoreMixin:
         coverage_complete: bool,
         now: datetime,
     ) -> None:
-        sibling_work = session.scalar(
-            select(func.count())
-            .select_from(ModelCacheOperation)
-            .where(
-                ModelCacheOperation.artifact_set_sha256 == set_digest,
-                ModelCacheOperation.id != exclude_operation_id,
-                ModelCacheOperation.kind.in_(["download", "repair"]),
-                ModelCacheOperation.state.in_(model_cache_states.LIVE),
-            )
+        sibling_work = set_has_live_operation(
+            session, set_digest, exclude_operation_id=exclude_operation_id
         )
         row = session.get(ModelCacheSet, set_digest)
         if row is not None and not sibling_work:
-            row.state = (
-                ModelCacheSetState.CACHED
-                if coverage_complete
-                else ModelCacheSetState.INCOMPLETE
+            derive_set_state(
+                row,
+                session=session,
+                resting=(
+                    ModelCacheSetState.CACHED
+                    if coverage_complete
+                    else ModelCacheSetState.INCOMPLETE
+                ),
             )
             row.verified_bytes = verified_bytes
             row.updated_at = now

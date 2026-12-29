@@ -27,6 +27,7 @@ from vonk_control.model_cache.contract import (
 )
 from vonk_control.model_cache.errors import ModelCacheError
 from vonk_control.model_cache.persistence import _manifest_of
+from vonk_control.model_cache.states import derive_set_state
 from vonk_control.model_cache.views import StorageSummary
 from vonk_control.models.cache import (
     ModelCacheOperation,
@@ -365,15 +366,16 @@ class StorageMixin:
         if manifest is None:
             return  # unknown set: left as it is until it is re-derived
         row.verified_bytes = cache._verified_bytes(set_digest)
-        if row.state not in {
-            ModelCacheSetState.DOWNLOADING,
-            ModelCacheSetState.VERIFYING,
-        }:
-            row.state = (
+        derive_set_state(
+            row,
+            session=session,
+            resting=(
                 ModelCacheSetState.CACHED
                 if cache._manifest_coverage_complete(manifest)
                 else ModelCacheSetState.NEEDS_REPAIR
-            )
+            ),
+            preserve_in_flight=True,
+        )
 
     def _object_key(self, digest: str) -> str:
         return f"objects/{digest[:2]}/{digest}"
