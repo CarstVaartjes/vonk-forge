@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from vonk_control.model_cache.contract import ModelCacheSetState
+from vonk_control.model_cache.states import derive_set_state
 from vonk_control.models.cache import ModelCacheOperation, ModelCacheSet
 
 from .model_cache_support import _artifact, _download
@@ -104,3 +105,48 @@ def test_reconcile_keeps_an_in_flight_state_while_its_operation_is_live(
     service.reconcile_storage()
 
     assert _set_state(sessions, digest) is in_flight
+
+
+@pytest.mark.parametrize(
+    "in_flight",
+    [ModelCacheSetState.DOWNLOADING, ModelCacheSetState.VERIFYING],
+)
+def test_derive_set_state_rejects_in_flight_resting_state(cache, tmp_path, in_flight):
+    """Catches passing downloading/verifying as resting to bypass the live-op check."""
+    service, sessions = cache
+    downloaded = _download(
+        service,
+        [_artifact(tmp_path, b"resting check")],
+        model_content_sha256=MODEL,
+        request_key="00000000-0000-4000-8000-000000003258",
+    )
+    digest = str(downloaded.artifact_set_sha256)
+    with sessions.begin() as session:
+        row = session.get(ModelCacheSet, digest)
+        assert row is not None
+        with pytest.raises(ValueError, match="not a resting cache set state"):
+            derive_set_state(row, session=session, resting=in_flight)
+
+
+def test_observation_rederives_stale_in_flight_state_when_no_live_op_exists(
+    cache, tmp_path
+):
+    """Catches _observe leaving a dead downloading/verifying set stuck."""
+    service, sessions = cache
+    artifact = _artifact(tmp_path, b"observed bytes")
+    downloaded = _download(
+        service,
+        [artifact],
+        model_content_sha256=MODEL,
+        request_key="00000000-0000-4000-8000-000000003259",
+    )
+    digest = str(downloaded.artifact_set_sha256)
+    with sessions.begin() as session:
+        row = session.get(ModelCacheSet, digest)
+        assert row is not None
+        row.state = ModelCacheSetState.DOWNLOADING
+
+    manifest = service._manifest_for_set(digest)
+    service._storage_observer._observe(manifest)
+
+    assert _set_state(sessions, digest) is ModelCacheSetState.CACHED

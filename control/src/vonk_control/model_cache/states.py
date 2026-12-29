@@ -81,6 +81,13 @@ def adopted(stored: str) -> str:
 IN_FLIGHT_SET_STATES = frozenset(
     {ModelCacheSetState.DOWNLOADING, ModelCacheSetState.VERIFYING}
 )
+OBSERVABLE_SET_STATES: tuple[ModelCacheSetState, ...] = (
+    ModelCacheSetState.CACHED,
+    ModelCacheSetState.DOWNLOADING,
+    ModelCacheSetState.VERIFYING,
+    ModelCacheSetState.INCOMPLETE,
+    ModelCacheSetState.NEEDS_REPAIR,
+)
 
 
 def set_has_live_operation(
@@ -116,6 +123,8 @@ def derive_set_state(
     set.  ``preserve_in_flight`` keeps an already in-flight word while a live
     operation exists and otherwise re-derives ``resting``.
     """
+    if resting in IN_FLIGHT_SET_STATES:
+        raise ValueError(f"{resting!r} is not a resting cache set state")
     if in_flight is not None and in_flight not in IN_FLIGHT_SET_STATES:
         raise ValueError(f"{in_flight!r} is not an in-flight cache set state")
     needs_live = in_flight is not None or (

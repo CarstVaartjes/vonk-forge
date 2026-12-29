@@ -37,7 +37,11 @@ from vonk_control.model_cache.contract import (
 )
 from vonk_control.model_cache.errors import ModelCacheError
 from vonk_control.model_cache.source_helpers import _fsync_directory
-from vonk_control.model_cache.states import IN_FLIGHT_SET_STATES, derive_set_state
+from vonk_control.model_cache.states import (
+    IN_FLIGHT_SET_STATES,
+    OBSERVABLE_SET_STATES,
+    derive_set_state,
+)
 from vonk_control.models.cache import ModelCacheSet
 
 if TYPE_CHECKING:
@@ -380,28 +384,16 @@ class StorageObserver:
                 else ModelCacheSetState.NEEDS_REPAIR
             )
             with self._cache._session(write=True) as session:
-                rows = list(
-                    session.scalars(
-                        select(ModelCacheSet)
-                        .where(
-                            ModelCacheSet.artifact_set_sha256 == manifest.digest,
-                            ModelCacheSet.state.in_(
-                                [
-                                    ModelCacheSetState.CACHED,
-                                    ModelCacheSetState.DOWNLOADING,
-                                    ModelCacheSetState.VERIFYING,
-                                    ModelCacheSetState.INCOMPLETE,
-                                    ModelCacheSetState.NEEDS_REPAIR,
-                                ]
-                            ),
-                            ModelCacheSet.updated_at <= value.started_at,
-                        )
-                        .with_for_update()
+                row = session.scalar(
+                    select(ModelCacheSet).where(
+                        ModelCacheSet.artifact_set_sha256 == manifest.digest,
+                        ModelCacheSet.state.in_(OBSERVABLE_SET_STATES),
+                        ModelCacheSet.updated_at <= value.started_at,
                     )
                 )
-                for row in rows:
-                    if row.state == state and row.verified_bytes == verified_bytes:
-                        continue
+                if row is not None and not (
+                    row.state == state and row.verified_bytes == verified_bytes
+                ):
                     previous = row.state
                     desired = derive_set_state(
                         row,
@@ -409,10 +401,9 @@ class StorageObserver:
                         resting=state,
                         preserve_in_flight=True,
                     )
-                    if previous in IN_FLIGHT_SET_STATES and desired == previous:
-                        continue
-                    row.verified_bytes = verified_bytes
-                    row.updated_at = value.completed_at
+                    if not (previous in IN_FLIGHT_SET_STATES and desired == previous):
+                        row.verified_bytes = verified_bytes
+                        row.updated_at = value.completed_at
 
         except OSError as error:
             # A NAS outage may prevent reading/writing the diagnostic itself.
