@@ -47,6 +47,7 @@ _BLOCKS = (
     "browser_proxy_headers",
     "controller_page_policy",
     "litellm_switching_503",
+    "litellm_restart_503",
     "litellm_upstream",
     "litellm_browser_routes",
     "browser_control_proxy",

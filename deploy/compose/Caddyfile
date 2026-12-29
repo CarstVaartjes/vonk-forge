@@ -288,6 +288,29 @@
 	}
 }
 
+# A LiteLLM route generation restarts the child, so there is a brief gap
+# before the replacement answers. LiteLLM-served inference requests that hit
+# that gap get one typed 503 with the same retry budget as a switching model;
+# Controller routes and LiteLLM's admin API keep their own errors unchanged.
+(litellm_restart_503) {
+	handle_errors {
+		@litellm_inference_unavailable {
+			path /v1/*
+			not {
+				import app_model_list_paths
+			}
+			not path /v1/images/* /v1/videos /v1/videos/*
+			expression {err.status_code} in [502, 503, 504]
+		}
+		handle @litellm_inference_unavailable {
+			header Content-Type "application/json"
+			header Retry-After 5
+			header Cache-Control no-store
+			respond `{"error":{"message":"model gateway restarting","type":"service_unavailable","code":"503"}}` 503
+		}
+	}
+}
+
 # Every LiteLLM upstream gets the same request: no browser Cookie. The
 # Controller's session and CSRF cookies are never LiteLLM's business, and the
 # LiteLLM UI authenticates with its own bearer (Vonk configures no SSO or MCP
@@ -400,6 +423,7 @@ http://:8087 {
 # listener; Lab mode also serves the control and LiteLLM hostnames on the
 # local-CA HTTPS listener below. Docker does not publish port 8080.
 :8080 {
+	import litellm_restart_503
 	@canonical_browser_host host {$VONK_CONTROL_HOSTNAME}
 	handle @canonical_browser_host {
 		import browser_edge_guards
@@ -480,6 +504,7 @@ https://{$VONK_CONTROL_HOSTNAME}:{$VONK_BACKEND_PORT:8443}, https://{$VONK_LITEL
 # LiteLLM's native listener or management routes.
 :8081 {
 	import litellm_switching_503
+	import litellm_restart_503
 	@app_model_list {
 		method GET
 		import app_model_list_paths

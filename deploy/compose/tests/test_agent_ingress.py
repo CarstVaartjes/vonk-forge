@@ -1664,6 +1664,7 @@ def test_only_the_controller_pages_carry_the_controller_page_policy(tmp_path):
         "litellm_large_body_gate",
         "browser_proxy_headers",
         "controller_page_policy",
+        "litellm_restart_503",
         "litellm_upstream",
         "litellm_browser_routes",
         "browser_control_proxy",

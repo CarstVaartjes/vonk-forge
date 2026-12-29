@@ -912,11 +912,15 @@ expired, or withdrawn state.
 The shared route activation contract allows 30 seconds to stop and reap the old
 LiteLLM child, then 120 seconds for all replacement preparation, startup retries,
 and readiness checks. The Controller waits up to 165 seconds for the exact
-generation acknowledgement. Any new generation restarts LiteLLM, so every route
-is unavailable while the replacement child starts. The supervisor acknowledges
-twice. A `drained` acknowledgement is written once the old child's exit is
-confirmed, before the new child starts. A `ready` acknowledgement follows when
-the new child answers health. A withdrawal (a Stop, a recovery or a maintenance
+generation acknowledgement. The old child receives SIGTERM and drains in-flight
+requests within a bounded 25-second graceful shutdown budget before the reserved
+5-second kill reap; any new generation restarts LiteLLM, so every route is
+unavailable while the replacement child starts. During that gap Caddy answers
+LiteLLM-served inference requests with a typed 503 and `Retry-After: 5`, leaving
+Controller routes and LiteLLM's admin API errors unchanged. The supervisor
+acknowledges twice. A `drained` acknowledgement is written once the old child's
+exit is confirmed, before the new child starts. A `ready` acknowledgement follows
+when the new child answers health. A withdrawal (a Stop, a recovery or a maintenance
 withdrawal) needs only `drained`: nothing serves the removed route any more, and
 the remaining routes come back with the new child. A publication waits for
 `ready`. The ready acknowledgement keeps the bytes it always had. An older
@@ -961,8 +965,10 @@ models at startup.
   external entry whose alias a local route serves, so the local route wins.
 - **Publication.** The external publication states are `ExternalPublicationState`;
   the publisher and the credential custody follow in later changes. Every
-  gateway generation restarts LiteLLM, so adding, changing or removing an
-  external model cuts in-flight streams after at most 30 seconds.
+  gateway generation restarts LiteLLM: the old child drains in-flight requests
+  within its bounded 25-second graceful shutdown budget (then the supervisor's
+  5-second kill reap), and the replacement gap answers new inference requests with
+  a typed 503 and `Retry-After: 5`.
 
 ## Scaling and networking
 
