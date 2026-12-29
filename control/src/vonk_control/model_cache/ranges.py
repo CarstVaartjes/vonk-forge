@@ -2,16 +2,23 @@
 
 The caller owns HTTP authentication, retry policy, identity, and final publication.
 An ignored Range returns False so the caller can use its sequential downloader.
+
+Ranges are written directly into the one partial target at their byte offsets.
+A small sidecar records which bytes of each range are durable, so a restarted
+attempt reuses completed ranges without an assembly copy. Completed bytes are
+hashed sequentially in order before the caller publishes the object.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import tempfile
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager, nullcontext, suppress
 from pathlib import Path
 from threading import Event, Lock
 
@@ -40,44 +47,235 @@ class _SlowConnection(Exception):
     """This range's connection stayed under the slow floor for a window."""
 
 
+_RANGES_VERSION = 1
+_RANGES_SUFFIX = ".ranges.json"
+_READ_CHUNK = 1024 * 1024
+
+
 def _reset_symlink(path: Path) -> None:
     # Remove only the managed link, never follow it into user data.
     if path.is_symlink():
         path.unlink()
 
 
+def _metadata_path(target: Path) -> Path:
+    return target.with_name(f"{target.name}{_RANGES_SUFFIX}")
+
+
 def _segments(target: Path, expected_bytes: int, workers: int):
+    del target
     if expected_bytes <= 0 or workers <= 0:
         raise ValueError("expected_bytes and workers must be positive")
     width = (expected_bytes + workers - 1) // workers
     for start in range(0, expected_bytes, width):
-        end = min(start + width, expected_bytes) - 1
-        yield start, end, target.with_name(f"{target.name}.range-{start}-{end}")
+        yield start, min(start + width, expected_bytes) - 1
+
+
+def _bounds(expected_bytes: int, workers: int) -> list[tuple[int, int]]:
+    return list(_segments(Path(), expected_bytes, workers))
+
+
+def _empty_counts(bounds: list[tuple[int, int]]) -> dict[int, int]:
+    return {start: 0 for start, _end in bounds}
+
+
+def _prefix_overlap(bounds: list[tuple[int, int]], prefix: int) -> dict[int, int]:
+    return {start: max(0, min(prefix, end + 1) - start) for start, end in bounds}
+
+
+def _contiguous_prefix(bounds: list[tuple[int, int]], counts: dict[int, int]) -> int:
+    total = 0
+    for start, end in bounds:
+        if start != total:
+            break
+        length = end - start + 1
+        count = max(0, min(counts.get(start, 0), length))
+        total += count
+        if count < length:
+            break
+    return total
+
+
+def _fsync_directory(path: Path) -> None:
+    descriptor = os.open(
+        path,
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0),
+    )
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _read_metadata(
+    target: Path, expected_bytes: int, workers: int, bounds: list[tuple[int, int]]
+) -> tuple[bool, dict[int, int] | None]:
+    """Return whether a sidecar exists and its counts when compatible.
+
+    A present but unreadable, malformed or differently partitioned sidecar
+    yields ``None`` so the caller discards the mixed target instead of reading
+    it as a contiguous sequential prefix.
+    """
+    path = _metadata_path(target)
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False, None
+    except OSError:
+        return True, None
+    if path.is_symlink() or not path.is_file():
+        return True, None
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(descriptor, "rb") as source:
+            raw = source.read(1024 * 1024 + 1)
+    except OSError:
+        return True, None
+    if len(raw) > 1024 * 1024:
+        return True, None
+    try:
+        document = json.loads(raw)
+    except ValueError:
+        return True, None
+    if (
+        not isinstance(document, dict)
+        or document.get("version") != _RANGES_VERSION
+        or document.get("expected_bytes") != expected_bytes
+        or document.get("workers") != workers
+    ):
+        return True, None
+    ranges = document.get("ranges")
+    if not isinstance(ranges, list) or len(ranges) != len(bounds):
+        return True, None
+    counts: dict[int, int] = {}
+    for item, (start, end) in zip(ranges, bounds, strict=True):
+        if not isinstance(item, dict):
+            return True, None
+        length = end - start + 1
+        value = item.get("bytes")
+        if (
+            item.get("start") != start
+            or item.get("end") != end
+            or not isinstance(value, int)
+            or isinstance(value, bool)
+            or not 0 <= value <= length
+        ):
+            return True, None
+        counts[start] = value
+    return True, counts
+
+
+def _write_metadata(
+    target: Path,
+    expected_bytes: int,
+    workers: int,
+    bounds: list[tuple[int, int]],
+    counts: dict[int, int],
+) -> None:
+    document = {
+        "version": _RANGES_VERSION,
+        "expected_bytes": expected_bytes,
+        "workers": workers,
+        "ranges": [
+            {"start": start, "end": end, "bytes": counts.get(start, 0)}
+            for start, end in bounds
+        ],
+    }
+    payload = json.dumps(document, separators=(",", ":")).encode("ascii")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    path = _metadata_path(target)
+    _reset_symlink(path)
+    descriptor, temporary = tempfile.mkstemp(
+        prefix=f".{target.name}.{_RANGES_SUFFIX}.",
+        suffix=".tmp",
+        dir=target.parent,
+    )
+    try:
+        with os.fdopen(descriptor, "wb") as output:
+            output.write(payload)
+            output.flush()
+            os.fsync(output.fileno())
+        Path(temporary).replace(path)
+        _fsync_directory(target.parent)
+    except BaseException:
+        with suppress(OSError):
+            Path(temporary).unlink()
+        raise
+
+
+def _remove_metadata(target: Path) -> None:
+    path = _metadata_path(target)
+    with suppress(OSError):
+        path.unlink(missing_ok=True)
+
+
+def _target_size(target: Path) -> int:
+    try:
+        if target.is_symlink() or not target.is_file():
+            return 0
+        return target.stat().st_size
+    except OSError:
+        return 0
 
 
 def range_partial_bytes(target: Path, expected_bytes: int, *, workers: int = 4) -> int:
     """Count reusable bytes, without counting the contiguous prefix twice."""
-    prefix = (
-        min(target.stat().st_size, expected_bytes)
-        if not target.is_symlink() and target.is_file()
-        else 0
-    )
-    return sum(
-        max(
-            min(path.stat().st_size, end - start + 1)
-            if not path.is_symlink() and path.is_file()
-            else 0,
-            0,
-            min(prefix, end + 1) - start,
+    bounds = _bounds(expected_bytes, workers)
+    if target.is_symlink():
+        return 0
+    present, counts = _read_metadata(target, expected_bytes, workers, bounds)
+    size = _target_size(target)
+    if present:
+        if counts is None or size <= 0 or size > expected_bytes:
+            return 0
+        return sum(
+            max(0, min(counts.get(start, 0), size - start)) for start, _end in bounds
         )
-        for start, end, path in _segments(target, expected_bytes, workers)
-    )
+    return min(size, expected_bytes)
+
+
+def _restore_sequential(
+    target: Path,
+    bounds: list[tuple[int, int]],
+    counts: dict[int, int],
+) -> None:
+    """Leave a contiguous sequential prefix in target and remove range metadata."""
+    _reset_symlink(target)
+    prefix = _contiguous_prefix(bounds, counts)
+    size = _target_size(target)
+    prefix = min(prefix, size)
+    _remove_metadata(target)
+    if prefix <= 0:
+        try:
+            if target.is_file() and not target.is_symlink():
+                target.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return
+    with suppress(OSError):
+        if target.stat().st_size != prefix:
+            with target.open("r+b") as output:
+                output.truncate(prefix)
+                output.flush()
+                os.fsync(output.fileno())
 
 
 def cleanup_ranges(target: Path, expected_bytes: int, *, workers: int = 4) -> None:
-    for _, _, path in _segments(target, expected_bytes, workers):
-        path.unlink(missing_ok=True)
-    target.with_name(f"{target.name}.range-assembly").unlink(missing_ok=True)
+    bounds = _bounds(expected_bytes, workers)
+    present, counts = _read_metadata(target, expected_bytes, workers, bounds)
+    if not present:
+        _remove_metadata(target)
+        return
+    if counts is None:
+        _reset_symlink(target)
+        if target.is_file():
+            target.unlink(missing_ok=True)
+        _remove_metadata(target)
+        return
+    _restore_sequential(target, bounds, counts)
 
 
 def download_ranges(
@@ -97,8 +295,10 @@ def download_ranges(
 
     Responses must be streaming and are always closed here. Progress is an
     absolute byte count and the callback is serialized across range threads.
-    Interrupted/truncated transfers retain valid segment prefixes for retry.
-    Assembly temporarily needs space for another full object alongside segments.
+    Interrupted/truncated transfers retain per-range durable bytes in a small
+    sidecar for retry, while the target itself receives every range directly at
+    its offset. Once every range is complete the target is hashed sequentially
+    in order and left in place for the caller to publish atomically.
     The caller must serialize attempts for this target and use stable workers.
     on_assembled_bytes lets ingress hash the ordered bytes in this same read.
     Until one range answer is accepted, opens go one at a time, so a refusal
@@ -109,38 +309,36 @@ def download_ranges(
     the same stream permit; such a reopen is not a truncation and never spends
     the sequential-fallback budget.
     """
-    segments = list(_segments(target, expected_bytes, workers))
-    _reset_symlink(target)
-    for _, _, path in segments:
-        _reset_symlink(path)
-    _reset_symlink(target.with_name(f"{target.name}.range-assembly"))
+    bounds = _bounds(expected_bytes, workers)
     target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists() and target.stat().st_size > expected_bytes:
+    _reset_symlink(target)
+    if target.exists() and _target_size(target) > expected_bytes:
         target.unlink()
-    counts: dict[int, int] = {}
-    # Reuse any existing sequential prefix without changing its fallback file.
-    for start, end, path in segments:
-        size = path.stat().st_size if path.exists() else 0
-        if size > end - start + 1:
-            path.unlink()
-            size = 0
-        prefix = min(target.stat().st_size, end + 1) if target.exists() else 0
-        available = max(0, prefix - start)
-        if available > size:
-            with target.open("rb") as source, path.open("ab") as output:
-                source.seek(start + size)
-                remaining = available - size
-                while remaining:
-                    chunk = source.read(min(1024 * 1024, remaining))
-                    if not chunk:
-                        # Local prefix loss is a miss. Fetch this segment again.
-                        output.truncate(size)
-                        available = size
-                        break
-                    output.write(chunk)
-                    remaining -= len(chunk)
-            size = available
-        counts[start] = size
+    metadata_present, loaded = _read_metadata(target, expected_bytes, workers, bounds)
+    if metadata_present and loaded is None:
+        # A malformed or differently partitioned range target is not a
+        # contiguous sequential prefix: discard it rather than misread holes.
+        _remove_metadata(target)
+        if target.is_file() and not target.is_symlink():
+            target.unlink(missing_ok=True)
+        loaded = None
+    if loaded is not None:
+        counts = dict(loaded)
+        size = _target_size(target)
+        clamped = False
+        if size <= 0 or size > expected_bytes:
+            counts = _empty_counts(bounds)
+            clamped = True
+        else:
+            for start, _end in bounds:
+                available = max(0, min(counts.get(start, 0), size - start))
+                clamped = clamped or available != counts[start]
+                counts[start] = available
+        metadata_ready = not clamped
+    else:
+        prefix = min(_target_size(target), expected_bytes)
+        counts = _prefix_overlap(bounds, prefix)
+        metadata_ready = False
     lock = Lock()
     abort = Event()
     fallback = Event()
@@ -150,6 +348,17 @@ def download_ranges(
     probe = Lock()
     proven = Event()
     failure: Exception | None = None
+
+    def persist() -> None:
+        with lock:
+            _write_metadata(target, expected_bytes, workers, bounds, counts)
+
+    def ensure_metadata() -> None:
+        nonlocal metadata_ready
+        with lock:
+            if not metadata_ready:
+                _write_metadata(target, expected_bytes, workers, bounds, counts)
+                metadata_ready = True
 
     def interrupted() -> bool:
         return stop_event.is_set() or abort.is_set()
@@ -163,7 +372,7 @@ def download_ranges(
                 failure = error
         abort.set()
 
-    def transfer(start: int, end: int, path: Path) -> None:
+    def transfer(start: int, end: int) -> None:
         if interrupted():
             raise InterruptedError("range transfer interrupted")
         # Three observations bound a short-body retry. Backoff holds neither
@@ -174,7 +383,7 @@ def download_ranges(
             if stop_event.wait(pause) or interrupted():
                 raise InterruptedError("range transfer interrupted")
             try:
-                _transfer_connections(start, end, path, window)
+                _transfer_connections(start, end, window)
                 return
             except RangeTruncatedError:
                 continue
@@ -183,7 +392,7 @@ def download_ranges(
         fallback.set()
 
     def _transfer_connections(
-        start: int, end: int, path: Path, window: SlowConnectionWindow
+        start: int, end: int, window: SlowConnectionWindow
     ) -> None:
         # A slow-connection reopen keeps this truncation attempt and the
         # stream permit: it moved bytes, so it never re-queues behind peers.
@@ -194,7 +403,7 @@ def download_ranges(
                 if offset > end:
                     return
                 try:
-                    _transfer_body(start, end, path, offset, window)
+                    _transfer_body(start, end, offset, window)
                     slow = False
                 except _SlowConnection:
                     continue
@@ -250,25 +459,46 @@ def download_ranges(
             raise
         return response
 
+    def _pwrite_all(descriptor: int, chunk: bytes, position: int) -> None:
+        view = memoryview(chunk)
+        while view:
+            written = os.pwrite(descriptor, view, position)
+            if written <= 0:
+                raise OSError("short write to range target")
+            view = view[written:]
+            position += written
+
     def _transfer_body(
-        start: int, end: int, path: Path, offset: int, window: SlowConnectionWindow
+        start: int, end: int, offset: int, window: SlowConnectionWindow
     ) -> None:
         response = _open(offset, end)
         invalid_body = False
         window.opened()
         try:
             remaining = end - offset + 1
-            with path.open("ab") as output:
+            descriptor = os.open(
+                target,
+                os.O_RDWR
+                | os.O_CREAT
+                | getattr(os, "O_NOFOLLOW", 0)
+                | getattr(os, "O_CLOEXEC", 0),
+                0o666,
+            )
+            try:
                 try:
                     for chunk in response.iter_bytes():
                         if interrupted():
                             raise InterruptedError("range transfer interrupted")
                         if len(chunk) > remaining:
                             invalid_body = True
+                            with lock:
+                                counts[start] = 0
                             raise RangeResponseError(
                                 "range response exceeds requested bytes"
                             )
-                        output.write(chunk)
+                        ensure_metadata()
+                        position = start + counts[start]
+                        _pwrite_all(descriptor, chunk, position)
                         remaining -= len(chunk)
                         if on_bytes is not None:
                             on_bytes(len(chunk))
@@ -283,19 +513,27 @@ def download_ranges(
                             reason=WaitReason.OBSERVATION_UNAVAILABLE,
                         )
                 finally:
-                    output.flush()
-                    os.fsync(output.fileno())
+                    os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        except BaseException:
+            if invalid_body:
+                with lock:
+                    counts[start] = 0
+            with suppress(OSError):
+                persist()
+            raise
+        else:
+            persist()
         finally:
             response.close()
-            if invalid_body:
-                path.unlink(missing_ok=True)
 
     on_progress(sum(counts.values()))
     ignored = False
     with ThreadPoolExecutor(
         max_workers=workers, thread_name_prefix="model-range"
     ) as pool:
-        futures = [pool.submit(transfer, *segment) for segment in segments]
+        futures = [pool.submit(transfer, *segment) for segment in bounds]
         for future in as_completed(futures):
             try:
                 future.result()
@@ -305,32 +543,32 @@ def download_ranges(
             except Exception as exc:  # noqa: BLE001 - cancel peers, then re-raise the original failure
                 fail(exc)
     if ignored:
-        cleanup_ranges(target, expected_bytes, workers=workers)
+        _restore_sequential(target, bounds, counts)
         return False
     if failure is not None:
+        if sum(counts.values()) == 0:
+            _restore_sequential(target, bounds, counts)
         raise failure
     if stop_event.is_set():
         raise InterruptedError("range transfer interrupted")
     if fallback.is_set():
+        _restore_sequential(target, bounds, counts)
         return False
-    assembly = target.with_name(f"{target.name}.range-assembly")
+    if (
+        any(counts.get(start, 0) != end - start + 1 for start, end in bounds)
+        or _target_size(target) != expected_bytes
+    ):
+        _restore_sequential(target, bounds, counts)
+        return False
     try:
-        with assembly.open("wb") as output:
-            for start, end, path in segments:
-                if not path.is_file() or path.stat().st_size != end - start + 1:
-                    path.unlink(missing_ok=True)
-                    return False
-                with path.open("rb") as source:
-                    while chunk := source.read(1024 * 1024):
-                        if stop_event.is_set():
-                            raise InterruptedError("range assembly interrupted")
-                        output.write(chunk)
-                        if on_assembled_bytes is not None:
-                            on_assembled_bytes(chunk)
-            output.flush()
-            os.fsync(output.fileno())
-        assembly.replace(target)
-    finally:
-        assembly.unlink(missing_ok=True)
-    cleanup_ranges(target, expected_bytes, workers=workers)
+        with target.open("rb") as source:
+            while chunk := source.read(_READ_CHUNK):
+                if stop_event.is_set():
+                    raise InterruptedError("range assembly interrupted")
+                if on_assembled_bytes is not None:
+                    on_assembled_bytes(chunk)
+    except BaseException:
+        _reset_symlink(target)
+        raise
+    _remove_metadata(target)
     return True

@@ -535,11 +535,10 @@ def test_a_half_fetched_next_part_counts_toward_resume_bytes(
         model_content_digests=(MODEL,),
         artifacts=(spec,),
     )
-    root = service.root / "partials" / manifest.digest
-    root.mkdir(parents=True)
-    # Part 0 is appended; part 1 has a 100 KB prefix on disk.
-    (root / f"{spec.sha256}.part").write_bytes(whole[: len(pieces[0])])
-    (root / f"{spec.parts[1].sha256}.part").write_bytes(pieces[1][:100_000])
+    # Part 0 is appended; part 1 has a 100 KB prefix on disk. Both are shared
+    # object-keyed partials, not scoped to this set.
+    service._partial_path(spec.sha256).write_bytes(whole[: len(pieces[0])])
+    service._partial_path(spec.parts[1].sha256).write_bytes(pieces[1][:100_000])
     assert service._partial_bytes(manifest.digest, spec) == len(pieces[0]) + 100_000
 
 

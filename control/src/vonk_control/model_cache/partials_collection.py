@@ -1,21 +1,22 @@
 """Collect unfinished model downloads nothing is writing any more.
 
 An unfinished download is not a model file: the keep-until-space-is-short rule
-belongs to published objects only. A ``partials/<owner>`` directory, where the
-owner is a set digest or ``repair-<transfer_id>``, is removed once no live
-model-cache operation owns it and 24 h passed since the later of its last change
-and the last update of the operation that owned it. A cancelled or failed download
+belongs to published objects only. One shared ``partials/<object_digest>.part``
+(plus its small range sidecar) holds the resumable bytes of an object for every
+set or repair that needs it. It is removed once no live model-cache operation
+owns that object and 24 h passed since the later of its last change and the
+last update of an operation that owned it. A cancelled or failed download
 therefore keeps its resume bytes for a day from the moment it ended, then a new
-request downloads again. A directory without an owning row follows its
+request downloads again. An entry without a digest name follows its
 modification time alone, because the filesystem is listed, not the database.
 
 The pass filters by modification time without the database. Only a stale
-directory costs one ownership query, read in a short read-only session under the
-exclusive owner lock that every transfer writer holds shared
-(``_model_storage_lock``); a busy lock means a writer is alive, so the directory
+object partial costs one ownership query, read in a short read-only session
+under the exclusive object lock that every transfer writer holds
+(``_object_writer_lock``); a busy lock means a writer is alive, so the partial
 is skipped and the next pass asks again. A pass is bounded in time and resumes
-from a name cursor, so directories kept at the head of the list cannot starve
-the rest.
+from a name cursor, so entries kept at the head of the list cannot starve the
+rest.
 """
 
 from __future__ import annotations
@@ -24,14 +25,13 @@ import logging
 import os
 import stat
 import time
-import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Nullable, case, func, select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -44,7 +44,6 @@ from vonk_control.model_cache.errors import (
     ModelCacheStorageRefused,
     _ArtifactWriterBusy,
 )
-from vonk_control.model_cache.split_transfer import REPAIR_PARTIALS_PREFIX
 from vonk_control.model_cache.states import LIVE
 from vonk_control.models.cache import ModelCacheOperation
 from vonk_control.terminal_history_collection import BACKLOG_PAUSE, PASS_BUDGET_SECONDS
@@ -54,32 +53,52 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+_PART_SUFFIX = ".part"
+_RANGES_SUFFIX = ".part.ranges.json"
 
-def _is_owner(name: str) -> bool:
-    """Whether the name is one a transfer writes: a set digest or a repair."""
 
-    if is_digest(name):
-        return True
-    suffix = name.removeprefix(REPAIR_PARTIALS_PREFIX)
-    if suffix == name:
+def _object_digest(name: str) -> str | None:
+    """The object digest a partial entry belongs to, or None for a stray name."""
+
+    for suffix in (_RANGES_SUFFIX, _PART_SUFFIX):
+        if name.endswith(suffix):
+            digest = name.removesuffix(suffix)
+            return digest if is_digest(digest) else None
+    return None
+
+
+def _payload_mentions(payload: object, digest: str) -> bool:
+    if not isinstance(payload, dict):
         return False
-    try:
-        uuid.UUID(suffix)
-    except ValueError:
+    manifest = payload.get("manifest")
+    if not isinstance(manifest, dict):
         return False
-    return True
+    artifacts = manifest.get("artifacts")
+    if not isinstance(artifacts, list):
+        return False
+    for artifact in artifacts:
+        if not isinstance(artifact, dict):
+            continue
+        if artifact.get("sha256") == digest:
+            return True
+        parts = artifact.get("parts")
+        if isinstance(parts, list) and any(
+            isinstance(part, dict) and part.get("sha256") == digest for part in parts
+        ):
+            return True
+    return False
 
 
 @dataclass(frozen=True)
 class _Ownership:
-    """Whether an operation still owns a directory, and when one last moved."""
+    """Whether an operation still owns a partial, and when one last moved."""
 
     live: bool
     last_update: float | None
 
 
 class ModelPartialsCollector:
-    """Removes abandoned ``partials/`` directories, a bounded pass per tick."""
+    """Removes abandoned ``partials/`` entries, a bounded pass per tick."""
 
     def __init__(
         self,
@@ -123,35 +142,45 @@ class ModelPartialsCollector:
         return removed > 0
 
     def collect(self) -> tuple[int, bool]:
-        """Return the directories removed and whether the budget left some.
+        """Return the entries removed and whether the budget left some.
 
-        The next pass starts after the last directory this one judged.
+        The next pass starts after the last entry group this one judged.
         """
 
         try:
-            names = sorted(entry.name for entry in os.scandir(self._partials))
+            entries = sorted(
+                (entry.name for entry in os.scandir(self._partials)),
+            )
         except FileNotFoundError:
             self._cursor = None
             return 0, False
+        groups: dict[str, list[str]] = {}
+        for name in entries:
+            digest = _object_digest(name)
+            key = digest if digest is not None else name
+            groups.setdefault(key, []).append(name)
+        keys = sorted(groups)
         cursor = self._cursor
         if cursor is not None:
-            names = [n for n in names if n > cursor] + [n for n in names if n <= cursor]
+            keys = [n for n in keys if n > cursor] + [n for n in keys if n <= cursor]
         removed = 0
-        # The budget starts after the listing: a slow one still judges a directory.
+        # The budget starts after the listing: a slow one still judges an entry.
         deadline = time.monotonic() + PASS_BUDGET_SECONDS
-        for name in names:
+        for key in keys:
             if time.monotonic() >= deadline:
                 return removed, True
-            self._cursor = name
+            self._cursor = key
+            names = groups[key]
+            object_key = _object_digest(names[0]) is not None
             try:
-                removed += self._collect_one(name)
+                removed += self._collect_one(key, names, object_key=object_key)
             except (
                 OSError,
                 SQLAlchemyError,
                 InvalidValue,
                 ModelCacheStorageRefused,
             ) as error:
-                # One unreadable directory or failed query never stops the
+                # One unreadable entry or failed query never stops the
                 # others; the next pass judges it again.
                 log_event(
                     _LOGGER,
@@ -166,45 +195,61 @@ class ModelPartialsCollector:
     def _partials(self) -> Path:
         return self._cache._root / "partials"
 
-    def _collect_one(self, name: str) -> int:
-        newest = self._newest_change(name)
-        # No database for a directory that changed within the grace period.
+    def _collect_one(self, key: str, names: list[str], *, object_key: bool) -> int:
+        newest = max(
+            (
+                moment
+                for name in names
+                if (moment := self._newest_change(name)) is not None
+            ),
+            default=None,
+        )
+        # No database for an entry that changed within the grace period.
         if newest is None or not self._older_than_grace(newest):
             return 0
-        if not _is_owner(name):
+        if not object_key:
             # No writer can use this name, so no lock protects it: it goes by age.
-            size = self._size(name)
-            self._cache._remove_model_partial_set(name)
+            size = self._size(names)
+            self._cache._remove_model_partial_names(names)
             log_event(
                 _LOGGER,
                 "model_partials.unknown_removed",
                 service="control-worker",
-                name=name,
+                name=key,
                 bytes=size,
             )
             return 1
         try:
-            with self._cache._model_storage_lock(name, model_set=True):
-                # Judged under the lock: a writer that held it shared has
-                # finished, and a later one is refused until we release.
-                owner = self._ownership(name)
+            with self._cache._model_storage_lock(key):
+                # Judged under the exclusive object lock: a writer that held it
+                # has finished, and a later one is refused until we release.
+                owner = self._ownership(key)
                 if owner.live or not self._older_than_grace(
                     max(newest, owner.last_update or newest)
                 ):
                     return 0
-                self._cache._remove_model_partial_set(name)
+                self._cache._remove_model_partial_names(names)
         except _ArtifactWriterBusy:
             return 0
         return 1
 
-    def _size(self, name: str) -> int:
+    def _size(self, names: list[str]) -> int:
         total = 0
-        for root, _directories, files in os.walk(self._partials / name):
-            for file in files:
-                try:
-                    total += Path(root, file).lstat().st_size
-                except OSError:
-                    continue
+        for name in names:
+            path = self._partials / name
+            try:
+                metadata = os.lstat(path)
+            except OSError:
+                continue
+            if stat.S_ISDIR(metadata.st_mode):
+                for root, _directories, files in os.walk(path):
+                    for file in files:
+                        try:
+                            total += Path(root, file).lstat().st_size
+                        except OSError:
+                            continue
+            else:
+                total += metadata.st_size
         return total
 
     def _older_than_grace(self, moment: float | None) -> bool:
@@ -213,41 +258,51 @@ class ModelPartialsCollector:
         return self._clock().timestamp() - moment >= GRACE.total_seconds()
 
     def _newest_change(self, name: str) -> float | None:
-        """The latest mtime of a directory or its direct files; None if not one."""
+        """The latest mtime of a direct entry or direct children; None if absent."""
 
         path = self._partials / name
         try:
             metadata = os.lstat(path)
-            if not stat.S_ISDIR(metadata.st_mode):
-                return None
             newest = metadata.st_mtime
-            with os.scandir(path) as children:
-                for child in children:
-                    newest = max(newest, child.stat(follow_symlinks=False).st_mtime)
+            if stat.S_ISDIR(metadata.st_mode):
+                with os.scandir(path) as children:
+                    for child in children:
+                        newest = max(newest, child.stat(follow_symlinks=False).st_mtime)
         except FileNotFoundError:
             return None
         return newest
 
-    def _ownership(self, name: str) -> _Ownership:
-        """One indexed query: do operations of this owner live, and when did one move."""
+    def _ownership(self, digest: str) -> _Ownership:
+        """One query: do live operations own this object, and when did one move?"""
 
-        live = func.sum(case((ModelCacheOperation.state.in_(LIVE), 1), else_=0))
-        query = select(live, Nullable(func.max(ModelCacheOperation.updated_at)))
-        if is_digest(name):
-            query = query.where(ModelCacheOperation.artifact_set_sha256 == name)
-        elif name.startswith(REPAIR_PARTIALS_PREFIX):
-            transfer = ModelCacheOperation.payload["repair_checkpoint"]["transfer_id"]
-            query = query.where(
-                ModelCacheOperation.kind == CacheOperationKind.REPAIR,
-                transfer.as_string() == name.removeprefix(REPAIR_PARTIALS_PREFIX),
-            )
-        else:
-            return _Ownership(live=False, last_update=None)
-        with self._sessions() as session:
-            count, last = session.execute(query).one()
-        if last is not None and last.tzinfo is None:
-            last = last.replace(tzinfo=UTC)
-        return _Ownership(
-            live=bool(count),
-            last_update=None if last is None else last.timestamp(),
+        cutoff = self._clock() - GRACE
+        query = select(
+            ModelCacheOperation.state,
+            ModelCacheOperation.updated_at,
+            ModelCacheOperation.payload,
+            ModelCacheOperation.artifact_set_sha256,
+        ).where(
+            ModelCacheOperation.kind.in_(
+                (CacheOperationKind.DOWNLOAD, CacheOperationKind.REPAIR)
+            ),
+            or_(
+                ModelCacheOperation.state.in_(LIVE),
+                ModelCacheOperation.updated_at >= cutoff,
+            ),
         )
+        live = False
+        last_update: float | None = None
+        with self._sessions() as session:
+            rows = session.execute(query).all()
+        for state, updated_at, payload, set_digest in rows:
+            if set_digest != digest and not _payload_mentions(payload, digest):
+                continue
+            live = live or state in LIVE
+            stamp = (
+                updated_at.replace(tzinfo=UTC)
+                if updated_at.tzinfo is None
+                else updated_at
+            )
+            moment = stamp.timestamp()
+            last_update = moment if last_update is None else max(last_update, moment)
+        return _Ownership(live=live, last_update=last_update)

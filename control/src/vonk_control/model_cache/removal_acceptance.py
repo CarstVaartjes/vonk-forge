@@ -363,9 +363,9 @@ class RemovalAcceptanceMixin:
     ) -> Generator[None]:
         """Take one stable managed-storage lock without waiting for its owner.
 
-        A model-set lock names a partials owner: a set digest or a repair
-        directory. Writers of that directory hold it ``shared``; its remover
-        (set removal, partials collector) holds it exclusive.
+        A model-set lock names an operation owner: a set digest or a repair
+        transfer. Writers hold it ``shared``; set removal holds it exclusive.
+        The object lock protects the shared object partial and object file.
         """
         cache = cast("ModelCacheService", self)
 
@@ -503,8 +503,8 @@ class RemovalAcceptanceMixin:
         finally:
             os.close(objects_fd)
 
-    def _remove_model_partial_set(self, set_digest: str) -> None:
-        """Remove one inactive transfer checkpoint through its opened parent."""
+    def _remove_model_partial_names(self, names: Sequence[str]) -> None:
+        """Remove exact partial entries through the opened parent directory."""
         cache = cast("ModelCacheService", self)
 
         partials_fd = os.open(
@@ -515,18 +515,15 @@ class RemovalAcceptanceMixin:
             | getattr(os, "O_CLOEXEC", 0),
         )
         try:
-            try:
-                metadata = os.stat(
-                    set_digest, dir_fd=partials_fd, follow_symlinks=False
-                )
-            except FileNotFoundError:
-                return
-            if not stat.S_ISDIR(metadata.st_mode):
-                raise ModelCacheStorageRefused(
-                    ModelCacheCode.REMOVAL_PATH_UNSAFE,
-                    "managed model partial checkpoint is not a directory",
-                )
-            shutil.rmtree(set_digest, dir_fd=partials_fd)
+            for name in names:
+                try:
+                    metadata = os.stat(name, dir_fd=partials_fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
+                if stat.S_ISDIR(metadata.st_mode):
+                    shutil.rmtree(name, dir_fd=partials_fd)
+                else:
+                    os.unlink(name, dir_fd=partials_fd)
             os.fsync(partials_fd)
         finally:
             os.close(partials_fd)

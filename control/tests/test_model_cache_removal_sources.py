@@ -442,7 +442,6 @@ def test_range_disk_reservation_falls_back_without_source_io(
         _first_manifest_artifact(_manifest_document(tmp_path))
     )
     partial = service._partial_path("b" * 64, spec.sha256)
-    partial.parent.mkdir(parents=True)
     partial.write_bytes(b"m")
     usage = shutil.disk_usage(tmp_path)
     monkeypatch.setattr(shutil, "disk_usage", lambda path: type(usage)(100, 99, 1))

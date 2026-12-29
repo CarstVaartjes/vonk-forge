@@ -337,8 +337,6 @@ class RemovalExecutionMixin:
                     )
                     if current is None or current.set_index != set_index:
                         return False
-                    if set_digest not in owned:
-                        cache._remove_model_partial_set(set_digest)
                     return cache._persist_model_removal_checkpoint(
                         operation_id,
                         fence=fence,

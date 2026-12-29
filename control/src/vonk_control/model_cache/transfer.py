@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import fcntl
 import stat
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, cast
 
 import httpx2
@@ -47,6 +49,11 @@ from vonk_control.model_cache.persistence import (
 )
 from vonk_control.model_cache.progress import PHASES, cache_progress
 from vonk_control.model_cache.ranges import range_partial_bytes
+from vonk_control.model_cache.split_transfer import (
+    hold_partials_owner,
+    partials_owner_held,
+    release_partials_owner,
+)
 from vonk_control.model_cache.states import derive_set_state
 from vonk_control.models.cache import (
     ModelCacheOperation,
@@ -497,6 +504,41 @@ class TransferMixin:
                 transfer_attempt=transfer_attempt,
             )
 
+    @contextmanager
+    def _object_writer_lock(self, digest: str, *, operation_id: str) -> Generator[None]:
+        """Hold the exclusive object lock, or refuse with the current writer.
+
+        The lock is shared by every writer of the object's one partial file and
+        by the partials collector and object removal. A lock already held by
+        this thread (a split file's outer artifact lock) is reused.
+        """
+        cache = cast("ModelCacheService", self)
+        if partials_owner_held(digest):
+            yield
+            return
+        with (cache._root / "locks" / digest).open("a+b") as lock_file:
+            try:
+                fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                lock_file.seek(0)
+                holder = lock_file.read(36).decode("ascii", errors="ignore")
+                raise _ArtifactWriterBusy(
+                    digest, holder=holder, recorded=True
+                ) from None
+            # This small owner hint lets cancellation distinguish this
+            # operation's issued effects from another consumer sharing
+            # the same artifact lock. The flock remains the authority;
+            # the bytes are consulted only while that flock is busy.
+            lock_file.seek(0)
+            lock_file.truncate()
+            lock_file.write(operation_id.encode("ascii"))
+            lock_file.flush()
+            hold_partials_owner(digest)
+            try:
+                yield
+            finally:
+                release_partials_owner(digest)
+
     def _download_one_unique(
         self,
         spec: ArtifactSpec,
@@ -515,29 +557,13 @@ class TransferMixin:
         try:
             # Neither local nor cross-process contention can park a transfer
             # slot. The durable operation is rescheduled after releasing it.
-            # Every writer of the owner's partials directory holds the shared
-            # owner lock, so the partials collector never removes bytes under it.
+            # The shared owner lock keeps set removal from dropping the set
+            # while its transfer runs; the object lock owns the shared partial.
             owner = cache._partial_owner(operation_id, set_digest)
             with (
                 cache._model_storage_lock(owner, model_set=True, shared=True),
-                (cache._root / "locks" / spec.sha256).open("a+b") as lock_file,
+                cache._object_writer_lock(spec.sha256, operation_id=operation_id),
             ):
-                try:
-                    fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    lock_file.seek(0)
-                    holder = lock_file.read(36).decode("ascii", errors="ignore")
-                    raise _ArtifactWriterBusy(
-                        spec.sha256, holder=holder, recorded=True
-                    ) from None
-                # This small owner hint lets cancellation distinguish this
-                # operation's issued effects from another consumer sharing
-                # the same artifact lock. The flock remains the authority;
-                # the bytes are consulted only while that flock is busy.
-                lock_file.seek(0)
-                lock_file.truncate()
-                lock_file.write(operation_id.encode("ascii"))
-                lock_file.flush()
                 cache._download_locked(
                     spec,
                     set_digest,

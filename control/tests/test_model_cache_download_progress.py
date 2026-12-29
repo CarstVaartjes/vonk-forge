@@ -450,11 +450,8 @@ def test_fragmented_http_final_progress_is_durable_and_resumes(
             service.run_pending()
             observed = service.get_operation(queued.id)
             assert observed.state == "queued"
-        part = (
-            service.root
-            / "partials"
-            / str(observed.artifact_set_sha256)
-            / f"{artifact['sha256']}.part"
+        part = service._partial_path(
+            str(observed.artifact_set_sha256), str(artifact["sha256"])
         )
         assert part.stat().st_size == durable_after
         assert observed.progress["downloaded_bytes"] == durable_after
