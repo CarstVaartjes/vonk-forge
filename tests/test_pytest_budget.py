@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -15,111 +14,194 @@ from tools.pytest_budget import (
     calibration_factor,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
+OVERRUN_PROPERTY = "vonk-test-budget-overrun"
 
 
-def _run(
-    tmp_path: Path, body: str, calibration: str = "1", *extra: str
-) -> subprocess.CompletedProcess[str]:
-    """Run ``body`` as the module of one test under the budget plugin."""
+@pytest.fixture(autouse=True)
+def _isolate_plugin_state():
+    pytest_budget._OVERRUNS.clear()
+    pytest_budget._SharedSetup.depth = 0
+    pytest_budget._SharedSetup.seconds = 0.0
+    yield
+    pytest_budget._OVERRUNS.clear()
+    pytest_budget._SharedSetup.depth = 0
+    pytest_budget._SharedSetup.seconds = 0.0
 
-    (tmp_path / "test_sleep.py").write_text(body, encoding="utf-8")
-    # Inject measured report durations, not wall-clock sleeps: loaded hosts
-    # must not make the timing-report regression tests flaky themselves.
-    (tmp_path / "conftest.py").write_text(
-        "import pytest\n\n"
-        "@pytest.hookimpl(wrapper=True, trylast=True)\n"
-        "def pytest_runtest_makereport(item, call):\n"
-        "    report = yield\n"
-        "    report.duration = 0.0\n"
-        "    if report.when == 'call':\n"
-        "        for name, value in report.user_properties:\n"
-        "            if name == 'synthetic-duration':\n"
-        "                report.duration = float(value)\n"
-        "    return report\n",
-        encoding="utf-8",
-    )
-    return subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            "-q",
-            "--junitxml",
-            str(tmp_path / "results.xml"),
-            "-p",
-            "no:cacheprovider",
-            "-p",
-            "tools.pytest_budget",
-            "--test-budget-scale=0.01",
-            "--rootdir",
-            str(tmp_path),
-            "-c",
-            os.devnull,
-            *extra,
-            str(tmp_path / "test_sleep.py"),
-        ],
-        cwd=ROOT,
-        env={
-            **os.environ,
-            "PYTHONPATH": str(ROOT),
-            pytest_budget.CALIBRATION_ENV: calibration,
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=30,
-    )
+
+class FakeConfig:
+    def __init__(self, *, scale: float, enforced: str | None = None) -> None:
+        self.options: dict[str, Any] = {
+            "--test-budget-scale": scale,
+            "--test-budget-enforce": enforced,
+        }
+        self.stash = pytest.Stash()
+        self.marker_lines: list[tuple[str, str]] = []
+
+    def getoption(self, name: str, default: Any = None) -> Any:
+        return self.options.get(name, default)
+
+    def addinivalue_line(self, name: str, line: str) -> None:
+        self.marker_lines.append((name, line))
+
+
+class FakeMarker:
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self.args = args
+        self.kwargs = kwargs
+
+
+class FakeItem:
+    def __init__(
+        self,
+        config: FakeConfig,
+        path: Path,
+        *,
+        name: str = "test_sleeps",
+        originalname: str | None = None,
+        marker: FakeMarker | None = None,
+    ) -> None:
+        self.config = config
+        self.path = path
+        self.name = name
+        self.originalname = originalname or name.partition("[")[0]
+        self.nodeid = f"{path.name}::{name}"
+        self.marker = marker
+        self.stash = pytest.Stash()
+        self.user_properties: list[tuple[str, str]] = []
+
+    def get_closest_marker(self, name: str) -> FakeMarker | None:
+        return self.marker if name == "slow" else None
+
+
+class FakeReport:
+    def __init__(self, item: FakeItem, when: str, duration: float) -> None:
+        self.nodeid = item.nodeid
+        self.when = when
+        self.duration = duration
+        self.passed = True
+        self.outcome = "passed"
+        self.user_properties: list[tuple[str, str]] = []
+        self.longrepr: str | None = None
+
+
+class FakeTerminalReporter:
+    def __init__(self) -> None:
+        self.sections: list[str] = []
+        self.messages: list[str] = []
+
+    def section(self, name: str) -> None:
+        self.sections.append(name)
+
+    def line(self, text: str) -> None:
+        self.messages.append(text)
+
+
+def _configure(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    scale: float = 0.01,
+    calibration: str = "1",
+    enforced: str | None = None,
+) -> FakeConfig:
+    monkeypatch.setenv(pytest_budget.CALIBRATION_ENV, calibration)
+    config = FakeConfig(scale=scale, enforced=enforced)
+    pytest_budget.pytest_configure(cast(Any, config))
+    pytest_budget._SharedSetup.depth = 0
+    pytest_budget._SharedSetup.seconds = 0.0
+    return config
+
+
+def _makereport(item: FakeItem, report: FakeReport) -> FakeReport:
+    hook = pytest_budget.pytest_runtest_makereport(cast(Any, item))
+    next(hook)
+    try:
+        hook.send(cast(Any, report))
+    except StopIteration as finished:
+        result = finished.value
+    else:
+        raise AssertionError("makereport hook did not return the report")
+    assert isinstance(result, FakeReport)
+    return result
+
+
+def _measure(item: FakeItem, duration: float) -> FakeReport:
+    _makereport(item, FakeReport(item, "setup", 0.0))
+    report = _makereport(item, FakeReport(item, "call", duration))
+    pytest_budget.pytest_runtest_logreport(cast(Any, report))
+    return report
+
+
+def _overrun_message(item: FakeItem) -> str:
+    assert len(item.user_properties) == 1
+    name, message = item.user_properties[0]
+    assert name == OVERRUN_PROPERTY
+    return message
 
 
 @pytest.mark.parametrize("duration", [0.3, 100.0])
 def test_an_overrun_is_reported_without_failure_or_rerun(
-    tmp_path: Path, duration: float
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, duration: float
 ) -> None:
-    """Catches failing even a large overrun or executing the test a second time."""
+    """Catches failing even a large overrun or reporting it more than once."""
 
-    marker = tmp_path / "ran"
-    body = (
-        "import pathlib\n\n"
-        "def test_sleeps(request):\n"
-        f"    marker = pathlib.Path({str(marker)!r})\n"
-        "    marker.write_text(marker.read_text() + 'x' if marker.exists() else 'x')\n"
-        f"    request.node.user_properties.append(('synthetic-duration', {duration!r}))\n"
-    )
-    result = _run(tmp_path, body)
-    assert result.returncode == 0, result.stdout
-    assert "slow tests" in result.stdout
-    assert "test_sleep.py::test_sleeps: test took" in result.stdout
-    assert "over its 0.1s budget" in result.stdout
-    assert marker.read_text() == "x"
-    assert "vonk-test-budget-overrun" in (tmp_path / "results.xml").read_text()
+    config = _configure(monkeypatch)
+    item = FakeItem(config, tmp_path / "test_sleep.py")
+    report = _measure(item, duration)
+
+    assert report.passed
+    assert report.outcome == "passed"
+    assert len(item.user_properties) == 1
+    message = _overrun_message(item)
+    assert "test took" in message
+    assert "over its 0.1s budget" in message
+    assert report.user_properties == item.user_properties
+    assert {item.nodeid: message} == pytest_budget._OVERRUNS
+
+    terminal = FakeTerminalReporter()
+    pytest_budget.pytest_terminal_summary(cast(Any, terminal))
+    assert terminal.sections == ["slow tests"]
+    assert terminal.messages == [f"{item.nodeid}: {message}"]
 
 
-def test_the_runner_calibration_scales_reporting(tmp_path: Path) -> None:
+def test_the_runner_calibration_scales_reporting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Catches reporting an overrun against an unscaled threshold."""
 
-    body = "def test_sleeps(request):\n    request.node.user_properties.append(('synthetic-duration', 0.3))\n"
-    unscaled = _run(tmp_path, body, calibration="1")
-    assert unscaled.returncode == 0, unscaled.stdout
-    assert "slow tests" in unscaled.stdout
-    scaled = _run(tmp_path, body, calibration="4")
-    assert scaled.returncode == 0, scaled.stdout
-    assert "slow tests" not in scaled.stdout
+    unscaled = _configure(monkeypatch, calibration="1")
+    unscaled_item = FakeItem(unscaled, tmp_path / "test_sleep.py")
+    _measure(unscaled_item, 0.3)
+    assert "over its 0.1s budget" in _overrun_message(unscaled_item)
+
+    scaled = _configure(monkeypatch, calibration="4")
+    scaled_item = FakeItem(scaled, tmp_path / "test_sleep.py")
+    scaled_report = _measure(scaled_item, 0.3)
+    assert scaled_report.passed
+    assert scaled_report.user_properties == []
+    assert scaled_item.user_properties == []
+    assert pytest_budget._OVERRUNS == {}
 
 
-def test_slow_marker_raises_the_reporting_threshold(tmp_path: Path) -> None:
+def test_slow_marker_raises_the_reporting_threshold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Catches dropping slow marker registration or ignoring its threshold."""
 
-    body = (
-        "import pytest\n\n"
-        "@pytest.mark.slow(40)\n"
-        "def test_sleeps(request):\n"
-        "    request.node.user_properties.append(('synthetic-duration', 0.3))\n"
+    config = _configure(monkeypatch)
+    item = FakeItem(
+        config,
+        tmp_path / "test_sleep.py",
+        marker=FakeMarker(40),
     )
-    result = _run(tmp_path, body)
-    assert result.returncode == 0, result.stdout
-    assert "slow tests" not in result.stdout
-    assert "UnknownMark" not in result.stdout
+    assert pytest_budget.budget_seconds(cast(Any, item)) == 40
+    report = _measure(item, 0.3)
+    assert report.passed
+    assert item.user_properties == []
+    assert report.user_properties == []
+    assert any(
+        name == "markers" and "slow(seconds)" in line
+        for name, line in config.marker_lines
+    )
 
 
 def test_calibration_factor_follows_the_measured_speed() -> None:
@@ -145,27 +227,67 @@ def test_the_benchmark_uses_median_wall_time(
     assert len(workloads) == 3
 
 
+def test_shared_fixture_setup_is_excluded_from_the_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A one-off session fixture setup is not charged to the first test."""
+
+    config = _configure(monkeypatch)
+    item = FakeItem(config, tmp_path / "test_sleep.py")
+    measured = iter([0.0, 5.0])
+    monkeypatch.setattr(pytest_budget.time, "perf_counter", lambda: next(measured))
+    hook = pytest_budget.pytest_fixture_setup(
+        cast(Any, SimpleNamespace(scope="session"))
+    )
+    next(hook)
+    with pytest.raises(StopIteration):
+        hook.send(None)
+    # The setup report includes the shared fixture; subtracting it leaves the
+    # test's own setup below the 0.1s budget.
+    setup_report = _makereport(item, FakeReport(item, "setup", 5.05))
+    assert setup_report.passed
+    call_report = _makereport(item, FakeReport(item, "call", 0.04))
+    assert call_report.passed
+    assert call_report.user_properties == []
+    assert item.user_properties == []
+
+
 def test_a_listed_test_fails_its_overrun_while_an_unlisted_one_only_reports(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Catches enforcement that fails every overrun, none, or reruns the test;
     the listing is matched on the repository-relative path and the function
     name, never on the parameter id."""
 
-    body = (
-        "import pytest\n\n"
-        "@pytest.mark.parametrize('value', [1])\n"
-        "def test_changed(request, value):\n"
-        "    request.node.user_properties.append(('synthetic-duration', 100.0))\n\n"
-        "def test_untouched(request):\n"
-        "    request.node.user_properties.append(('synthetic-duration', 100.0))\n"
-    )
+    path = tmp_path / "test_sleep.py"
     listing = tmp_path / "changed-tests.txt"
-    identity = f"{(tmp_path / 'test_sleep.py').resolve().as_posix()}::test_changed"
+    identity = f"{path.resolve().as_posix()}::test_changed"
     listing.write_text(identity + "\n")
-    result = _run(tmp_path, body, "1", f"--test-budget-enforce={listing}")
-    assert result.returncode == 1, result.stdout
-    assert "1 failed, 1 passed" in result.stdout
-    assert "test_changed[1]: test took" in result.stdout
-    assert "added or changed by this change" in result.stdout
-    assert "slow tests" in result.stdout
+    config = _configure(monkeypatch, scale=0.01, enforced=str(listing))
+
+    changed = FakeItem(
+        config,
+        path,
+        name="test_changed[1]",
+        originalname="test_changed",
+    )
+    changed_report = _measure(changed, 100.0)
+    assert changed_report.passed
+    assert changed_report.outcome == "failed"
+    assert "test_changed[1]: test took" in str(changed_report.longrepr)
+    assert "added or changed by this change" in str(changed_report.longrepr)
+    assert len(changed.user_properties) == 1
+    assert changed.user_properties[0][0] == OVERRUN_PROPERTY
+
+    untouched = FakeItem(config, path, name="test_untouched")
+    untouched_report = _measure(untouched, 100.0)
+    assert untouched_report.outcome == "passed"
+    assert len(untouched.user_properties) == 1
+    assert untouched.user_properties[0][0] == OVERRUN_PROPERTY
+
+    terminal = FakeTerminalReporter()
+    pytest_budget.pytest_terminal_summary(cast(Any, terminal))
+    assert terminal.sections == ["slow tests"]
+    assert len(terminal.messages) == 2
+    assert any("test_changed[1]: test took" in line for line in terminal.messages)
+    assert any("test_untouched: test took" in line for line in terminal.messages)

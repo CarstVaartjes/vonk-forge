@@ -237,7 +237,7 @@ def typescript_vocabulary() -> str:
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
-def _write_openapi(document: dict[str, object], *, path: Path = OPENAPI) -> None:
+def _write_openapi(document: dict[str, object], *, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps(document, sort_keys=True, indent=2) + "\n",
@@ -361,6 +361,9 @@ def main() -> None:
     output_root = arguments.output_root.resolve()
     python_output = output_root / PYTHON_OUTPUT.relative_to(ROOT)
     cli_openapi_output = output_root / CLI_OPENAPI_OUTPUT.relative_to(ROOT)
+    browser_openapi_output = output_root / OPENAPI.relative_to(ROOT)
+    typescript_output = output_root / TYPESCRIPT_OUTPUT.relative_to(ROOT)
+    typescript_vocabulary_output = output_root / TYPESCRIPT_VOCABULARY.relative_to(ROOT)
 
     _write_openapi(
         cli_update_contract_schema(),
@@ -436,9 +439,9 @@ def main() -> None:
             return
 
         browser_schema = _schema(include_browser_auth=True)
-        _write_openapi(browser_schema)
+        _write_openapi(browser_schema, path=browser_openapi_output)
         _write_openapi(_generated_client_schema(browser_schema), path=client_openapi)
-        TYPESCRIPT_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+        typescript_output.parent.mkdir(parents=True, exist_ok=True)
         if not (
             ROOT / "tools/openapi-client/node_modules/.package-lock.json"
         ).is_file():
@@ -460,11 +463,13 @@ def main() -> None:
             [
                 str(_node_wheel_root() / "bin/node"),
                 str(ROOT / "tools/openapi-client/generate-types.mjs"),
-                str(OPENAPI),
+                str(browser_openapi_output),
+                str(typescript_output),
             ],
         )
-        _normalize_generated_text(TYPESCRIPT_OUTPUT)
-        TYPESCRIPT_VOCABULARY.write_text(
+        _normalize_generated_text(typescript_output)
+        typescript_vocabulary_output.parent.mkdir(parents=True, exist_ok=True)
+        typescript_vocabulary_output.write_text(
             typescript_vocabulary(), encoding="utf-8", newline="\n"
         )
 

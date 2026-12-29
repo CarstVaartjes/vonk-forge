@@ -13,8 +13,8 @@ from typing import Any
 from apt_state.bundle import build_bundle, extract_bundle, validate_bundle
 from apt_state.common import StateError, _validate_receipt, parse_canonical_json
 from apt_state.packages_index import compact_aptly_state
+from apt_state.rclone_store import RcloneStore
 from apt_state.state_store import (
-    RcloneStore,
     commit_candidate,
     prepare_candidate,
     publish_committed,

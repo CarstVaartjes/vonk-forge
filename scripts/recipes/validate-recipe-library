@@ -464,8 +464,8 @@ def _validate_recipe_runtime(recipe: Any, path: Path, platform_root: Path) -> No
     launch plan's argv and environment rules, platform entries included, so a
     recipe the compiled plan would refuse at install time fails here. The work
     is linear: the default choices, every single choice, and one combination that
-    takes for each option the choice adding the most environment entries
-    (then the most argument bytes), which is where the size rules bite first.
+    takes for each option the choice adding the most argument bytes, which is
+    where the size rules bite first.
     """
 
     source = platform_root / "control" / "src"
@@ -496,13 +496,8 @@ def _validate_recipe_runtime(recipe: Any, path: Path, platform_root: Path) -> No
         sizes = {}
         for choice in option.choices:
             runtime = check({option.name: choice.value}).runtime
-            sizes[choice.value] = (
-                len(runtime.environment),
-                len(
-                    json.dumps(
-                        [item.model_dump(mode="json") for item in runtime.arguments]
-                    )
-                ),
+            sizes[choice.value] = len(
+                json.dumps([item.model_dump(mode="json") for item in runtime.arguments])
             )
         worst[option.name] = max(sizes, key=sizes.__getitem__)
     if len(worst) > 1:
