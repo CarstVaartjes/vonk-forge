@@ -8,14 +8,16 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from vonk_control.admission_locking import (
-    AdmissionLockBusy,
-    AdmissionRowLock,
-    label_transaction,
-    lock_admission_rows,
-)
+from vonk_control.admission_locking import label_transaction
 from vonk_control.agent_jobs.contracts import _LOGGER
 from vonk_control.agent_jobs.ownership import observation_ownership
+from vonk_control.agent_jobs.reconciler_writes import (
+    current_attempt,
+    guard_job,
+    guard_operation,
+    is_reconciler_conflict,
+    limit_lock_wait,
+)
 from vonk_control.agent_jobs.retirement import operator_resume_candidates_in_session
 from vonk_control.lifecycle.agent_operation import (
     AgentOperationAdapter,
@@ -26,7 +28,6 @@ from vonk_control.lifecycle.reconciler import settle
 from vonk_control.lifecycle.types import Lifecycle, Tick
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation as StoredOperation
-from vonk_control.models.operations import AgentOperationAttempt
 
 if TYPE_CHECKING:
     from vonk_control.agent_jobs.service import AgentJobService
@@ -35,11 +36,11 @@ if TYPE_CHECKING:
 class _OrderStore:
     """The reconciler's view of the waiting Spark orders.
 
-    ``due`` reads committed state; ``save`` re-reads the order under the same locks
-    the claim path takes (target nodes, then parent jobs, then the order and its
-    attempt) and applies a decision only if the order is still what the decision
-    was made from.  The write is the adapter's ``apply``: the one projection of a
-    core decision onto the stored order.
+    ``due`` reads committed state; ``save`` fences the parent, the order and
+    its attempt with conditional updates (never a node admission key or node
+    row) and applies a decision only if the order is still what the decision
+    was made from.  The write is the adapter's ``apply``: the one projection of
+    a core decision onto the stored order.
     """
 
     def __init__(
@@ -89,8 +90,10 @@ class _OrderStore:
     def save(self, before: Lifecycle, after: Lifecycle) -> bool:
         try:
             return self._save(before, after)
-        except AdmissionLockBusy:
-            return False  # an admission owns the node; the next pass reads afresh
+        except Exception as error:
+            if is_reconciler_conflict(error):
+                return False  # a sibling wrote first; the next pass reads afresh
+            raise
 
     def _save(self, before: Lifecycle, after: Lifecycle) -> bool:
         service = self._service
@@ -101,6 +104,7 @@ class _OrderStore:
             if not owned:
                 return False
             label_transaction(session, "order-reconcile")
+            limit_lock_wait(session)
             hint = session.execute(
                 select(StoredOperation.node_id, StoredOperation.parent_job_id).where(
                     StoredOperation.id == before.id
@@ -109,44 +113,25 @@ class _OrderStore:
             if hint is None:
                 return False
             node_id, parent_job_id = hint
+            parent = session.get(Job, parent_job_id)
+            if parent is None or not guard_job(session, parent):
+                return False
             scopes = service._lock_operation_scopes(
-                session, (before.id,), node_id, nowait=True
+                session, (before.id,), node_id, nowait=True, lock_rows=False
             )
             if scopes is None or scopes[before.id][0] != parent_job_id:
                 return False
-            locked = lock_admission_rows(
-                session,
-                (
-                    AdmissionRowLock(
-                        "reconcile-order",
-                        StoredOperation,
-                        select(StoredOperation).where(StoredOperation.id == before.id),
-                    ),
-                    AdmissionRowLock(
-                        "reconcile-attempt",
-                        AgentOperationAttempt,
-                        select(AgentOperationAttempt).where(
-                            AgentOperationAttempt.operation_id == before.id,
-                            AgentOperationAttempt.attempt
-                            == select(StoredOperation.current_attempt)
-                            .where(StoredOperation.id == before.id)
-                            .scalar_subquery(),
-                        ),
-                    ),
-                ),
-            )
-            order = next(iter(locked["reconcile-order"]), None)
+            order = session.get(StoredOperation, before.id)
             if order is None:
                 return False
-            attempt = next(
-                (
-                    row
-                    for row in locked["reconcile-attempt"]
-                    if row.attempt == order.current_attempt
-                ),
-                None,
-            )
-            parent = session.get(Job, parent_job_id)
+            attempt = current_attempt(session, order)
+            if not guard_operation(session, order, attempt):
+                return False
+            order = session.get(StoredOperation, before.id, populate_existing=True)
+            if order is None:
+                return False
+            attempt = current_attempt(session, order, refresh=True)
+            parent = session.get(Job, parent_job_id, populate_existing=True)
             now = service._clock()
             bound = AgentOperationAdapter(
                 session,
@@ -157,7 +142,7 @@ class _OrderStore:
             if not same_order(current, before):
                 return False  # a report, claim or cancel got there first
             if bound.apply(order, attempt, before, after, now):
-                service._aggregate_parent(session, parent_job_id)
+                service._aggregate_parent(session, parent_job_id, lock_parent=False)
         return True
 
     def record_residue(self, row: Lifecycle, reason: str) -> None:

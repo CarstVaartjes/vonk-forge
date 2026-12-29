@@ -20,6 +20,14 @@ AGENT_FACING = (
 )
 # Startup column adoption and the first-administrator bootstrap.
 TABLE_LOCK_OWNERS = {"exact_integer_adoption.py", "security/browser_auth.py"}
+# Background reconcilers claim only their own queue rows with conditional
+# UPDATEs; they never take the admission keys or lock its node rows.
+RECONCILER_MODULES = (
+    SRC / "agent_jobs/reconcile.py",
+    SRC / "agent_jobs/persistence.py",
+    SRC / "agent_jobs/supersession.py",
+    SRC / "agent_upgrades/recovery.py",
+)
 _RAW_NODE_LOCK = re.compile(
     r"agent_nodes.*\bFOR\s+(NO\s+KEY\s+)?UPDATE\b|\bLOCK\s+TABLE\s+agent_nodes\b",
     re.IGNORECASE | re.DOTALL,
@@ -100,3 +108,33 @@ def test_whole_table_locks_only_at_their_reviewed_owners() -> None:
         )
     }
     assert owners <= TABLE_LOCK_OWNERS
+
+
+def _admission_lock_names(source: str) -> list[int]:
+    tree = ast.parse(source)
+    forbidden = {"acquire_admission_keys", "lock_admission_rows"}
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == (
+            "vonk_control.admission_locking"
+        ):
+            if any(alias.name in forbidden for alias in node.names):
+                found.append(node.lineno)
+        elif isinstance(node, ast.Call):
+            func = node.func
+            named = isinstance(func, ast.Name) and func.id in forbidden
+            attribute = isinstance(func, ast.Attribute) and func.attr in forbidden
+            if named or attribute:
+                found.append(node.lineno)
+    return sorted(found)
+
+
+def test_background_reconcilers_never_take_admission_locks_or_node_rows() -> None:
+    assert all(path.is_file() for path in RECONCILER_MODULES)
+    for path in RECONCILER_MODULES:
+        source = path.read_text(encoding="utf-8")
+        assert _admission_lock_names(source) == [], path
+        assert agent_node_locks(source) == [], path
+    assert _admission_lock_names(
+        "from vonk_control.admission_locking import acquire_admission_keys"
+    )

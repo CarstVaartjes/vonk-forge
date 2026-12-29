@@ -130,6 +130,7 @@ def adopt_observation_receipt(
     now: datetime,
     *,
     state: AgentResultState = AgentResultState.SUCCEEDED,
+    lock_parent: bool = True,
 ) -> bool:
     """One decision for live ingress and worker replay under the queue's locks."""
 
@@ -247,7 +248,7 @@ def adopt_observation_receipt(
             attempt,
             AgentResult(fence=attempt.fence, state=state, result=receipt),
         )
-    service._aggregate_parent(session, operation.parent_job_id)
+    service._aggregate_parent(session, operation.parent_job_id, lock_parent=lock_parent)
     return True
 
 
