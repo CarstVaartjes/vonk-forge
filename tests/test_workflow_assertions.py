@@ -235,12 +235,13 @@ def test_corpus_boundaries_run_where_the_probe_is_built_and_never_gate_shards() 
 
 
 def test_pull_request_suites_sample_sweeps_and_gate_changed_test_budgets() -> None:
-    """Catches a workflow that runs the full sweeps on every pull request again,
-    that samples main's release run too, or that lists the changed tests
-    without handing the list to the budget plugin."""
+    """Catches a workflow that runs the full sweeps on member pull requests,
+    that samples integration batches or main's release run, or that lists the
+    changed tests without handing the list to the budget plugin."""
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     tier = workflow["env"]["VONK_TEST_TIER"]
     assert "github.event_name == 'pull_request'" in tier
+    assert "!startsWith(github.head_ref, 'integration/')" in tier
     assert "github.event_name == 'merge_group'" in tier
     assert "&& 'pr' || 'full'" in tier
     for job, command in (
