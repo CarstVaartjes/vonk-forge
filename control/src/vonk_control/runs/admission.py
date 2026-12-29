@@ -891,7 +891,7 @@ class RunAdmissionService:
                 memory_floor_bytes=memory_floor,
             ).nodes[0]
             free_after = (
-                memory_fit.selected_free_after_bytes if health_reason is None else None
+                memory_fit.current_free_after_bytes if health_reason is None else None
             )
             if memory_fit.required_bytes is not None:
                 # What the planner charges: an estimate claims at most the

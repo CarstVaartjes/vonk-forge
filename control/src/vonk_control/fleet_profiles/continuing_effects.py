@@ -13,7 +13,6 @@ from vonk_agent_protocol.agent_words import (
     ProfileChildPhase,
     ProfileProjectionKind,
 )
-from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_control.fleet_profile_contract.applications import (
     FleetProfileApplicationProgress,
 )
@@ -360,10 +359,9 @@ def _continuing_effects(
                     or not members <= effect_nodes
                 ):
                     continue
-                if (
-                    isinstance(child, FleetProfileSwitchChildState)
-                    and child.state != LifecycleState.SUCCEEDED.value
-                ):
+                if isinstance(
+                    child, FleetProfileSwitchChildState
+                ) and not child.stop_succeeded(effect.run_id):
                     continue
                 binding = FleetProfileAdoptedStopEffect(
                     effect=effect,

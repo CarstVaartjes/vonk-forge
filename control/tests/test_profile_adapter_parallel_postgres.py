@@ -148,7 +148,7 @@ def _parallel_world(engine: Engine, *, gang: bool = False):
                         "position": 0,
                         "pending_children": [],
                         "children": [],
-                        "skipped_indices": [],
+                        "skipped_children": [],
                         "actor": "admin",
                         "request_id": _uuid(18501),
                         "state": "queued",
@@ -285,7 +285,7 @@ def test_postgres_pending_gang_blocks_overlap_but_not_an_independent_lane(
     stored = _stored(sessions, app.id)
     assert {item.queue_index for item in stored.pending_children} == {0, 2}
     assert stored.position == 1
-    assert stored.skipped_indices == []
+    assert stored.skipped_children == []
 
 
 def test_postgres_real_pending_stop_allows_disjoint_load_and_reconnects_after_restart(

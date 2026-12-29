@@ -406,7 +406,7 @@ class ResourceFitMixin:
                             # most the Spark less the floor.
                             required_memory = fit_node.required_bytes
                         memory_free_after = (
-                            fit_node.selected_free_after_bytes
+                            fit_node.current_free_after_bytes
                             if health_reason is None
                             else None
                         )

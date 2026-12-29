@@ -651,6 +651,7 @@ class ResourceBlockerCode(WireEnum):
     DEMAND_EXCEEDS_CAPACITY = "resource.demand_exceeds_capacity"
     INSUFFICIENT = "resource.insufficient"
     INSUFFICIENT_CAPACITY = "resource.insufficient_capacity"
+    # Pinned by vonkctl v1/v4/v5 schemas until the next schema version bump.
     INSUFFICIENT_CAPACITY_AFTER_STOP = "resource.insufficient_capacity_after_stop"
     INSUFFICIENT_RESERVATION_BUDGET = "resource.insufficient_reservation_budget"
     INSUFFICIENT_SWAP = "resource.insufficient_swap"

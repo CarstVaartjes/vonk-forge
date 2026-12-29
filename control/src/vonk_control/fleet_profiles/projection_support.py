@@ -160,10 +160,9 @@ def _application_cancellation_view(
                     outcome=ProfileEffectState.PENDING.value,
                 )
             )
-        occupied = {
-            child.queue_index
-            for child in (*adapter.pending_children, *adapter.children)
-        } | set(adapter.skipped_indices)
+        occupied = adapter.settled_indices() | {
+            child.queue_index for child in adapter.pending_children
+        }
         for index, item in enumerate(adapter.queue):
             if index in occupied:
                 continue

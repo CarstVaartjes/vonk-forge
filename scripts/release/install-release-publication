@@ -4,20 +4,34 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from candidate_payload import payload_digest
 from publication.common import PublicationError
-from publication.manifest import assemble
 from publication.promotion import (
     promote,
     publish_candidate,
     publish_recipe_tools,
-    refresh,
 )
 from publication.verification import accept, combine_nas_evidence
+
+# Assemble and refresh need the project contracts; payload and NAS evidence bind
+# run with only the standard library. Import the project command modules when
+# the project packages are available so both CLI and in-process main(argv) work.
+_PROJECT_COMMANDS: dict[str, Callable[[argparse.Namespace], object]] = {}
+if (
+    importlib.util.find_spec("vonk_agent_protocol") is not None
+    and importlib.util.find_spec("pydantic") is not None
+):
+    from publication.assembly import assemble
+    from publication.refresh import refresh
+
+    _PROJECT_COMMANDS["assemble"] = assemble
+    _PROJECT_COMMANDS["refresh"] = refresh
 
 
 def parser() -> argparse.ArgumentParser:
@@ -120,9 +134,10 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     arguments = parser().parse_args(argv)
     try:
-        if arguments.command == "assemble":
-            generation = assemble(arguments)
-            print(f"generation={generation}")
+        if arguments.command in _PROJECT_COMMANDS:
+            outcome = _PROJECT_COMMANDS[arguments.command](arguments)
+            if arguments.command == "assemble":
+                print(f"generation={outcome}")
         elif arguments.command == "accept":
             accept(arguments)
         elif arguments.command == "payload":
@@ -136,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
         elif arguments.command == "publish-recipe-tools":
             publish_recipe_tools(arguments)
         else:
-            refresh(arguments)
+            raise PublicationError("publication command is unavailable")
     except (OSError, PublicationError, ValueError, subprocess.TimeoutExpired) as error:
         print(f"install-release-publication: {error}", file=sys.stderr)
         return 2

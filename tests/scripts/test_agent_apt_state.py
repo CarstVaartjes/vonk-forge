@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from apt_state import bundle, common, packages_index, state_store
+from apt_state import bundle, common, packages_index, rclone_store, state_store
 
 from control.tests.insert_collision_support import Rendezvous
 
@@ -46,7 +46,7 @@ def test_rclone_failure_reports_sanitized_provider_error(
     )
 
     with pytest.raises(common.StateError) as raised:
-        state_store.RcloneStore("valid-bucket")._run(
+        rclone_store.RcloneStore("valid-bucket")._run(
             "write", ["copyto", "source", "target"]
         )
 
@@ -61,7 +61,7 @@ def test_rclone_failure_reports_sanitized_provider_error(
         ),
     )
     assert (
-        state_store.RcloneStore("valid-bucket")._run("read", ["cat", "target"])
+        rclone_store.RcloneStore("valid-bucket")._run("read", ["cat", "target"])
         == b"verified bytes"
     )
 
@@ -78,7 +78,7 @@ def test_rclone_failure_without_stderr_reports_operation(
     )
 
     with pytest.raises(common.StateError):
-        state_store.RcloneStore("valid-bucket")._run("read", ["cat", "target"])
+        rclone_store.RcloneStore("valid-bucket")._run("read", ["cat", "target"])
 
 
 class FakeR2:

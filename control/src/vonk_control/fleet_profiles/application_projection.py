@@ -53,7 +53,6 @@ from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.models.jobs import Job
 from vonk_control.operations.blockers import MAX_BLOCKERS
 from vonk_control.operations.progress import project_progress
-from vonk_control.run_switch_contract.phase_results import RunSwitchStopResult
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
 from vonk_control.waits.persisted import read_wait
 from vonk_control.waits.progress_stall import (
@@ -112,7 +111,7 @@ class FleetProfileService:
                     else ProfileEffectState.PENDING.value
                     if active
                     else ProfileEffectState.UNKNOWN.value
-                    if index in document.skipped_indices
+                    if document.skip_for(index) is not None
                     else ProfileEffectState.NOT_ISSUED.value
                 )
                 stop = (
@@ -132,14 +131,7 @@ class FleetProfileService:
                     stop is not None
                     and closed is not None
                     and closed.state == LifecycleState.SUCCEEDED
-                    and (
-                        closed.result is None
-                        or not any(
-                            isinstance(receipt, RunSwitchStopResult)
-                            and receipt.run_id == stop.run_id
-                            for receipt in closed.result.run_switch.phase_results
-                        )
-                    )
+                    and not closed.stop_succeeded(stop.run_id)
                 ):
                     effect_state = ProfileEffectState.UNKNOWN.value
                 record = closed or active
