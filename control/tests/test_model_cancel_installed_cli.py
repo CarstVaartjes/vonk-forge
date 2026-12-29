@@ -134,7 +134,7 @@ def test_installed_model_cancel_recovers_lost_receipt_and_observes_settlement(
         worker.terminate()
         worker.join(timeout=10)
         assert worker.exitcode is not None
-        partial = service._partial_path(artifact_set, str(artifact["sha256"]))
+        partial = service._partial_path(str(artifact["sha256"]))
         assert partial.read_bytes() == content
         final_object = service._object_path(str(artifact["sha256"]))
         assert not final_object.exists()

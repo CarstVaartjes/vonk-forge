@@ -430,7 +430,7 @@ def test_recipe_parent_waits_for_model_child_effect_after_controller_restart(
         assert recovered.get("parent_cancel_request_id") == cancel_request_id
         assert recovered.get("child_state") == "cancelled"
         assert recovered.get("second_state") == "running"
-        partial = cache_root / "partials" / set_digest / f"{artifact['sha256']}.part"
+        partial = cache_root / "partials" / f"{artifact['sha256']}.part"
         assert partial.read_bytes() == content
         with sessions() as session:
             second = session.scalar(

@@ -284,7 +284,7 @@ def test_pending_recipe_child_cancellation_fences_model_removal_and_preserves_pe
     shared_digest = hashlib.sha256(shared_bytes).hexdigest()
     partial_digest = hashlib.sha256(partial_bytes).hexdigest()
     shared_object = cache._object_path(shared_digest)
-    partial_path = cache._partial_path(target_set_digest, partial_digest)
+    partial_path = cache._partial_path(partial_digest)
     assert shared_object.read_bytes() == shared_bytes
     assert cache._stored_object(shared_digest, len(shared_bytes)) == len(shared_bytes)
 

@@ -21,8 +21,15 @@ from vonk_control.model_cache import constants
 from vonk_control.model_cache.artifacts import ArtifactSpec
 from vonk_control.model_cache.constants import _CHUNK_BYTES, _TRANSFER_CLAIM_SECONDS
 from vonk_control.model_cache.contract import ModelCacheRepairPayload
-from vonk_control.model_cache.errors import ModelCacheStorageUnknown
+from vonk_control.model_cache.errors import (
+    ModelCacheStorageUnknown,
+    _ArtifactWriterBusy,
+)
 from vonk_control.model_cache.persistence import _operation_cancellation
+from vonk_control.model_cache.ranges import (
+    cleanup_ranges,
+    has_range_metadata,
+)
 from vonk_control.model_cache.streams import PermitActivity
 from vonk_control.models.cache import ModelCacheOperation
 from vonk_control.operations.contract import AvailabilityRecoveryAction
@@ -42,15 +49,30 @@ REPAIR_PARTIALS_PREFIX = "repair-"
 HELD_PARTIALS_OWNERS = threading.local()
 
 
-def require_partials_owner_lock(owner: str) -> None:
-    """Fail loudly when a writer reaches ``partials/<owner>`` without its lock.
+def partials_owner_held(owner: str) -> bool:
+    return owner in getattr(HELD_PARTIALS_OWNERS, "owners", ())
 
-    The partials collector removes a directory only under the exclusive owner
-    lock, so every writer must hold it shared; this net catches a path that does
-    not, in tests and in production, before it writes a byte.
+
+def hold_partials_owner(owner: str) -> None:
+    HELD_PARTIALS_OWNERS.__dict__.setdefault("owners", set()).add(owner)
+
+
+def release_partials_owner(owner: str) -> None:
+    held = getattr(HELD_PARTIALS_OWNERS, "owners", None)
+    if held is not None:
+        held.discard(owner)
+
+
+def require_partials_owner_lock(owner: str) -> None:
+    """Fail loudly when a writer reaches an object partial without its lock.
+
+    The partials collector removes a partial only under the exclusive object
+    lock, so every writer holds the object digest lock (and its operation owner
+    lock) while it writes; this net catches a path that does not, in tests and
+    in production, before it writes a byte.
     """
 
-    if owner not in getattr(HELD_PARTIALS_OWNERS, "owners", ()):
+    if not partials_owner_held(owner):
         raise RuntimeError(f"partials owner {owner} written without its lock")
 
 
@@ -87,8 +109,8 @@ class SplitTransferMixin:
                 "split artifact metadata is unavailable",
                 recovery=AvailabilityRecoveryAction.RETRY,
             )
-        require_partials_owner_lock(owner)
-        assembled = cache._partial_path(owner, spec.sha256)
+        require_partials_owner_lock(spec.sha256)
+        assembled = cache._partial_path(spec.sha256)
         assembled.parent.mkdir(mode=0o750, parents=True, exist_ok=True)
         if assembled.is_symlink() or (assembled.exists() and not assembled.is_file()):
             assembled.unlink()
@@ -114,27 +136,28 @@ class SplitTransferMixin:
         later = {part.sha256 for part in parts[done:]}
         for index in range(done):
             if parts[index].sha256 not in later:
-                cache._partial_path(owner, parts[index].sha256).unlink(missing_ok=True)
+                cache._discard_partial(parts[index].sha256, operation_id=operation_id)
         for index in range(done, len(parts)):
             part_spec = spec.part_spec(index)
-            cache._download_artifact(
-                part_spec,
-                set_digest,
-                owner=owner,
-                operation_id=operation_id,
-                completed_artifacts=0,
-                interrupt_after_bytes=interrupt_after_bytes,
-                fetch_only=True,
-            )
-            cache._append_part(
-                part_spec,
-                cache._partial_path(owner, part_spec.sha256),
-                assembled,
-                whole,
-                boundaries[index],
-                operation_id=operation_id,
-                set_digest=set_digest,
-            )
+            with cache._object_writer_lock(part_spec.sha256, operation_id=operation_id):
+                cache._download_artifact(
+                    part_spec,
+                    set_digest,
+                    owner=owner,
+                    operation_id=operation_id,
+                    completed_artifacts=0,
+                    interrupt_after_bytes=interrupt_after_bytes,
+                    fetch_only=True,
+                )
+                cache._append_part(
+                    part_spec,
+                    cache._partial_path(part_spec.sha256),
+                    assembled,
+                    whole,
+                    boundaries[index],
+                    operation_id=operation_id,
+                    set_digest=set_digest,
+                )
         cache._require_transfer_running(operation_id)
         if (
             assembled.stat().st_size != spec.expected_bytes
@@ -160,6 +183,19 @@ class SplitTransferMixin:
         with cache._lock:
             cache._place_object(spec, assembled)
         cache._mark_artifact_verified(set_digest)
+
+    def _discard_partial(self, digest: str, *, operation_id: str) -> None:
+        """Drop a shared object partial only while its writer lock is free."""
+        cache = cast("ModelCacheService", self)
+        try:
+            with cache._object_writer_lock(digest, operation_id=operation_id):
+                path = cache._partial_path(digest)
+                if path.is_file() and not path.is_symlink():
+                    path.unlink(missing_ok=True)
+                path.with_name(f"{path.name}.ranges.json").unlink(missing_ok=True)
+        except _ArtifactWriterBusy:
+            # Another transfer is using this part object; leave its bytes alone.
+            return
 
     @staticmethod
     def _rehash_prefix(path: Path, length: int, digest: hashlib._Hash) -> bool:
@@ -232,14 +268,14 @@ class SplitTransferMixin:
             with assembled.open("r+b") as retained:
                 retained.truncate(boundary)
                 os.fsync(retained.fileno())
-            part.unlink(missing_ok=True)
+            cache._discard_partial(part_spec.sha256, operation_id=operation_id)
             raise ModelCacheStorageUnknown(
                 ModelCacheCode.DIGEST_MISMATCH,
                 "downloaded part failed SHA-256 verification; the bytes were discarded and the part restarts",
                 recovery="resume",
             )
         # The part's bytes are durably in the assembled file: free the space now.
-        part.unlink(missing_ok=True)
+        cache._discard_partial(part_spec.sha256, operation_id=operation_id)
 
     def memory_footprint(self) -> dict[WorkerMemoryComponent, int]:
         """Entry counts of the service's long-lived collections, for the worker report."""
@@ -408,11 +444,42 @@ class SplitTransferMixin:
         belongs to, and is never a cache object.
         """
         cache = cast("ModelCacheService", self)
-        require_partials_owner_lock(owner)
-        part = cache._partial_path(owner, spec.sha256)
+        del owner  # the operation owner lock is held by the caller; partials share the object lock
+        require_partials_owner_lock(spec.sha256)
+        part = cache._partial_path(spec.sha256)
         part.parent.mkdir(mode=0o750, parents=True, exist_ok=True)
         if part.is_symlink():
             part.unlink(missing_ok=True)
+        parallel_eligible = (
+            spec.expected_bytes >= constants._PARALLEL_RANGE_MIN_BYTES
+            and urlsplit(spec.source).scheme in {"http", "https"}
+            and interrupt_after_bytes is None
+        )
+        resuming_ranges = parallel_eligible and has_range_metadata(part)
+        if resuming_ranges and cache._download_parallel_ranges(
+            spec,
+            part,
+            set_digest,
+            operation_id,
+            completed_artifacts,
+            fetch_only=fetch_only,
+        ):
+            if fetch_only:
+                cache._require_transfer_running(operation_id)
+                return
+            cache._complete_download(
+                spec,
+                set_digest,
+                part,
+                operation_id,
+                completed_artifacts,
+                ingress_verified=True,
+            )
+            return
+        if spec.expected_bytes > 0:
+            cleanup_ranges(
+                part, spec.expected_bytes, workers=constants._PARALLEL_RANGE_WORKERS
+            )
         offset = part.stat().st_size if part.exists() else 0
         if offset > spec.expected_bytes:
             part.unlink(missing_ok=True)
@@ -440,9 +507,8 @@ class SplitTransferMixin:
             received = 0
             offset = 0
         if (
-            spec.expected_bytes >= constants._PARALLEL_RANGE_MIN_BYTES
-            and urlsplit(spec.source).scheme in {"http", "https"}
-            and interrupt_after_bytes is None
+            parallel_eligible
+            and not resuming_ranges
             and cache._download_parallel_ranges(
                 spec,
                 part,
@@ -464,17 +530,25 @@ class SplitTransferMixin:
                 ingress_verified=True,
             )
             return
-        with cache._stream_gate(operation_id, PermitActivity())():
-            cache._download_sequential(
-                spec,
-                set_digest,
-                part,
-                offset,
-                received,
-                operation_id=operation_id,
-                completed_artifacts=completed_artifacts,
-                interrupt_after_bytes=interrupt_after_bytes,
-            )
+        # A range fallback leaves only a contiguous sequential prefix in the
+        # target and removes its range metadata: resume the sequential stream
+        # from the actual retained prefix.
+        offset = part.stat().st_size if part.exists() else 0
+        if offset > spec.expected_bytes:
+            part.unlink(missing_ok=True)
+            offset = 0
+        received = offset
+        cache._download_sequential(
+            spec,
+            set_digest,
+            part,
+            offset,
+            received,
+            operation_id=operation_id,
+            completed_artifacts=completed_artifacts,
+            interrupt_after_bytes=interrupt_after_bytes,
+            activity=PermitActivity(),
+        )
         if fetch_only:
             cache._require_transfer_running(operation_id)
             return

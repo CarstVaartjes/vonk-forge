@@ -422,7 +422,7 @@ def test_fragmented_http_final_progress_is_durable_and_resumes(
         return result
 
     def checked_checkpoint(spec, **kwargs):
-        part = service._partial_path(kwargs["set_digest"], spec.sha256)
+        part = service._partial_path(spec.sha256)
         assert kwargs["actual_bytes"] <= synced_sizes.get(part.stat().st_ino, 0)
         return real_checkpoint(spec, **kwargs)
 
@@ -450,12 +450,7 @@ def test_fragmented_http_final_progress_is_durable_and_resumes(
             service.run_pending()
             observed = service.get_operation(queued.id)
             assert observed.state == "queued"
-        part = (
-            service.root
-            / "partials"
-            / str(observed.artifact_set_sha256)
-            / f"{artifact['sha256']}.part"
-        )
+        part = service._partial_path(str(artifact["sha256"]))
         assert part.stat().st_size == durable_after
         assert observed.progress["downloaded_bytes"] == durable_after
         assert observed.progress["downloaded_bytes"] == part.stat().st_size
@@ -513,9 +508,8 @@ def test_fragmented_http_shutdown_preserves_sub_chunk_tail(
         assert fragments == [1, 2]
         assert sampled == [True]
         assert observed.progress["downloaded_bytes"] == 8192
-        set_digest = _required_text(observed.artifact_set_sha256, "artifact set digest")
         part = service._partial_path(
-            set_digest, _required_text(artifact["sha256"], "artifact digest")
+            _required_text(artifact["sha256"], "artifact digest")
         )
         assert part.read_bytes() == payload[:8192]
     finally:
@@ -560,7 +554,7 @@ def test_fragmented_http_tail_checkpoint_never_exceeds_synced_bytes(
     real_checkpoint = service._checkpoint_artifact
 
     def checkpoint(spec, **kwargs):
-        part = service._partial_path(kwargs["set_digest"], spec.sha256)
+        part = service._partial_path(spec.sha256)
         count = kwargs["actual_bytes"]
         if not part.exists():
             # Bytes that disagree with the pin were discarded.

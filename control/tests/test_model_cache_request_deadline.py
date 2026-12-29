@@ -69,9 +69,7 @@ def test_partial_content_survives_unknown_deadline_restart_and_fresh_request(
     try:
         original = _start(service, artifact)
         service.run_pending()
-        partial = service._partial_path(
-            str(original.artifact_set_sha256), str(artifact["sha256"])
-        )
+        partial = service._partial_path(str(artifact["sha256"]))
         assert partial.read_bytes() == data[:7]
         mode[0] = "unknown"
         service.run_pending()

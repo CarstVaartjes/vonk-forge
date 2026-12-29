@@ -84,103 +84,113 @@ class DownloadMixin:
         operation_id: str,
         completed_artifacts: int,
         interrupt_after_bytes: int | None,
+        activity: PermitActivity,
     ) -> None:
         cache = cast("ModelCacheService", self)
-        try:
-            stream, effective_offset, close = cache._open_source(spec, offset)
-        except ModelCacheStorageError as error:
-            if error.code == ModelCacheCode.SOURCE_SIZE_MISMATCH:
-                part.unlink(missing_ok=True)
-            raise
-        if effective_offset != offset:
-            received = effective_offset
         durable_received = received
-        window = SlowConnectionWindow(
-            lambda: cache._monotonic(),  # noqa: PLW0108 -- tests replace service._monotonic; read it late
-            f"{spec.path} (sequential)",
-        )
-        # A source that ignored a reopen's Range restarted from byte 0: judging
-        # it again could restart it forever, so it completes at its own speed.
-        judged = True
+
+        def no_close() -> None:
+            return None
+
+        close: Callable[[], object] = no_close
         try:
-            mode = "ab" if effective_offset else "wb"
             with (
-                part.open(mode) as output,
                 cache._sample_transfer(
                     spec,
                     set_digest,
                     operation_id,
                     completed_artifacts,
                     received,
-                    # Its permit is already held by the caller: never queued here.
-                    PermitActivity(),
+                    activity,
                 ) as observe,
+                cache._stream_gate(operation_id, activity)(),
             ):
-
-                def sync_received() -> None:
-                    nonlocal durable_received
-                    output.flush()
-                    os.fsync(output.fileno())
-                    durable_received = received
-
                 try:
-                    # Read at most the pinned remaining bytes, then one extra
-                    # byte to reject an oversized source without consuming it.
-                    remaining = spec.expected_bytes - received
-                    while remaining >= 0:
-                        observe(received)
-                        if isinstance(stream, BufferedReader):
-                            chunk = stream.read(min(_CHUNK_BYTES, remaining + 1))
-                        else:
-                            chunk = next(stream, b"")
-                        if not chunk:
-                            break
-                        next_received = received + len(chunk)
-                        if next_received > spec.expected_bytes:
-                            raise ModelCacheStorageUnknown(
-                                ModelCacheCode.SOURCE_SIZE_MISMATCH,
-                                "source returned more bytes than the immutable artifact pin",
-                                recovery="resume",
-                            )
-                        output.write(chunk)
-                        cache._streams.record_bytes(len(chunk))
-                        received = next_received
-                        remaining -= len(chunk)
-                        if (
-                            interrupt_after_bytes is not None
-                            and received >= interrupt_after_bytes
-                        ):
-                            raise OperationInterrupted(
-                                "download interrupted at a durable checkpoint"
-                            )
-                        # Ordinary buffered writes remain independent of progress.
-                        # Completion/interruption syncs once; a crash resumes from
-                        # the actual retained file length, never a progress counter.
-                        observe(received)
-                        if (
-                            judged
-                            and remaining
-                            and not isinstance(stream, BufferedReader)
-                            and window.slow(len(chunk), received)
-                        ):
-                            # Resume on a fresh connection; the permit stays.
-                            close()
-                            stream, reopened, close = cache._open_source(spec, received)
-                            window.opened()
-                            if reopened != received:  # the range was ignored
-                                judged = False
-                                output.seek(0)
-                                output.truncate(0)
-                                received = durable_received = reopened
-                                remaining = spec.expected_bytes - received
-                except OSError, httpx2.HTTPError, ModelCacheError:
-                    # Preserve even a sub-MiB tail when a source fails. Never
-                    # publish its byte count until the sync has succeeded.
+                    stream, effective_offset, close = cache._open_source(spec, offset)
+                except ModelCacheStorageError as error:
+                    if error.code == ModelCacheCode.SOURCE_SIZE_MISMATCH:
+                        part.unlink(missing_ok=True)
+                    raise
+                if effective_offset != offset:
+                    received = effective_offset
+                    observe(received)
+                durable_received = received
+                window = SlowConnectionWindow(
+                    lambda: cache._monotonic(),  # noqa: PLW0108 -- tests replace service._monotonic; read it late
+                    f"{spec.path} (sequential)",
+                )
+                # A source that ignored a reopen's Range restarted from byte 0: judging
+                # it again could restart it forever, so it completes at its own speed.
+                judged = True
+                mode = "ab" if effective_offset else "wb"
+                with part.open(mode) as output:
+
+                    def sync_received() -> None:
+                        nonlocal durable_received
+                        output.flush()
+                        os.fsync(output.fileno())
+                        durable_received = received
+
+                    try:
+                        # Read at most the pinned remaining bytes, then one extra
+                        # byte to reject an oversized source without consuming it.
+                        remaining = spec.expected_bytes - received
+                        while remaining >= 0:
+                            observe(received)
+                            if isinstance(stream, BufferedReader):
+                                chunk = stream.read(min(_CHUNK_BYTES, remaining + 1))
+                            else:
+                                chunk = next(stream, b"")
+                            if not chunk:
+                                break
+                            next_received = received + len(chunk)
+                            if next_received > spec.expected_bytes:
+                                raise ModelCacheStorageUnknown(
+                                    ModelCacheCode.SOURCE_SIZE_MISMATCH,
+                                    "source returned more bytes than the immutable artifact pin",
+                                    recovery="resume",
+                                )
+                            output.write(chunk)
+                            cache._streams.record_bytes(len(chunk))
+                            received = next_received
+                            remaining -= len(chunk)
+                            if (
+                                interrupt_after_bytes is not None
+                                and received >= interrupt_after_bytes
+                            ):
+                                raise OperationInterrupted(
+                                    "download interrupted at a durable checkpoint"
+                                )
+                            # Ordinary buffered writes remain independent of progress.
+                            # Completion/interruption syncs once; a crash resumes from
+                            # the actual retained file length, never a progress counter.
+                            observe(received)
+                            if (
+                                judged
+                                and remaining
+                                and not isinstance(stream, BufferedReader)
+                                and window.slow(len(chunk), received)
+                            ):
+                                # Resume on a fresh connection; the permit stays.
+                                close()
+                                stream, reopened, close = cache._open_source(
+                                    spec, received
+                                )
+                                window.opened()
+                                if reopened != received:  # the range was ignored
+                                    judged = False
+                                    output.seek(0)
+                                    output.truncate(0)
+                                    received = durable_received = reopened
+                                    remaining = spec.expected_bytes - received
+                    except OSError, httpx2.HTTPError, ModelCacheError:
+                        # Preserve even a sub-MiB tail when a source fails. Never
+                        # publish its byte count until the sync has succeeded.
+                        if received > durable_received:
+                            sync_received()
+                        raise
                     if received > durable_received:
                         sync_received()
-                    raise
-                if received > durable_received:
-                    sync_received()
         except (OSError, httpx2.HTTPError, ModelCacheError) as error:
             if getattr(error, "code", None) == ModelCacheCode.SOURCE_SIZE_MISMATCH:
                 # The source disagrees with the pin; retained bytes are
@@ -388,12 +398,10 @@ class DownloadMixin:
     ) -> bool:
         cache = cast("ModelCacheService", self)
         cache._validate_http_download(spec)
-        # Range segments and atomic assembly coexist temporarily. Reserve the
-        # worst-case additional footprint across this process's active files.
-        # The retained prefix is already excluded from current free space:
-        # peak total is prefix + 2*object, but growth is at most 2*object.
-        # Existing range segments make growth smaller, never larger. A tight
-        # disk uses the ordinary sequential stream instead.
+        # Ranges write directly into the one object partial. Reserve the
+        # worst-case growth of this file across the process's active range
+        # transfers; a retained prefix is already excluded from free space and
+        # a tight disk uses the ordinary sequential stream instead.
         if (
             cache._http is not None
             and not cache._fixture_sources
@@ -403,7 +411,7 @@ class DownloadMixin:
                 ModelCacheCode.REDIRECT_FORBIDDEN,
                 "production cache HTTP clients must not follow redirects",
             )
-        reservation = 2 * spec.expected_bytes
+        reservation = spec.expected_bytes
         with cache._lock:
             fits = cache._ranges_fit(reservation)
             if fits:

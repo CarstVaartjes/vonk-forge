@@ -276,12 +276,7 @@ engine.dispose()
         )
         assert crashed.returncode == 23, crashed.stderr
         assert accepted.artifact_set_sha256 is not None
-        part = (
-            root
-            / "partials"
-            / accepted.artifact_set_sha256
-            / f"{artifact['sha256']}.part"
-        )
+        part = root / "partials" / f"{artifact['sha256']}.part"
         prefix = part.stat().st_size
         assert 0 < prefix < len(data)
         assert part.read_bytes() == data[:prefix]
