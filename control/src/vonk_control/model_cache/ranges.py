@@ -237,6 +237,11 @@ def range_partial_bytes(target: Path, expected_bytes: int, *, workers: int = 4) 
     return min(size, expected_bytes)
 
 
+def has_range_metadata(target: Path) -> bool:
+    """Whether a parallel-range sidecar exists beside ``target``."""
+    return _metadata_path(target).exists()
+
+
 def _restore_sequential(
     target: Path,
     bounds: list[tuple[int, int]],
@@ -247,20 +252,15 @@ def _restore_sequential(
     prefix = _contiguous_prefix(bounds, counts)
     size = _target_size(target)
     prefix = min(prefix, size)
-    _remove_metadata(target)
     if prefix <= 0:
-        try:
-            if target.is_file() and not target.is_symlink():
-                target.unlink(missing_ok=True)
-        except OSError:
-            pass
-        return
-    with suppress(OSError):
-        if target.stat().st_size != prefix:
-            with target.open("r+b") as output:
-                output.truncate(prefix)
-                output.flush()
-                os.fsync(output.fileno())
+        if target.is_file() and not target.is_symlink():
+            target.unlink(missing_ok=True)
+    elif target.stat().st_size != prefix:
+        with target.open("r+b") as output:
+            output.truncate(prefix)
+            output.flush()
+            os.fsync(output.fileno())
+    _remove_metadata(target)
 
 
 def cleanup_ranges(target: Path, expected_bytes: int, *, workers: int = 4) -> None:
@@ -339,6 +339,7 @@ def download_ranges(
         prefix = min(_target_size(target), expected_bytes)
         counts = _prefix_overlap(bounds, prefix)
         metadata_ready = False
+    durable_counts = dict(counts)
     lock = Lock()
     abort = Event()
     fallback = Event()
@@ -351,13 +352,13 @@ def download_ranges(
 
     def persist() -> None:
         with lock:
-            _write_metadata(target, expected_bytes, workers, bounds, counts)
+            _write_metadata(target, expected_bytes, workers, bounds, durable_counts)
 
     def ensure_metadata() -> None:
         nonlocal metadata_ready
         with lock:
             if not metadata_ready:
-                _write_metadata(target, expected_bytes, workers, bounds, counts)
+                _write_metadata(target, expected_bytes, workers, bounds, durable_counts)
                 metadata_ready = True
 
     def interrupted() -> bool:
@@ -493,6 +494,7 @@ def download_ranges(
                             invalid_body = True
                             with lock:
                                 counts[start] = 0
+                                durable_counts[start] = 0
                             raise RangeResponseError(
                                 "range response exceeds requested bytes"
                             )
@@ -514,12 +516,16 @@ def download_ranges(
                         )
                 finally:
                     os.fsync(descriptor)
+                    if not invalid_body:
+                        with lock:
+                            durable_counts[start] = counts[start]
             finally:
                 os.close(descriptor)
         except BaseException:
             if invalid_body:
                 with lock:
                     counts[start] = 0
+                    durable_counts[start] = 0
             with suppress(OSError):
                 persist()
             raise

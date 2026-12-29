@@ -166,7 +166,7 @@ def test_cancel_fences_process_publication_and_keeps_shared_work_resumable(
         worker.terminate()
         worker.join(timeout=10)
         assert worker.exitcode is not None
-        part = service._partial_path(set_digest, str(artifact["sha256"]))
+        part = service._partial_path(str(artifact["sha256"]))
         assert part.read_bytes() == content
         restarted._reconcile_pending_cancellations()
         settled = restarted.get_operation(operation.id)

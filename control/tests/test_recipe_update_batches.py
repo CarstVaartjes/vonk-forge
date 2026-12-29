@@ -1001,7 +1001,7 @@ def test_postgres_update_cancel_preserves_shared_model_child_for_unrelated_consu
     assert unrelated_view.model_child["id"] == shared_child_id
     assert unrelated_view.model_child["artifact_set_sha256"] == shared_artifact_set
 
-    partial_path = cache._partial_path(shared_artifact_set, str(artifact["sha256"]))
+    partial_path = cache._partial_path(str(artifact["sha256"]))
     partial_bytes = partial_path.read_bytes()
     assert partial_bytes
     assert content.startswith(partial_bytes)

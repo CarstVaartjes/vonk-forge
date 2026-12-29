@@ -171,7 +171,7 @@ def test_model_removal_review_counts_resumable_partial_set_bytes(cache, tmp_path
     assert operation.state == LifecycleState.BACKOFF
     assert operation.artifact_set_sha256 is not None
     object_digest = str(artifact["sha256"])
-    partial = service._partial_path(operation.artifact_set_sha256, object_digest)
+    partial = service._partial_path(object_digest)
     observed_bytes = partial.stat().st_size
     assert 0 < observed_bytes < len(data)
 

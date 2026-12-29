@@ -95,9 +95,7 @@ def _interrupted(service: ModelCacheService, tmp_path: Path) -> tuple[str, Path]
     )
     service._run_download(started.id, force=False, interrupt_after_bytes=_HALF_MEBIBYTE)
     assert service.get_operation(started.id).state == LifecycleState.BACKOFF
-    partial = service._partial_path(
-        str(started.artifact_set_sha256), str(artifact["sha256"])
-    )
+    partial = service._partial_path(str(artifact["sha256"]))
     _age(partial)
     return started.id, partial
 
@@ -144,8 +142,8 @@ def _live_row(sessions: sessionmaker[Session], digest: str) -> None:
                 request_key=str(uuid4()),
                 kind="download",
                 state=LifecycleState.RUNNING.value,
-                artifact_set_sha256=digest,
-                payload={},
+                artifact_set_sha256="f" * 64,
+                payload={"manifest": {"artifacts": [{"sha256": digest}]}},
                 progress={},
                 actor="test",
                 created_at=_NOW,
@@ -430,9 +428,7 @@ def test_a_download_arriving_while_partials_are_removed_is_deferred_then_complet
         interrupt_after_bytes=_HALF_MEBIBYTE,
     )
     service._run_download(first.id, force=False, interrupt_after_bytes=_HALF_MEBIBYTE)
-    partial = service._partial_path(
-        str(first.artifact_set_sha256), str(artifact["sha256"])
-    )
+    partial = service._partial_path(str(artifact["sha256"]))
     _age(partial)
     _cancel(service, sessions, first.id, clock)
     clock.advance(hours=25)

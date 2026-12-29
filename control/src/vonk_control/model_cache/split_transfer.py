@@ -26,7 +26,10 @@ from vonk_control.model_cache.errors import (
     _ArtifactWriterBusy,
 )
 from vonk_control.model_cache.persistence import _operation_cancellation
-from vonk_control.model_cache.ranges import cleanup_ranges
+from vonk_control.model_cache.ranges import (
+    cleanup_ranges,
+    has_range_metadata,
+)
 from vonk_control.model_cache.streams import PermitActivity
 from vonk_control.models.cache import ModelCacheOperation
 from vonk_control.operations.contract import AvailabilityRecoveryAction
@@ -447,6 +450,31 @@ class SplitTransferMixin:
         part.parent.mkdir(mode=0o750, parents=True, exist_ok=True)
         if part.is_symlink():
             part.unlink(missing_ok=True)
+        parallel_eligible = (
+            spec.expected_bytes >= constants._PARALLEL_RANGE_MIN_BYTES
+            and urlsplit(spec.source).scheme in {"http", "https"}
+            and interrupt_after_bytes is None
+        )
+        resuming_ranges = parallel_eligible and has_range_metadata(part)
+        if resuming_ranges and cache._download_parallel_ranges(
+            spec,
+            part,
+            set_digest,
+            operation_id,
+            completed_artifacts,
+            fetch_only=fetch_only,
+        ):
+            if fetch_only:
+                cache._require_transfer_running(operation_id)
+                return
+            if not cache._publication_allowed(operation_id, set_digest, spec.sha256):
+                raise OperationInterrupted(
+                    "model download was removed during verification"
+                )
+            with cache._lock:
+                cache._publish_object(spec, part)
+            cache._mark_artifact_verified(set_digest)
+            return
         if spec.expected_bytes > 0:
             cleanup_ranges(
                 part, spec.expected_bytes, workers=constants._PARALLEL_RANGE_WORKERS
@@ -478,9 +506,8 @@ class SplitTransferMixin:
             received = 0
             offset = 0
         if (
-            spec.expected_bytes >= constants._PARALLEL_RANGE_MIN_BYTES
-            and urlsplit(spec.source).scheme in {"http", "https"}
-            and interrupt_after_bytes is None
+            parallel_eligible
+            and not resuming_ranges
             and cache._download_parallel_ranges(
                 spec,
                 part,

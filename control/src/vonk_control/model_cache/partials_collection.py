@@ -31,7 +31,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -45,7 +45,7 @@ from vonk_control.model_cache.errors import (
     _ArtifactWriterBusy,
 )
 from vonk_control.model_cache.states import LIVE
-from vonk_control.models.cache import ModelCacheOperation
+from vonk_control.models.cache import ModelCacheOperation, ModelCacheSetArtifact
 from vonk_control.terminal_history_collection import BACKLOG_PAUSE, PASS_BUDGET_SECONDS
 
 if TYPE_CHECKING:
@@ -111,7 +111,7 @@ class ModelPartialsCollector:
         self._cache = cache
         self._clock = clock
         self._due_at: datetime | None = None
-        self._cursor: str | None = None
+        self._cursor: tuple[bool, str] | None = None
 
     def tick(self) -> bool:
         """Collect at most once per interval; never waits for a writer."""
@@ -154,24 +154,24 @@ class ModelPartialsCollector:
         except FileNotFoundError:
             self._cursor = None
             return 0, False
-        groups: dict[str, list[str]] = {}
+        groups: dict[tuple[bool, str], list[str]] = {}
         for name in entries:
             digest = _object_digest(name)
-            key = digest if digest is not None else name
-            groups.setdefault(key, []).append(name)
+            group_key = (digest is not None, digest if digest is not None else name)
+            groups.setdefault(group_key, []).append(name)
         keys = sorted(groups)
         cursor = self._cursor
         if cursor is not None:
-            keys = [n for n in keys if n > cursor] + [n for n in keys if n <= cursor]
+            keys = [k for k in keys if k > cursor] + [k for k in keys if k <= cursor]
         removed = 0
         # The budget starts after the listing: a slow one still judges an entry.
         deadline = time.monotonic() + PASS_BUDGET_SECONDS
-        for key in keys:
+        for group_key in keys:
             if time.monotonic() >= deadline:
                 return removed, True
-            self._cursor = key
-            names = groups[key]
-            object_key = _object_digest(names[0]) is not None
+            self._cursor = group_key
+            object_key, key = group_key
+            names = groups[group_key]
             try:
                 removed += self._collect_one(key, names, object_key=object_key)
             except (
@@ -273,29 +273,36 @@ class ModelPartialsCollector:
         return newest
 
     def _ownership(self, digest: str) -> _Ownership:
-        """One query: do live operations own this object, and when did one move?"""
+        """One indexed query: live ops (including split parts) or recent set members."""
 
         cutoff = self._clock() - GRACE
+        in_set = exists(
+            select(1).where(
+                ModelCacheSetArtifact.artifact_set_sha256
+                == ModelCacheOperation.artifact_set_sha256,
+                ModelCacheSetArtifact.artifact_sha256 == digest,
+            )
+        )
         query = select(
             ModelCacheOperation.state,
             ModelCacheOperation.updated_at,
             ModelCacheOperation.payload,
-            ModelCacheOperation.artifact_set_sha256,
+            in_set.label("in_set"),
         ).where(
             ModelCacheOperation.kind.in_(
                 (CacheOperationKind.DOWNLOAD, CacheOperationKind.REPAIR)
             ),
             or_(
                 ModelCacheOperation.state.in_(LIVE),
-                ModelCacheOperation.updated_at >= cutoff,
+                and_(in_set, ModelCacheOperation.updated_at >= cutoff),
             ),
         )
         live = False
         last_update: float | None = None
         with self._sessions() as session:
             rows = session.execute(query).all()
-        for state, updated_at, payload, set_digest in rows:
-            if set_digest != digest and not _payload_mentions(payload, digest):
+        for state, updated_at, payload, matched_set in rows:
+            if not matched_set and not _payload_mentions(payload, digest):
                 continue
             live = live or state in LIVE
             stamp = (

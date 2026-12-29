@@ -431,7 +431,6 @@ class StorageMixin:
         except OSError, ValueError:
             return 0
 
-    def _partial_path(self, set_digest: str, digest: str | None = None) -> Path:
+    def _partial_path(self, digest: str) -> Path:
         cache = cast("ModelCacheService", self)
-        object_digest = set_digest if digest is None else digest
-        return cache._root / "partials" / f"{object_digest}.part"
+        return cache._root / "partials" / f"{digest}.part"

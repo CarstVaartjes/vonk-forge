@@ -693,7 +693,7 @@ def test_github_release_download_resumes_partial_bytes_after_service_restart(
     )
     assert interrupted.state == LifecycleState.BACKOFF
     object_digest = hashlib.sha256(data).hexdigest()
-    partial = service._partial_path(str(interrupted.artifact_set_sha256), object_digest)
+    partial = service._partial_path(object_digest)
     assert 0 < partial.stat().st_size < len(data)
     offset = partial.stat().st_size
     service.close()

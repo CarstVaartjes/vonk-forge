@@ -115,7 +115,7 @@ class TransferMixin:
         cache = cast("ModelCacheService", self)
         if spec.parts is not None:
             return cache._split_partial_bytes(set_digest, spec, spec.parts)
-        partial = cache._partial_path(set_digest, spec.sha256)
+        partial = cache._partial_path(spec.sha256)
         try:
             if partial.is_symlink():
                 return 0
@@ -135,7 +135,7 @@ class TransferMixin:
         return size
 
     def _split_partial_bytes(
-        self, set_digest: str, spec: ArtifactSpec, parts: tuple[ArtifactPart, ...]
+        self, _set_digest: str, spec: ArtifactSpec, parts: tuple[ArtifactPart, ...]
     ) -> int:
         """Retained bytes of a split file: appended whole parts plus the next part.
 
@@ -144,7 +144,7 @@ class TransferMixin:
         """
         cache = cast("ModelCacheService", self)
 
-        assembled = cache._partial_path(set_digest, spec.sha256)
+        assembled = cache._partial_path(spec.sha256)
         try:
             if assembled.is_symlink() or not assembled.is_file():
                 size = 0
@@ -162,7 +162,7 @@ class TransferMixin:
             retained = 0
             if done < len(parts):
                 next_part = parts[done]
-                path = cache._partial_path(set_digest, next_part.sha256)
+                path = cache._partial_path(next_part.sha256)
                 if not path.is_symlink():
                     if next_part.expected_bytes >= constants._PARALLEL_RANGE_MIN_BYTES:
                         retained = range_partial_bytes(
