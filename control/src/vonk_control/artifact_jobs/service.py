@@ -319,7 +319,7 @@ class ArtifactJobService(OutputService):
             if isinstance(outcome, Stale):
                 raise ArtifactJobUnavailableError(
                     "artifact job creation is contended; retry later",
-                    reason=WaitReason.OBSERVATION_UNAVAILABLE,
+                    reason=WaitReason.SCOPE_CHANGED,
                 )
             return outcome.value
         except ConstraintReplay as duplicate:
@@ -353,7 +353,7 @@ class ArtifactJobService(OutputService):
             if isinstance(outcome, Stale):
                 raise ArtifactJobUnavailableError(
                     "artifact job creation replay is contended; retry later",
-                    reason=WaitReason.OBSERVATION_UNAVAILABLE,
+                    reason=WaitReason.SCOPE_CHANGED,
                 ) from duplicate
             return outcome.value
 
@@ -551,6 +551,8 @@ class ArtifactJobService(OutputService):
                     job_id, actor=actor, request_id=request_id, app_job=app_job
                 )
             except UnknownOutcomeError as error:
+                if error.typed_reason == WaitReason.SCOPE_CHANGED:
+                    raise
                 unavailable = error
         assert unavailable is not None
 
@@ -564,7 +566,7 @@ class ArtifactJobService(OutputService):
         if isinstance(outcome, Stale):
             raise ArtifactJobUnavailableError(
                 "artifact job submission is contended; retry later",
-                reason=WaitReason.OBSERVATION_UNAVAILABLE,
+                reason=WaitReason.SCOPE_CHANGED,
             ) from unavailable
         return outcome.value
 
@@ -862,14 +864,6 @@ class ArtifactJobService(OutputService):
                 authority_digest=revision.content_digest,
                 now=now,
             )
-            if (
-                ajs.is_ended(artifact_job)
-                or ajs.preparation_of(artifact_job) != ajs.READY
-            ):
-                raise ArtifactJobUnavailableError(
-                    "artifact job state changed during submission",
-                    reason=WaitReason.OBSERVATION_UNAVAILABLE,
-                )
             ArtifactJobAdapter.mark_submitted(artifact_job, operation.id, now)
             return None
 
@@ -877,7 +871,7 @@ class ArtifactJobService(OutputService):
         if isinstance(outcome, Stale):
             raise ArtifactJobUnavailableError(
                 "artifact job submission is contended; retry later",
-                reason=WaitReason.OBSERVATION_UNAVAILABLE,
+                reason=WaitReason.SCOPE_CHANGED,
             )
         if outcome.value is not None:
             return outcome.value
@@ -1047,6 +1041,6 @@ class ArtifactJobService(OutputService):
         if isinstance(outcome, Stale):
             raise ArtifactJobUnavailableError(
                 "artifact job cancellation is contended; retry later",
-                reason=WaitReason.OBSERVATION_UNAVAILABLE,
+                reason=WaitReason.SCOPE_CHANGED,
             )
         return outcome.value

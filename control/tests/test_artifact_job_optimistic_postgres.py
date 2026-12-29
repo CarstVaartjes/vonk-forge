@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -11,7 +12,7 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
-from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
+from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_control.artifact_jobs.contracts import (
     ArtifactJobInvalid,
     ArtifactJobUnavailableError,
@@ -21,6 +22,8 @@ from vonk_control.models.execution import ArtifactJob
 from vonk_control.optimistic import Applied, Stale, transition
 
 from .artifact_jobs_support import (
+    artifact_create_request,
+    create_artifact_job,
     finalized_artifact_job,
     running_artifact_service,
 )
@@ -192,3 +195,63 @@ def test_startup_adopts_artifact_job_version_without_changing_job(
         assert stored.version == 1
         assert stored.parameters == {"prompt": "fox", "seed": 0}
         assert stored.preparation == "ready"
+
+
+def test_submit_under_row_contention_returns_scope_changed_without_failing_job(
+    tmp_path, postgres_engine
+) -> None:
+    """Transient contention during submit returns retry-later and keeps the job ready."""
+    sessions, _operations, service, job = _service_and_ready_job(
+        tmp_path, postgres_engine
+    )
+    with sessions() as holder:
+        locked = holder.get(ArtifactJob, job.id, with_for_update=True)
+        assert locked is not None
+        before_version = locked.version
+        with pytest.raises(ArtifactJobUnavailableError) as caught:
+            service.submit(
+                job.id,
+                actor="operator",
+                request_id=str(uuid.uuid4()),
+            )
+        holder.rollback()
+    assert caught.value.typed_reason == WaitReason.SCOPE_CHANGED
+    with sessions() as session:
+        stored = session.get(ArtifactJob, job.id)
+        assert stored is not None
+        assert stored.preparation == "ready"
+        assert stored.state == LifecycleState.QUEUED.value
+        assert stored.version == before_version
+
+
+def test_attach_input_at_same_timestamp_bumps_artifact_job_version(
+    tmp_path, postgres_engine
+) -> None:
+    """Attaching an input at the exact same timestamp still fences on ArtifactJob.version."""
+    sessions, _operations, _queue, service, run_id, _node = running_artifact_service(
+        tmp_path, engine=postgres_engine
+    )
+    payload = b"png"
+    digest = hashlib.sha256(payload).hexdigest()
+    draft = create_artifact_job(
+        service,
+        **artifact_create_request(run_id, str(uuid.uuid4())),
+    )
+    with sessions() as session:
+        before = session.get(ArtifactJob, draft.id)
+        assert before is not None
+        before_version = before.version
+        before_updated_at = before.updated_at
+
+    service.put_input(
+        draft.id,
+        name="input.png",
+        media_type="image/png",
+        expected_sha256=digest,
+        content=payload,
+    )
+    with sessions() as session:
+        after = session.get(ArtifactJob, draft.id)
+        assert after is not None
+        assert after.updated_at == before_updated_at
+        assert after.version == before_version + 1

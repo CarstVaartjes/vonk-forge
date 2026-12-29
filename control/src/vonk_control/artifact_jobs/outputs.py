@@ -9,6 +9,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from vonk_agent_protocol.agent_operations import AgentFailureKind, AgentFailureResult
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
@@ -120,7 +121,7 @@ class ArtifactJobService(InputService):
         if isinstance(outcome, Stale):
             raise ArtifactJobUnavailableError(
                 "artifact input observation is contended; retry later",
-                reason=WaitReason.OBSERVATION_UNAVAILABLE,
+                reason=WaitReason.SCOPE_CHANGED,
             )
         raise ArtifactJobUnavailableError(
             "artifact input observation is unavailable",
@@ -309,12 +310,13 @@ class ArtifactJobService(InputService):
                 )
             )
             job.updated_at = now
+            flag_modified(job, "updated_at")
 
         outcome = transition(self._sessions, attach)
         if isinstance(outcome, Stale):
             raise ArtifactJobUnavailableError(
                 "artifact output attachment is contended; retry later",
-                reason=WaitReason.OBSERVATION_UNAVAILABLE,
+                reason=WaitReason.SCOPE_CHANGED,
             )
 
     def result_blob(

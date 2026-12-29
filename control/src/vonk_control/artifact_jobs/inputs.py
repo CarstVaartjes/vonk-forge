@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterable
 
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from vonk_agent_protocol.job_limits import MAX_INPUT_FILE_BYTES
 from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason, WaitReason
@@ -190,6 +191,7 @@ class ArtifactJobService(StorageService):
                 )
             )
             job.updated_at = now
+            flag_modified(job, "updated_at")
             session.flush()
             return self._view_in_session(session, job)
 
@@ -197,7 +199,7 @@ class ArtifactJobService(StorageService):
         if isinstance(outcome, Stale):
             raise ArtifactJobUnavailableError(
                 "artifact input attachment is contended; retry later",
-                reason=WaitReason.OBSERVATION_UNAVAILABLE,
+                reason=WaitReason.SCOPE_CHANGED,
             )
         return outcome.value
 
@@ -227,7 +229,7 @@ class ArtifactJobService(StorageService):
             if isinstance(outcome, Stale):
                 raise ArtifactJobUnavailableError(
                     "artifact input finalization is contended; retry later",
-                    reason=WaitReason.OBSERVATION_UNAVAILABLE,
+                    reason=WaitReason.SCOPE_CHANGED,
                 )
             if outcome.value is not None:
                 return outcome.value
@@ -242,6 +244,6 @@ class ArtifactJobService(StorageService):
         if isinstance(outcome, Stale):
             raise ArtifactJobUnavailableError(
                 "artifact input finalization is contended; retry later",
-                reason=WaitReason.OBSERVATION_UNAVAILABLE,
+                reason=WaitReason.SCOPE_CHANGED,
             )
         return outcome.value
