@@ -622,7 +622,9 @@ class ProjectionMixin:
                 return False
             children = tuple(
                 session.scalars(
-                    select(AgentOperation).where(AgentOperation.parent_job_id == job_id)
+                    select(AgentOperation)
+                    .where(AgentOperation.parent_job_id == job_id)
+                    .order_by(AgentOperation.id)
                 )
             )
             recorded = _recorded_result(job.kind, stored_result, subject=job.id)

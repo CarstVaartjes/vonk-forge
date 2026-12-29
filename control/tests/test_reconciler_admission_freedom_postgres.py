@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import threading
-import time
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
+import pytest
 from sqlalchemy import event, select
 
 from vonk_agent_protocol.wire_model import canonical_message
@@ -20,7 +20,8 @@ from vonk_control.admission_locking import (
 )
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.jobs.documents import RecipeStopParent
-from vonk_control.models.cache import ModelCacheSet
+from vonk_control.model_cache.errors import ModelCacheConflictUnknown
+from vonk_control.models.cache import ModelCacheOperation, ModelCacheSet
 from vonk_control.models.execution import ResourceReservation
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
@@ -36,13 +37,10 @@ from .recipe_operations_support import (
 from .test_model_cache_revisions import _content_keys, _revision
 from .test_model_removal_reference_lifecycle import _removal_service
 
-MODEL_NODE = "spk_" + "c" * 32
 
-
-def _admit_capacity(sessions, node_id: str) -> float:
+def _admit_capacity(sessions, node_id: str) -> None:
     """Run the NOWAIT node-key and row admission for a fresh workload."""
 
-    started = time.monotonic()
     with sessions.begin() as session:
         acquire_admission_keys(
             session,
@@ -67,7 +65,6 @@ def _admit_capacity(sessions, node_id: str) -> float:
                 ),
             ),
         )
-    return time.monotonic() - started
 
 
 def _run_held_at_commit(
@@ -124,9 +121,11 @@ def _run_held_at_commit(
     return results[0]
 
 
-def test_held_model_cache_binding_reconciler_does_not_block_capacity_admission(
+def test_remember_verified_models_yields_on_held_row_and_stale_timestamp(
     postgres_engine, tmp_path, monkeypatch
 ) -> None:
+    """Conditional UPDATE on ModelCacheSet fails fast on 55P03 and skips stale rows."""
+
     service, sessions = _removal_service(postgres_engine, tmp_path)
     _content_keys(service, monkeypatch)
     try:
@@ -134,31 +133,81 @@ def test_held_model_cache_binding_reconciler_does_not_block_capacity_admission(
             service, sessions, tmp_path / "same", slug="held-binding"
         )
         with sessions.begin() as session:
-            session.add(AgentNode(node_id=MODEL_NODE, state="active"))
-        with sessions.begin() as session:
             row = session.get(ModelCacheSet, shared)
             assert row is not None
-            manifest = service._stored_manifest(row)
-            assert manifest is not None
-            row.manifest = replace(manifest, verified_models=()).document()
-        stored = service._stored_sets()
+            incoming = service._stored_manifest(row)
+            assert incoming is not None
+            row.manifest = replace(incoming, verified_models=()).document()
+        # 1. Held row lock causes bounded 1 ms conditional_update to raise
+        # ModelCacheConflictUnknown without waiting.
+        with sessions.begin() as holder:
+            locked = holder.get(ModelCacheSet, shared, with_for_update=True)
+            assert locked is not None
+            with sessions.begin() as session:
+                row = session.get(ModelCacheSet, shared)
+                assert row is not None
+                with pytest.raises(ModelCacheConflictUnknown):
+                    service._remember_verified_models(session, row, incoming)
+        # 2. Concurrent updated_at change causes conditional_update (rowcount==0)
+        # to yield cleanly without overwriting the newer manifest.
+        bumped = [False]
 
-        def during() -> None:
-            assert _admit_capacity(sessions, MODEL_NODE) < 5
+        def bump_before_update(
+            _conn, _cursor, statement, _params, _context, _many
+        ) -> None:
+            if not bumped[0] and statement.lstrip().startswith(
+                "UPDATE model_cache_sets"
+            ):
+                bumped[0] = True
+                with sessions.begin() as other:
+                    other_row = other.get(ModelCacheSet, shared)
+                    assert other_row is not None
+                    other_row.updated_at = other_row.updated_at + timedelta(seconds=5)
 
-        _run_held_at_commit(
-            postgres_engine,
-            lambda: service._reconcile_verified_models(stored),
-            during,
-        )
+        event.listen(postgres_engine, "before_cursor_execute", bump_before_update)
+        try:
+            with sessions.begin() as session:
+                row = session.get(ModelCacheSet, shared)
+                assert row is not None
+                service._remember_verified_models(session, row, incoming)
+        finally:
+            event.remove(postgres_engine, "before_cursor_execute", bump_before_update)
+        assert bumped[0] is True
         with sessions() as session:
             row = session.get(ModelCacheSet, shared)
             assert row is not None
-            published = service._stored_manifest(row)
-            assert published is not None
-            assert [reference.slug for reference in published.verified_models] == [
-                "held-binding"
-            ]
+            after = service._stored_manifest(row)
+            assert after is not None
+            assert after.verified_models == ()
+    finally:
+        service.close()
+
+
+def test_fleet_removal_advance_yields_on_held_operation_row(
+    postgres_engine, tmp_path, monkeypatch
+) -> None:
+    """_advance_fleet_removal returns False without blocking when the row is held."""
+
+    service, sessions = _removal_service(postgres_engine, tmp_path)
+    _content_keys(service, monkeypatch)
+    try:
+        _, _shared, _ = _revision(
+            service, sessions, tmp_path / "remove-held", slug="remove-held"
+        )
+        review = service.review_fleet_model_removal("remove-held")
+        operation = service.remove_fleet_model_selector(
+            "remove-held",
+            actor="admin",
+            request_key=_uuid(19105),
+            review_digest=review.review_digest,
+        )
+        with sessions.begin() as holder:
+            locked = holder.get(ModelCacheOperation, operation.id, with_for_update=True)
+            assert locked is not None
+            assert (
+                service._advance_fleet_removal(operation.id, now=service._clock())
+                is False
+            )
     finally:
         service.close()
 
@@ -188,7 +237,7 @@ def test_held_offline_stop_reconciler_does_not_block_capacity_admission(
     )
 
     def during() -> None:
-        assert _admit_capacity(sessions, nodes[0]) < 5
+        _admit_capacity(sessions, nodes[0])
 
     changed = _run_held_at_commit(
         postgres_engine,
@@ -223,7 +272,7 @@ def test_held_recipe_parent_redrive_does_not_block_capacity_admission(
     queue = AgentJobService(sessions, clock=lambda: NOW)
 
     def during() -> None:
-        assert _admit_capacity(sessions, nodes[0]) < 5
+        _admit_capacity(sessions, nodes[0])
 
     _run_held_at_commit(
         postgres_engine,

@@ -221,13 +221,7 @@ class OfflineStopMixin:
                     or job.targets != target_snapshot
                     or job.kind != WireAgentOperation.RECIPE_STOP.value
                     or job.owner_kind != OwnerKind.RUN
-                    or job.state
-                    not in {
-                        LifecycleState.QUEUED,
-                        LifecycleState.RUNNING,
-                        LifecycleState.OBSERVING,
-                        LifecycleState.BACKOFF,
-                    }
+                    or job.state in _TERMINAL_JOB_STATES
                 ):
                     return False
                 parent = _recorded_parent(job)

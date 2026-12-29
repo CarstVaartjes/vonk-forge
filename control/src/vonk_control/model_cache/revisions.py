@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, cast
 from sqlalchemy import Nullable, func, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, defer
+from sqlalchemy.orm.attributes import set_committed_value
 
 from vonk_agent_protocol.agent_words import RunSwitchReasonScopeName
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
@@ -221,8 +222,8 @@ class RevisionsMixin:
                 ) from error
             if not won:
                 return
-            row.manifest = document
-            row.updated_at = changed_at
+            set_committed_value(row, "manifest", document)
+            set_committed_value(row, "updated_at", changed_at)
 
     def _reconcile_verified_models(self, stored: _StoredSets) -> bool:
         """Replay completed current downloads into the same manifest publisher.

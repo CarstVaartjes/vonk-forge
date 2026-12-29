@@ -67,7 +67,7 @@ from vonk_control.model_cache.lineage import (
 )
 from vonk_control.model_cache.persistence import (
     _operation_removal,
-    _store_operation_payload,
+    _write_operation_payload,
 )
 from vonk_control.model_cache.removal_execution import _untouched
 from vonk_control.model_cache.source_helpers import _model_selector, _request_key
@@ -103,7 +103,7 @@ from vonk_control.runs.states import (
     ACTIVE_RUN_STATES,
     UNPROVEN_ENDED_RUN_STATES,
 )
-from vonk_control.strict_json import read_stored_model
+from vonk_control.strict_json import read_stored_model, serialize_json_value
 from vonk_control.unused_storage_collection.evidence import _Evidence
 from vonk_control.unused_storage_collection.references import (
     _installation_kept,
@@ -958,6 +958,12 @@ class FleetRemovalMixin:
                     if row.fence is None
                     else ModelCacheOperation.fence == row.fence
                 )
+                updated_payload = serialize_json_value(
+                    _write_operation_payload(
+                        CacheOperationKind.REMOVE,
+                        current.model_copy(update={"fleet": checkpoint}),
+                    )
+                )
                 won = conditional_update(
                     session,
                     update(ModelCacheOperation)
@@ -971,16 +977,10 @@ class FleetRemovalMixin:
                         ModelCacheOperation.payload["removal_fence"].as_string()
                         == current.removal_fence,
                     )
-                    .values(updated_at=changed_at),
+                    .values(payload=updated_payload, updated_at=changed_at),
                 )
                 if not won:
                     return False
-                _store_operation_payload(
-                    row,
-                    CacheOperationKind.REMOVE,
-                    current.model_copy(update={"fleet": checkpoint}),
-                )
-                row.updated_at = changed_at
         except OperationalError as error:
             if getattr(error.orig, "sqlstate", None) == "55P03":
                 return False
