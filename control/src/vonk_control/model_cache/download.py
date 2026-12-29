@@ -469,7 +469,7 @@ class DownloadMixin:
                 raise ModelCacheStorageUnknown(
                     ModelCacheCode.DIGEST_MISMATCH,
                     "assembled artifact failed SHA-256 verification; the bytes were discarded and the download restarts",
-                    recovery="retry",
+                    recovery=AvailabilityRecoveryAction.RETRY,
                 )
             if not completed:
                 cache._checkpoint_artifact(

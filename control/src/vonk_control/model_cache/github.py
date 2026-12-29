@@ -90,7 +90,7 @@ class GithubMixin:
                 ModelCacheCode.RATE_LIMITED,
                 "GitHub rate limited this anonymous release download; it will resume automatically",
                 retry_after_seconds=retry_after,
-                recovery="retry",
+                recovery=AvailabilityRecoveryAction.RETRY,
             )
         if response.status_code in ({200, 206} if allow_binary else {200}):
             return
@@ -109,7 +109,7 @@ class GithubMixin:
             retry_after_seconds=_retry_after_seconds(
                 response.headers, now=cache._clock()
             ),
-            recovery="retry",
+            recovery=AvailabilityRecoveryAction.RETRY,
             source_status=status,
         )
 
@@ -178,7 +178,7 @@ class GithubMixin:
             raise ModelCacheStorageUnknown(
                 ModelCacheCode.SOURCE_UNAVAILABLE,
                 "GitHub release asset request failed",
-                recovery="retry",
+                recovery=AvailabilityRecoveryAction.RETRY,
             ) from error
         cache._raise_github_http_status(response, allow_binary=True)
         current_url = spec.source
@@ -198,7 +198,7 @@ class GithubMixin:
                 raise ModelCacheStorageUnknown(
                     ModelCacheCode.SOURCE_UNAVAILABLE,
                     "GitHub asset redirect did not provide a destination",
-                    recovery="retry",
+                    recovery=AvailabilityRecoveryAction.RETRY,
                 )
             redirected_url = urljoin(current_url, location)
             if (
@@ -218,7 +218,7 @@ class GithubMixin:
                     raise ModelCacheStorageUnknown(
                         ModelCacheCode.SOURCE_UNAVAILABLE,
                         "GitHub renamed release asset request failed",
-                        recovery="retry",
+                        recovery=AvailabilityRecoveryAction.RETRY,
                     ) from error
                 cache._raise_github_http_status(response, allow_binary=True)
                 continue
@@ -242,7 +242,7 @@ class GithubMixin:
                 raise ModelCacheStorageUnknown(
                     ModelCacheCode.SOURCE_UNAVAILABLE,
                     "GitHub release asset transfer failed",
-                    recovery="retry",
+                    recovery=AvailabilityRecoveryAction.RETRY,
                 ) from error
             cache._raise_github_http_status(response, allow_binary=True)
             if 300 <= response.status_code < 400:
@@ -250,7 +250,7 @@ class GithubMixin:
                 raise ModelCacheStorageUnknown(
                     ModelCacheCode.SOURCE_UNAVAILABLE,
                     "GitHub release CDN returned an incomplete transfer response",
-                    recovery="retry",
+                    recovery=AvailabilityRecoveryAction.RETRY,
                 )
             return response
         return response

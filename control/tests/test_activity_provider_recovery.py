@@ -20,7 +20,7 @@ from .test_operation_api import NODE_ID, _client
 
 @pytest.mark.parametrize("clears", [False, True])
 @pytest.mark.parametrize("collection", [False, True])
-def test_activity_reads_reobserve_duplicate_owners_before_exposing_actions(
+def test_activity_reads_reobserve_duplicate_owners_and_converge_state(
     clears, collection
 ):
     calls = Counter()
@@ -31,7 +31,7 @@ def test_activity_reads_reobserve_duplicate_owners_before_exposing_actions(
         attempt=1,
         node_ids=[NODE_ID],
         created_at="2026-08-15T12:00:00Z",
-        supported_actions=[OperationRecoveryAction.RETRY.value],
+        supported_actions=[],
     )
     stale = stable.model_copy(update={"state": LifecycleState.FAILED.value})
 
@@ -68,13 +68,10 @@ def test_activity_reads_reobserve_duplicate_owners_before_exposing_actions(
     assert detail["id"] == stable.id
     assert detail["node_ids"] == [NODE_ID]
     assert calls == {"left": 2 if clears else 3, "right": 2 if clears else 3}
+    assert detail["recovery"]["actions"] == [OperationRecoveryAction.INSPECT.value]
     if clears:
         assert detail["state"] == stable.state
-        assert detail["recovery"]["actions"] == [
-            OperationRecoveryAction.INSPECT.value,
-        ]
     else:
-        assert detail["recovery"]["actions"] == [OperationRecoveryAction.INSPECT.value]
         assert detail["state"] not in {stable.state, stale.state}
     fresh = client.get(path, headers=operator)
     assert fresh.status_code == 200
@@ -94,7 +91,7 @@ def test_activity_detail_retains_known_state_while_an_independent_peer_is_unread
         attempt=1,
         node_ids=[NODE_ID],
         created_at="2026-08-15T12:00:00Z",
-        supported_actions=[OperationRecoveryAction.RETRY.value],
+        supported_actions=[],
     )
 
     def unreadable(_operation_id):
