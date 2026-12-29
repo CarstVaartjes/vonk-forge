@@ -25,6 +25,7 @@ from vonk_control.content_identity import (
     cache_resolution_answers_revision,
     catalog_selector_membership,
 )
+from vonk_control.fanout import fanout
 from vonk_control.fleet_profile_contract.definitions import (
     FleetProfileAssignment,
     FleetProfileAssignmentInput,
@@ -340,35 +341,43 @@ class FleetProfileService:
         """Keep a failed or mismatched resolver scoped to its own exact choice."""
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
         assert self._cache_resolver is not None
-        caches: list[CacheResolution | Residue] = []
-        for document_id, variant, revision_id in identities:
+        resolver = observe_storage(self._cache_resolver)
+
+        def resolve_one(
+            identity: tuple[str, str | None, str],
+        ) -> CacheResolution | Residue:
+            document_id, variant, revision_id = identity
             try:
-                candidate = observe_storage(self._cache_resolver)(
+                candidate = resolver(
                     recipe_identity=document_id,
                     model_variant=variant,
                     exact_revision_id=revision_id,
                 )
             except (OSError, RuntimeError, TypeError, ValueError) as error:
-                caches.append(
-                    retire_as_unknown(
-                        "profile-cache-resolution",
-                        document_id,
-                        BookkeepingReason.EVIDENCE_UNAVAILABLE,
-                        f"{type(error).__name__}: {error}",
-                    )
+                return retire_as_unknown(
+                    "profile-cache-resolution",
+                    document_id,
+                    BookkeepingReason.EVIDENCE_UNAVAILABLE,
+                    f"{type(error).__name__}: {error}",
                 )
-                continue
             if not cache_resolution_answers_revision(candidate, revision_id):
-                caches.append(
-                    retire_as_unknown(
-                        "profile-cache-resolution",
-                        document_id,
-                        BookkeepingReason.EVIDENCE_MISMATCH,
-                        "the cache resolver answered for another recipe revision",
-                    )
+                return retire_as_unknown(
+                    "profile-cache-resolution",
+                    document_id,
+                    BookkeepingReason.EVIDENCE_MISMATCH,
+                    "the cache resolver answered for another recipe revision",
                 )
-                continue
-            caches.append(candidate)
+            return candidate
+
+        outcomes = fanout(identities, resolve_one, limit=4)
+        caches: list[CacheResolution | Residue] = []
+        for outcome in outcomes:
+            if outcome.error is not None:
+                raise outcome.error
+            if outcome.timed_out:
+                raise RuntimeError("profile cache resolution timed out")
+            assert outcome.value is not None
+            caches.append(outcome.value)
         return tuple(caches)
 
     @staticmethod
