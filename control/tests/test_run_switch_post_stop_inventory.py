@@ -9,7 +9,6 @@ from sqlalchemy import select
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.inventory.repository import (
-    MAX_INVENTORY_FUTURE_SKEW,
     InventoryRepository,
     NodeInventoryReport,
 )
@@ -109,9 +108,8 @@ def test_switch_waits_for_new_physical_inventory_after_stop(
     assert current.state == LifecycleState.RUNNING
     assert current.result is not None
 
-    # Restart the owning service while the wait is durable. A sample at the
-    # maximum admitted clock lead can still predate the stop, even when its
-    # receipt arrives later; it must not release the wait.
+    # Restart the owning service while the wait is durable. A sample received at
+    # the stop timestamp itself (not strictly after) must not release the wait.
     with sessions() as session:
         samples = [
             {
@@ -122,7 +120,6 @@ def test_switch_waits_for_new_physical_inventory_after_stop(
             for snapshot in session.scalars(select(NodeInventorySnapshot))
         ]
     repository = InventoryRepository(sessions, clock=lambda: now[0])
-    now[0] += MAX_INVENTORY_FUTURE_SKEW
     for values in samples:
         values["observed_at"] = now[0]
         repository.record(

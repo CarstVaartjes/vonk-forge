@@ -38,6 +38,7 @@ def _report_absent(sessions, run_id: str) -> None:
             node.observed_run_generation = run.run_generation
             node.observation_process_running = False
             node.observation_observed_at = NOW - timedelta(seconds=1)
+            node.observation_received_at = NOW - timedelta(seconds=1)
             node.observation_endpoint_ready = (
                 False if node.role == "entrypoint" else None
             )
