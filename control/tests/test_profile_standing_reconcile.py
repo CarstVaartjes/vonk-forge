@@ -38,6 +38,9 @@ from vonk_control.models.fleet import (
     FleetProfileApplication,
     FleetProfileSelection,
 )
+from vonk_control.platform_ports import ENDPOINT_HOST_PORTS
+from vonk_control.run_switch_operations import resource_fit
+from vonk_control.runs import admission
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
 from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.waits.persisted import read_wait
@@ -210,6 +213,43 @@ def _stop(sim: Simulation, node: str) -> None:
         for rank in session.scalars(select(RunNode).where(RunNode.run_id == run_id)):
             rank.state = RunState.STOPPED.value
     sim.sparks.by_node[node].serving.discard(run_id)
+
+
+def _fail_rank(sim: Simulation, node: str) -> None:
+    """The rank on ``node`` fails while its run is still recorded as running."""
+
+    run_id = _running(sim.world)[node]
+    with sim.world.sessions.begin() as session:
+        for rank in session.scalars(select(RunNode).where(RunNode.run_id == run_id)):
+            rank.state = RunState.FAILED.value
+    sim.sparks.by_node[node].serving.discard(run_id)
+
+
+def _latest_application_id(world: World) -> str:
+    with world.sessions() as session:
+        return str(
+            session.scalars(
+                select(FleetProfileApplication.id)
+                .order_by(FleetProfileApplication.created_at.desc())
+                .limit(1)
+            ).one()
+        )
+
+
+def _wait_until_succeeded(sim: Simulation, application_id: str) -> None:
+    profiles = sim.world.controller.profiles
+    for _ in range(200):
+        if profiles.application(application_id).state == LifecycleState.SUCCEEDED:
+            return
+        _pass_time(sim, _TICK_SECONDS)
+    raise AssertionError(f"application {application_id} did not succeed")
+
+
+def _stored_plan(world: World, application_id: str) -> dict[str, Any]:
+    with world.sessions() as session:
+        row = session.get(FleetProfileApplication, application_id)
+        assert row is not None
+        return cast("dict[str, Any]", deepcopy(row.plan))
 
 
 def _revoke(world: World, node_id: str) -> None:
@@ -463,6 +503,72 @@ def test_a_stored_load_does_not_need_to_name_the_running_image(
 
     assert (_loads(world), _running(world)) == (loads, serving)
     _assert_served(sim, profile_id, number)
+
+
+# Drives three full Postgres standing-reconcile repair cycles against the real simulator.
+@pytest.mark.slow(30)
+def test_a_repair_that_alternates_its_host_port_waits_for_the_same_plan(
+    sim: Simulation, monkeypatch
+) -> None:
+    """A crashed workload's replacement may take the other authorized port.
+
+    The exact plan digest still binds the chosen port for admission and
+    reservations. The repeated-repair wait compares the work, so an alternating
+    ephemeral port cannot keep it from starting.
+    """
+
+    world = sim.world
+    _load(sim, SOLO)
+    allocate = admission.allocate_service_port
+    chosen = [ENDPOINT_HOST_PORTS[0]]
+
+    def alternating_port(*args: Any, **kwargs: Any) -> Any:
+        demand = allocate(*args, **kwargs)
+        if len(demand.service_candidates) > 1:
+            return demand.with_service_port(chosen[0])
+        return demand
+
+    monkeypatch.setattr(resource_fit, "allocate_service_port", alternating_port)
+
+    repairs: list[str] = []
+    for port in (ENDPOINT_HOST_PORTS[1], ENDPOINT_HOST_PORTS[0]):
+        chosen[0] = port
+        loads = _loads(world)
+        _fail_rank(sim, world.nodes[0])
+        _pass_time(sim, _TICK_SECONDS)
+        assert _loads(world) == loads + 1
+        repair = _latest_application_id(world)
+        _wait_until_succeeded(sim, repair)
+        repairs.append(repair)
+
+    first, second = (_stored_plan(world, repair) for repair in repairs)
+    assert first["plan_digest"] != second["plan_digest"]
+    assert [
+        requirement["ports_required"]
+        for admission in first["admission_decisions"]
+        for requirement in admission["requirements"]
+    ] == [[ENDPOINT_HOST_PORTS[1]]]
+    assert [
+        requirement["ports_required"]
+        for admission in second["admission_decisions"]
+        for requirement in admission["requirements"]
+    ] == [[ENDPOINT_HOST_PORTS[0]]]
+
+    # The same repair was just carried out twice, by a different run on each
+    # port. A third crash waits for the repeat instead of repairing at tick speed.
+    chosen[0] = ENDPOINT_HOST_PORTS[1]
+    loads = _loads(world)
+    _fail_rank(sim, world.nodes[0])
+    _pass_time(sim, _TICK_SECONDS * 10)
+    assert _loads(world) == loads
+    with world.sessions() as session:
+        selection = session.get(FleetProfileSelection, 1)
+        assert selection is not None
+        waiting = read_wait(selection)
+    assert waiting is not None
+    assert waiting.next_check > world.clock()
+    _pass_time(sim, 60)
+    assert _loads(world) == loads + 1
 
 
 def test_a_repair_that_cannot_help_is_repeated_slowly_and_yields_to_a_request(

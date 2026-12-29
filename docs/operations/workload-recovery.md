@@ -125,10 +125,13 @@ only when its recipe has its own newer build of its current source bundle; a
 build that another recipe recorded does not count.
 
 A repair starts at the next pass. Only when the selected load and the load
-selected just before it both completed exactly this plan is it repeated at the
+selected just before it both completed the same plan is it repeated at the
 ceiling of the retry backoff (about a minute after the last of them ended), and
-the profile selection shows that wait. Any change in the plan, and any new
-request, goes ahead at once.
+the profile selection shows that wait. The comparison ignores the run each
+repair stops and the ephemeral host port chosen for the replacement: a workload
+that keeps dying is still the same repair, while the exact plan digest used for
+admission and reservations continues to bind both. Any other change in the plan,
+and any new request, goes ahead at once.
 
 ## Load stall
 

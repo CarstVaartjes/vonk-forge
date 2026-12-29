@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Literal
 
@@ -153,6 +153,16 @@ def model_set_objects(
         )
     ):
         memberships[row.artifact_set_sha256].append(row)
+    return _settle_model_set_objects(requested, sets, memberships)
+
+
+def _settle_model_set_objects(
+    requested: Sequence[str],
+    sets: Mapping[str, ModelCacheSet],
+    memberships: Mapping[str, Sequence[ModelCacheSetArtifact]],
+) -> dict[str, tuple[str, ...]]:
+    """Validate each set's stored manifest against its membership rows."""
+
     result: dict[str, tuple[str, ...]] = {}
     for set_digest in requested:
         row = sets[set_digest]

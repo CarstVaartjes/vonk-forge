@@ -284,59 +284,86 @@ def _model_items(
             ModelCacheSet.updated_at,
         )
     ).all()
+    orphans: list[tuple[str, datetime, datetime]] = []
     by_model: dict[str, list[tuple[str, int, datetime, datetime]]] = defaultdict(list)
-    items: list[_Item] = []
     for set_digest, model_digest, verified, accessed, updated in rows:
         if model_digest is None:
             if (
                 evidence.reference.pointers is None
                 or set_digest in evidence.reference.operations
-                or model_set_reference_findings(session, (set_digest,)).get(set_digest)
             ):
                 kept["model: referenced or unreadable"] += 1
-                continue
-            measured = self._model_cache.unused_set_bytes(set_digest)
-            if measured is None:
-                kept["model: bytes unknown"] += 1
-                continue
-            if measured > 0:
-                last_used = max(_utc(accessed), _utc(updated))
-                items.append(
-                    _Item(
-                        "model-set",
-                        set_digest,
-                        (set_digest,),
-                        last_used,
-                        last_used > evidence.reference.cutoff,
-                        measured,
-                    )
-                )
+            else:
+                orphans.append((set_digest, _utc(accessed), _utc(updated)))
         else:
             by_model[model_digest].append(
                 (set_digest, verified, _utc(accessed), _utc(updated))
             )
+    orphan_candidates: list[tuple[str, datetime, datetime]] = []
+    if orphans:
+        referenced = model_set_reference_findings(
+            session, tuple(set_digest for set_digest, *_ in orphans)
+        )
+        for orphan in orphans:
+            if referenced.get(orphan[0]):
+                kept["model: referenced or unreadable"] += 1
+            else:
+                orphan_candidates.append(orphan)
+    model_candidates: list[
+        tuple[str, list[tuple[str, int, datetime, datetime]], datetime, bool]
+    ] = []
     for digest, sets in sorted(by_model.items()):
         reason = _model_kept(session, digest, evidence)
         if reason is not None:
             kept[f"model: {reason}"] += 1
             continue
-        # Only the bytes the removal frees count: a file a kept set shares stays.
-        counts = [self._model_cache.unused_set_bytes(value[0]) for value in sets]
+        last_used = max(max(accessed, updated) for _set, _v, accessed, updated in sets)
+        recent = last_used > evidence.reference.cutoff or any(
+            set_digest in evidence.recent_sets for set_digest, *_ in sets
+        )
+        model_candidates.append((digest, sets, last_used, recent))
+    candidates = [
+        *(set_digest for set_digest, *_ in orphan_candidates),
+        *(
+            set_digest
+            for _digest, sets, _last_used, _recent in model_candidates
+            for set_digest, *_ in sets
+        ),
+    ]
+    measured = self._model_cache.unused_set_bytes_many(candidates) if candidates else {}
+    items: list[_Item] = []
+    for set_digest, accessed, updated in orphan_candidates:
+        value = measured.get(set_digest)
+        if value is None:
+            kept["model: bytes unknown"] += 1
+            continue
+        if value > 0:
+            last_used = max(accessed, updated)
+            items.append(
+                _Item(
+                    "model-set",
+                    set_digest,
+                    (set_digest,),
+                    last_used,
+                    last_used > evidence.reference.cutoff,
+                    value,
+                )
+            )
+    for digest, sets, last_used, recent in model_candidates:
+        counts = [measured.get(value[0]) for value in sets]
         if any(value is None for value in counts):
             kept["model: bytes unknown"] += 1
             continue
         size = sum(value for value in counts if value is not None)
         if size <= 0:
             continue
-        last_used = max(max(accessed, updated) for _set, _v, accessed, updated in sets)
         items.append(
             _Item(
                 "model",
                 digest,
                 (digest,),
                 last_used,
-                last_used > evidence.reference.cutoff
-                or any(set_digest in evidence.recent_sets for set_digest, *_ in sets),
+                recent,
                 size,
             )
         )
