@@ -760,6 +760,17 @@ otherwise have to reason about by hand:
   drift, and the drift costs more than the second copy ever catches. This is why
   the contract tests consume the canonical Pydantic model instead of duplicated
   key lists.
+- **Trust strict types; test boundaries, not Pydantic.** When a `WireModel`,
+  `WireEnum`, `strict=True`, `extra="forbid"`, or `pyright` type already makes
+  an invalid value unrepresentable, do not add unit tests just to prove
+  Pydantic raises `ValidationError` on a bad string or missing field. Test
+  boundary wiring (does the API/DB/wire path parse through the contract?) and
+  cross-field invariants that types cannot express.
+- **Keep workflow and AST guards proportional.** Do not add custom AST or
+  source-grep guard tests unless they protect a real security, locking, or
+  data-loss boundary (prefer `ruff`/`pyright` or behavioral tests). In workflow
+  tests, keep security, signing, and cache-key invariants; avoid brittle
+  step-order or string-matching assertions on GitHub Actions YAML.
 - **Remove tests that do not earn their cost.** A low-value test may be deleted
   when it only repeats an implementation detail or behavior already covered at
   its owning boundary. Prefer fast, useful failure feedback over a growing

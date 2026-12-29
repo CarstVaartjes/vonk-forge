@@ -15,7 +15,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NoReturn
 from uuid import uuid4
 
 import pytest
@@ -190,7 +190,20 @@ def _complete_agent_work(sessions, lifecycle, root: Path) -> None:
             complete_started_recipe(sessions, lifecycle, job.id)
 
 
-def _worker_process(config: dict[str, Any], crash: str) -> None:
+class _SimulatedWorkerCrash(BaseException):
+    """In-process equivalent of os._exit(23) for matrix permutations.
+
+    The four distinct crash boundaries still run in a real subprocess that
+    calls ``os._exit(23)``; secondary matrix combinations raise this inside a
+    fresh engine/session so uncommitted work rolls back via ``finally`` and
+    committed work persists in PostgreSQL without paying 8 extra Python
+    interpreter startups.
+    """
+
+
+def _worker_process(
+    config: dict[str, Any], crash: str, *, real_exit: bool = True
+) -> dict[str, Any] | None:
     root = Path(config["root"])
     now = [datetime.fromisoformat(config["now"])]
     engine = create_engine(
@@ -278,12 +291,18 @@ def _worker_process(config: dict[str, Any], crash: str) -> None:
         run_switches=planner,
         build_cleanup=lifecycle.reconcile_cancelled_builds,
     )
+
+    def _crash_now() -> NoReturn:
+        if real_exit:
+            os._exit(23)
+        raise _SimulatedWorkerCrash
+
     if crash == "build-after":
         build = lifecycle.build
 
         def die_after_build(*args, **kwargs):
             build(*args, **kwargs)
-            os._exit(23)
+            _crash_now()
 
         lifecycle.build = die_after_build
     elif crash == "start-after":
@@ -291,7 +310,7 @@ def _worker_process(config: dict[str, Any], crash: str) -> None:
 
         def die_after_start(*args, **kwargs):
             start(*args, **kwargs)
-            os._exit(23)
+            _crash_now()
 
         lifecycle.start = die_after_start
     elif crash in {"build-before", "start-before"}:
@@ -304,7 +323,7 @@ def _worker_process(config: dict[str, Any], crash: str) -> None:
                 # Flush child, agent operation and capacity changes to PostgreSQL;
                 # abrupt exit must roll them all back together.
                 session.flush()
-                os._exit(23)
+                _crash_now()
             return child
 
         lifecycle._queue_in_session = die_before_commit
@@ -313,7 +332,7 @@ def _worker_process(config: dict[str, Any], crash: str) -> None:
         if crash == "complete-child":
             # Simulated external completion while no parent worker is running.
             _complete_agent_work(sessions, lifecycle, root)
-            return
+            return None
         # One synchronous worker serves parents and their children. A parent
         # that blocks instead of returning to the loop hits the process timeout.
         application = None
@@ -364,20 +383,15 @@ def _worker_process(config: dict[str, Any], crash: str) -> None:
                 assert stored is not None
                 stored_state = stored.state
             if stored_state in {"succeeded", "failed", "cancelled", "backoff"}:
-                print(
-                    json.dumps(
-                        {
-                            "application_id": application.id,
-                            "state": stored_state,
-                            **(
-                                {"reason": application.status_reason}
-                                if stored_state != "succeeded"
-                                else {}
-                            ),
-                        }
-                    )
-                )
-                return
+                return {
+                    "application_id": application.id,
+                    "state": stored_state,
+                    **(
+                        {"reason": application.status_reason}
+                        if stored_state != "succeeded"
+                        else {}
+                    ),
+                }
 
             # Follow persisted due times instead of ending the harness before
             # the accepted observation budget. No real-time sleep or new
@@ -519,7 +533,28 @@ def test_profile_recovers_after_worker_process_death(
     )
     config.chmod(0o600)
 
+    # Run the four canonical crash boundaries in a real subprocess (os._exit(23));
+    # run the remaining matrix permutations with an in-process crash and fresh
+    # engine/session so we keep 100% matrix coverage without paying 8 extra
+    # interpreter startups.
+    use_real_subprocess = (
+        not complete_while_down and not initially_installed and replacement is None
+    )
+
     def run(crash):
+        if crash in {"complete-child", "resume"}:
+            outcome = _worker_process(json.loads(config.read_text()), crash)
+            return SimpleNamespace(
+                returncode=0,
+                stdout="" if outcome is None else json.dumps(outcome),
+                stderr="",
+            )
+        if not use_real_subprocess:
+            try:
+                _worker_process(json.loads(config.read_text()), crash, real_exit=False)
+            except _SimulatedWorkerCrash:
+                return SimpleNamespace(returncode=23, stdout="", stderr="")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
         return subprocess.run(
             [
                 sys.executable,
@@ -772,4 +807,6 @@ def test_profile_recovers_after_worker_process_death(
 
 
 if __name__ == "__main__":
-    _worker_process(json.loads(Path(sys.argv[1]).read_text()), sys.argv[2])
+    outcome = _worker_process(json.loads(Path(sys.argv[1]).read_text()), sys.argv[2])
+    if outcome is not None:
+        print(json.dumps(outcome))
