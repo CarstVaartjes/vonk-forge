@@ -91,7 +91,6 @@ COPY agent_protocol/pyproject.toml ./agent_protocol/
 # Python behavior tests. Generators may resync that environment, so retain the
 # complete local editable project in this build stage; it never reaches runtime.
 COPY nas_setup/pyproject.toml nas_setup/hatch_build.py ./nas_setup/
-COPY nas_setup/src/ ./nas_setup/src/
 # The internal qualification member is a dev-group test dependency: uv and the
 # environment fingerprint need its pyproject; its sources never enter an image.
 COPY qualification/pyproject.toml ./qualification/
@@ -101,6 +100,8 @@ COPY inventory/wheels/vonk_forge_public_contracts-5.22.0-py3-none-any.whl ./inve
 RUN uv sync --project control --frozen --no-install-workspace
 COPY tools/openapi-client/ ./tools/openapi-client/
 RUN npm ci --prefix tools/openapi-client --ignore-scripts
+# Copy workspace sources only after third-party Python/Node dependency layers.
+COPY nas_setup/src/ ./nas_setup/src/
 # The schema application imports the Controller contract graph. Web
 # source and Compose assets are not generation inputs.
 COPY control/src/ ./control/src/
@@ -178,12 +179,12 @@ RUN echo "dependency day: ${DEPENDENCY_DAY}" \
     && python -m pip install --no-cache-dir --ignore-installed --prefix=/install -r /tmp/third-party.txt \
     && find /install -name REQUESTED -delete \
     && find /install -name RECORD -exec sed -i '/\.dist-info\/REQUESTED,/d' {} +
-ARG VONK_BUILD_SOURCE_SHA
-ENV VONK_BUILD_SOURCE_SHA=${VONK_BUILD_SOURCE_SHA}
 COPY control/src ./src
 COPY control/alembic.ini ./alembic.ini
 COPY control/migrations ./migrations
 COPY --from=web /repo/control/web/dist ./src/vonk_control/web
+ARG VONK_BUILD_SOURCE_SHA
+ENV VONK_BUILD_SOURCE_SHA=${VONK_BUILD_SOURCE_SHA}
 COPY --from=server-identity /build-identity.json ./src/vonk_control/build-identity.json
 # pip only sees packages already in /install when that directory is on the
 # path, so the dependency layer above is reused instead of downloaded again.
@@ -222,7 +223,8 @@ RUN echo "dependency day: ${DEPENDENCY_DAY}" \
     && install -d -o 10001 -g 10001 -m 0700 /tmp/control-cache \
     && install -d -o 10001 -g 10001 -m 1777 /var/tmp
 
-COPY --from=build /install /usr/local
+# Install static Skopeo runtime and wrapper before copying /install so ordinary
+# Python source edits reuse the entire Skopeo layer from cache.
 COPY --from=skopeo /usr/bin/skopeo /usr/local/lib/skopeo/skopeo.real
 COPY --from=skopeo /skopeo-runtime/lib /usr/local/lib/skopeo
 COPY --from=skopeo /etc/containers /etc/containers
@@ -250,6 +252,7 @@ RUN mkdir -p /etc/pki/tls/certs \
     && test -f /etc/containers/policy.json \
     && test -f /etc/ssl/certs/ca-bundle.crt \
     && test ! -e /var/run/docker.sock
+COPY --from=build /install /usr/local
 LABEL io.vonk.skopeo.index-digest="${SKOPEO_INDEX_DIGEST}" \
       io.vonk.skopeo.amd64-digest="${SKOPEO_AMD64_DIGEST}" \
       io.vonk.skopeo.arm64-digest="${SKOPEO_ARM64_DIGEST}"
