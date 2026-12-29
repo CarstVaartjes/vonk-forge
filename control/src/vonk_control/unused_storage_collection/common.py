@@ -141,6 +141,10 @@ class UnusedModelRemoval(Protocol):
 
     def unused_set_bytes(self, set_digest: str) -> int | None: ...
 
+    def unused_set_bytes_many(
+        self, set_digests: Iterable[str]
+    ) -> dict[str, int | None]: ...
+
 
 class InstallationRemoval(Protocol):
     """The recipe lifecycle's uninstall (and the Stop of a failed run before

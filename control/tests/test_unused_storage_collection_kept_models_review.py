@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from vonk_forge_contracts.model import ModelReference
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
@@ -45,6 +46,7 @@ from vonk_control.storage_demands import (
 )
 from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.unused_storage_collection.common import ACTOR
+from vonk_control.unused_storage_collection.evidence import _CollectorEvidence
 from vonk_control.unused_storage_collection.service import spark_eviction_capacity
 
 from .model_cache_support import _artifact, _download
@@ -368,6 +370,10 @@ def test_unused_set_bytes_exclude_a_file_another_cached_set_keeps(
 
     assert service.unused_set_bytes(a) == len(b"a-own-bytes!!")
     assert service.unused_set_bytes(b) == 0
+    assert service.unused_set_bytes_many((a, b)) == {
+        a: len(b"a-own-bytes!!"),
+        b: 0,
+    }
     with world.sessions.begin() as session:
         for member in session.scalars(
             select(ModelCacheSetArtifact).where(
@@ -379,6 +385,61 @@ def test_unused_set_bytes_exclude_a_file_another_cached_set_keeps(
         assert row is not None
         session.delete(row)
     assert service.unused_set_bytes(a) == len(b"a-own-bytes!!") + len(b"shared-bytes")
+    assert service.unused_set_bytes_many((a,)) == {
+        a: len(b"a-own-bytes!!") + len(b"shared-bytes")
+    }
+
+
+def test_model_items_measure_cached_sets_without_per_set_queries(
+    world: Catalog, cached, tmp_path: Path
+) -> None:
+    """Catches one row/membership lookup per cached set inside the model loop."""
+
+    service, _ = cached
+    model = "3" * 64
+    collector = _models(world, service)
+    payloads = [b"first set", b"second set", b"third set"]
+
+    def add(payload: bytes) -> None:
+        done = _download(
+            service,
+            [
+                _artifact(
+                    tmp_path,
+                    payload,
+                    model_content_sha256=model,
+                )
+            ],
+            model_content_sha256=model,
+            request_key=str(uuid.uuid4()),
+        )
+        assert done.state == "succeeded"
+
+    def measure() -> tuple[int, int]:
+        with world.sessions() as session:
+            evidence = _CollectorEvidence.read(session, world.now)
+            statements: list[str] = []
+
+            def record(*args) -> None:
+                statements.append(args[2])
+
+            event.listen(world.engine, "before_cursor_execute", record)
+            try:
+                items = collector._model_items(session, evidence, Counter())
+            finally:
+                event.remove(world.engine, "before_cursor_execute", record)
+        item = next(item for item in items if item.key == model)
+        return len(statements), item.freeable
+
+    add(payloads[0])
+    one_queries, one_bytes = measure()
+    add(payloads[1])
+    add(payloads[2])
+    three_queries, three_bytes = measure()
+
+    assert one_bytes == len(payloads[0])
+    assert three_bytes == sum(len(payload) for payload in payloads)
+    assert one_queries == three_queries
 
 
 def test_model_items_under_pressure_read_no_model_object(
