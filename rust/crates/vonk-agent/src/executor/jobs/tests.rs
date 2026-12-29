@@ -1442,7 +1442,7 @@ async fn job_output_puts_overlap_at_the_http_boundary_and_keep_manifest_order() 
                 let deadline = Instant::now() + Duration::from_secs(5);
                 let (lock, ready) = &*http_state;
                 let mut state = lock.lock().unwrap();
-                while state.d_attempts < 3 {
+                while !state.completed.iter().any(|completed| completed == "d.png") {
                     let remaining = deadline.saturating_duration_since(Instant::now());
                     if remaining.is_zero() {
                         state.timed_out = true;
@@ -1450,7 +1450,9 @@ async fn job_output_puts_overlap_at_the_http_boundary_and_keep_manifest_order() 
                     }
                     let (guard, timeout) = ready.wait_timeout(state, remaining).unwrap();
                     state = guard;
-                    if timeout.timed_out() && state.d_attempts < 3 {
+                    if timeout.timed_out()
+                        && !state.completed.iter().any(|completed| completed == "d.png")
+                    {
                         state.timed_out = true;
                         break;
                     }
@@ -1459,11 +1461,12 @@ async fn job_output_puts_overlap_at_the_http_boundary_and_keep_manifest_order() 
             } else {
                 FakeHttpReply::empty(204)
             };
-            let (lock, _) = &*http_state;
+            let (lock, ready) = &*http_state;
             let mut state = lock.lock().unwrap();
             state.received.push((sha.to_owned(), request.body.clone()));
             if reply.status == 204 {
                 state.completed.push(name.clone());
+                ready.notify_all();
             }
             state.active -= 1;
             reply
