@@ -192,6 +192,7 @@ _TERMINAL_PARENT_STATES = frozenset(
         LifecycleState.SUCCEEDED,
         LifecycleState.FAILED,
         LifecycleState.CANCELLED,
+        LifecycleState.SUPERSEDED,
     )
 )
 

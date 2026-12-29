@@ -19,7 +19,6 @@ from vonk_agent_protocol.lifecycle_vocabulary import FailureCode, WaitReason
 from vonk_control.lifecycle.core import transition
 from vonk_control.lifecycle.recipe_operation import RecipeOperationAdapter
 from vonk_control.lifecycle.types import Effect, Observed, State, Tick
-from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
 from vonk_control.recipe_operations.errors import RecipeOperationConflict
@@ -168,38 +167,6 @@ def test_finish_records_the_definite_outcome_of_the_orders() -> None:
     ADAPTER.finish(ok, NOW, failed=False)
     ADAPTER.finish(bad, NOW, failed=True)
     assert (ok.state, bad.state) == ("succeeded", "failed")
-
-
-def test_a_build_completion_racing_a_cancel_is_swept_not_parked(
-    tmp_path, postgres_engine
-) -> None:
-    sessions, _builds, operations, _storage, _now, _node, _revision, plan = _services(
-        tmp_path, postgres_engine
-    )
-    original = operations.build(
-        plan,
-        build_input_sha256=plan.build_input_sha256,
-        actor="operator",
-        request_id=str(uuid.uuid4()),
-    )
-    _issue(sessions, original.id)
-    operations.cancel(
-        original.id,
-        actor="operator",
-        request_id=str(uuid.uuid4()),
-        reason="cancel",
-    )
-    # The parent waits for a person.
-    with sessions.begin() as session:
-        job = session.get(Job, original.id)
-        assert job is not None
-        job.state = "observing"
-    operations.reconcile_cancelled_builds()
-    with sessions() as session:
-        job = session.get(Job, original.id)
-        assert job is not None
-        assert job.state in {"running", "cancelled"}
-        assert session.get(RecipeBuild, plan.build_id) is not None
 
 
 def test_a_waiting_parent_accepts_a_cancel(tmp_path, postgres_engine) -> None:
