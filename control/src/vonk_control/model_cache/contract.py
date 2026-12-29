@@ -296,7 +296,7 @@ class ModelCacheRemovalResult(StrippedStrictModel):
     schema_version: Literal[2]
     removed_entries: list[Digest]
     reclaimed_bytes: int = Field(ge=0)
-    cancelled_operations: list[str] = Field(default_factory=list, max_length=32)
+    cancelled_operations: list[str] = Field(default_factory=list)
 
 
 class ModelCacheCancellationObservation(StrippedStrictModel):
@@ -559,9 +559,9 @@ class ModelCacheOperatorResponse(StrippedStrictModel):
     transferred_bytes: int = Field(ge=0)
     total_bytes: int | None = Field(default=None, ge=0)
     eta_seconds: float | None = Field(default=None, ge=0)
-    preserved: list[str] = Field(default_factory=list, max_length=32)
-    next_actions: list[str] = Field(default_factory=list, max_length=32)
-    cancelled_operations: list[str] = Field(default_factory=list, max_length=32)
+    preserved: list[str] = Field(default_factory=list)
+    next_actions: list[str] = Field(default_factory=list)
+    cancelled_operations: list[str] = Field(default_factory=list)
     cancellation: ModelCacheCancellation | None = None
     result: ModelCacheDownloadResult | ModelCacheRemovalResult | None = None
     failure: AvailabilityOperationFailure | None = None
@@ -602,7 +602,7 @@ class CacheArtifactResponse(StrippedStrictModel):
     sha256: Digest
     expected_bytes: int = Field(ge=0)
     actual_bytes: int = Field(ge=0)
-    roles: list[str] = Field(min_length=1, max_length=32)
+    roles: list[str] = Field(min_length=1)
     state: ModelFileStateField
     source: str = Field(min_length=1, max_length=2048)
 
@@ -631,7 +631,7 @@ class CacheEntryResponse(StrippedStrictModel):
     unique_bytes: int = Field(ge=0)
     artifacts: list[CacheArtifactResponse]
     protected: bool
-    protected_reasons: list[str] = Field(max_length=32)
+    protected_reasons: list[str]
     update_available: bool
     created_at: str
     updated_at: str
@@ -776,8 +776,8 @@ class ModelCacheDownloadPreviewResponse(StrippedStrictModel):
     expected_bytes: int = Field(ge=0)
     already_cached_bytes: int = Field(ge=0)
     new_bytes: int = Field(ge=0)
-    blockers: list[str] = Field(max_length=32)
-    warnings: list[str] = Field(max_length=32)
+    blockers: list[str]
+    warnings: list[str]
 
 
 class ModelCacheUpdateResponse(StrippedStrictModel):
@@ -788,9 +788,7 @@ class ModelCacheUpdateResponse(StrippedStrictModel):
     model_update_from: ModelReference | None = None
     model_update_to: ModelReference | None = None
     model_update_ambiguous: bool = False
-    model_update_candidates: list[ModelReference] = Field(
-        default_factory=list, max_length=16
-    )
+    model_update_candidates: list[ModelReference] = Field(default_factory=list)
     recipe_revision_sha256: Digest | None
     model_update_available: bool
     updated_at: str | None = None

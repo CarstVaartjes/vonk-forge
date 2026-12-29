@@ -23,7 +23,6 @@ from vonk_agent_protocol.state_machines import (
     ObservedAssignmentState,
 )
 from vonk_control.fleet_profile_contract.vocabulary import (
-    MAX_PROFILE_WARNINGS,
     Description,
     DesiredAssignmentStateField,
     FleetProfileInstallationPolicy,
@@ -53,7 +52,7 @@ class FleetProfileScope(StrictModel):
     operation cannot silently expand or shrink with fleet membership changes.
     """
 
-    node_ids: list[NodeId] = Field(max_length=32)
+    node_ids: list[NodeId]
 
     @model_validator(mode="after")
     def validate_scope(self) -> FleetProfileScope:
@@ -77,7 +76,7 @@ class FleetProfileAssignmentInput(StrictModel):
         default=None, exclude_if=lambda value: value is None
     )
     recipe_selector: RecipeSelector
-    spark_ids: list[NodeId] = Field(min_length=1, max_length=32)
+    spark_ids: list[NodeId] = Field(min_length=1)
     assignment_name: EndpointAlias | None = None
     model_variant: (
         Annotated[str, StringConstraints(min_length=1, max_length=200)] | None
@@ -108,7 +107,7 @@ class StoredFleetProfileAssignment(StrictModel):
     topology_name: Annotated[str, StringConstraints(min_length=1, max_length=64)]
     desired_state: DesiredAssignmentStateField
     alias: EndpointAlias | None = None
-    nodes: list[FleetProfileNode] = Field(min_length=1, max_length=32)
+    nodes: list[FleetProfileNode] = Field(min_length=1)
     # Effective recipe-option choices; a snapshot from before options existed
     # has none, which reads as every option's default.
     option_choices: OptionChoices = Field(default_factory=dict)
@@ -188,7 +187,7 @@ class FleetProfileAssignmentView(StrictModel):
     display_name: Name
     recipe_selector: RecipeSelector
     recipe_id: UuidId | None = None
-    spark_ids: list[NodeId] = Field(min_length=1, max_length=32)
+    spark_ids: list[NodeId] = Field(min_length=1)
     required_sparks: int | None = Field(default=None, ge=1, le=32)
     assigned_sparks: int = Field(ge=1, le=32)
     model: FleetAssignmentModelView
@@ -218,9 +217,7 @@ class FleetProfileDefinition(StrictModel):
     installation_policy: FleetProfileInstallationPolicy = "keep-cached"
     labels: dict[LabelName, LabelValue] = Field(default_factory=dict, max_length=16)
     favorite: bool = False
-    assignments: list[FleetProfileAssignmentInput] = Field(
-        default_factory=list, max_length=64
-    )
+    assignments: list[FleetProfileAssignmentInput] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_profile(self) -> FleetProfileDefinition:
@@ -321,8 +318,8 @@ class FleetProfileView(StrictModel):
     status: str = ProfileDocumentState.SAVED.value
     loaded_revision: int | None = Field(le=MAX_DATABASE_INTEGER, default=None, ge=1)
     cache_summary: FleetCacheSummary = Field(default_factory=FleetCacheSummary)
-    warnings: list[str] = Field(default_factory=list, max_length=MAX_PROFILE_WARNINGS)
-    next_actions: list[str] = Field(default_factory=list, max_length=32)
+    warnings: list[str] = Field(default_factory=list)
+    next_actions: list[str] = Field(default_factory=list)
     profile_digest: Digest
     created_by: Annotated[str, StringConstraints(min_length=1, max_length=200)]
     created_at: datetime
@@ -374,5 +371,5 @@ FleetProfileReadView = FleetProfileView | UnavailableFleetProfileView
 
 class FleetProfileList(StrictModel):
     generated_at: datetime
-    profiles: list[FleetProfileReadView] = Field(max_length=128)
+    profiles: list[FleetProfileReadView]
     next_after: int | None = Field(default=None, ge=1, le=MAX_DATABASE_INTEGER)

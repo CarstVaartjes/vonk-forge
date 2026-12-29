@@ -67,7 +67,6 @@ from vonk_control.strict_json import StrictModel
 _MAX_PAGE_RECIPES = 512
 _MAX_OPERATIONAL_ROWS = 512
 _MAX_OPERATIONAL_MEMBERS = 16_384
-_MAX_AGENT_ROWS = 500
 _MAX_CANDIDATE_NODES = 32
 _MAX_EXAMINED_GROUPS = 512
 _MAX_RECOMMENDATIONS = 16
@@ -174,17 +173,17 @@ class LibraryModelIdentity(StrictModel):
 class LibraryRecipeSummary(LibraryRecipeIdentity):
     recipe_display: RecipeDisplay | None
     recipe_document: RecipeDefinition
-    capabilities: list[Text64] = Field(max_length=64)
+    capabilities: list[Text64]
     topology_name: Text64 | None
-    installations: list[LibraryInstallationSummary] = Field(max_length=64)
+    installations: list[LibraryInstallationSummary]
     installation_total_count: int = Field(ge=0, le=_MAX_SIGNED_BIGINT)
-    installation_returned_count: int = Field(ge=0, le=64)
+    installation_returned_count: int = Field(ge=0)
     installations_truncated: bool
-    runs: list[LibraryRunSummary] = Field(max_length=64)
+    runs: list[LibraryRunSummary]
     run_total_count: int = Field(ge=0, le=_MAX_SIGNED_BIGINT)
-    run_returned_count: int = Field(ge=0, le=64)
+    run_returned_count: int = Field(ge=0)
     runs_truncated: bool
-    reasons: list[LibraryProjectionReason] = Field(max_length=16)
+    reasons: list[LibraryProjectionReason]
 
 
 LibraryCacheAction = Literal[
@@ -227,7 +226,7 @@ class LibraryLocalState(StrictModel):
     """Controller cache and Spark-local runtime evidence kept separate."""
 
     controller: Literal["cached", "preparing", "not_cached", "failed", "unknown"]
-    running_on: list[NodeId] = Field(default_factory=list, max_length=_MAX_AGENT_ROWS)
+    running_on: list[NodeId] = Field(default_factory=list)
     preparation: LibraryLocalProgress | None = None
     #: An active installation holds this model's files on a Spark.
     installed_on_sparks: bool = False
@@ -305,7 +304,7 @@ class LibraryModelDisplay(ModelDisplay):
     capability this Controller's contract does not list is shown, not refused.
     """
 
-    capabilities: list[CapabilityName] = Field(max_length=64)  # pyright: ignore[reportIncompatibleVariableOverride]  # served by name, not the contract's closed set
+    capabilities: list[CapabilityName]  # pyright: ignore[reportIncompatibleVariableOverride]  # served by name, not the contract's closed set
 
 
 class LibraryModelProjection(StrictModel):
@@ -324,7 +323,7 @@ class LibraryModelProjection(StrictModel):
     version: Text128
     variant: Text128
     quantization: Text64
-    usage: list[Text64] = Field(max_length=64)
+    usage: list[Text64]
     resources: LibraryResourceProjection
     cache_usage: ModelCacheUsage | None = None
     local: LibraryLocalState
@@ -336,7 +335,7 @@ class LibraryModelProjection(StrictModel):
     updated_at: datetime
     # Alignment is declared by the recipes that serve this model, so a model
     # used by both a standard and an abliterated recipe reports both.
-    alignment: list[Text64] = Field(default_factory=list, max_length=8)
+    alignment: list[Text64] = Field(default_factory=list)
 
 
 class LibraryFacetValues(StrictModel):
@@ -365,16 +364,16 @@ class LibraryFilterValues(StrictModel):
     that applied no filter stays valid without inventing values.
     """
 
-    model: list[Text256] = Field(default_factory=list, max_length=64)
-    usage: list[Text64] = Field(default_factory=list, max_length=64)
-    family: list[Text128] = Field(default_factory=list, max_length=64)
-    version: list[Text128] = Field(default_factory=list, max_length=64)
-    quantization: list[Text64] = Field(default_factory=list, max_length=64)
-    publisher: list[Text128] = Field(default_factory=list, max_length=64)
-    alignment: list[Text64] = Field(default_factory=list, max_length=64)
-    sparks: list[int] = Field(default_factory=list, max_length=64)
-    engine: list[Text64] = Field(default_factory=list, max_length=64)
-    creator: list[Text128] = Field(default_factory=list, max_length=64)
+    model: list[Text256] = Field(default_factory=list)
+    usage: list[Text64] = Field(default_factory=list)
+    family: list[Text128] = Field(default_factory=list)
+    version: list[Text128] = Field(default_factory=list)
+    quantization: list[Text64] = Field(default_factory=list)
+    publisher: list[Text128] = Field(default_factory=list)
+    alignment: list[Text64] = Field(default_factory=list)
+    sparks: list[int] = Field(default_factory=list)
+    engine: list[Text64] = Field(default_factory=list)
+    creator: list[Text128] = Field(default_factory=list)
     search: Text256 | None = None
     updated_since: Text64 | None = None
     sort: Literal["updated", "name"] | None = None
@@ -432,7 +431,7 @@ class LibraryRecipeProjection(StrictModel):
     # The published library text; null until the first sync that carries it.
     recipe_display: RecipeDisplay | None
     model_selectors: list[Text256] = Field(min_length=1, max_length=32)
-    usage: list[Text64] = Field(max_length=64)
+    usage: list[Text64]
     resources: LibraryResourceProjection
     local: LibraryLocalState
     #: The same rule as a model's, from the recipe's own cache state.
@@ -483,7 +482,7 @@ class OperationalMapping(StrictModel):
     topology_name: Text64
     generation: int = Field(ge=1, le=2_147_483_647)
     state: Literal["planned", "ready", "stale"]
-    nodes: list[OperationalMappingNode] = Field(max_length=32)
+    nodes: list[OperationalMappingNode]
 
 
 class OperationalInstallation(StrictModel):
@@ -492,7 +491,7 @@ class OperationalInstallation(StrictModel):
     mapping_id: UuidId
     recipe_build_id: UuidId
     state: InstallationStateField
-    node_ids: list[NodeId] = Field(max_length=32)
+    node_ids: list[NodeId]
 
 
 class OperationalRun(StrictModel):
@@ -502,21 +501,19 @@ class OperationalRun(StrictModel):
     recipe_revision_id: UuidId
     state: RunStateField
     route_state: RouteStateField
-    node_ids: list[NodeId] = Field(max_length=32)
+    node_ids: list[NodeId]
 
 
 class OperationalState(StrictModel):
-    builds: list[OperationalBuild] = Field(max_length=_MAX_OPERATIONAL_ROWS)
-    mappings: list[OperationalMapping] = Field(max_length=_MAX_OPERATIONAL_ROWS)
-    installations: list[OperationalInstallation] = Field(
-        max_length=_MAX_OPERATIONAL_ROWS
-    )
-    runs: list[OperationalRun] = Field(max_length=_MAX_OPERATIONAL_ROWS)
+    builds: list[OperationalBuild]
+    mappings: list[OperationalMapping]
+    installations: list[OperationalInstallation]
+    runs: list[OperationalRun]
 
 
 class MappingPreviewInput(StrictModel):
     recipe_revision_id: UuidId
-    node_ids: list[NodeId] = Field(min_length=1, max_length=32)
+    node_ids: list[NodeId] = Field(min_length=1)
     parameters: dict[Text64, Scalar] = Field(max_length=128)
 
 
@@ -629,8 +626,8 @@ class PlacementScore(StrictModel):
 class PlacementRecommendation(StrictModel):
     recipe_revision_id: UuidId
     topology_name: Text64
-    node_ids: list[NodeId] = Field(min_length=1, max_length=32)
-    nodes: list[PlacementNode] = Field(min_length=1, max_length=32)
+    node_ids: list[NodeId] = Field(min_length=1)
+    nodes: list[PlacementNode] = Field(min_length=1)
     group_complete: Literal[True] = True
     eligible: bool
     ranking_scope: Literal["bounded-advisory"] = "bounded-advisory"
@@ -639,30 +636,30 @@ class PlacementRecommendation(StrictModel):
     load_state: PlacementLoadState
     mapping_id: UuidId | None
     recipe_build_id: UuidId | None
-    installation_ids: list[UuidId] = Field(max_length=16)
-    run_ids: list[UuidId] = Field(max_length=16)
+    installation_ids: list[UuidId]
+    run_ids: list[UuidId]
     preview_targets: list[PreviewTarget] = Field(max_length=5)
-    reasons: list[LibraryProjectionReason] = Field(max_length=64)
+    reasons: list[LibraryProjectionReason]
 
 
 class RejectedNode(StrictModel):
     node_id: NodeId
-    reasons: list[LibraryProjectionReason] = Field(min_length=1, max_length=16)
+    reasons: list[LibraryProjectionReason] = Field(min_length=1)
 
 
 class TopologyPlacement(StrictModel):
     topology_name: Text64
     node_count: int = Field(ge=1)
-    candidate_node_ids: list[NodeId] = Field(max_length=32)
-    recommendations: list[PlacementRecommendation] = Field(max_length=16)
-    rejected_nodes: list[RejectedNode] = Field(max_length=32)
-    rejected_groups: list[PlacementRecommendation] = Field(max_length=16)
+    candidate_node_ids: list[NodeId]
+    recommendations: list[PlacementRecommendation]
+    rejected_nodes: list[RejectedNode]
+    rejected_groups: list[PlacementRecommendation]
     evaluated_group_count: int = Field(ge=0, le=512)
     search_complete: bool
     rejected_evidence_truncated: bool
     limits: PlacementLimits
     evidence_counts: PlacementEvidenceCounts
-    reasons: list[LibraryProjectionReason] = Field(max_length=16)
+    reasons: list[LibraryProjectionReason]
 
 
 class LibraryRecipeModel(StrictModel):
@@ -698,7 +695,7 @@ class LibraryRecipeAuthoringDetail(StrictModel):
     topology: RecipeTopology | None
     operational_state: OperationalState
     placement: list[TopologyPlacement] = Field(max_length=1)
-    reasons: list[LibraryProjectionReason] = Field(max_length=16)
+    reasons: list[LibraryProjectionReason]
     model_documents: list[LibraryRecipeModel] = Field(max_length=32)
 
 

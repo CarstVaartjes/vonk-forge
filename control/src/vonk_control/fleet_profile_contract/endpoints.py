@@ -90,7 +90,7 @@ class FleetProfileEndpointsView(StrictModel):
     application_state: FleetProfileOperationState | None = None
     observed_at: datetime
     # means the immutable application could not be validated.
-    assignments: list[FleetProfileEndpointAssignmentView] | None = Field(max_length=64)
+    assignments: list[FleetProfileEndpointAssignmentView] | None
     projection_issue: FleetProfileEndpointProjectionIssue | None = None
 
     @model_validator(mode="after")

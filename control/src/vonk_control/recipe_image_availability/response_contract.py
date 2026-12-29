@@ -142,11 +142,11 @@ class RecipeOperatorResponse(StrictJSONModel):
     state: RecipeOperatorState
     progress: OperationProgress
     reclaimed_bytes: int = Field(ge=0)
-    preserved: list[str] = Field(default_factory=list, max_length=32)
-    next_actions: list[str] = Field(default_factory=list, max_length=32)
-    cancelled_operations: list[str] = Field(default_factory=list, max_length=32)
-    cancelled_builds: list[str] = Field(default_factory=list, max_length=32)
-    model_removals: list[str] = Field(default_factory=list, max_length=32)
+    preserved: list[str] = Field(default_factory=list)
+    next_actions: list[str] = Field(default_factory=list)
+    cancelled_operations: list[str] = Field(default_factory=list)
+    cancelled_builds: list[str] = Field(default_factory=list)
+    model_removals: list[str] = Field(default_factory=list)
     failure: AvailabilityOperationFailure | None = None
 
     @model_validator(mode="after")

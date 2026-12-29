@@ -86,8 +86,8 @@ class RecipeOperationProgressResult(LifecycleModel):
 class RecipeOperationResult(LifecycleModel):
     """Terminal aggregate emitted by the durable lifecycle job projector."""
 
-    successful_nodes: list[NodeId] = Field(max_length=1024)
-    failed_nodes: list[NodeId] = Field(max_length=1024)
+    successful_nodes: list[NodeId]
+    failed_nodes: list[NodeId]
     node_evidence: dict[NodeId, LifecycleNodeResult]
     launch_evidence: dict[NodeId, LifecycleNodeResult] | None = None
     recovery_error: str | None = Field(default=None, min_length=1, max_length=512)

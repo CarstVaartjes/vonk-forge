@@ -47,7 +47,7 @@ class ArtifactVerificationResult(StrictModel):
         str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")
     ]
     verified_oci_layout_sha256: Digest
-    cached_nodes: list[NodeId] = Field(default_factory=list, max_length=32)
+    cached_nodes: list[NodeId] = Field(default_factory=list)
     cached_target_totals: dict[NodeId, int] = Field(default_factory=dict)
     evidence: list[ArtifactVerificationEvidence] = Field(default_factory=list)
 
@@ -137,7 +137,7 @@ class RunSwitchModelDownloadPendingResult(StrictModel):
 class RunSwitchTargetTransferResult(StrictModel):
     phase: Literal["transfer"]
     subphase: Literal["target-copy"]
-    cached_nodes: list[NodeId] = Field(default_factory=list, max_length=32)
+    cached_nodes: list[NodeId] = Field(default_factory=list)
     assignments: dict[NodeId, NodeDistributionAssignment] = Field(min_length=1)
 
 
@@ -159,7 +159,7 @@ class RunSwitchCachedTransferResult(StrictModel):
         str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")
     ]
     verified_oci_layout_sha256: Digest
-    cached_nodes: list[NodeId] = Field(min_length=1, max_length=32)
+    cached_nodes: list[NodeId] = Field(min_length=1)
     cached_target_totals: dict[NodeId, int]
 
 
@@ -247,7 +247,7 @@ class RunSwitchFinalVerifyResult(StrictModel):
     state: Annotated[str, StringConstraints(min_length=1, max_length=32)]
     route_state: Annotated[str, StringConstraints(max_length=64)]
     healthy: bool
-    ranks: list[RunSwitchRankReceipt] = Field(max_length=32)
+    ranks: list[RunSwitchRankReceipt]
     # A job run is verified as a held reservation, not a published route.
     execution_mode: Literal["one-shot-jobs"] | None = None
 
@@ -262,7 +262,7 @@ class RunSwitchInstallationVerifyResult(StrictModel):
     installation_state: Annotated[str, StringConstraints(min_length=1, max_length=24)]
     active_runs: int = Field(ge=0)
     unwithdrawn_routes: int = Field(ge=0)
-    ranks: list[RunSwitchRankReceipt] = Field(min_length=1, max_length=32)
+    ranks: list[RunSwitchRankReceipt] = Field(min_length=1)
 
 
 class RunSwitchDistributionChildResult(StrictModel):
@@ -277,8 +277,8 @@ class RunSwitchDistributionChildResult(StrictModel):
     phase: Literal["transfer"]
     subphase: Literal["target-copy"]
     progress: RunSwitchChildProgress
-    members: list[RunSwitchMemberReceipt] = Field(min_length=1, max_length=32)
-    evidence: list[ArtifactVerificationEvidence] = Field(max_length=32)
+    members: list[RunSwitchMemberReceipt] = Field(min_length=1)
+    evidence: list[ArtifactVerificationEvidence]
     reason: Annotated[str, StringConstraints(max_length=512)] | None = None
     # Incomplete or mixed peer evidence is observed under the parent deadline.
     uncertain: bool = False

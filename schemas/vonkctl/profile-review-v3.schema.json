@@ -5,7 +5,6 @@
       "items": {
         "$ref": "definitions.schema.json#/$defs/FleetProfileAdmissionDecision"
       },
-      "maxItems": 64,
       "title": "Admission Decisions",
       "type": "array"
     },
@@ -17,7 +16,6 @@
       "items": {
         "$ref": "definitions.schema.json#/$defs/FleetProfileAssignmentAssessment"
       },
-      "maxItems": 64,
       "title": "Assessments",
       "type": "array"
     },
@@ -25,7 +23,6 @@
       "items": {
         "$ref": "definitions.schema.json#/$defs/FleetProfileAssignmentPreview"
       },
-      "maxItems": 64,
       "title": "Assignments",
       "type": "array"
     },
@@ -54,7 +51,6 @@
       "items": {
         "$ref": "definitions.schema.json#/$defs/FleetProfilePreparationDecision"
       },
-      "maxItems": 64,
       "title": "Preparation Decisions",
       "type": "array"
     },
@@ -62,7 +58,6 @@
       "items": {
         "$ref": "definitions.schema.json#/$defs/FleetProfilePlanStep"
       },
-      "maxItems": 128,
       "title": "Preparation Steps",
       "type": "array"
     },
@@ -70,7 +65,6 @@
       "items": {
         "$ref": "definitions.schema.json#/$defs/FleetProfileAssignmentPreparation"
       },
-      "maxItems": 64,
       "title": "Preparations",
       "type": "array"
     },
@@ -117,7 +111,6 @@
       "items": {
         "$ref": "definitions.schema.json#/$defs/FleetProfileReason"
       },
-      "maxItems": 128,
       "title": "Reasons",
       "type": "array"
     },
@@ -125,7 +118,6 @@
       "items": {
         "$ref": "definitions.schema.json#/$defs/FleetProfileAssignment"
       },
-      "maxItems": 64,
       "title": "Resolved Assignments",
       "type": "array"
     },
@@ -141,7 +133,6 @@
       "items": {
         "$ref": "definitions.schema.json#/$defs/FleetProfilePlanStep"
       },
-      "maxItems": 1024,
       "title": "Steps",
       "type": "array"
     },

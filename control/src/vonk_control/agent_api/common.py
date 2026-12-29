@@ -293,7 +293,7 @@ class EnrollmentGrantResponse(StrictJSONModel):
     enrollment_endpoint: str = Field(min_length=1, max_length=2048)
     ca_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     controller_address: str | None = None
-    service_hostnames: list[str] = Field(default_factory=list, max_length=16)
+    service_hostnames: list[str] = Field(default_factory=list)
     installer_url: InstallerUrl
 
 

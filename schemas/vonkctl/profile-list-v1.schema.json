@@ -31,7 +31,6 @@
           }
         ]
       },
-      "maxItems": 128,
       "title": "Profiles",
       "type": "array"
     },

@@ -21,7 +21,7 @@ class PreparationReason(StrictModel):
     code: str = Field(pattern=r"^[a-z][a-z0-9_.-]{0,95}$")
     detail: str = Field(min_length=1, max_length=512)
     severity: Literal["blocker", "warning", "info"]
-    node_ids: list[NodeId] = Field(default_factory=list, max_length=64)
+    node_ids: list[NodeId] = Field(default_factory=list)
 
 
 class ControllerAssetState(StrictModel):
@@ -104,9 +104,7 @@ class ModelArtifactIdentity(StrictModel):
     recipe_revision_sha256: Digest | None = None
     artifact_count: int = Field(ge=1)
     artifact_set_bytes: int = Field(ge=1)
-    dependency_model_content_sha256: list[Digest] = Field(
-        default_factory=list, max_length=128
-    )
+    dependency_model_content_sha256: list[Digest] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def dependency_identities_are_canonical(self) -> ModelArtifactIdentity:
@@ -126,7 +124,7 @@ class ModelArtifactPreparation(ModelArtifactIdentity):
 
     completeness: Literal["complete", "incomplete", "unknown"]
     controller: ControllerAssetState
-    targets: list[TargetAssetState] = Field(max_length=64)
+    targets: list[TargetAssetState]
 
     @model_validator(mode="after")
     def exact_model_set_is_bound(self) -> ModelArtifactPreparation:
@@ -181,7 +179,7 @@ class RuntimeImagePreparation(RuntimeImageIdentity):
     """Exact executable OCI image kept separate from model payloads."""
 
     controller: ControllerAssetState
-    targets: list[TargetAssetState] = Field(max_length=64)
+    targets: list[TargetAssetState]
 
     @model_validator(mode="after")
     def exact_oci_image_is_bound(self) -> RuntimeImagePreparation:
@@ -233,7 +231,7 @@ class CompatibilityPreparation(StrictModel):
     compatibility_key_sha256: Digest
     state: PreparationState
     reusable: Literal[True]
-    node_ids: list[NodeId] = Field(default_factory=list, max_length=64)
+    node_ids: list[NodeId] = Field(default_factory=list)
     artifact_sha256: Digest | None = None
     reason: str | None = Field(default=None, min_length=1, max_length=256)
 
@@ -266,14 +264,12 @@ class RolloutPreparation(StrictModel):
     schema_version: Literal[2] = 2
     model: ModelArtifactPreparation
     runtime_image: RuntimeImagePreparation
-    exceptions: list[CompatibilityPreparation] = Field(
-        default_factory=list, max_length=64
-    )
-    target_node_ids: list[NodeId] = Field(min_length=1, max_length=64)
+    exceptions: list[CompatibilityPreparation] = Field(default_factory=list)
+    target_node_ids: list[NodeId] = Field(min_length=1)
     controller_ready: bool
     targets_ready: bool
     ready: bool
-    reasons: list[PreparationReason] = Field(default_factory=list, max_length=128)
+    reasons: list[PreparationReason] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def readiness_and_scope_are_consistent(self) -> RolloutPreparation:
