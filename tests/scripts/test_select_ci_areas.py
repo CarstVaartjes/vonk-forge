@@ -298,6 +298,7 @@ def test_acceptance_inputs_and_unknown_paths_keep_candidate_acceptance(
     [
         ["control/tests/test_catalog_dry_run.py", "control/tests/catalog_dry_run.py"],
         ["control/tests/test_run_switch_postgres.py"],
+        ["control/tests/lifecycle_simulation/test_incident_replays.py"],
         ["tests/scripts/test_select_ci_areas.py"],
         ["tests/cluster_profiles/test_compiler.py", "docs/operator.md"],
     ],
