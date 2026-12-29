@@ -1,0 +1,53 @@
+name: Nightly lifecycle simulation
+
+# Scheduled many-seed sweep of the lifecycle simulator over real PostgreSQL
+# services. The normal suites replay the fixed past incidents and a small seed
+# sample; this run explores a large seed range and fails on the first new
+# finding. A failure prints the seed and its complete action trace so the same
+# seed can be replayed locally with pytest -k 'test_seed[<seed>]'.
+on:
+  schedule:
+    - cron: "27 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-lifecycle-simulation
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lifecycle-simulation:
+    name: Lifecycle simulator seed sweep
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # One owner of the nightly ranges and step counts. The reach sweep uses
+      # its own table so the first simulator's seeds keep their meaning.
+      VONK_LIFECYCLE_SIM_SEEDS: "200"
+      VONK_LIFECYCLE_SIM_FIRST_SEED: "0"
+      VONK_LIFECYCLE_SIM_STEPS: "30"
+      VONK_LIFECYCLE_REACH_SEEDS: "100"
+      VONK_LIFECYCLE_REACH_FIRST_SEED: "0"
+      VONK_LIFECYCLE_REACH_STEPS: "20"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare the locked Python environment
+        uses: ./.github/actions/python-env
+        with:
+          cli-dependencies: "false"
+      - name: Pull the pinned PostgreSQL test image
+        run: scripts/ci/pull-test-images postgres
+      - name: Replay incidents and run the many-seed sweeps
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv run --project control --frozen pytest -q -n 4 --maxfail=1 \
+            --tb=long -ra \
+            control/tests/lifecycle_simulation \
+            control/tests/test_lifecycle_liveness_simulation.py \
+            control/tests/test_lifecycle_reach_simulation.py

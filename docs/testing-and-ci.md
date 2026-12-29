@@ -873,6 +873,25 @@ validation workflow: it plans its own builds (`tools/build-plan`) and validates
 only through the bundle. The bundle is described in
 [Recipe-tools bundle](runbooks/platform-release-publication.md#recipe-tools-bundle).
 
+### Lifecycle simulation nightly
+
+The fixed past-incident traces in `control/tests/lifecycle_simulation/incidents.py`
+replay on every run of the normal Controller suite through
+`control/tests/lifecycle_simulation/test_incident_replays.py`, using the same
+fault actions and real Controller services as the seeded sweep. The seeded
+sweeps in `test_lifecycle_liveness_simulation.py` and
+`test_lifecycle_reach_simulation.py` keep a small sample in the normal suite.
+
+`.github/workflows/nightly-lifecycle-simulation.yml` runs nightly (and on
+demand) with a large seed range: 200 liveness seeds and 100 reach seeds by
+default, configured only by the `VONK_LIFECYCLE_SIM_*` and
+`VONK_LIFECYCLE_REACH_*` environment variables. It stops on the first new
+finding and pytest prints the failing seed and its complete action trace; replay
+one with `pytest -k 'test_seed[<seed>]'` or `pytest -k
+'test_reach_seed[<seed>]'`. A matching known bug is reported as an expected
+failure, naming the bug and its trace. It only reads, and a failed nightly run
+is the alarm; the fix is a regression test with the smallest replayable trace.
+
 ### Fuzzing
 
 `rust/fuzz/` is a cargo-fuzz crate outside the Cargo workspace (its own

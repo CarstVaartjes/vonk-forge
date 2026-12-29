@@ -365,3 +365,22 @@ def test_node_major_in_ci_matches_the_node_image_pin() -> None:
     assert images["build_bases"]["node"].startswith(f"node:{major}-")
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
     assert 'node-version: "' not in workflow
+
+
+def test_nightly_lifecycle_simulation_sweeps_many_seeds_and_prints_the_trace() -> None:
+    """Catches a nightly sweep that lost its schedule, shrank to a sample, or
+    hid the failing seed and action trace."""
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/nightly-lifecycle-simulation.yml").read_text()
+    )
+    assert set(workflow[True]) == {"schedule", "workflow_dispatch"}
+    [job] = workflow["jobs"].values()
+    env = {**workflow.get("env", {}), **job.get("env", {})}
+    assert int(env["VONK_LIFECYCLE_SIM_SEEDS"]) >= 100
+    assert int(env["VONK_LIFECYCLE_REACH_SEEDS"]) >= 50
+    [run] = [step for step in job["steps"] if "pytest" in step.get("run", "")]
+    script = run["run"]
+    assert "test_lifecycle_liveness_simulation.py" in script
+    assert "test_lifecycle_reach_simulation.py" in script
+    assert "--tb=long" in script
+    assert "-ra" in script
