@@ -443,6 +443,40 @@ def test_fragmentation_preference_outranks_holding_the_model(assessed_library):
     assert [node.node_id for node in assessment.group.nodes] == [healthy]
 
 
+def test_nas_evicted_model_held_only_on_fragmented_spark_stays_ready(
+    assessed_library, monkeypatch
+):
+    """Preferring an unfragmented Spark never hides a ready fragmented Spark."""
+    projection, sessions, cache, service, _, _, _, _, nodes, _ = assessed_library
+    fragmented = nodes[0]
+    healthy = "spk_" + "f" * 32
+    _hold_model(sessions, cache, projection, fragmented)
+    _mark_fragmented(sessions, fragmented)
+    _add_fitting_spark(sessions, healthy)
+
+    inspect = service.inspect_candidate
+
+    def image_held_on_fragmented(revision_id, group, **kwargs):
+        plan = inspect(revision_id, group, **kwargs)
+        if tuple(group) != (fragmented,):
+            return plan
+        held = plan.runtime_storage.model_copy(
+            update={"missing_image_distribution_bytes": 0}
+        )
+        return plan.model_copy(update={"runtime_storage": held})
+
+    monkeypatch.setattr(service, "inspect_candidate", image_held_on_fragmented)
+
+    assessment = projection.recipe_library(assess=True).recipes[0].assessment
+
+    assert assessment is not None
+    assert assessment.group is not None
+    assert assessment.cache.state == "blocked"
+    assert assessment.readiness.state == "ready", assessment.readiness
+    assert [node.node_id for node in assessment.group.nodes] == [fragmented]
+    assert len(projection.recipe_library(ready=True).recipes) == 1
+
+
 def test_a_later_spark_holding_what_the_nas_evicted_is_ready(
     assessed_library, monkeypatch
 ):

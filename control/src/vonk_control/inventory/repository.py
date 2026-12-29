@@ -111,23 +111,11 @@ def latest_host_settings(
     """Each node's newest reported host settings; absent or unreadable is None."""
     if not node_ids:
         return {}
-    ranked = (
-        select(
-            NodeInventorySnapshot.node_id,
-            NodeInventorySnapshot.host_settings,
-            func.row_number()
-            .over(
-                partition_by=NodeInventorySnapshot.node_id,
-                order_by=NodeInventorySnapshot.observed_at.desc(),
-            )
-            .label("position"),
-        )
-        .where(NodeInventorySnapshot.node_id.in_(node_ids))
-        .subquery()
-    )
     found: dict[str, HostSettings | None] = dict.fromkeys(node_ids)
     for node_id, host in session.execute(
-        select(ranked.c.node_id, ranked.c.host_settings).where(ranked.c.position == 1)
+        select(
+            NodeInventorySnapshot.node_id, NodeInventorySnapshot.host_settings
+        ).where(NodeInventorySnapshot.id.in_(newest_snapshot_ids(node_ids)))
     ):
         found[node_id] = host if isinstance(host, HostSettings) else None
     return found

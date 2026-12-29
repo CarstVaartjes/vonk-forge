@@ -608,6 +608,7 @@ def test_a_guard_stopped_rank_is_settled_not_relaunched(
         else:
             # A fragmented Spark's guard stop is host state, not a recipe
             # strike: ordinary recovery proceeds instead of settling the run.
+            assert run.state == RunState.RUNNING
             assert "host memory guard" not in settled_reason
     if guard_stopped and not fragmented:
         later = DistributedRecoveryCoordinator(

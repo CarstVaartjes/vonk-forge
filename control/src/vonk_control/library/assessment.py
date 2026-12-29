@@ -456,6 +456,14 @@ class LibraryAssessment:
                 recipe, nodes, held, observed, fragmented
             )
         for group, missing_bytes in candidates:
+            if (
+                best is not None
+                and best[1].state == READY
+                and cache.state != READY
+                and missing_bytes is not None
+                and missing_bytes > 0
+            ):
+                continue
             if time.monotonic() >= deadline:
                 unknown = unavailable(
                     f"Assessment exceeded its {self._budget:g}-second read budget; narrow the library filters and retry."
@@ -496,19 +504,13 @@ class LibraryAssessment:
                 fit_unknown = fit
             if ready.state == "unavailable":
                 unknown = ready
-            if best is None or (fit.state == READY and best[1].state != READY):
-                best = (plan, fit, ready)
-            # A ready group ends the search. Otherwise, with a cache that is
-            # not ready, groups are ordered by fragmentation preference and
-            # missing model bytes: once a fitting group lacks some, no later
-            # group of the same preference can hold all of it.
-            if ready.state == READY or (
-                fit.state == READY
-                and (
-                    cache.state == READY
-                    or (missing_bytes is not None and missing_bytes > 0)
-                )
+            if (
+                best is None
+                or ready.state == READY
+                or (fit.state == READY and best[1].state != READY)
             ):
+                best = (plan, fit, ready)
+            if ready.state == READY or (fit.state == READY and cache.state == READY):
                 break
         if best is None:
             missing = unknown or unavailable(
