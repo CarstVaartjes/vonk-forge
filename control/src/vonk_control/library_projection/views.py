@@ -13,6 +13,10 @@ from sqlalchemy import select
 from vonk_agent_protocol.agent_words import RunSwitchReasonScopeName
 from vonk_control.auth import cursor_key
 from vonk_control.catalog.queries import active_head_revision
+from vonk_control.catalog.revision_contract import (
+    RecipeRevisionProjection,
+    read_catalog_projection,
+)
 from vonk_control.identifiers import UUID_PATTERN
 from vonk_control.library.contract import (
     _MAX_PAGE_RECIPES,
@@ -577,6 +581,8 @@ def recipe_detail(self: LibraryProjection, selector: str) -> RecipeDetailRespons
             selector, [f"{row.publisher}/{row.slug}" for row in exact]
         )
     exact_recipe = _canonical_recipe(exact[0])
+    exact_projection = read_catalog_projection(exact[0])
+    assert isinstance(exact_projection, RecipeRevisionProjection)
     model_digests = [
         selection.model.content_sha256 for selection in exact_recipe.models
     ]
@@ -675,6 +681,7 @@ def recipe_detail(self: LibraryProjection, selector: str) -> RecipeDetailRespons
                 model.model_dump(mode="json") for model in model_documents
             ],
             "alternatives": [item.model_dump(mode="json") for item in alternatives],
+            "quick_probe": exact_projection.quick_probe,
         }
     )
 

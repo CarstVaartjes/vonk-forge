@@ -184,6 +184,7 @@ def _recipe_projection(
                 "package_handle": None,
                 "qualification": None,
                 "measured_memory": None,
+                "quick_probe": None,
                 "source_bundle_sha256": revision.source_bundle_sha256,
             }
         ),

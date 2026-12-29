@@ -980,6 +980,13 @@ class ManagedRecipeCatalogSyncService:
                         for item in snapshot.items
                         if item.creator is not None or observed(item, "creator")
                     },
+                    {
+                        (item.publisher, item.slug, item.content_sha256): (
+                            item.quick_probe
+                        )
+                        for item in snapshot.items
+                        if item.quick_probe is not None or observed(item, "quick_probe")
+                    },
                 )
             except Exception as error:  # noqa: BLE001 - images are optional; recipes still apply
                 self._record_problem_values(

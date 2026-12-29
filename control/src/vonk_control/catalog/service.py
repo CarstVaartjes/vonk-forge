@@ -16,6 +16,7 @@ from vonk_forge_contracts import (
     ModelDefinition,
     ModelDisplay,
     PrebuiltImage,
+    PublishedQuickProbe,
     RecipeApi,
     RecipeDefinition,
     RecipeDisplay,
@@ -464,6 +465,9 @@ class CatalogService:
             tuple[str, str, str], list[str] | None
         ] = MappingProxyType({}),
         creators: Mapping[tuple[str, str, str], str | None] = MappingProxyType({}),
+        quick_probes: Mapping[tuple[str, str, str], PublishedQuickProbe | None] = (
+            MappingProxyType({})
+        ),
     ) -> None:
         CatalogEntityService(self._sessions, clock=self._clock).record_published_facts(
             images,
@@ -472,6 +476,7 @@ class CatalogService:
             measured_memories,
             served_capabilities,
             creators,
+            quick_probes,
         )
 
     def import_recipe_library(
