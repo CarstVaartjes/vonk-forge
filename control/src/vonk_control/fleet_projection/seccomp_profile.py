@@ -51,7 +51,7 @@ def seccomp_profile_warning(
             f"Spark Docker version {version} differs from the vendored seccomp "
             f"profile source Docker {SOURCE_DOCKER_VERSION}; Docker's default "
             "profile may have changed."
-        ),
+        )[:256],
         severity=ProfileReasonSeverity.WARNING.value,
         recommendation=(
             "Compare this Docker release's default seccomp profile with "

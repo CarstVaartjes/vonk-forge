@@ -42,3 +42,10 @@ def test_seccomp_profile_warning_reports_both_versions_only_on_drift() -> None:
     assert "29.2.1" in warning.detail
     assert "29.6.2" in warning.detail
     assert warning.recommendation is not None
+
+
+def test_seccomp_profile_warning_truncates_long_runtime_versions_to_text256() -> None:
+    long_warning = seccomp_profile_warning("1" * 130 + ".0")
+    assert long_warning is not None
+    assert long_warning.code == ProjectionCode.HOST_SECCOMP_PROFILE_DRIFT
+    assert len(long_warning.detail) <= 256
