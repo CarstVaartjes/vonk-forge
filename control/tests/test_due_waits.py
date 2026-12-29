@@ -14,6 +14,8 @@ from sqlalchemy import (
     Table,
     cast,
     create_engine,
+    event,
+    insert,
     inspect,
     literal,
     null,
@@ -115,7 +117,7 @@ def test_corrupt_first_row_cannot_starve_later_due_work(
             WaitSource(
                 Job,
                 frozenset({WaitOwnerKind.JOB}),
-                lambda key, wait: seen.append(key[0]),
+                lambda key, wait: seen.append(str(key[0])),
             )
         ],
         clock=lambda: NOW,
@@ -214,6 +216,81 @@ def test_every_due_source_redrives_without_evidence(
             connection.execute(table.update().values({due.name: next_check}))
         assert backstop.tick() == 0
     assert seen == [(key, kind)]
+
+
+def test_large_due_set_uses_index_ranges_and_reaches_later_ready_wait(
+    postgres_engine,
+):
+    """Catches ORDER BY CASE sorting a large due set to advance its row cursor."""
+
+    Base.metadata.create_all(postgres_engine)
+    sessions = sessionmaker(postgres_engine, expire_on_commit=False)
+    due_count = 5_000
+    later_id = "z" * 36
+    rows = [
+        {
+            "id": f"{index:036d}",
+            "version": 1,
+            "request_id": f"r{index:035d}",
+            "kind": "wait-probe",
+            "state": LifecycleState.QUEUED,
+            "actor": "test",
+            "authority_revision": "test",
+            "targets": [],
+            "payload_digest": "0" * 64,
+            "payload": {},
+            "current_attempt": 0,
+            "created_at": NOW,
+            "updated_at": NOW,
+            "wait_evidence": None,
+            "next_action_at": NOW,
+        }
+        for index in range(1, due_count + 1)
+    ]
+    rows.append(
+        {
+            **rows[0],
+            "id": later_id,
+            "request_id": "r" + "z" * 35,
+        }
+    )
+    with postgres_engine.begin() as connection:
+        connection.execute(insert(Job), rows)
+
+    statements: list[str] = []
+
+    def record(_connection, _cursor, statement, _parameters, _context, _many):
+        statements.append(" ".join(statement.split()))
+
+    seen: list[str] = []
+    backstop = DueWaitBackstop(
+        sessions,
+        [
+            WaitSource(
+                Job,
+                frozenset({WaitOwnerKind.JOB}),
+                lambda key, wait: seen.append(str(key[0])),
+            )
+        ],
+        clock=lambda: NOW,
+        batch_limit=due_count,
+        monotonic=lambda: 0.0,
+    )
+    event.listen(postgres_engine, "before_cursor_execute", record)
+    try:
+        assert backstop.tick() == due_count
+        assert len(seen) == due_count
+        assert later_id not in seen
+        assert len(statements) <= due_count * 2
+        seen.clear()
+        before = len(statements)
+        assert backstop.tick() == 1
+        assert seen == [later_id]
+        assert len(statements) - before <= 2
+    finally:
+        event.remove(postgres_engine, "before_cursor_execute", record)
+    assert statements
+    assert all("ORDER BY CASE" not in statement.upper() for statement in statements)
 
 
 def test_unevidenced_job_uses_its_owner_instead_of_first_table_binding(postgres_engine):
