@@ -491,6 +491,15 @@ class _ImageAvailabilitySteps:
         # resolution reports that as stale cache loss, and dispatch must build
         # again instead of replaying the vanished result.
         force = force or bool(getattr(resolution, "stale_receipt", False))
+        with self.sessions() as session:
+            accepted_parent = self.service._payload(
+                self.service._require_claim(session, claim)
+            )
+            profile_application_id = (
+                accepted_parent.profile_application_id
+                if isinstance(accepted_parent, AvailabilityJobPayload)
+                else None
+            )
         selected_plan: Any | None = None
         selected_candidate: str | None = None
         candidate_ids: tuple[str, ...] = ()
@@ -657,6 +666,7 @@ class _ImageAvailabilitySteps:
                     candidate_id,
                     now=self.clock(),
                     resolution=resolution,
+                    profile_application_id=profile_application_id,
                 )
             except (UnknownOutcomeError, RecipeImageAvailabilityError) as error:
                 code = str(getattr(error, "code", ""))
@@ -832,6 +842,7 @@ class _ImageAvailabilitySteps:
                     builder_node_id,
                     now=self.clock(),
                     resolution=resolution,
+                    profile_application_id=profile_application_id,
                 )
             except (UnknownOutcomeError, RecipeImageAvailabilityError) as error:
                 return _planning_failure(error)

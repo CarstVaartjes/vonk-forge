@@ -430,6 +430,9 @@ class AvailabilityJobPayload(_Document):
     removal_fence: UuidId | None = None
     removal_archives: list[Digest] | None = None
     supersession: AvailabilitySupersession | None = None
+    #: The profile load this preparation works for, when it is foreground.
+    #: Background and prefetch preparations carry no load and yield to pending loads.
+    profile_application_id: UuidId | None = None
     #: When this preparation, or a child working for it, last made progress.
     progress_advanced_at: AwareDatetime | None = None
 
