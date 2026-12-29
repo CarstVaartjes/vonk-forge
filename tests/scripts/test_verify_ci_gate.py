@@ -71,6 +71,7 @@ def test_docs_only_change_allows_unselected_jobs_to_skip() -> None:
             selected[area] = "false"
     for job in (
         "rust-quality",
+        "rust-integration",
         "repository",
         "control",
         "web",

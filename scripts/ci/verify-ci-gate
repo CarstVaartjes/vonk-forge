@@ -21,7 +21,7 @@ AREAS = (
     "lane",
 )
 AREA_JOBS = {
-    "rust": ("privileged-helper-oci-process",),
+    "rust": ("rust-integration", "privileged-helper-oci-process"),
     "repository": ("repository",),
     "control": ("control",),
     "web": ("web",),
@@ -116,7 +116,6 @@ def verify(
     for job in (
         "repository-guards",
         "contract-checks",
-        "rust-integration",
         "python-integration",
     ):
         expect(job, run=full)
