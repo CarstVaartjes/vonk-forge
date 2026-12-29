@@ -775,13 +775,12 @@ def test_postgres_enqueue_version_fences_concurrent_parent_aggregation(
     enqueue_results: list[object] = []
     finish_errors: list[Exception] = []
 
-    def pause_after_aggregation_read(
+    def pause_after_parent_read(
         _conn, _cursor, statement, _parameters, _context, _many
     ) -> None:
         if (
             threading.current_thread().name == "finisher"
-            and "FROM agent_operations" in statement
-            and "ORDER BY agent_operations.created_at" in statement
+            and "FROM jobs" in statement
             and not aggregate_read.is_set()
         ):
             aggregate_read.set()
@@ -815,7 +814,7 @@ def test_postgres_enqueue_version_fences_concurrent_parent_aggregation(
         ) as error:
             finish_errors.append(error)
 
-    event.listen(postgres_engine, "after_cursor_execute", pause_after_aggregation_read)
+    event.listen(postgres_engine, "after_cursor_execute", pause_after_parent_read)
     try:
         finisher = threading.Thread(target=finish, name="finisher")
         finisher.start()
@@ -825,9 +824,7 @@ def test_postgres_enqueue_version_fences_concurrent_parent_aggregation(
         finisher.join(timeout=30)
     finally:
         release_finisher.set()
-        event.remove(
-            postgres_engine, "after_cursor_execute", pause_after_aggregation_read
-        )
+        event.remove(postgres_engine, "after_cursor_execute", pause_after_parent_read)
 
     assert not finisher.is_alive()
     assert not finish_errors

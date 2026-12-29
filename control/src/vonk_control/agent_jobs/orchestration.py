@@ -177,6 +177,7 @@ def enqueue_in_session(
     # The parent's aggregate depends on its orders; bump its version so a
     # concurrent parent aggregate is fenced and re-plans to include this one.
     parent.updated_at = now
+    parent.version += 1
     reserved_fence = str(uuid.uuid4())
     payload_bytes = canonical_payload(protocol_operation, payload)
     final_payload = json.loads(payload_bytes)
