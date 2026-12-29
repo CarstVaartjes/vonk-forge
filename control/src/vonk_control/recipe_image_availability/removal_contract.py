@@ -126,10 +126,10 @@ class RecipeCacheRemovalResult(StrictJSONModel):
     state: Literal["succeeded"]
     reclaimed_bytes: int = Field(ge=0)
     model_removals: list[RequestKey]
-    preserved: list[str] = Field(max_length=32)
-    cancelled_operations: list[str] = Field(max_length=32)
-    cancelled_builds: list[str] = Field(max_length=32)
-    next_actions: list[str] = Field(max_length=32)
+    preserved: list[str]
+    cancelled_operations: list[str]
+    cancelled_builds: list[str]
+    next_actions: list[str]
 
 
 __all__ = [

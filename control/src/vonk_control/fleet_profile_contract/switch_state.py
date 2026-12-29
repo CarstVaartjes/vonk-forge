@@ -79,8 +79,8 @@ class FleetProfileAssignmentFailure(StrictModel):
 class FleetProfileSwitchAdapterResult(StrictModel):
     """Complete result of reconciling every assignment in a profile scope."""
 
-    children: list[FleetProfileSwitchChildState] = Field(max_length=128)
-    assignment_ids: list[UuidId] = Field(max_length=64)
+    children: list[FleetProfileSwitchChildState]
+    assignment_ids: list[UuidId]
 
     @model_validator(mode="after")
     def assignment_ids_are_unique(self) -> FleetProfileSwitchAdapterResult:
@@ -94,18 +94,16 @@ class FleetProfileSwitchAdapterState(StrictModel):
 
     schema_version: Literal[2] = 2
     child_id: UuidId
-    scope_node_ids: list[NodeId] = Field(max_length=32)
-    assignment_ids: list[UuidId] = Field(max_length=64)
-    assignments: list[FleetProfileAssignment] = Field(max_length=64)
-    queue: list[FleetProfileSwitchQueueItem] = Field(max_length=128)
+    scope_node_ids: list[NodeId]
+    assignment_ids: list[UuidId]
+    assignments: list[FleetProfileAssignment]
+    queue: list[FleetProfileSwitchQueueItem]
     position: int = Field(default=0, ge=0, le=128)
     pending_children: list[FleetProfileSwitchPendingChild] = Field(default_factory=list)
     skipped_indices: list[int] = Field(default_factory=list)
-    children: list[FleetProfileSwitchChildState] = Field(
-        default_factory=list, max_length=128
-    )
+    children: list[FleetProfileSwitchChildState] = Field(default_factory=list)
     assignment_failures: list[FleetProfileAssignmentFailure] = Field(
-        default_factory=list, max_length=128
+        default_factory=list
     )
     actor: Annotated[str, StringConstraints(min_length=1, max_length=200)]
     request_id: UuidId
@@ -113,7 +111,7 @@ class FleetProfileSwitchAdapterState(StrictModel):
     child_progress: FleetProfileChildProgress | None = None
     status_reason: Annotated[str, StringConstraints(max_length=512)] | None = None
     observation_deadline_at: datetime | None = None
-    pending_operation_ids: list[UuidId] = Field(default_factory=list, max_length=128)
+    pending_operation_ids: list[UuidId] = Field(default_factory=list)
     stop_reissue_attempt: int = Field(default=0, ge=0, le=32)
     result: FleetProfileSwitchAdapterResult | None = None
 

@@ -54,10 +54,10 @@ class FleetProfileAssignmentPreview(StrictModel):
     recipe_title: Name
     desired_state: DesiredAssignmentStateField
     current_state: FleetProfileAssignmentState
-    node_ids: list[NodeId] = Field(min_length=1, max_length=32)
+    node_ids: list[NodeId] = Field(min_length=1)
     option_choices: OptionChoices = Field(default_factory=dict)
     actions: list[FleetProfileAction] = Field(max_length=7)
-    reasons: list[FleetProfileReason] = Field(max_length=32)
+    reasons: list[FleetProfileReason]
 
     @model_validator(mode="after")
     def validate_nodes(self) -> FleetProfileAssignmentPreview:
@@ -67,8 +67,8 @@ class FleetProfileAssignmentPreview(StrictModel):
 
 
 class FleetProfileScopePreview(StrictModel):
-    node_ids: list[NodeId] = Field(max_length=32)
-    idle_node_ids: list[NodeId] = Field(default_factory=list, max_length=32)
+    node_ids: list[NodeId]
+    idle_node_ids: list[NodeId] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_scope(self) -> FleetProfileScopePreview:
@@ -84,7 +84,7 @@ class FleetProfileScopePreview(StrictModel):
 class FleetProfilePlanStep(StrictModel):
     index: int = Field(ge=0, le=1023)
     kind: FleetProfilePlanStepKind
-    node_ids: list[NodeId] = Field(default_factory=list, max_length=32)
+    node_ids: list[NodeId] = Field(default_factory=list)
     label: Annotated[str, StringConstraints(min_length=1, max_length=240)]
 
     @model_validator(mode="after")
@@ -134,10 +134,10 @@ class FleetProfileAdmissionDecision(StrictModel):
     assignment_id: UuidId
     alias: EndpointAlias | None
     allowed: bool
-    blockers: list[RunSwitchReason] = Field(max_length=128)
-    requirements: list[FleetProfileResourceRequirement] = Field(max_length=32)
+    blockers: list[RunSwitchReason]
+    requirements: list[FleetProfileResourceRequirement]
     effective_settings: EffectiveSettingsSelection | None
-    stops: list[StopImpact] = Field(max_length=128)
+    stops: list[StopImpact]
     stop_before_prepare: bool
     stop_before_transfer: bool
     post_stop_memory_check: ConditionalPostStopMemoryCheck | None = None
@@ -177,7 +177,7 @@ class FleetProfileCompatibilityDecision(StrictModel):
     kind: Literal["engine-generation", "jit", "tuning"]
     stage: Literal["controller-prepare", "target-prepare"]
     compatibility: CompatibilityIdentity
-    node_ids: list[NodeId] = Field(min_length=1, max_length=64)
+    node_ids: list[NodeId] = Field(min_length=1)
     artifact_sha256: Digest | None
     ready: bool
 
@@ -191,10 +191,10 @@ class FleetProfilePreparationDecision(StrictModel):
     model_complete: bool
     model_controller_ready: bool
     image_controller_ready: bool
-    model_reuse_node_ids: list[NodeId] = Field(max_length=64)
-    image_reuse_node_ids: list[NodeId] = Field(max_length=64)
-    exceptions: list[FleetProfileCompatibilityDecision] = Field(max_length=64)
-    blockers: list[PreparationReason] = Field(max_length=128)
+    model_reuse_node_ids: list[NodeId]
+    image_reuse_node_ids: list[NodeId]
+    exceptions: list[FleetProfileCompatibilityDecision]
+    blockers: list[PreparationReason]
 
     @classmethod
     def from_preparation(

@@ -49,7 +49,7 @@ class RunSwitchProgress(StrictModel):
     total_bytes: int | None = Field(default=None, ge=0)
     total_bytes_known: bool
     subphase: RunSwitchSubphase | None = None
-    members: list[RunSwitchMemberProgress] = Field(min_length=1, max_length=32)
+    members: list[RunSwitchMemberProgress] = Field(min_length=1)
 
     @model_validator(mode="after")
     def total_bytes_state_is_consistent(self) -> RunSwitchProgress:
@@ -135,7 +135,7 @@ class RunSwitchChildProgress(StrictModel):
     completed_bytes: int = Field(default=0, ge=0)
     total_bytes: int | None = Field(default=None, ge=0)
     total_bytes_known: bool = False
-    members: list[RunSwitchMemberReceipt] = Field(default_factory=list, max_length=32)
+    members: list[RunSwitchMemberReceipt] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def total_bytes_state_is_consistent(self) -> RunSwitchChildProgress:

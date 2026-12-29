@@ -75,20 +75,18 @@ class FleetProfileReviewedDecision(StrictModel):
     allowed: bool
     scope: FleetProfileScopePreview
     summary: FleetProfilePlanSummary
-    assignments: list[FleetProfileAssignmentPreview] = Field(max_length=64)
-    resolved_assignments: list[FleetProfileAssignment] = Field(max_length=64)
-    admission_decisions: list[FleetProfileAdmissionDecision] = Field(max_length=64)
-    preparation_decisions: list[FleetProfilePreparationDecision] = Field(max_length=64)
+    assignments: list[FleetProfileAssignmentPreview]
+    resolved_assignments: list[FleetProfileAssignment]
+    admission_decisions: list[FleetProfileAdmissionDecision]
+    preparation_decisions: list[FleetProfilePreparationDecision]
     effects: FleetProfileEffects
-    steps: list[FleetProfilePlanStep] = Field(max_length=1024)
+    steps: list[FleetProfilePlanStep]
     #: What the Controller prepares by itself, in order, when this load is
     #: accepted: the model download and the runtime image build.
-    preparation_steps: list[FleetProfilePlanStep] = Field(
-        default_factory=list, max_length=128
-    )
+    preparation_steps: list[FleetProfilePlanStep] = Field(default_factory=list)
     #: True when preparation is all that stands between this plan and admission.
     waits_for_preparation: bool = False
-    reasons: list[FleetProfileReason] = Field(max_length=128)
+    reasons: list[FleetProfileReason]
 
 
 def _stops_a_workload(decision: FleetProfileReviewedDecision) -> bool:
@@ -142,10 +140,8 @@ def profile_load_action(decision: FleetProfileReviewedDecision) -> ProfileLoadAc
 
 class FleetProfilePreview(FleetProfileReviewedDecision):
     generated_at: datetime
-    assessments: list[FleetProfileAssignmentAssessment] = Field(max_length=64)
-    preparations: list[FleetProfileAssignmentPreparation] = Field(
-        default_factory=list, max_length=64
-    )
+    assessments: list[FleetProfileAssignmentAssessment]
+    preparations: list[FleetProfileAssignmentPreparation] = Field(default_factory=list)
     plan_digest: Digest
     #: Every current preview binds the displayed effects, excluding readiness
     #: counters and timestamps. Admission compares the freshly planned effects.

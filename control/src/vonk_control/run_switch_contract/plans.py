@@ -46,16 +46,16 @@ class RunSwitchAssessment(StrictModel):
     """Planner-owned admission and observations shared by operator reviews."""
 
     alias: EndpointAlias | None
-    freshness: list[FreshnessEvidence] = Field(default_factory=list, max_length=128)
+    freshness: list[FreshnessEvidence] = Field(default_factory=list)
     fit_current: SparkFit
     fit_after_stop: SparkFit | None
     post_stop_memory_check: ConditionalPostStopMemoryCheck | None = None
     effective_settings: EffectiveSettingsSelection | None = None
     preparation: RolloutPreparation | None = None
-    stops: list[StopImpact] = Field(max_length=128)
+    stops: list[StopImpact]
     allowed: bool
-    blockers: list[RunSwitchReason] = Field(max_length=128)
-    warnings: list[RunSwitchReason] = Field(max_length=128)
+    blockers: list[RunSwitchReason]
+    warnings: list[RunSwitchReason]
     stop_before_prepare: bool = False
     stop_before_transfer: bool = False
 
@@ -150,7 +150,7 @@ class RunSwitchPlan(RunSwitchAssessment):
     storage: ArtifactStorageImpact
     runtime_storage: RuntimeImageStorageImpact
     build: RunSwitchBuildEvidence
-    conflicts: list[RunSwitchReason] = Field(max_length=128)
+    conflicts: list[RunSwitchReason]
     phases: list[RunSwitchPhase] = Field(min_length=1, max_length=16)
     invocation: InvocationMetadata
     plan_digest: Digest

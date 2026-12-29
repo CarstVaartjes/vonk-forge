@@ -65,7 +65,7 @@ class AgentUpgradeRequestIntent(_UpgradeDocument):
 class AgentUpgradeRolloutPayload(_UpgradeDocument):
     """An upgrade rollout: the package, the order, and each Spark's rollback source."""
 
-    node_order: list[NodeText] = Field(max_length=64)
+    node_order: list[NodeText]
     package: AgentUpgradePackage
     request_intent: AgentUpgradeRequestIntent
     sources: dict[NodeText, AgentPackageSource]

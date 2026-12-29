@@ -163,7 +163,7 @@ class OperationDetailResponse(StrictModel):
     )
     id: str = Field(min_length=1, max_length=128)
     parent_id: str | None = Field(default=None, max_length=128)
-    node_ids: list[NodeId] = Field(max_length=1024)
+    node_ids: list[NodeId]
     kind: str = Field(min_length=1, max_length=80)
     state: str = Field(min_length=1, max_length=80)
     #: One plain phrase for kind and state ("Job running"), derived by the Controller.
@@ -250,7 +250,7 @@ class AgentUpgradeTargetDiagnosticsResponse(StrictModel):
 
 class AgentUpgradeDiagnosticsResponse(StrictModel):
     expected_identity: AgentUpgradeIdentityResponse
-    targets: list[AgentUpgradeTargetDiagnosticsResponse] = Field(max_length=64)
+    targets: list[AgentUpgradeTargetDiagnosticsResponse]
     failure_details_unavailable: bool
     next_action: str | None = Field(default=None, max_length=512)
     operator_summary: str | None = Field(default=None, max_length=1024)

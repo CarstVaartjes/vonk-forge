@@ -296,10 +296,10 @@ class InstallPartialEvidence(StrictModel):
     #: The rank this Spark holds in the installation.
     rank: Rank
     expected_rank_count: int = Field(ge=1, le=_MAX_FLEET_NODES)
-    present_ranks: list[Rank] = Field(max_length=_MAX_FLEET_NODES)
+    present_ranks: list[Rank]
     #: Ranks the reason names (not installed, or short of their payload);
     #: empty for a reason about the group as a whole.
-    affected_ranks: list[Rank] = Field(max_length=_MAX_FLEET_NODES)
+    affected_ranks: list[Rank]
     reason: InstallDegradedReason
     group_state: InstallationStateField
     rank_state: InstallationStateField
@@ -363,8 +363,8 @@ class RecipePresence(StrictModel):
     title: Text200
     topology_name: Text64
     expected_rank_count: int = Field(ge=1, le=_MAX_FLEET_NODES)
-    present_ranks: list[Rank] = Field(max_length=_MAX_FLEET_NODES)
-    member_node_ids: list[NodeId] = Field(max_length=_MAX_FLEET_NODES)
+    present_ranks: list[Rank]
+    member_node_ids: list[NodeId]
     rank: Rank
     role: Text64
     group_state: InstallationStateField
@@ -372,9 +372,7 @@ class RecipePresence(StrictModel):
     complete: bool | None
     projection_issue: str | None = Field(default=None, max_length=256)
     degraded_reason: InstallDegradedReason | None = None
-    affected_ranks: list[Rank] = Field(
-        default_factory=list, max_length=_MAX_FLEET_NODES
-    )
+    affected_ranks: list[Rank] = Field(default_factory=list)
     installed_bytes: Annotated[int, Field(ge=0, le=_MAX_SIGNED_BIGINT)] | None = None
     required_bytes: Annotated[int, Field(ge=0, le=_MAX_SIGNED_BIGINT)] | None = None
 
@@ -387,8 +385,8 @@ class RunPresence(StrictModel):
     title: Text200
     alias: EndpointAlias
     expected_rank_count: int = Field(ge=1, le=_MAX_FLEET_NODES)
-    present_ranks: list[Rank] = Field(max_length=_MAX_FLEET_NODES)
-    member_node_ids: list[NodeId] = Field(max_length=_MAX_FLEET_NODES)
+    present_ranks: list[Rank]
+    member_node_ids: list[NodeId]
     rank: Rank
     role: Text64
     run_state: RunStateField
@@ -424,12 +422,8 @@ class UnavailableRecipePresence(StrictModel):
     title: Text200 | None = None
     topology_name: Text64 | None = None
     expected_rank_count: Annotated[int, Field(ge=1, le=_MAX_FLEET_NODES)] | None = None
-    present_ranks: Annotated[list[Rank], Field(max_length=_MAX_FLEET_NODES)] | None = (
-        None
-    )
-    member_node_ids: (
-        Annotated[list[NodeId], Field(max_length=_MAX_FLEET_NODES)] | None
-    ) = None
+    present_ranks: list[Rank] | None = None
+    member_node_ids: list[NodeId] | None = None
     rank: Rank | None = None
     role: Text64 | None = None
     group_state: InstallationStateField | None = None
@@ -450,12 +444,8 @@ class UnavailableRunPresence(StrictModel):
     title: Text200 | None = None
     alias: EndpointAlias | None = None
     expected_rank_count: Annotated[int, Field(ge=1, le=_MAX_FLEET_NODES)] | None = None
-    present_ranks: Annotated[list[Rank], Field(max_length=_MAX_FLEET_NODES)] | None = (
-        None
-    )
-    member_node_ids: (
-        Annotated[list[NodeId], Field(max_length=_MAX_FLEET_NODES)] | None
-    ) = None
+    present_ranks: list[Rank] | None = None
+    member_node_ids: list[NodeId] | None = None
     rank: Rank | None = None
     role: Text64 | None = None
     run_state: RunStateField | None = None
@@ -544,20 +534,20 @@ class FleetNode(StrictModel):
     ip_address: Annotated[str, StringConstraints(max_length=45)] | None = None
     lifecycle: Text64
     labels: dict[Text64, Text256] | None = Field(max_length=64)
-    projection_issues: list[Text256] | None = Field(default=None, max_length=16)
+    projection_issues: list[Text256] | None = None
     connection: NodeConnection
     inventory: InventoryState | None
     telemetry: TelemetryState | None
     installed: list[InstallationPresence]
     loaded: list[LoadedPresence]
     reservations: CapacityReservations
-    warnings: list[ProjectionReason] = Field(max_length=128)
+    warnings: list[ProjectionReason]
     # Informative host advice from the agent's host tuning; never attention.
     host_checks: list[HostCheckAdvice] = Field(default=[], max_length=len(HostCheck))
     # Shown once above the checks; absent when there are none.
     host_checks_note: Text1024 | None = None
     # The rank exits on this Spark written most recently (by row updated_at; order only), newest first.
-    run_exits: list[RunExit] = Field(default=[], max_length=RUN_EXIT_LIMIT)
+    run_exits: list[RunExit] = Field(default=[])
 
 
 class FleetSnapshot(StrictModel):

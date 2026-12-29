@@ -81,7 +81,7 @@ class FleetActionResponse(StrictJSONModel):
     plan_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     request_key: EnrollmentId | None = None
     observation: EnrollmentObservationOutcome | None = None
-    targets: list[str] = Field(default_factory=list, max_length=64)
+    targets: list[str] = Field(default_factory=list)
     grant: EnrollmentGrantResponse | None = None
     grant_status: EnrollmentGrantStatus | None = None
     detail: str | None = Field(default=None, max_length=256)
@@ -126,8 +126,8 @@ class FleetOpenTransaction(StrictJSONModel):
 class FleetLocksResponse(StrictJSONModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    held: list[FleetLockHolder] = Field(max_length=1_000)
-    open_transactions: list[FleetOpenTransaction] = Field(max_length=100)
+    held: list[FleetLockHolder]
+    open_transactions: list[FleetOpenTransaction]
 
 
 class FleetLogEntry(StrictJSONModel):
