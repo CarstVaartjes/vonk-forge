@@ -40,7 +40,7 @@ from vonk_control.models.jobs import Job
 from vonk_control.models.operations import ArtifactDistributionAssignment
 from vonk_control.recipe_image_availability.contracts import OPERATION_KIND
 from vonk_control.reference_facts import profiles_naming
-from vonk_control.revision_images import revision_archives, revision_images
+from vonk_control.revision_images import revision_images
 from vonk_control.runs.states import may_have_process
 from vonk_control.runtime_image_preparation.contracts import (
     read_runtime_image_reference_intent,
@@ -97,6 +97,18 @@ def runtime_image_reference_findings(
             for publisher, slug in recipes
         },
     )
+    revision_ids = {
+        revision.id for revisions in resolved.values() for revision in revisions
+    }
+    images = revision_images(session, revision_ids) if revision_ids else {}
+    archives_by_selector = {
+        selector: frozenset(
+            image.archive_sha256
+            for revision in revisions
+            for image in images.get(revision.id, ())
+        )
+        for selector, revisions in resolved.items()
+    }
     for profile in session.scalars(
         select(FleetProfile)
         .options(load_only(FleetProfile.id))
@@ -104,14 +116,16 @@ def runtime_image_reference_findings(
         .order_by(FleetProfile.id)
     ):
         for publisher, slug in sorted(named[profile.id]):
-            revisions = resolved[f"{publisher}/{slug}"]
-            if not revisions:
+            selector = f"{publisher}/{slug}"
+            if not resolved[selector]:
                 _protect_saved(findings, profile, "runtime-image", selected)
                 continue
-            archives = revision_archives(
-                session, [revision.id for revision in revisions]
+            _protect_saved(
+                findings,
+                profile,
+                "runtime-image",
+                selected & archives_by_selector[selector],
             )
-            _protect_saved(findings, profile, "runtime-image", selected & archives)
 
     def account(value: object) -> None:
         try:
@@ -237,13 +251,29 @@ def runtime_image_reference_findings(
                 )
             )
 
+    active_run = may_have_process(RecipeRun.state)
+    run_installation_ids = set(
+        session.scalars(select(RecipeRun.installation_id).where(active_run).distinct())
+    )
+    run_installations = (
+        {
+            installation.id: installation
+            for installation in session.scalars(
+                select(RecipeInstallation).where(
+                    RecipeInstallation.id.in_(sorted(run_installation_ids))
+                )
+            )
+        }
+        if run_installation_ids
+        else {}
+    )
     for run in session.scalars(
         select(RecipeRun)
-        .where(may_have_process(RecipeRun.state))
+        .where(active_run)
         .order_by(RecipeRun.id)
         .execution_options(yield_per=64)
     ):
-        installation = session.get(RecipeInstallation, run.installation_id)
+        installation = run_installations.get(run.installation_id)
         if installation is None:
             raise ArtifactReferenceUnverified(
                 ArtifactLifecycleCode.REFERENCE_SCAN_FAILED,

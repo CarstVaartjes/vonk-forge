@@ -403,13 +403,13 @@ def test_a_slow_nas_inventory_step_never_spends_the_pass_budget(
         reason="insufficient-reserved-storage",
     )
     if step == "model inventory":
-        measure = service.unused_set_bytes
+        measure = service.unused_set_bytes_many
 
-        def slow_bytes(digest: str) -> int | None:
+        def slow_bytes(digests):
             frozen_pass_budgets.advance(_PASS_BUDGET + 1)
-            return measure(digest)
+            return measure(digests)
 
-        service.unused_set_bytes = slow_bytes
+        service.unused_set_bytes_many = slow_bytes
     else:
         images = collector._image_items
 
@@ -537,7 +537,11 @@ def test_many_scopes_share_one_attempt_budget_and_each_attempts_its_first_item(
     monkey = pytest.MonkeyPatch()
     try:
         monkey.setattr(_Evidence, "read", slow(_Evidence.read))
-        monkey.setattr(service, "unused_set_bytes", slow(service.unused_set_bytes))
+        monkey.setattr(
+            service,
+            "unused_set_bytes_many",
+            slow(service.unused_set_bytes_many),
+        )
         monkey.setattr(
             UnusedStorageCollector,
             "_spark_items",

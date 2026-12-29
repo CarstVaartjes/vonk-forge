@@ -51,6 +51,7 @@ from .recipe_image_availability_support import (
     _recipe_projection,
     _successor,
 )
+from .test_catalog_revision_collection import Catalog
 
 NOW = datetime(2026, 10, 3, tzinfo=UTC)
 
@@ -353,6 +354,87 @@ def test_the_scan_queries_once_however_many_operations_are_active(sessions) -> N
         return len(statements)
 
     assert count(1) == count(3)
+
+
+def _scan_statement_count(sessions: sessionmaker[Session], archive: str) -> int:
+    statements: list[str] = []
+    engine = sessions.kw["bind"]
+
+    def record(*args) -> None:
+        statements.append(args[2])
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        with sessions() as session:
+            runtime_image_reference_findings(session, [archive])
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    return len(statements)
+
+
+def test_scan_queries_once_however_many_saved_profile_selectors(
+    sessions: sessionmaker[Session],
+) -> None:
+    """Catches resolving a revision's archives once per profile selector."""
+
+    def add_profile(index: int) -> None:
+        recipe = _recipe("recipe-job.json")
+        recipe = recipe.model_copy(
+            update={
+                "identity": recipe.identity.model_copy(
+                    update={"slug": f"recipe-{index}"}
+                )
+            }
+        )
+        with write_guard_mode(strict=False), sessions.begin() as session:
+            _add_revision(session, f"revision-profile-{index}", recipe)
+            session.add(
+                FleetProfile(
+                    id=str(uuid.uuid4()),
+                    number=index,
+                    revision=1,
+                    name=f"saved-{index}",
+                    description="",
+                    installation_policy="keep-cached",
+                    labels={},
+                    favorite=False,
+                    assignments=[
+                        {
+                            "recipe_selector": (
+                                f"{recipe.identity.publisher}/{recipe.identity.slug}"
+                            ),
+                            "spark_ids": ["spk_" + "a" * 32],
+                            "option_choices": {},
+                        }
+                    ],
+                    created_by="operator",
+                    created_at=NOW,
+                    updated_at=NOW,
+                )
+            )
+
+    add_profile(1)
+    one = _scan_statement_count(sessions, ARCHIVE_SHA)
+    add_profile(2)
+    add_profile(3)
+    three = _scan_statement_count(sessions, ARCHIVE_SHA)
+    assert one == three
+
+
+def test_scan_queries_once_however_many_active_runs(world: Catalog) -> None:
+    """Catches reading each active run's installation separately."""
+
+    revision = world.revision("active-runs", 1, head="active")
+
+    def add_workload() -> None:
+        world.workload(revision, installation="uninstalled", run="running")
+
+    add_workload()
+    one = _scan_statement_count(world.sessions, ARCHIVE_SHA)
+    add_workload()
+    add_workload()
+    three = _scan_statement_count(world.sessions, ARCHIVE_SHA)
+    assert one == three
 
 
 def test_a_saved_profile_keeps_the_image_its_recipes_successor_reuses(

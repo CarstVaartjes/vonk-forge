@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import select
@@ -21,7 +21,10 @@ from vonk_control.artifact_jobs.lifecycle import (
 from vonk_control.artifact_reference_scan.model_references import (
     model_set_reference_findings,
 )
-from vonk_control.artifact_reference_scan.model_sets import model_set_objects
+from vonk_control.artifact_reference_scan.model_sets import (
+    _settle_model_set_objects,
+    model_set_objects,
+)
 from vonk_control.cache_removal_review import (
     CacheRemovalBlocker,
     CacheRemovalFinding,
@@ -238,57 +241,162 @@ class RemovalReviewMixin:
         return cache.get_operation(operation_id)
 
     def unused_set_bytes(self, set_digest: str) -> int | None:
-        """Bytes removing this set frees, shared objects excluded; unknown defers.
+        """Bytes removing this set frees, shared objects excluded; unknown defers."""
+        return self.unused_set_bytes_many((set_digest,))[set_digest]
+
+    def unused_set_bytes_many(
+        self, set_digests: Iterable[str]
+    ) -> dict[str, int | None]:
+        """Bytes removing each set frees, shared objects excluded; unknown defers.
 
         A ``cached`` set is answered from stored facts alone (manifest sizes and
         set membership): bytes were verified at ingress, so this pass does no
-        storage I/O.  Any other set is measured on storage.
+        storage I/O.  Any other set is measured on storage. Rows, memberships and
+        shared memberships are read in batch for every requested set.
         """
         cache = cast("ModelCacheService", self)
+        requested = tuple(sorted(set(set_digests)))
+        if not requested:
+            return {}
+        result: dict[str, int | None] = {}
         with cache._session() as session:
-            row = session.get(ModelCacheSet, set_digest)
-            if row is not None and row.state == ModelCacheSetState.CACHED:
-                try:
-                    deleted = set(
-                        cache._model_removal_scope_for_sets(
-                            session, (set_digest,)
-                        ).delete_objects
+            rows = {
+                row.artifact_set_sha256: row
+                for row in session.scalars(
+                    select(ModelCacheSet).where(
+                        ModelCacheSet.artifact_set_sha256.in_(requested)
                     )
-                except ArtifactReferenceUnsettled:
-                    return None
-                # The scope just validated the stored manifest, so this reads it.
-                manifest = cache._stored_manifest(row)
-                if manifest is None:
-                    return None
-                return sum(
-                    spec.expected_bytes
-                    for digest, spec in _unique_artifacts(manifest.artifacts).items()
-                    if digest in deleted
                 )
-            scope = cache._model_removal_scope_for_sets(session, (set_digest,))
-        assets = cache.removal_asset_status(scope)
-        available = [
-            asset.available_bytes for asset in assets if asset.kind == "model-set"
-        ]
-        if any(value is None for value in available):
-            return None
-        # A file another cached set keeps stays on disk: it frees nothing.
-        deleted = set(scope.delete_objects)
-        kept = {
-            digest
-            for objects in dict(scope.memberships).values()
-            for digest in objects
-            if digest not in deleted
-        }
-        shared = 0
-        for digest in kept:
-            try:
-                shared += cache._object_path(digest).lstat().st_size
-            except FileNotFoundError:
-                continue
-            except OSError:
-                return None
-        return max(0, sum(value for value in available if value is not None) - shared)
+            }
+            existing = tuple(sorted(rows))
+            memberships: dict[str, list[ModelCacheSetArtifact]] = {
+                digest: [] for digest in existing
+            }
+            if existing:
+                for row in session.scalars(
+                    select(ModelCacheSetArtifact)
+                    .where(ModelCacheSetArtifact.artifact_set_sha256.in_(existing))
+                    .order_by(
+                        ModelCacheSetArtifact.artifact_set_sha256,
+                        ModelCacheSetArtifact.artifact_key,
+                    )
+                ):
+                    memberships[row.artifact_set_sha256].append(row)
+            validated: dict[str, tuple[str, ...]] = {}
+            invalid: dict[str, ArtifactReferenceUnsettled] = {}
+            for digest in existing:
+                try:
+                    validated.update(
+                        _settle_model_set_objects((digest,), rows, memberships)
+                    )
+                except ArtifactReferenceUnsettled as error:
+                    invalid[digest] = error
+            all_objects = sorted(
+                {digest for values in validated.values() for digest in values}
+            )
+            shared: dict[str, list[tuple[str, str, str]]] = {}
+            if all_objects:
+                for object_digest, set_digest, state in session.execute(
+                    select(
+                        ModelCacheSetArtifact.artifact_sha256,
+                        ModelCacheSetArtifact.artifact_set_sha256,
+                        ModelCacheSet.state,
+                    )
+                    .join(
+                        ModelCacheSet,
+                        ModelCacheSet.artifact_set_sha256
+                        == ModelCacheSetArtifact.artifact_set_sha256,
+                    )
+                    .where(ModelCacheSetArtifact.artifact_sha256.in_(all_objects))
+                    .order_by(
+                        ModelCacheSetArtifact.artifact_sha256,
+                        ModelCacheSetArtifact.artifact_set_sha256,
+                    )
+                ):
+                    shared.setdefault(object_digest, []).append(
+                        (object_digest, set_digest, state)
+                    )
+            for digest in requested:
+                row = rows.get(digest)
+                if row is None:
+                    result[digest] = 0
+                    continue
+                if digest in invalid:
+                    if row.state != ModelCacheSetState.CACHED:
+                        raise invalid[digest]
+                    result[digest] = None
+                    continue
+                objects = validated[digest]
+                # A file another cached set keeps stays on disk: it frees nothing.
+                deleted = tuple(
+                    obj
+                    for obj in objects
+                    if all(
+                        member_set == digest
+                        for _obj, member_set, _state in shared.get(obj, ())
+                    )
+                )
+                deleted_set = set(deleted)
+                if row.state == ModelCacheSetState.CACHED:
+                    # Validation just read the stored manifest, so this reads it.
+                    manifest = cache._stored_manifest(row)
+                    if manifest is None:
+                        result[digest] = None
+                        continue
+                    result[digest] = sum(
+                        spec.expected_bytes
+                        for obj, spec in _unique_artifacts(manifest.artifacts).items()
+                        if obj in deleted_set
+                    )
+                    continue
+                scope = ModelCacheRemovalScope(
+                    selected_sets=(digest,),
+                    memberships=((digest, objects),),
+                    selected_objects=objects,
+                    delete_objects=deleted,
+                    shared_memberships=tuple(
+                        member
+                        for obj in objects
+                        if obj not in deleted_set
+                        for member in shared.get(obj, ())
+                        if member[1] != digest
+                    ),
+                )
+                assets = cache.removal_asset_status(scope)
+                available = [
+                    asset.available_bytes
+                    for asset in assets
+                    if asset.kind == "model-set"
+                ]
+                if any(value is None for value in available):
+                    result[digest] = None
+                    continue
+                kept = {
+                    obj
+                    for values in dict(scope.memberships).values()
+                    for obj in values
+                    if obj not in deleted_set
+                }
+                shared_bytes = 0
+                unknown = False
+                for obj in kept:
+                    try:
+                        shared_bytes += cache._object_path(obj).lstat().st_size
+                    except FileNotFoundError:
+                        continue
+                    except OSError:
+                        unknown = True
+                        break
+                result[digest] = (
+                    None
+                    if unknown
+                    else max(
+                        0,
+                        sum(value for value in available if value is not None)
+                        - shared_bytes,
+                    )
+                )
+        return result
 
     def _cancel_superseded_downloads(
         self,
