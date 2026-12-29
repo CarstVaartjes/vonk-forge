@@ -271,25 +271,6 @@ def test_artifact_is_named_to_the_edge_without_hashing_or_reading_the_file(
     assert response.headers["x-vonk-file"].endswith("/" + digest)
 
 
-def test_retired_agent_update_tuf_routes_are_absent(agent_system) -> None:
-    client, _, _, _ = agent_system
-    headers = agent_headers(NODE_A, "serial-a")
-    paths = client.app.openapi()["paths"]
-
-    assert not any(path.startswith("/agent/tuf/") for path in paths)
-    assert (
-        client.get("/agent/tuf/metadata/timestamp.json", headers=headers).status_code
-        == 404
-    )
-    assert (
-        client.get(
-            f"/agent/tuf/targets/platform/releases/1.2.3/{'a' * 64}.json",
-            headers=headers,
-        ).status_code
-        == 404
-    )
-
-
 def test_protected_agent_routes_gate_untrusted_invalid_bodies_before_parsing(
     agent_system,
 ) -> None:

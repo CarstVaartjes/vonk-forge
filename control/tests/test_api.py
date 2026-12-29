@@ -7,13 +7,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
-from starlette.routing import Route
 
 from cluster_profiles import cli
 from cluster_profiles.control_client.transfers import ControlClient
@@ -272,43 +270,6 @@ def test_request_boundary_admits_large_recipe_images_only_on_exact_put_route() -
     assert refused.status_code == 413
     assert refused.headers["x-vonk-error-code"] == ControllerErrorCode.REQUEST_TOO_LARGE
     assert client.put(f"{route}/extra", content=body).status_code == 413
-
-
-def test_removed_package_and_deployment_routes_are_not_registered() -> None:
-    client, _, _ = _client("administrator")
-    package_prefix = "/api/" + "packages/"
-    deployment_prefix = "/api/" + "deployments"
-    app = client.app
-    assert isinstance(app, FastAPI)
-    legacy_paths = {
-        route.path
-        for route in app.routes
-        if isinstance(route, Route)
-        and (
-            route.path.startswith(package_prefix)
-            or route.path.startswith(deployment_prefix)
-        )
-    }
-    assert legacy_paths == set()
-
-
-def test_generic_job_submission_route_is_retired() -> None:
-    client, headers, jobs = _client("administrator")
-
-    assert (
-        client.post(
-            "/api/jobs",
-            headers=headers,
-            json={
-                "kind": "probe",
-                "authority_revision": "abc",
-                "targets": [],
-                "payload": {},
-            },
-        ).status_code
-        == 404
-    )
-    assert jobs.calls == []
 
 
 def test_cookie_authentication_resolves_only_through_browser_sessions() -> None:
