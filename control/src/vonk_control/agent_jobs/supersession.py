@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import NoReturn
 
-from sqlalchemy import and_, or_, select, text
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -23,7 +23,6 @@ from vonk_control import agent_operation_states
 from vonk_control.admission_locking import (
     AdmissionLockBusy,
     is_admission_contention,
-    set_admission_timeout,
 )
 from vonk_control.agent_jobs.contracts import (
     _ABANDONABLE_OPERATIONS,
@@ -31,10 +30,6 @@ from vonk_control.agent_jobs.contracts import (
     SupersededAgentEffect,
 )
 from vonk_control.agent_jobs.evidence import _exact_service_stop_receipt_covers_start
-from vonk_control.agent_jobs.reconciler_writes import (
-    guard_job,
-    guard_operation,
-)
 from vonk_control.agent_jobs.retry import (
     _abandon_operation,
     superseded_cancellation_deadline,
@@ -66,16 +61,6 @@ from vonk_control.recovery_policy import FailureKind
 from vonk_control.waits.stall_window import stall_deadline
 
 
-def _ensure_lock_timeout(session: Session) -> None:
-    """Bound conditional row-lock waits when the caller has not already set one."""
-
-    if session.get_bind().dialect.name != "postgresql":
-        return
-    current = session.scalar(text("SELECT current_setting('lock_timeout')"))
-    if current in (None, "0", "0ms"):
-        set_admission_timeout(session)
-
-
 def _raise_busy(error: OperationalError, *, table: str) -> NoReturn:
     if not is_admission_contention(error):
         raise error
@@ -88,106 +73,49 @@ def _raise_busy(error: OperationalError, *, table: str) -> NoReturn:
     ) from error
 
 
-def _current_attempts_by_operation(
-    session: Session, operations: Sequence[StoredOperation]
-) -> dict[str, AgentOperationAttempt]:
-    """Batch-fetch current attempt rows for ``operations`` in one query."""
-
-    wanted = {
-        operation.id: operation.current_attempt
-        for operation in operations
-        if operation.current_attempt > 0
-    }
-    if not wanted:
-        return {}
-    rows = session.scalars(
-        select(AgentOperationAttempt).where(
-            AgentOperationAttempt.operation_id.in_(tuple(wanted))
-        )
-    )
-    return {
-        row.operation_id: row
-        for row in rows
-        if wanted.get(row.operation_id) == row.attempt
-    }
-
-
 def _claim_parents(session: Session, parent_ids: Sequence[str]) -> dict[str, Job]:
-    """Claim live versioned parent rows in batch without taking admission keys."""
+    """Claim live versioned parent rows NOWAIT without taking admission keys."""
 
     if not parent_ids:
         return {}
-    _ensure_lock_timeout(session)
-    candidates = tuple(
-        session.scalars(select(Job).where(Job.id.in_(parent_ids)).order_by(Job.id))
-    )
-    claimed_ids: list[str] = []
-    for parent in candidates:
-        if parent.state not in job_states.LIVE:
-            continue
-        try:
-            ok = guard_job(session, parent)
-        except OperationalError as error:
-            _raise_busy(error, table="jobs")
-        if not ok:
-            raise AdmissionLockBusy(
-                f"concurrent modification while claiming superseded job {parent.id}"
+    try:
+        rows = tuple(
+            session.scalars(
+                select(Job)
+                .where(Job.id.in_(parent_ids))
+                .order_by(Job.id)
+                .with_for_update(of=Job, nowait=True)
+                .execution_options(populate_existing=True)
             )
-        claimed_ids.append(parent.id)
-    if not claimed_ids:
-        return {}
-    refreshed = session.scalars(
-        select(Job)
-        .where(Job.id.in_(claimed_ids))
-        .order_by(Job.id)
-        .execution_options(populate_existing=True)
-    )
-    return {
-        parent.id: parent for parent in refreshed if parent.state in job_states.LIVE
-    }
+        )
+    except OperationalError as error:
+        _raise_busy(error, table="jobs")
+    return {parent.id: parent for parent in rows if parent.state in job_states.LIVE}
 
 
 def _claim_children_by_parent(
     session: Session, parent_ids: Sequence[str]
 ) -> dict[str, tuple[StoredOperation, ...]]:
-    """Claim every child order and current attempt of ``parent_ids`` in batch."""
+    """Claim every child order of ``parent_ids`` NOWAIT without admission keys."""
 
     if not parent_ids:
         return {}
-    _ensure_lock_timeout(session)
-    children = tuple(
-        session.scalars(
-            select(StoredOperation)
-            .where(StoredOperation.parent_job_id.in_(parent_ids))
-            .order_by(StoredOperation.parent_job_id, StoredOperation.id)
-        )
-    )
-    if not children:
-        return dict.fromkeys(parent_ids, ())
-    attempts = _current_attempts_by_operation(session, children)
-    child_ids: list[str] = []
-    for child in children:
-        try:
-            ok = guard_operation(session, child, attempts.get(child.id))
-        except OperationalError as error:
-            _raise_busy(error, table="agent_operations")
-        if not ok:
-            raise AdmissionLockBusy(
-                f"concurrent modification while claiming superseded order {child.id}"
+    try:
+        children = tuple(
+            session.scalars(
+                select(StoredOperation)
+                .where(StoredOperation.parent_job_id.in_(parent_ids))
+                .order_by(StoredOperation.parent_job_id, StoredOperation.id)
+                .with_for_update(of=StoredOperation, nowait=True)
+                .execution_options(populate_existing=True)
             )
-        child_ids.append(child.id)
-    refreshed = tuple(
-        session.scalars(
-            select(StoredOperation)
-            .where(StoredOperation.id.in_(child_ids))
-            .order_by(StoredOperation.parent_job_id, StoredOperation.id)
-            .execution_options(populate_existing=True)
         )
-    )
+    except OperationalError as error:
+        _raise_busy(error, table="agent_operations")
     by_parent: dict[str, list[StoredOperation]] = {
         parent_id: [] for parent_id in parent_ids
     }
-    for operation in refreshed:
+    for operation in children:
         by_parent.setdefault(operation.parent_job_id, []).append(operation)
     return {parent_id: tuple(by_parent.get(parent_id, ())) for parent_id in parent_ids}
 
@@ -462,58 +390,29 @@ def abandon_superseded_idempotent_operations_in_session(
     scope = tuple(sorted(set(targets)))
     if not scope:
         return 0
-    parked = tuple(
-        session.scalars(
-            select(StoredOperation)
-            .where(
-                StoredOperation.node_id.in_(scope),
-                StoredOperation.kind.in_(
-                    _ABANDONABLE_OPERATIONS & _WORKLOAD_INTENT_OPERATIONS
-                ),
-                StoredOperation.workload_intent_ordinal.is_not(None),
-                StoredOperation.workload_intent_ordinal < ordinal,
-                StoredOperation.current_attempt > 0,
-                StoredOperation.state.in_(agent_operation_states.PARKED),
+    try:
+        refreshed = tuple(
+            session.scalars(
+                select(StoredOperation)
+                .where(
+                    StoredOperation.node_id.in_(scope),
+                    StoredOperation.kind.in_(
+                        _ABANDONABLE_OPERATIONS & _WORKLOAD_INTENT_OPERATIONS
+                    ),
+                    StoredOperation.workload_intent_ordinal.is_not(None),
+                    StoredOperation.workload_intent_ordinal < ordinal,
+                    StoredOperation.current_attempt > 0,
+                    StoredOperation.state.in_(agent_operation_states.PARKED),
+                )
+                .order_by(StoredOperation.id)
+                .with_for_update(of=StoredOperation, nowait=True)
+                .execution_options(populate_existing=True)
             )
-            .order_by(StoredOperation.id)
         )
-    )
-    if not parked:
-        return 0
-    _ensure_lock_timeout(session)
-    attempts = _current_attempts_by_operation(session, parked)
-    claimed_ids: list[str] = []
-    for candidate in parked:
-        try:
-            ok = guard_operation(session, candidate, attempts.get(candidate.id))
-        except OperationalError as error:
-            _raise_busy(error, table="agent_operations")
-        if not ok:
-            raise AdmissionLockBusy(
-                "concurrent modification while abandoning superseded order "
-                f"{candidate.id}"
-            )
-        claimed_ids.append(candidate.id)
-    refreshed = tuple(
-        session.scalars(
-            select(StoredOperation)
-            .where(StoredOperation.id.in_(claimed_ids))
-            .order_by(StoredOperation.id)
-            .execution_options(populate_existing=True)
-        )
-    )
+    except OperationalError as error:
+        _raise_busy(error, table="agent_operations")
     abandoned = 0
     for operation in refreshed:
-        if (
-            operation.node_id not in scope
-            or operation.kind
-            not in (_ABANDONABLE_OPERATIONS & _WORKLOAD_INTENT_OPERATIONS)
-            or operation.workload_intent_ordinal is None
-            or operation.workload_intent_ordinal >= ordinal
-            or operation.current_attempt <= 0
-            or operation.state not in agent_operation_states.PARKED
-        ):
-            continue
         _abandon_operation(
             operation,
             operation.parent_job_id,

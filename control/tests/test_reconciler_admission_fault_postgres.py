@@ -39,6 +39,7 @@ from vonk_control.model_primitives import Base
 from vonk_control.models.fleet import AgentCertificate, AgentNode, AgentNodeContact
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.stored.json_values import write_guard_mode
 
 from .agent_jobs_support import canonical_start_payload
 from .recipe_stop_fixtures import recipe_stop_payload
@@ -203,7 +204,7 @@ def test_capacity_admission_succeeds_while_a_rollout_heal_is_held_open(
 ):
     service = AgentJobService(sessions, clock=lambda: NOW)
     upgrades = AgentUpgradeService(sessions, service, clock=lambda: NOW)
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         parent = Job(
             request_id=str(uuid.uuid4()),
             kind="agent-upgrade",
@@ -281,7 +282,7 @@ def test_supersession_raises_admission_lock_busy_on_row_lock_contention(
     assert future.result(timeout=30) is True
 
 
-def test_supersession_raises_admission_lock_busy_on_concurrent_version_change(
+def test_supersession_raises_admission_lock_busy_on_operation_row_lock_contention(
     sessions, postgres_engine
 ):
     clock = _Clock(NOW)
@@ -311,35 +312,17 @@ def test_supersession_raises_admission_lock_busy_on_concurrent_version_change(
         REVISION,
         canonical_start_payload(start_deadline=NOW + timedelta(seconds=30)),
     )
-
-    bumped = [False]
-    caller = threading.local()
-
-    def bump_before_update(
-        _connection, _cursor, statement, _parameters, _context, _many
-    ) -> None:
-        if (
-            getattr(caller, "active", False)
-            and not bumped[0]
-            and statement.lstrip().startswith("UPDATE jobs")
-        ):
-            bumped[0] = True
-            with sessions.begin() as other:
-                job = other.get(Job, parent_id)
-                assert job is not None
-                job.status_reason = "concurrent-touch"
-
-    event.listen(postgres_engine, "before_cursor_execute", bump_before_update)
-    try:
-        caller.active = True
+    with sessions.begin() as holder:
+        op = holder.scalar(
+            select(AgentOperation)
+            .where(AgentOperation.parent_job_id == parent_id)
+            .with_for_update()
+        )
+        assert op is not None
         with pytest.raises(AdmissionLockBusy), sessions.begin() as session:
             request_superseded_workload_cancellation_in_session(
                 session, (ORDER_NODE,), 2, clock.now
             )
-    finally:
-        caller.active = False
-        event.remove(postgres_engine, "before_cursor_execute", bump_before_update)
-    assert bumped[0] is True
 
 
 def test_capacity_admission_succeeds_while_reconcile_orders_advances_upgrade(
