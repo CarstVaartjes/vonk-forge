@@ -237,22 +237,10 @@ def test_wait_on_selection_yields_when_selection_row_is_contended(
     tmp_path, postgres_engine
 ) -> None:
     """Background selection wait updates yield instead of blocking on a locked row."""
-    sessions, _run_switch, service, profile, application, _adapter, _nodes = (
+    sessions, _run_switch, service, _profile, _application_view, _adapter, _nodes = (
         _application(tmp_path, engine=postgres_engine)
     )
     now = datetime(2026, 9, 10, 0, 5, tzinfo=UTC)
-    with sessions.begin() as session:
-        session.add(
-            FleetProfileSelection(
-                singleton_id=1,
-                generation=1,
-                profile_id=profile.id,
-                profile_revision=profile.revision,
-                application_id=application.id,
-                roster_digest="a" * 64,
-                updated_at=now,
-            )
-        )
     with sessions() as session:
         selected = service._selected_profile_snapshot(session)
     assert isinstance(selected, _SelectedProfileSnapshot)
