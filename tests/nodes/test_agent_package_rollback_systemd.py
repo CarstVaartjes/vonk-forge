@@ -138,6 +138,8 @@ def build(work: Path, helper: Path, generation: int, fault: str = "") -> dict[st
         "mkdir -p /etc/systemd/system/user@$uid.service.d\n"
         "printf '[Service]\\nRestart=on-failure\\nRestartSec=5s\\n' "
         "> /etc/systemd/system/user@$uid.service.d/vonk-forge.conf\n"
+        if generation > 1
+        else ""
     )
     write(
         stage / "DEBIAN/postinst",
@@ -311,7 +313,7 @@ def main() -> None:
             )
             run("/usr/bin/systemctl", "start", "vonk-forge-agent.service")
             assert sha(AGENT) == source["binary_sha256"]
-            assert user_manager_dropin().exists()
+            assert not user_manager_dropin().exists()
             for item in (source, candidate, broken):
                 path = incoming / f"{item['package_sha256']}.deb"
                 shutil.copyfile(item["package"], path)
@@ -394,6 +396,7 @@ def main() -> None:
             pending = operation()
             probe(pending)
             wait(candidate_running, "fresh candidate did not execute")
+            assert user_manager_dropin().exists()
             confirmation = ack.copy()
             confirmation["attempt_nonce"] = pending["rollback"]["attempt_nonce"]
             probe(confirmation)

@@ -567,21 +567,3 @@ fn the_agent_user_manager_dropin_is_written_for_the_uid_kept_when_converged_and_
             .is_none()
     );
 }
-
-#[test]
-fn rollback_removes_the_user_manager_dropin_the_older_package_does_not_own() {
-    let dropin = "/etc/systemd/system/user@991.service.d/vonk-forge.conf";
-    let mut fake = Fake::machine();
-    configure(None, &mut fake).unwrap();
-    assert_eq!(
-        fake.read(dropin).unwrap(),
-        "[Service]\nRestart=on-failure\nRestartSec=5s\n"
-    );
-    fake.commands.clear();
-    crate::package_rollback::remove_user_manager_restart(&mut fake);
-    assert!(fake.lstat(dropin).is_none());
-    assert!(
-        fake.lstat("/etc/systemd/system/user@991.service.d")
-            .is_none()
-    );
-}

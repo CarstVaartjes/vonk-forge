@@ -152,6 +152,7 @@ impl Store {
                 command("/usr/bin/systemctl", &["--system", "stop", unit], false)?;
             }
         }
+        remove_user_manager_restart(&mut SystemHost);
         command(
             "/usr/bin/dpkg",
             &[
@@ -166,12 +167,11 @@ impl Store {
         {
             return Err("restored source executable mismatch".into());
         }
-        remove_user_manager_restart(&mut SystemHost);
         command("/usr/bin/systemctl", &["--system", "daemon-reload"], false)?;
         for unit in [
             "vonk-forge-package-helper.socket",
-            "vonk-forge-monitor.service",
             "vonk-forge-agent.service",
+            "vonk-forge-monitor.service",
         ] {
             command("/usr/bin/systemctl", &["--system", "restart", unit], false)?;
         }
