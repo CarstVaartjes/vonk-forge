@@ -142,6 +142,14 @@ fn inventory_reports_physical_and_available_memory_disk_and_gpu() {
     );
     let host = inventory.host_settings.clone().unwrap();
     assert!(host.display_manager_active && host.graphical_default_target);
+    assert_eq!(
+        host.io_uring_disabled,
+        fs::read_to_string("/proc/sys/kernel/io_uring_disabled")
+            .ok()
+            .and_then(|text| text.trim().parse::<u32>().ok())
+            .filter(|value| i32::try_from(*value).is_ok()),
+        "the inventory reports the kernel io_uring sysctl, or unknown when absent"
+    );
     let support = host.gpu_clock_support.unwrap();
     assert_eq!(support.min_mhz, 300);
     assert_eq!(support.max_mhz, 2400);

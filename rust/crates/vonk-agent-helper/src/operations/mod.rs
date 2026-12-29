@@ -511,6 +511,7 @@ use reobserve::Reobserved;
 mod job_progress;
 mod start;
 use access::exact_runtime_acl;
+pub(crate) use start::WORKLOAD_SECCOMP;
 mod exited_serving;
 mod gpu_clock;
 mod host_settings;

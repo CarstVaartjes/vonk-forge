@@ -124,6 +124,30 @@ rise. It is advice only and gates nothing. A kill means the helper's memory
 guard did not act first: look at the stopped run's failure evidence, and treat
 repeated kills as a sign the guard thresholds need calibration.
 
+## Kernel io_uring disabled (`host.io-uring-disabled`)
+
+The packaged workload seccomp profile allows the three io_uring syscalls the
+kernel must also permit. The agent reports
+`/proc/sys/kernel/io_uring_disabled` as `HostSettings.io_uring_disabled` (0 is
+available, 1 refuses unprivileged processes, 2 refuses every process; an
+unreadable file or older agent is unknown). When it is not 0, the Controller
+warns `host.io-uring-disabled` with the command to set it to 0 through
+`/etc/sysctl.d/90-io-uring.conf`. The warning clears with the next inventory
+after the change, gates nothing, and needs no reboot.
+
+## Docker seccomp profile drift (`host.seccomp-profile-drift`)
+
+Docker's default seccomp profile can change between Docker releases, while
+`packaging/seccomp/moby-default.json` is a frozen copy from moby/moby
+`docker-v29.6.2` (commit `3d80467678f6e36325fa9ae3dd486fe91e5652e3`). The
+agent already reports the Spark's Docker version with every inventory; the
+Controller compares it with the vendored source release and warns
+`host.seccomp-profile-drift` when they differ, naming both versions. Unknown
+versions and the matching source release give no warning. The advice tells the
+operator to compare that Docker release's default profile with
+`packaging/seccomp/workload.json` and re-vendor it when it changed. It gates
+nothing, and a Spark on another Docker release still runs workloads.
+
 ## Related choices that are not host checks
 
 - The helper drops the page cache before a workload loads with

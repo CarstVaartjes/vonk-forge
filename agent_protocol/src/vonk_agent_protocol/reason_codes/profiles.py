@@ -100,6 +100,12 @@ class ProjectionCode(WireEnum):
     #: The kernel writes the hardware clock at NTP syncs; on a GB10 that write
     #: can latch the GPU clock until AC power is removed. Advice, never an action.
     HOST_HARDWARE_CLOCK_WRITES = "host.hardware-clock-writes"
+    #: The kernel refuses io_uring to unprivileged workloads (sysctl is not 0).
+    #: Advice, never an action.
+    HOST_IO_URING_DISABLED = "host.io-uring-disabled"
+    #: The Spark Docker release differs from the vendored seccomp profile's
+    #: source release. Advice, never an action.
+    HOST_SECCOMP_PROFILE_DRIFT = "host.seccomp-profile-drift"
     #: The kernel OOM killer ended a process in the last hour; advice, never an action.
     HOST_OOM_KILL = "host.oom-kill"
     #: Active swap is below the desired size: big loads lose their cushion.
