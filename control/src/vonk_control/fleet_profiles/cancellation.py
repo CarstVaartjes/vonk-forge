@@ -53,14 +53,16 @@ from vonk_control.fleet_profiles.contracts import (
 )
 from vonk_control.fleet_profiles.persistence import (
     _application_effect_scope,
-    _intended_profile,
     _newer_pending_profile_load,
     _owns_pending_admission,
     _persisted_profile_plan,
     _persisted_profile_progress,
     _stored_progress,
 )
-from vonk_control.fleet_profiles.projection_support import _aware
+from vonk_control.fleet_profiles.projection_support import (
+    _aware,
+    _repair_plan_digest,
+)
 from vonk_control.lifecycle.core import OBSERVE_BUDGET
 from vonk_control.lifecycle.evidence import (
     BookkeepingReason,
@@ -435,7 +437,7 @@ class FleetProfileService:
         drift_signature: tuple[tuple[str, str], ...] = ()
         followed: tuple[FleetProfileIntendedConfiguration, str] | None = None
         previous_request_id: str | None = None
-        previous_reviewed_digest: str | None = None
+        previous_repair_digest: str | None = None
         repeat_due = now
         with self._sessions.begin() as session:
             selected = self._selected_profile_snapshot(session)
@@ -505,9 +507,14 @@ class FleetProfileService:
                     if before is not None
                     else None
                 )
-                if (
-                    carried_out is not None
-                    and carried_out.reviewed_plan_digest
+                before_plan = (
+                    _persisted_profile_plan(before) if before is not None else None
+                )
+                if carried_out is not None and (
+                    _repair_plan_digest(before_plan)
+                    == _repair_plan_digest(selected.plan)
+                    if before_plan is not None and not isinstance(before_plan, Residue)
+                    else carried_out.reviewed_plan_digest
                     == selected.intended.reviewed_plan_digest
                 ):
                     repeat_due = FleetProfileAdapter.next_retry(
@@ -554,9 +561,9 @@ class FleetProfileService:
                         # must neither conflict with it nor reset its backoff.
                         return False
                     previous_request_id = previous.id
-                    intended = _intended_profile(previous, session=session)
-                    if not isinstance(intended, Residue):
-                        previous_reviewed_digest = intended.reviewed_plan_digest
+                    previous_plan = _persisted_profile_plan(previous)
+                    if not isinstance(previous_plan, Residue):
+                        previous_repair_digest = _repair_plan_digest(previous_plan)
 
         # Preserve the accepted topology exactly. Preview compares it with the
         # current roster and owns the incomplete multi-Spark cleanup decision.
@@ -572,13 +579,14 @@ class FleetProfileService:
             accepted_profile_definition=selected.plan.profile_definition,
             repair=True,
         )
-        if preview.plan_digest == previous_reviewed_digest:
+        preview_repair_digest = _repair_plan_digest(preview)
+        if preview_repair_digest == previous_repair_digest:
             # The same completed request has the same result. Its failure is
             # already visible; only changed content warrants another attempt.
             return False
         if (
             drift_signature
-            and preview.plan_digest == selected.intended.reviewed_plan_digest
+            and preview_repair_digest == _repair_plan_digest(selected.plan)
             and now < repeat_due
         ):
             # This very plan was carried out twice in a row and the drift is

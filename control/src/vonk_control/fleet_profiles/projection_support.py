@@ -67,6 +67,7 @@ from vonk_control.models.fleet import (
     FleetProfileApplication,
     FleetProfileSelection,
 )
+from vonk_control.platform_ports import ENDPOINT_HOST_PORTS
 from vonk_control.stored.rows import read_row_column
 
 
@@ -297,6 +298,53 @@ def _review_effects_digest(decision: FleetProfileReviewedDecision) -> str:
             ],
         }
     )
+
+
+def _repair_plan_digest(
+    decision: FleetProfilePreview | FleetProfileReviewedDecision,
+) -> str:
+    """Compare repeated repairs by what they would do, not by a run's ephemeral facts.
+
+    The reviewed ``plan_digest`` stays exact: it binds the stopped run and the
+    platform-chosen host port for admission, reservation and execution. When a
+    repair is repeated after the workload it started died, both change with no
+    change to the work the repair does: a new stopped run id, its run and stop
+    plan digests, and the host port chosen for the replacement. Those are
+    normalised only in this comparison key, so the wait for the same plan twice
+    still starts while the real plan digest continues to authorize exact effects.
+    """
+
+    reviewed = (
+        decision.reviewed_decision()
+        if isinstance(decision, FleetProfilePreview)
+        else decision
+    )
+    data = reviewed.model_dump(mode="json")
+    ephemeral_ports = frozenset(ENDPOINT_HOST_PORTS)
+    for admission in data["admission_decisions"]:
+        for requirement in admission["requirements"]:
+            # Keep the fixed ports (e.g. the rendezvous port) exact and how many
+            # ports the plan needs, but not which ephemeral endpoint host port
+            # the platform allocated on this pass.
+            requirement["ports_required"] = [
+                0 if port in ephemeral_ports else port
+                for port in requirement["ports_required"]
+            ]
+        for stop in admission["stops"]:
+            stop.pop("run_id", None)
+            stop.pop("run_plan_digest", None)
+            stop.pop("plan_digest", None)
+        # Stops and run effects are ordered by run id, which changes with the
+        # replacement; order the normalised entries by their content again.
+        admission["stops"].sort(key=canonical_message)
+        check = admission.get("post_stop_memory_check")
+        if check is not None:
+            check["stop_run_ids"] = []
+    for effect in data["effects"]["runs"]:
+        if effect["action"] == ProfileChildPhase.STOP.value:
+            effect.pop("run_id", None)
+    data["effects"]["runs"].sort(key=canonical_message)
+    return _digest(data)
 
 
 def _roster_digest(node_ids: Sequence[str]) -> str:
