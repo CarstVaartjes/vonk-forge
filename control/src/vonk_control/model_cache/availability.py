@@ -25,6 +25,7 @@ from vonk_control.model_cache.errors import (
     ModelCacheNotFoundInvalid,
 )
 from vonk_control.model_cache.source_helpers import _valid_relative_path
+from vonk_control.model_cache.states import derive_set_state
 from vonk_control.models.cache import ModelCacheSet
 
 if TYPE_CHECKING:
@@ -81,11 +82,19 @@ class AvailabilityMixin:
                         ModelCacheSetState.NEEDS_REPAIR,
                         ModelCacheSetState.INCOMPLETE,
                     }:
-                        row.state = ModelCacheSetState.CACHED
+                        derive_set_state(
+                            row,
+                            session=session,
+                            resting=ModelCacheSetState.CACHED,
+                        )
                         row.verified_at = now
                         row.last_error = None
                     elif not present and row.state == ModelCacheSetState.CACHED:
-                        row.state = ModelCacheSetState.NEEDS_REPAIR
+                        derive_set_state(
+                            row,
+                            session=session,
+                            resting=ModelCacheSetState.NEEDS_REPAIR,
+                        )
                         row.last_error = (
                             "a stored object is missing or has the wrong size"
                         )
@@ -220,7 +229,11 @@ class AvailabilityMixin:
             row = cache._ensure_set(session, manifest)
             cache._remember_verified_models(session, row, manifest)
             if row.state != ModelCacheSetState.CACHED:
-                row.state = ModelCacheSetState.CACHED
+                derive_set_state(
+                    row,
+                    session=session,
+                    resting=ModelCacheSetState.CACHED,
+                )
                 row.verified_bytes = manifest.expected_bytes
                 row.verified_at = now
                 row.updated_at = now

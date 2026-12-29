@@ -21,6 +21,7 @@ from vonk_control.model_cache.catalog_helpers import _iso, _recipe_model_content
 from vonk_control.model_cache.constants import SCHEMA_VERSION
 from vonk_control.model_cache.contract import CacheManifest, ModelCacheSetState
 from vonk_control.model_cache.errors import ModelCacheError, ModelCacheStorageUnknown
+from vonk_control.model_cache.states import derive_set_state
 from vonk_control.models.cache import ModelCacheSet, ModelCacheSetArtifact
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import RecipeInstallation, RecipeRun
@@ -172,15 +173,16 @@ class InventoryMixin:
                         continue  # unknown set: skipped, the rest reconcile
                     verified = cache._verified_bytes(row.artifact_set_sha256)
                     row.verified_bytes = verified
-                    if row.state not in {
-                        ModelCacheSetState.DOWNLOADING,
-                        ModelCacheSetState.VERIFYING,
-                    }:
-                        row.state = (
+                    derive_set_state(
+                        row,
+                        session=session,
+                        resting=(
                             ModelCacheSetState.CACHED
                             if cache._manifest_coverage_complete(manifest)
                             else ModelCacheSetState.NEEDS_REPAIR
-                        )
+                        ),
+                        preserve_in_flight=True,
+                    )
                     cache._refresh_protection(session, row)
                     if previous != (
                         row.state,

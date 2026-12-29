@@ -47,6 +47,7 @@ from vonk_control.model_cache.persistence import (
 )
 from vonk_control.model_cache.progress import PHASES, cache_progress
 from vonk_control.model_cache.ranges import range_partial_bytes
+from vonk_control.model_cache.states import derive_set_state
 from vonk_control.models.cache import (
     ModelCacheOperation,
     ModelCacheSet,
@@ -282,7 +283,6 @@ class TransferMixin:
                 manifest=manifest.document(),
                 expected_bytes=manifest.expected_bytes,
                 verified_bytes=0,
-                state=ModelCacheSetState.INCOMPLETE,
                 protected=False,
                 protected_reasons=[],
                 created_at=now,
@@ -290,6 +290,11 @@ class TransferMixin:
                 verified_at=None,
                 last_accessed_at=now,
                 last_error=None,
+            )
+            derive_set_state(
+                row,
+                session=session,
+                resting=ModelCacheSetState.INCOMPLETE,
             )
             session.add(row)
             session.flush()
@@ -457,7 +462,11 @@ class TransferMixin:
                 row = session.get(ModelCacheSet, set_digest)
                 if row is not None:
                     cache._remember_verified_models(session, row, manifest)
-                    row.state = ModelCacheSetState.CACHED
+                    derive_set_state(
+                        row,
+                        session=session,
+                        resting=ModelCacheSetState.CACHED,
+                    )
                     row.verified_bytes = manifest.expected_bytes
                     row.verified_at = cache._clock()
                     row.updated_at = cache._clock()

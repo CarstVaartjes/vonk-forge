@@ -1,11 +1,16 @@
-"""The stored states of a model-cache operation, spoken through the contract.
+"""The stored states of a model-cache operation and set, spoken through the contract.
 
-A row's ``state`` is a word of the core vocabulary (``queued``, ``running``,
-``backoff``, ``succeeded``, ``failed``, ``cancelled``).  Every selection by state
-goes through the words below, so no module spells one.
+An operation's ``state`` is a word of the core vocabulary (``queued``,
+``running``, ``backoff``, ``succeeded``, ``failed``, ``cancelled``).  Every
+selection by state goes through the words below, so no module spells one.  A
+set's ``state`` has one writer, :func:`derive_set_state`, so an in-flight word
+cannot outlive its live operation.
 """
 
 from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.lifecycle_vocabulary import (
     LifecycleState,
@@ -16,6 +21,8 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
     live_words,
     stored_words,
 )
+from vonk_control.model_cache.contract import ModelCacheSetState
+from vonk_control.models.cache import ModelCacheOperation, ModelCacheSet
 
 SUBJECT = LifecycleSubject.MODEL_CACHE_OPERATION
 
@@ -69,3 +76,61 @@ def adopted(stored: str) -> str:
 
     adopt = adopt_state(SUBJECT, stored)
     return adopt.value if adopt is not None else stored
+
+
+IN_FLIGHT_SET_STATES = frozenset(
+    {ModelCacheSetState.DOWNLOADING, ModelCacheSetState.VERIFYING}
+)
+
+
+def set_has_live_operation(
+    session: Session,
+    set_digest: str,
+    *,
+    exclude_operation_id: str | None = None,
+) -> bool:
+    """Whether a download or repair operation for the set has not ended."""
+    query = select(ModelCacheOperation.id).where(
+        ModelCacheOperation.artifact_set_sha256 == set_digest,
+        ModelCacheOperation.kind.in_(("download", "repair")),
+        ModelCacheOperation.state.in_(LIVE),
+    )
+    if exclude_operation_id is not None:
+        query = query.where(ModelCacheOperation.id != exclude_operation_id)
+    return session.scalar(query.limit(1)) is not None
+
+
+def derive_set_state(
+    row: ModelCacheSet,
+    *,
+    session: Session,
+    resting: ModelCacheSetState,
+    in_flight: ModelCacheSetState | None = None,
+    preserve_in_flight: bool = False,
+) -> ModelCacheSetState:
+    """Write and return the set's state, the one writer of ``ModelCacheSet.state``.
+
+    ``resting`` is the state storage or the caller's outcome proves when no
+    live operation is in flight.  ``in_flight`` names an explicit downloading
+    or verifying phase; it is kept only while a live operation exists for the
+    set.  ``preserve_in_flight`` keeps an already in-flight word while a live
+    operation exists and otherwise re-derives ``resting``.
+    """
+    if in_flight is not None and in_flight not in IN_FLIGHT_SET_STATES:
+        raise ValueError(f"{in_flight!r} is not an in-flight cache set state")
+    needs_live = in_flight is not None or (
+        preserve_in_flight and row.state in IN_FLIGHT_SET_STATES
+    )
+    live = (
+        set_has_live_operation(session, row.artifact_set_sha256)
+        if needs_live
+        else False
+    )
+    if in_flight is not None:
+        desired = in_flight if live else resting
+    elif preserve_in_flight and live:
+        desired = ModelCacheSetState(row.state)
+    else:
+        desired = resting
+    row.state = desired
+    return desired
