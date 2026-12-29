@@ -289,6 +289,7 @@ def main() -> None:
             if STATE.exists():
                 shutil.rmtree(STATE)
             RECEIPT.unlink(missing_ok=True)
+            shutil.rmtree(user_manager_dropin().parent, ignore_errors=True)
             run(
                 "/usr/bin/dpkg",
                 "--remove",
