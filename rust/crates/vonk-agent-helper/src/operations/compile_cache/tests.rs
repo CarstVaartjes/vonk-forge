@@ -108,6 +108,26 @@ fn source(run: &ValidatedDockerRun) -> PathBuf {
         .unwrap()
 }
 
+/// Another start of the fixture's same key, before its cache mount is rebound.
+fn same_key_run(executor: &OperationExecutor<Runner>) -> ValidatedDockerRun {
+    let model = artifact_path(&executor.roots, 'a');
+    let mut args = runtime_arguments(&executor.roots, &[(model, "/models/model", true)]);
+    args.splice(
+        1..1,
+        ["--device".to_owned(), "nvidia.com/gpu=all".to_owned()],
+    );
+    validate_docker_run(&args, &executor.roots, None).unwrap()
+}
+
+fn failure_state(
+    executor: &OperationExecutor<Runner>,
+    key: &str,
+) -> Option<CompileCacheStartFailures> {
+    let entry = executor.roots.data.store(STORE).join(key);
+    let bytes = fs::read(entry.join(FAILURES_FILE)).ok()?;
+    Some(serde_json::from_slice(&bytes).unwrap())
+}
+
 #[test]
 fn repeated_runs_reuse_bytes_but_image_driver_architecture_and_config_isolate_them() {
     // Catches per-run/per-installation keys, and stale reuse after a driver,
@@ -587,4 +607,114 @@ fn unknown_model_links_keep_the_key() {
     fs::write(key.join(MODELS_FILE), b"{").unwrap();
     collect(&executor, &HashSet::new());
     assert!(key.exists());
+}
+
+#[test]
+fn a_single_failed_start_keeps_the_compile_cache() {
+    // Catches discarding the pack after one failed start, or treating a
+    // different exit signature as the same failure streak.
+    let (_root, executor, mut run) = fixture();
+    let key = executor.compile_cache_identity(&run).unwrap();
+    executor.bind_compile_cache(&mut run).unwrap();
+    let data = source(&run);
+    fs::write(data.join("pack"), b"converted").unwrap();
+
+    executor
+        .record_compile_cache_start_outcome(Some(&key), CompileCacheStartOutcome::Failed("exit:1"));
+    let mut next = same_key_run(&executor);
+    executor.bind_compile_cache(&mut next).unwrap();
+    assert_eq!(source(&next), data);
+    assert_eq!(fs::read(data.join("pack")).unwrap(), b"converted");
+    assert_eq!(failure_state(&executor, &key).unwrap().consecutive, 1);
+
+    // A different exit code starts a new one-failure streak, never a heal.
+    executor
+        .record_compile_cache_start_outcome(Some(&key), CompileCacheStartOutcome::Failed("exit:2"));
+    let mut next = same_key_run(&executor);
+    executor.bind_compile_cache(&mut next).unwrap();
+    assert_eq!(fs::read(data.join("pack")).unwrap(), b"converted");
+    let state = failure_state(&executor, &key).unwrap();
+    assert_eq!(state.signature, "exit:2");
+    assert_eq!(state.consecutive, 1);
+}
+
+#[test]
+fn a_normal_stop_does_not_discard_the_compile_cache() {
+    // Catches counting a Stop's ending as a start failure or wiping the pack
+    // while a run is merely stopped.
+    let (_root, executor, mut run) = fixture();
+    let key = executor.compile_cache_identity(&run).unwrap();
+    executor.bind_compile_cache(&mut run).unwrap();
+    let data = source(&run);
+    fs::write(data.join("pack"), b"converted").unwrap();
+    executor
+        .record_compile_cache_start_outcome(Some(&key), CompileCacheStartOutcome::Failed("exit:1"));
+
+    executor.record_compile_cache_start_outcome(Some(&key), CompileCacheStartOutcome::Stopped);
+    let mut next = same_key_run(&executor);
+    executor.bind_compile_cache(&mut next).unwrap();
+    assert_eq!(source(&next), data);
+    assert_eq!(fs::read(data.join("pack")).unwrap(), b"converted");
+    assert_eq!(failure_state(&executor, &key).unwrap().consecutive, 1);
+}
+
+#[test]
+fn repeated_identical_start_failures_rotate_once_and_success_clears_the_streak() {
+    // Catches a poisoned cache never healing, a broken recipe wiping every
+    // start forever, and a success leaving the old failure streak behind.
+    let (_root, executor, mut run) = fixture();
+    let key = executor.compile_cache_identity(&run).unwrap();
+    executor.bind_compile_cache(&mut run).unwrap();
+    let data = source(&run);
+    fs::write(data.join("pack"), b"converted").unwrap();
+    for _ in 0..2 {
+        executor.record_compile_cache_start_outcome(
+            Some(&key),
+            CompileCacheStartOutcome::Failed("exit:1"),
+        );
+    }
+    let mut next = same_key_run(&executor);
+    executor.bind_compile_cache(&mut next).unwrap();
+    assert_eq!(source(&next), data);
+    assert!(!data.join("pack").exists(), "poisoned pack survived");
+    assert!(data.join("home").is_dir());
+    let healed = failure_state(&executor, &key).unwrap();
+    assert!(healed.healed);
+    assert_eq!(healed.consecutive, 0);
+    let entry = data.parent().unwrap();
+    assert!(
+        fs::read_dir(entry).unwrap().all(|entry| !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".discarded-")),
+        "rotated data left behind"
+    );
+
+    // A genuinely broken recipe cannot keep rotating the cache until success.
+    fs::write(data.join("pack"), b"fresh attempt").unwrap();
+    for _ in 0..2 {
+        executor.record_compile_cache_start_outcome(
+            Some(&key),
+            CompileCacheStartOutcome::Failed("exit:1"),
+        );
+    }
+    let mut next = same_key_run(&executor);
+    executor.bind_compile_cache(&mut next).unwrap();
+    assert_eq!(fs::read(data.join("pack")).unwrap(), b"fresh attempt");
+
+    // Success clears both the streak and the healed latch; one later failure
+    // still keeps the pack, while two identical ones heal again.
+    executor.record_compile_cache_start_outcome(Some(&key), CompileCacheStartOutcome::Succeeded);
+    assert!(failure_state(&executor, &key).is_none());
+    executor
+        .record_compile_cache_start_outcome(Some(&key), CompileCacheStartOutcome::Failed("exit:1"));
+    let mut next = same_key_run(&executor);
+    executor.bind_compile_cache(&mut next).unwrap();
+    assert_eq!(fs::read(data.join("pack")).unwrap(), b"fresh attempt");
+    executor
+        .record_compile_cache_start_outcome(Some(&key), CompileCacheStartOutcome::Failed("exit:1"));
+    let mut next = same_key_run(&executor);
+    executor.bind_compile_cache(&mut next).unwrap();
+    assert!(!data.join("pack").exists());
 }

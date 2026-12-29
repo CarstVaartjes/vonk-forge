@@ -1,6 +1,6 @@
 //! Operations operation boundaries and shared context.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use std::ffi::{CStr, CString};
 
@@ -417,6 +417,7 @@ pub struct OperationExecutor<R> {
     image_pulls: std::sync::RwLock<()>,
     runtime_stores: std::sync::RwLock<()>,
     job_cancellation: JobCancellationFence,
+    compile_cache_keys: Mutex<HashMap<RuntimeEffectIdentity, String>>,
     xids: crate::host_memory_guard::XidLog,
 }
 
@@ -493,6 +494,7 @@ use arguments::{
 mod commands;
 mod compile_cache;
 pub use commands::CommandFailure;
+use compile_cache::CompileCacheStartOutcome;
 mod inspection;
 use inspection::bounded_container_wait_exit_code;
 pub(crate) use inspection::process_exited;

@@ -102,6 +102,19 @@ const WORKLOAD_SECCOMP: &str = "--security-opt=seccomp=/usr/lib/vonk-forge/workl
 /// stand-in for an exit that was not observed.
 pub(super) const JOB_ENDED_BY_HELPER_EXIT_CODE: i32 = 124;
 
+fn launch_failure_signature(cause: &CommandFailure) -> String {
+    match cause {
+        CommandFailure::Exit {
+            code: Some(code), ..
+        } => format!("launch-exit:{code}"),
+        CommandFailure::Exit { code: None, .. } => "launch-exit:signal".to_owned(),
+        CommandFailure::Runner(_) => "launch-runner".to_owned(),
+        CommandFailure::UnexpectedAnswer => "launch-answer".to_owned(),
+        CommandFailure::FabricUnobserved => "launch-fabric".to_owned(),
+        CommandFailure::StartFenced => "launch-fenced".to_owned(),
+    }
+}
+
 impl<R: CommandRunner> OperationExecutor<R> {
     pub(super) fn runtime_start_authorized(
         &self,
@@ -277,7 +290,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         self.reset_runtime_tmp_if_requested(&validated.run_id)?;
         self.prepare_runtime_access(&validated)?;
         validated.model_digests = model_digests;
-        self.bind_compile_cache(&mut validated)?;
+        let compile_cache_key = self.bind_compile_cache_for_start(&mut validated)?;
         // The signed wire shape includes the executable once after the image
         // as a validation marker; Docker already receives it via --entrypoint.
         let mut compiled = validated.docker_arguments()?;
@@ -330,7 +343,15 @@ impl<R: CommandRunner> OperationExecutor<R> {
             Duration::from_secs(60)
         };
         let unread = match self.run_docker_with_timeout(&compiled, timeout) {
-            Ok(output) if !output.success => return Err(CommandFailure::exit(&output).into()),
+            Ok(output) if !output.success => {
+                let cause = CommandFailure::exit(&output);
+                let signature = launch_failure_signature(&cause);
+                self.record_compile_cache_start_outcome(
+                    compile_cache_key.as_deref(),
+                    CompileCacheStartOutcome::Failed(&signature),
+                );
+                return Err(cause.into());
+            }
             Ok(output) => {
                 let identifier = std::str::from_utf8(&output.stdout).map(str::trim);
                 (!identifier.is_ok_and(|id| lower_hex(id, 64)))
@@ -348,16 +369,29 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 Reobserved::Running | Reobserved::Exited { .. } => eprintln!(
                     "vonk-agent-helper: run {logical_run_id} launch answer unread ({cause}); its container exists and is adopted"
                 ),
-                Reobserved::Absent => return Err(cause.into()),
+                Reobserved::Absent => {
+                    let signature = launch_failure_signature(&cause);
+                    self.record_compile_cache_start_outcome(
+                        compile_cache_key.as_deref(),
+                        CompileCacheStartOutcome::Failed(&signature),
+                    );
+                    return Err(cause.into());
+                }
                 Reobserved::Unknown(observation) => {
                     eprintln!(
                         "vonk-agent-helper: run {logical_run_id} launch answer unread ({cause}); re-observation unknown: {observation}"
+                    );
+                    let signature = launch_failure_signature(&cause);
+                    self.record_compile_cache_start_outcome(
+                        compile_cache_key.as_deref(),
+                        CompileCacheStartOutcome::Failed(&signature),
                     );
                     return Err(cause.into());
                 }
             }
         }
         if let Some(timeout_seconds) = validated.job_timeout_seconds {
+            self.remember_compile_cache_key(identity, compile_cache_key);
             Ok(RuntimeStartLaunch::Job { timeout_seconds })
         } else {
             Ok(RuntimeStartLaunch::Service)
@@ -386,6 +420,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         timeout_seconds: u16,
         started_at: Instant,
     ) -> Result<RuntimeRequestOutcome, OperationError> {
+        let compile_cache_key = self.take_compile_cache_key(identity);
         let window = Duration::from_secs(u64::from(timeout_seconds));
         let mut deadline = started_at + window;
         let target = format!("vonk-{}", identity.runtime_id);
@@ -475,6 +510,24 @@ impl<R: CommandRunner> OperationExecutor<R> {
             }
         };
         let cancelled = self.job_cancellation.was_cancelled(identity)?;
+        match (&end, cancelled) {
+            (_, true) => self.record_compile_cache_start_outcome(
+                compile_cache_key.as_deref(),
+                CompileCacheStartOutcome::Stopped,
+            ),
+            (JobEnd::Exited(0), false) => self.record_compile_cache_start_outcome(
+                compile_cache_key.as_deref(),
+                CompileCacheStartOutcome::Succeeded,
+            ),
+            (JobEnd::Exited(code), false) => {
+                let signature = format!("exit:{code}");
+                self.record_compile_cache_start_outcome(
+                    compile_cache_key.as_deref(),
+                    CompileCacheStartOutcome::Failed(&signature),
+                );
+            }
+            (JobEnd::Vanished | JobEnd::Deadline | JobEnd::Unobserved(_), false) => {}
+        }
         let ended_by_helper = |evidence| RuntimeRequestOutcome {
             exit_code: Some(JOB_ENDED_BY_HELPER_EXIT_CODE),
             evidence,

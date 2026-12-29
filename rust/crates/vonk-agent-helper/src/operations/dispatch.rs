@@ -28,6 +28,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
             image_pulls: std::sync::RwLock::new(()),
             runtime_stores: std::sync::RwLock::new(()),
             job_cancellation: JobCancellationFence::default(),
+            compile_cache_keys: Mutex::new(HashMap::new()),
             xids: crate::host_memory_guard::XidLog::default(),
         })
     }

@@ -452,7 +452,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
             "container".to_owned(),
             "inspect".to_owned(),
             "--format".to_owned(),
-            "{{.Id}}\t{{.State.Running}}\t{{index .Config.Labels \"ai.vonkforge.runtime-request-sha256\"}}\t{{index .Config.Labels \"ai.vonkforge.managed\"}}\t{{index .Config.Labels \"ai.vonkforge.run-id\"}}\t{{index .Config.Labels \"ai.vonkforge.run-generation\"}}\t{{index .Config.Labels \"ai.vonkforge.target-id\"}}\t{{index .Config.Labels \"ai.vonkforge.installation-id\"}}\t{{index .Config.Labels \"ai.vonkforge.plan-digest\"}}".to_owned(),
+            "{{.Id}}\t{{.State.Running}}\t{{index .Config.Labels \"ai.vonkforge.runtime-request-sha256\"}}\t{{index .Config.Labels \"ai.vonkforge.managed\"}}\t{{index .Config.Labels \"ai.vonkforge.run-id\"}}\t{{index .Config.Labels \"ai.vonkforge.run-generation\"}}\t{{index .Config.Labels \"ai.vonkforge.target-id\"}}\t{{index .Config.Labels \"ai.vonkforge.installation-id\"}}\t{{index .Config.Labels \"ai.vonkforge.plan-digest\"}}\t{{range .Mounts}}{{if eq .Destination \"/outputs/cache\"}}{{.Source}}{{end}}{{end}}".to_owned(),
             format!("vonk-{}", validated.run_id),
         ])?;
         if !existing.success {
@@ -474,16 +474,21 @@ impl<R: CommandRunner> OperationExecutor<R> {
             digest,
             managed,
             run_id,
-            generation @ ..,
+            generation,
+            target,
+            installation,
+            plan_digest,
+            cache_mount @ ..,
         ] = fields.as_slice()
         else {
             return Err(CommandFailure::UnexpectedAnswer.into());
         };
-        // The line carries the generation and the identity labels, each empty
-        // when the container lacks it.
-        let [generation, target, installation, plan_digest] = generation else {
+        if cache_mount.len() > 1 {
             return Err(CommandFailure::UnexpectedAnswer.into());
-        };
+        }
+        let cache_key = cache_mount
+            .first()
+            .and_then(|source| self.compile_cache_key_from_mount(Path::new(source)));
         if !lower_hex(container_id, 64) || *managed != "true" || *run_id != validated.run_id {
             return Err(CommandFailure::UnexpectedAnswer.into());
         }
@@ -512,6 +517,10 @@ impl<R: CommandRunner> OperationExecutor<R> {
         let container_labels =
             parse_managed_labels(run_id, target, installation, generation, plan_digest);
         if *running == "true" {
+            self.record_compile_cache_start_outcome(
+                cache_key.as_deref(),
+                CompileCacheStartOutcome::Succeeded,
+            );
             if !include_logs {
                 return Ok(RunInspection {
                     running: true,
@@ -575,7 +584,23 @@ impl<R: CommandRunner> OperationExecutor<R> {
             // Exit state and output of the same exact container id, read
             // before the agent removes it.
             let (logs, exit) = self.container_exit_evidence(container_id);
-            return Err(process_exited(logs, exit));
+            let exit_code = exit.as_ref().ok().and_then(|exit| exit.exit_code);
+            let failure = process_exited(logs, exit);
+            if let (Some(key), Some(code)) = (cache_key.as_deref(), exit_code) {
+                if code == 0 {
+                    self.record_compile_cache_start_outcome(
+                        Some(key),
+                        CompileCacheStartOutcome::Succeeded,
+                    );
+                } else {
+                    let signature = format!("exit:{code}");
+                    self.record_compile_cache_start_outcome(
+                        Some(key),
+                        CompileCacheStartOutcome::Failed(&signature),
+                    );
+                }
+            }
+            return Err(failure);
         }
         Ok(not_running)
     }
