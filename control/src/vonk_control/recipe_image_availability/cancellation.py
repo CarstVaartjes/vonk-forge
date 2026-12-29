@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, cast
 from sqlalchemy import or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
-from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.sql.elements import ColumnElement
 
 from vonk_agent_protocol.lifecycle_vocabulary import (
@@ -25,6 +24,7 @@ from vonk_control.lifecycle.evidence import Residue
 from vonk_control.model_cache import states as model_cache_states
 from vonk_control.models.cache import ModelCacheOperation, RecipeBuild
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_builds.cancellation import (
     BuildConsumerError,
     current_build_consumers,
@@ -372,105 +372,105 @@ def _model_child_cancellation_pending(
                 )
             )
         )
-    cancelled_child_id: str | None = None
-    try:
-        with self._sessions.begin() as session:
-            # Prefer the exact child already checkpointed by this parent.
-            # A linked child may be a transfer owned by another request;
-            # in that case still look for an exact request key that this
-            # parent issued before a crash but had not linked yet.
-            filters: list[ColumnElement[bool]] = [
-                ModelCacheOperation.request_key.in_(sorted(request_keys))
-            ]
-            if isinstance(child_id, str):
-                filters.append(ModelCacheOperation.id == child_id)
-            candidates = list(
-                session.scalars(
-                    select(ModelCacheOperation)
-                    .where(or_(*filters))
-                    .order_by(ModelCacheOperation.id)
-                )
+
+    def decide(session: Session) -> tuple[bool, bool, str | None]:
+        # Prefer the exact child already checkpointed by this parent.
+        # A linked child may be a transfer owned by another request;
+        # in that case still look for an exact request key that this
+        # parent issued before a crash but had not linked yet.
+        filters: list[ColumnElement[bool]] = [
+            ModelCacheOperation.request_key.in_(sorted(request_keys))
+        ]
+        if isinstance(child_id, str):
+            filters.append(ModelCacheOperation.id == child_id)
+        candidates = list(
+            session.scalars(
+                select(ModelCacheOperation)
+                .where(or_(*filters))
+                .order_by(ModelCacheOperation.id)
             )
+        )
+        candidate = next(
+            (
+                item
+                for item in candidates
+                if item.id == child_id
+                and item.request_key in request_keys
+                and item.state in model_cache_states.ACTIVE
+            ),
+            None,
+        )
+        if candidate is None:
             candidate = next(
                 (
                     item
                     for item in candidates
-                    if item.id == child_id
-                    and item.request_key in request_keys
+                    if item.request_key in request_keys
                     and item.state in model_cache_states.ACTIVE
                 ),
                 None,
             )
-            if candidate is None:
-                candidate = next(
-                    (
-                        item
-                        for item in candidates
-                        if item.request_key in request_keys
-                        and item.state in model_cache_states.ACTIVE
-                    ),
-                    None,
-                )
-            if candidate is None:
-                return False, False
-            model_child = session.scalar(
-                select(ModelCacheOperation)
-                .where(ModelCacheOperation.id == candidate.id)
-                .execution_options(populate_existing=True)
+        if candidate is None:
+            return False, False, None
+        model_child = session.scalar(
+            select(ModelCacheOperation)
+            .where(ModelCacheOperation.id == candidate.id)
+            .execution_options(populate_existing=True)
+        )
+        if (
+            model_child is None
+            or model_child.request_key not in request_keys
+            or model_child.state not in model_cache_states.ACTIVE
+        ):
+            return False, False, None
+        shared = session.scalar(
+            select(Job.id)
+            .where(
+                Job.id != operation_id,
+                Job.kind == OPERATION_KIND,
+                Job.state.in_(
+                    job_states.words(
+                        LifecycleState.QUEUED,
+                        LifecycleState.RUNNING,
+                        LifecycleState.BACKOFF,
+                    )
+                ),
+                Job.payload["model_child"]["id"].as_string() == model_child.id,
             )
-            if (
-                model_child is None
-                or model_child.request_key not in request_keys
-                or model_child.state not in model_cache_states.ACTIVE
-            ):
-                return False, False
-            shared = session.scalar(
-                select(Job.id)
-                .where(
-                    Job.id != operation_id,
-                    Job.kind == OPERATION_KIND,
-                    Job.state.in_(
-                        job_states.words(
-                            LifecycleState.QUEUED,
-                            LifecycleState.RUNNING,
-                            LifecycleState.BACKOFF,
-                        )
-                    ),
-                    Job.payload["model_child"]["id"].as_string() == model_child.id,
-                )
-                .limit(1)
+            .limit(1)
+        )
+        if shared is not None:
+            return False, False, None
+        if model_child.kind != "download":
+            # The current ModelCache cancellation contract owns
+            # downloads. Keep the parent pending until another
+            # supported owner effect settles instead of inventing a
+            # repair-cancellation path here.
+            return True, False, None
+        cache = cast(ModelCacheCancellationOwner, self._model_cache)
+        child_cancel_request_key = str(
+            uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                "vonk:recipe-availability-model-cancel:"
+                f"{operation_id}:{cancellation.cancel_request_id}:"
+                f"{model_child.id}",
             )
-            if shared is not None:
-                return False, False
-            if model_child.kind != "download":
-                # The current ModelCache cancellation contract owns
-                # downloads. Keep the parent pending until another
-                # supported owner effect settles instead of inventing a
-                # repair-cancellation path here.
-                return True, False
-            cache = cast(ModelCacheCancellationOwner, self._model_cache)
-            child_cancel_request_key = str(
-                uuid.uuid5(
-                    uuid.NAMESPACE_URL,
-                    "vonk:recipe-availability-model-cancel:"
-                    f"{operation_id}:{cancellation.cancel_request_id}:"
-                    f"{model_child.id}",
-                )
-            )
-            changed = cache.cancel_operation_in_session(
-                session,
-                model_child.id,
-                actor=cancellation.cancel_actor,
-                request_key=child_cancel_request_key,
-                reason=cancellation.reason,
-            )
-            cancelled_child_id = model_child.id
-    except StaleDataError:
+        )
+        changed = cache.cancel_operation_in_session(
+            session,
+            model_child.id,
+            actor=cancellation.cancel_actor,
+            request_key=child_cancel_request_key,
+            reason=cancellation.reason,
+        )
+        return True, changed, model_child.id
+
+    outcome = transition(self._sessions, decide)
+    if isinstance(outcome, Stale):
         return True, False
-    except DBAPIError as error:
-        if getattr(error.orig, "sqlstate", None) == "55P03":
-            return True, False
-        raise
+    pending, changed, cancelled_child_id = outcome.value
+    if cancelled_child_id is None:
+        return pending, changed
     cache = cast(ModelCacheCancellationOwner, self._model_cache)
     cache.signal_cancelled_operation(cancelled_child_id)
     # The child may still hold an artifact lock in another process.

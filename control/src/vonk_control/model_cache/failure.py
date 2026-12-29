@@ -118,7 +118,8 @@ class FailureMixin:
         pending_cooldowns: list[tuple[str, datetime]] = []
 
         def decide(session: Session) -> bool:
-            nonlocal detail, failure_code
+            attempt_detail = detail
+            attempt_code = failure_code
             pending_cooldowns.clear()
             operation = session.get(ModelCacheOperation, operation_id)
             if operation is not None and operation.state == LifecycleState.CANCELLED:
@@ -158,7 +159,7 @@ class FailureMixin:
                     ),
                 )
                 row.updated_at = now
-                row.last_error = detail[:512]
+                row.last_error = attempt_detail[:512]
             operation = (
                 None
                 if cancellation_pending
@@ -204,16 +205,16 @@ class FailureMixin:
                         # request has independent observation accounting.
                         retryable = False
                         verdict = Disposition.FAIL
-                        failure_code = ModelCacheCode.SOURCE_GONE
+                        attempt_code = ModelCacheCode.SOURCE_GONE
                         gone_recovery = AvailabilityRecoveryAction.DOWNLOAD_AGAIN
-                        detail = cache._source_gone_detail(
+                        attempt_detail = cache._source_gone_detail(
                             manifest,
                             failed_artifact_key or operation.current_artifact_key,
                             int(source_status),
                             observations,
                         )
                         if row is not None:
-                            row.last_error = detail
+                            row.last_error = attempt_detail
 
                 if (
                     retryable
@@ -245,13 +246,13 @@ class FailureMixin:
                             verdict = Disposition.FAIL
                             # The security code of the ingress digest edge, so
                             # no parent starts a repair download of it.
-                            failure_code = SecurityRefusalReason.DIGEST_MISMATCH
+                            attempt_code = SecurityRefusalReason.DIGEST_MISMATCH
                             gone_recovery = AvailabilityRecoveryAction.DOWNLOAD_AGAIN
-                            detail = ingress_mismatch_detail(
+                            attempt_detail = ingress_mismatch_detail(
                                 pinned.path, ingress_mismatch
                             )
                             if row is not None:
-                                row.last_error = detail
+                                row.last_error = attempt_detail
 
                 operator_retries = (
                     0
@@ -263,7 +264,7 @@ class FailureMixin:
                     # end, and let the core decide again (retry, with backoff).
                     cache._lifecycle.reopen(operation, now)
                 provider_hint = getattr(error, "retry_after_seconds", None)
-                access_wait = failure_code in _ACCESS_WAIT_CODES
+                access_wait = attempt_code in _ACCESS_WAIT_CODES
                 access_checks = (
                     0 if retained_retry is None else retained_retry.access_checks
                 )
@@ -276,7 +277,7 @@ class FailureMixin:
                     provider_hint = cache._access_retry_delay(
                         operation.id, access_checks
                     )
-                if failure_code == ModelCacheCode.RATE_LIMITED:
+                if attempt_code == ModelCacheCode.RATE_LIMITED:
                     # The provider owns this wait (it spends no retry): re-check
                     # on its own hint, else on the provider-wait cadence. Its
                     # cooldown holds every request to the same provider, and is
@@ -293,7 +294,7 @@ class FailureMixin:
                         (kind, until)
                         for kind in provider_kinds(manifest.artifacts, artifact_key)
                     )
-                operation.last_error = detail[:512]
+                operation.last_error = attempt_detail[:512]
                 # The core owns the schedule (bounded backoff, never earlier than
                 # the provider's own hint) and the end of a terminal failure.
                 settled = cache._lifecycle.complete(
@@ -306,7 +307,7 @@ class FailureMixin:
                             if retryable
                             else None
                         ),
-                        reason=detail[:512],
+                        reason=attempt_detail[:512],
                     ),
                     now,
                     interrupted=False,
@@ -333,7 +334,7 @@ class FailureMixin:
                         }
                     )
                 )
-                if retry is not None and failure_code in _CREDENTIAL_FAILURE_CODES:
+                if retry is not None and attempt_code in _CREDENTIAL_FAILURE_CODES:
                     # The worker resumes this exact transfer once the
                     # configured credential file changes.
                     retry = retry.model_copy(
@@ -344,12 +345,12 @@ class FailureMixin:
                         }
                     )
                 failure_payload = _cache_failure(
-                    failure_code,
-                    detail,
+                    attempt_code,
+                    attempt_detail,
                     retryable=retryable,
                     recovery=gone_recovery
                     or getattr(error, "recovery", None)
-                    or ("capacity" if failure_code == ModelCacheCode.CAPACITY else None)
+                    or ("capacity" if attempt_code == ModelCacheCode.CAPACITY else None)
                     or ("resume" if bounded_retry else "retry"),
                     retry_time=_iso(next_retry) if bounded_retry else None,
                     retry_after_seconds=retry_delay if bounded_retry else None,

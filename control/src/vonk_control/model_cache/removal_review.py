@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.reason_codes.evidence import ArtifactLifecycleCode
 from vonk_agent_protocol.reason_codes.model_cache import ModelCacheCode
@@ -68,6 +67,7 @@ from vonk_control.models.cache import (
     ModelCacheSetArtifact,
 )
 from vonk_control.models.catalog import CatalogDocumentRevision
+from vonk_control.optimistic import Stale
 from vonk_control.unused_storage_collection.evidence import _Evidence
 
 if TYPE_CHECKING:
@@ -137,43 +137,54 @@ class RemovalReviewMixin:
                     existing, actor=actor, selector=normalized_selector
                 )
 
-        try:
-            with admitting(), cache._session(write=True) as session:
-                existing = session.scalar(
-                    select(ModelCacheOperation).where(
-                        ModelCacheOperation.request_key == request_key
-                    )
+        def _accept_removal(
+            session: Session,
+        ) -> tuple[CacheOperationView | None, str | None, tuple[str, ...]]:
+            existing = session.scalar(
+                select(ModelCacheOperation).where(
+                    ModelCacheOperation.request_key == request_key
                 )
-                if existing is not None:
-                    return cache._replay_model_removal(
+            )
+            if existing is not None:
+                return (
+                    cache._replay_model_removal(
                         existing, actor=actor, selector=normalized_selector
-                    )
+                    ),
+                    None,
+                    (),
+                )
 
-                digest = (
-                    normalized_selector
-                    if _is_digest(normalized_selector)
-                    else cache._resolve_model_selector_in_session(
-                        session, normalized_selector
-                    )
+            digest = (
+                normalized_selector
+                if _is_digest(normalized_selector)
+                else cache._resolve_model_selector_in_session(
+                    session, normalized_selector
                 )
-                operation = cache._accept_model_removal(
-                    session,
-                    actor=actor,
-                    request_key=request_key,
-                    selector=normalized_selector,
-                    model_content_sha256=digest,
-                    selected_sets=None,
-                    review_digest=None,
-                    defer_scope=True,
-                )
-                operation_id = operation.id
-                removal = _operation_removal(operation)
-                superseded = cache._cancel_superseded_downloads(
+            )
+            operation = cache._accept_model_removal(
+                session,
+                actor=actor,
+                request_key=request_key,
+                selector=normalized_selector,
+                model_content_sha256=digest,
+                selected_sets=None,
+                review_digest=None,
+                defer_scope=True,
+            )
+            removal = _operation_removal(operation)
+            superseded = tuple(
+                cache._cancel_superseded_downloads(
                     session,
                     () if isinstance(removal, Residue) else removal.selected,
                     actor=actor,
                     request_key=request_key,
                 )
+            )
+            return None, operation.id, superseded
+
+        try:
+            with admitting():
+                outcome = cache._transition(_accept_removal)
         except ConstraintReplay as duplicate:
             # The unique request key arbitrates first submission across
             # Controller processes.  Resolve the winner only after rollback.
@@ -182,10 +193,14 @@ class RemovalReviewMixin:
                     request_key, actor=actor, selector=normalized_selector
                 )
             )
-        except StaleDataError as error:
+        if isinstance(outcome, Stale):
             raise ModelCacheContendedUnknown(
                 "a superseded download changed concurrently; retry the removal"
-            ) from error
+            )
+        replayed, operation_id, superseded = outcome.value
+        if replayed is not None:
+            return replayed
+        assert operation_id is not None
         for superseded_id in superseded:
             cache.signal_cancelled_operation(superseded_id)
         return cache.get_operation(operation_id)

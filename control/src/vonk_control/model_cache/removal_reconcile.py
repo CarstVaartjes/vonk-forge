@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any, cast, get_args
 from pydantic import ValidationError
 from sqlalchemy import and_, false, or_, select, true
 from sqlalchemy.orm import Session
-from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
@@ -731,28 +730,31 @@ class RemovalReconcileMixin:
                 remover.last_error = reason
 
             try:
-                with (
-                    cache._model_storage_lock(
-                        identity.sha256, model_set=identity.kind == "model-set"
-                    ),
-                    cache._session(write=True) as session,
+                with cache._model_storage_lock(
+                    identity.sha256, model_set=identity.kind == "model-set"
                 ):
-                    changed += int(
-                        supersede_removal_nowait(
-                            session,
-                            identity,
-                            owner_kind="model-cache-operation",
-                            request_id=request_id,
-                            validate=validate,
-                            cancel=cancel,
-                            now=cache._clock(),
+                    outcome = cache._transition(
+                        lambda session, _identity=identity, _request_id=request_id, _validate=validate, _cancel=cancel: (
+                            int(
+                                supersede_removal_nowait(
+                                    session,
+                                    _identity,
+                                    owner_kind="model-cache-operation",
+                                    request_id=_request_id,
+                                    validate=_validate,
+                                    cancel=_cancel,
+                                    now=cache._clock(),
+                                )
+                            )
                         )
                     )
+                    if isinstance(outcome, Stale):
+                        continue
+                    changed += outcome.value
             except (
                 _ArtifactWriterBusy,
                 ArtifactLifecycleError,
                 OSError,
-                StaleDataError,
             ):
                 continue  # the queued request retries; no transfer slot is held
         return changed
