@@ -398,9 +398,6 @@ class LiteLlmModelInfo(_ConfigModel):
     vonk_thinking: VonkThinking | None = None
     vonk_reasoning_effort: VonkReasoningEffort | None = None
     vonk_default_output_tokens: int | None = Field(default=None, ge=1)
-    # Carried beside the published model_info so the renderer can drop refused
-    # request fields; never serialized into LiteLLM's model_info.
-    refused_request_parameters: list[str] = Field(default_factory=list, exclude=True)
 
     @model_validator(mode="after")
     def _max_tokens_is_the_output_cap(self) -> LiteLlmModelInfo:
@@ -459,13 +456,6 @@ class LocalRouteEntry(_ConfigModel):
     model_name: EndpointAlias
     litellm_params: LiteLlmUpstreamParams
     model_info: LiteLlmModelInfo | None = None
-
-    @model_validator(mode="after")
-    def _restore_refused_request_parameters(self) -> LocalRouteEntry:
-        dropped = self.litellm_params.additional_drop_params
-        if dropped and self.model_info is not None:
-            self.model_info.refused_request_parameters = list(dropped)
-        return self
 
 
 def _route_origin(entry: object) -> str:
@@ -569,18 +559,13 @@ def render_config(
         accepted = models[alias]
         if _UPSTREAM_MODEL.fullmatch(accepted.upstream_model) is None:
             raise LiteLlmPolicyError("LiteLLM upstream model is invalid")
-        dropped = (
-            list(accepted.model_info.refused_request_parameters)
-            if accepted.model_info is not None
-            else []
-        )
         model_list.append(
             LocalRouteEntry(
                 model_name=alias,
                 litellm_params=LiteLlmUpstreamParams(
                     model=f"{accepted.upstream_provider}/{accepted.upstream_model}",
                     api_base=routes.aliases[alias].rstrip("/"),
-                    additional_drop_params=dropped or None,
+                    additional_drop_params=accepted.additional_drop_params or None,
                 ),
                 model_info=accepted.model_info,
             )
@@ -630,6 +615,9 @@ class ServedModelInfo:
     """
 
     routes: Mapping[str, tuple[str, LiteLlmModelInfo | None]] = field(
+        default_factory=dict
+    )
+    drop_params: Mapping[str, tuple[str, list[str] | None]] = field(
         default_factory=dict
     )
     unreadable: bool = False

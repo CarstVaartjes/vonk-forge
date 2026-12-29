@@ -145,7 +145,8 @@ class RouteModelInfoReader:
         }
         self._degraded = degraded
         self._derived: dict[
-            tuple[str, str, int], LiteLlmModelInfo | ModelInfoError | None
+            tuple[str, str, int],
+            tuple[LiteLlmModelInfo | None, list[str] | None] | ModelInfoError,
         ] = {}
 
     def for_run(
@@ -158,6 +159,20 @@ class RouteModelInfoReader:
         blocks or drops a route.
         """
 
+        derived = self._resolve(run, mapping)
+        return None if derived is None else derived[0]
+
+    def drop_params_for_run(
+        self, run: RecipeRun, mapping: ClusterMapping | None
+    ) -> list[str] | None:
+        """Refused request parameters for ``run`` to drop before forwarding."""
+
+        derived = self._resolve(run, mapping)
+        return None if derived is None else derived[1]
+
+    def _resolve(
+        self, run: RecipeRun, mapping: ClusterMapping | None
+    ) -> tuple[LiteLlmModelInfo | None, list[str] | None] | None:
         revision = self._revision_of.get(run.installation_id)
         if revision is None:
             return None
@@ -174,18 +189,21 @@ class RouteModelInfoReader:
     @staticmethod
     def _derive(
         revision: CatalogDocumentRevision, mapping: ClusterMapping | None
-    ) -> LiteLlmModelInfo | ModelInfoError | None:
+    ) -> tuple[LiteLlmModelInfo | None, list[str] | None] | ModelInfoError:
         try:
             api = read_recipe_projection(revision).api
             if api is None:
-                return None
+                return (None, None)
             recipe = read_catalog_document(revision)
             if not isinstance(recipe, RecipeDefinition):
                 raise ModelInfoError("the revision is not a recipe")
             choices, settings = split_option_choices(
                 mapping.parameters if mapping is not None else {}
             )
-            return build_model_info(recipe, api, choices, settings)
+            return (
+                build_model_info(recipe, api, choices, settings),
+                build_additional_drop_params(recipe, api, choices),
+            )
         except (
             CatalogRevisionContractError,
             RecipeOptionError,
@@ -200,6 +218,20 @@ class RouteModelInfoReader:
                 str(error)[:200],
             )
             return ModelInfoError(f"{type(error).__name__}: {str(error)[:160]}")
+
+
+def build_additional_drop_params(
+    recipe: RecipeDefinition,
+    api: RecipeApi,
+    choices: Mapping[str, str],
+) -> list[str] | None:
+    """Published request fields the recipe says the engine refuses."""
+
+    block = known_api_for_choices(api, recipe, choices)
+    if not isinstance(block, ChatApi):
+        return None
+    refused = list(dict.fromkeys(block.refused_request_parameters))
+    return refused or None
 
 
 def known_api_for_choices(
@@ -422,7 +454,6 @@ def _chat_model_info(
         vonk_default_output_tokens=_default_output_tokens(
             recipe, block, choices, settings
         ),
-        refused_request_parameters=list(refused),
     )
 
 
