@@ -181,6 +181,12 @@ def test_the_strict_write_guard_refuses_a_document_no_contract_describes() -> No
             session.flush()
 
 
+def test_write_guard_defaults_to_strict() -> None:
+    # conftest calls install_write_guard() without an explicit strict override,
+    # so the live process mode reflects the production module default.
+    assert stored_json._GUARD_MODE == "strict"
+
+
 def test_installing_the_guard_again_keeps_the_process_mode() -> None:
     # Break caught: every engine re-installed the guard in warn mode, so one
     # engine built mid-suite relaxed strict checks for every later test.

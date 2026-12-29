@@ -365,7 +365,7 @@ def dump_column(binding: JsonColumn, value: object, *, kind: str | None = None) 
 # --------------------------------------------------------------- write guard
 
 
-_GUARD_MODE: Literal["warn", "strict"] = "warn"
+_GUARD_MODE: Literal["warn", "strict"] = "strict"
 _REPORTED: set[tuple[str, str]] = set()
 
 

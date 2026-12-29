@@ -69,9 +69,10 @@ from .unused_storage_collection_support import (  # noqa: F401 - pytest fixtures
     world,
 )
 
-# A test that writes a JSON column its contract refuses fails where it writes;
-# one that damages a row on purpose says so with ``write_guard_mode(strict=False)``.
-install_write_guard(strict=True)
+# A test that writes a JSON column its contract refuses fails where it writes
+# under the production strict default; one that damages a row on purpose says
+# so with ``write_guard_mode(strict=False)``.
+install_write_guard()
 install_seeded_heads()
 
 # The same pinned PostgreSQL the Compose deployment runs; scripts/ci/pull-test-images
