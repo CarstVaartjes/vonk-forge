@@ -769,6 +769,7 @@ class CatalogService:
             document,
             actor=actor,
             expected_revision=latest,
+            content_digest=digest,
         )
         # resolve selects this newly created candidate as the accepted head in
         # this same transaction. Retain that completed work rather than issue

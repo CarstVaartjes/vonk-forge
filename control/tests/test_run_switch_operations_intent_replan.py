@@ -17,9 +17,11 @@ from sqlalchemy import select, update
 
 from vonk_agent_protocol.agent_words import ProfileChildPhase, ProfileReasonSeverity
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
+from vonk_agent_protocol.reason_codes.fleet import ClusterMappingCode
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_agent_protocol.state_machines import NodeIdentityState
 from vonk_control.categorized_errors import BookkeepingUnknown
+from vonk_control.cluster_mappings import ClusterMappingError
 from vonk_control.distribution_executor.preparation import (
     CompositeDistributionPhaseExecutor,
 )
@@ -49,6 +51,7 @@ from vonk_control.run_switch_contract.phase_results import (
 from vonk_control.run_switch_contract.requests import (
     RunSwitchApplyRequest,
 )
+from vonk_control.run_switch_operations.errors import RunSwitchRetryLater
 from vonk_control.run_switch_operations.result_helpers import _phase_result
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
 
@@ -858,6 +861,97 @@ def test_fresh_unmapped_group_uses_default_mapping_and_install_composite(
             )
         )
     assert created is not None
+
+
+def _unmapped_runtime_plan(tmp_path: Path):
+    sessions, lifecycle, _queue, mapping_id, _build_id, nodes = setup_services(tmp_path)
+    with sessions.begin() as session:
+        mapping = session.get(ClusterMapping, mapping_id)
+        assert mapping is not None
+        for item in session.scalars(
+            select(ClusterMappingNode).where(
+                ClusterMappingNode.mapping_id == mapping_id
+            )
+        ):
+            session.delete(item)
+        session.delete(mapping)
+    service = _service(
+        sessions,
+        lifecycle._clock(),
+        lifecycle,
+        RecordingArtifactExecutor(),
+        artifacts=CompleteArtifactInspector(missing_spark_bytes=1024),
+    )
+    request = _request(sessions, nodes[0])
+    plan = service.preview(request, actor="admin")
+    assert plan.mapping is not None
+    assert plan.mapping.action == "create"
+    operation = service.apply(
+        RunSwitchApplyRequest(
+            **request.model_dump(),
+            plan_digest=plan.plan_digest,
+            request_key=str(uuid.uuid4()),
+        ),
+        actor="admin",
+    )
+    assert operation.result is not None
+    phase = next(
+        phase
+        for phase in plan.phases
+        if phase.kind == "prepare" and phase.subphase == "runtime-plan"
+    )
+    return sessions, service, plan, phase, operation
+
+
+def test_runtime_plan_mapping_stale_plan_replans(tmp_path: Path) -> None:
+    """A stale cluster-mapping plan after preview re-plans the mapping phase."""
+
+    _sessions, service, plan, phase, operation = _unmapped_runtime_plan(tmp_path)
+    assert operation.result is not None
+    assert service._phase_executor is not None
+    assert plan.mapping is not None
+    stale_plan = plan.model_copy(
+        update={
+            "mapping": plan.mapping.model_copy(
+                update={"topology_name": "stale-topology"}
+            )
+        }
+    )
+    with pytest.raises(RunSwitchRetryLater) as replan:
+        service._phase_executor.execute(
+            stale_plan,
+            phase,
+            item_index=0,
+            actor="admin",
+            request_key=operation.request_key,
+            progress=operation.result,
+        )
+    assert replan.value.typed_reason is WaitReason.SCOPE_CHANGED
+    assert "run-switch phase authority moved on" in str(replan.value)
+
+
+def test_runtime_plan_mapping_propagates_non_stale_mapping_error(
+    tmp_path: Path,
+) -> None:
+    """Only STALE_PLAN re-plans; another mapping refusal is not swallowed."""
+
+    sessions, service, plan, phase, operation = _unmapped_runtime_plan(tmp_path)
+    assert operation.result is not None
+    assert service._phase_executor is not None
+    with sessions.begin() as session:
+        node = session.get(AgentNode, plan.spark_group.nodes[0].node_id)
+        assert node is not None
+        node.state = NodeIdentityState.RETIRED
+    with pytest.raises(ClusterMappingError) as mapping_error:
+        service._phase_executor.execute(
+            plan,
+            phase,
+            item_index=0,
+            actor="admin",
+            request_key=operation.request_key,
+            progress=operation.result,
+        )
+    assert mapping_error.value.code is ClusterMappingCode.NODE_INCOMPATIBLE
 
 
 def test_model_cache_manifest_allows_planned_nas_download(tmp_path: Path) -> None:
