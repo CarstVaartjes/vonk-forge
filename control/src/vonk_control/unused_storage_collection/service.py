@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from vonk_control.image_store.oci import IMAGE_CACHE_DIRECTORY
 from vonk_control.inventory.repository import INVENTORY_MAX_AGE
 from vonk_control.logging import log_event
+from vonk_control.models.cache import ArtifactLifecycleGate
 from vonk_control.models.execution import InstallationNode, RecipeInstallation
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
 from vonk_control.settings import (
@@ -91,7 +92,7 @@ from vonk_control.unused_storage_collection.removal import (
     _stop_failed_runs,
     _uninstall,
 )
-from vonk_control.waits.persisted import read_wait
+from vonk_control.waits.persisted import read_wait, schedule_wait, wait_due
 from vonk_control.worker.memory_contract import WorkerMemoryComponent
 
 
@@ -187,13 +188,25 @@ class UnusedStorageCollector:
             return False
         return bool(result.installations or result.images or result.models)
 
+    def _next_scan_after_attempt(
+        self, owner: RecipeInstallation | ArtifactLifecycleGate | None
+    ) -> None:
+        """Leave an unresolved wait due at the next scan, not the next pass."""
+
+        if owner is None or read_wait(owner) is None:
+            return
+        due = wait_due(owner)
+        now = self._clock()
+        if due is not None and due <= now:
+            schedule_wait(owner, now + self._scan_interval, now=now)
+
     def redrive_installation(self, installation_id: str) -> bool:
 
         with self._sessions() as session:
             row = session.get(RecipeInstallation, installation_id)
             if row is None or read_wait(row) is None:
                 return False
-        return self._remove(
+        progressed = self._remove(
             _DueRemovalTarget(
                 StorageItemKind.INSTALLATION, installation_id, (installation_id,)
             ),
@@ -201,6 +214,10 @@ class UnusedStorageCollector:
             Counter(),
             {},
         )
+        with self._sessions.begin() as session:
+            row = session.get(RecipeInstallation, installation_id)
+            self._next_scan_after_attempt(row)
+        return progressed
 
     def redrive_artifact(self, artifact_kind: str, digest: str) -> bool:
 
@@ -209,12 +226,16 @@ class UnusedStorageCollector:
             "model-set": StorageItemKind.MODEL_SET,
             "model-object": StorageItemKind.MODEL,
         }
-        return self._remove(
+        progressed = self._remove(
             _DueRemovalTarget(kinds[artifact_kind], digest, (digest,)),
             Counter(),
             Counter(),
             {},
         )
+        with self._sessions.begin() as session:
+            gate = session.get(ArtifactLifecycleGate, (artifact_kind, digest))
+            self._next_scan_after_attempt(gate)
+        return progressed
 
     def collect(self) -> Swept:
         """One pass: relieve disk pressure and expire unused non-model assets."""
