@@ -5,14 +5,16 @@ use std::{
     os::unix::fs::DirBuilderExt,
     time::SystemTime,
 };
-use vonk_agent_protocol::generated::CompileCacheModels;
+use vonk_agent_protocol::generated::{CompileCacheModels, CompileCacheObservation};
 use vonk_agent_protocol::store_retention::{
-    GRACE, STORAGE_POLICY, StoreName, StoreRoot::Helper, model_store,
+    GRACE, STORAGE_POLICY, StoreName, StorePattern, StoreRoot::Helper, model_store,
 };
 
 pub(super) const GPU_QUERY: &str = "--query-gpu=compute_cap,driver_version";
 const STORE: StoreName = StoreName::declared(Helper, "compile-cache");
 const FALLBACK_STORE: StoreName = StoreName::declared(Helper, "compile-cache-fallback");
+const OBSERVATION_SCRATCH: StorePattern =
+    StorePattern::declared(Helper, ".compile-cache-observation-*.tmp");
 /// Beside a key's `data`, out of the container's reach.
 const MODELS_FILE: &str = "models.json";
 
@@ -280,6 +282,42 @@ impl<R: CommandRunner> OperationExecutor<R> {
         );
     }
 
+    /// Publish the unmounted compile-cache bytes for the unprivileged agent.
+    /// The helper is the only reader of these stores; an unavailable mount
+    /// view reports unknown instead of an outdated number.
+    pub(super) fn publish_compile_cache_observation(&self, mounts: Option<&HashSet<PathBuf>>) {
+        let observation = CompileCacheObservation {
+            unused_bytes: mounts
+                .and_then(|mounts| unused_compile_cache_bytes(&self.roots.data, mounts)),
+        };
+        let result = (|| -> Result<(), OperationError> {
+            let bytes =
+                canonical_json(&observation).map_err(|_| OperationError::InvalidOperation)?;
+            let scratch = self
+                .roots
+                .data
+                .scratch(OBSERVATION_SCRATCH, &uuid::Uuid::new_v4().to_string());
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&scratch)?;
+            file.write_all(&bytes)?;
+            file.set_permissions(fs::Permissions::from_mode(0o644))?;
+            file.sync_all()?;
+            fs::rename(
+                scratch,
+                self.roots
+                    .data
+                    .store(crate::stores::COMPILE_CACHE_OBSERVATION),
+            )?;
+            sync_directory(self.roots.data.root_itself())
+        })();
+        if let Err(error) = result {
+            eprintln!("vonk-agent-helper: compile cache observation not recorded: {error}");
+        }
+    }
+
     fn collect_compile_cache_store(
         &self,
         root: &Path,
@@ -422,6 +460,76 @@ impl<R: CommandRunner> OperationExecutor<R> {
             }
         }
     }
+}
+
+/// Logical bytes of unmounted compile-cache entries the helper removes under
+/// pressure. `None` when a store cannot be read (unknown, never zero); a
+/// missing or unsafe store holds no entries the helper will remove.
+fn unused_compile_cache_bytes(root: &DataRoot, mounts: &HashSet<PathBuf>) -> Option<u64> {
+    if root.owner() != Helper {
+        return None;
+    }
+    fs::read_dir(root.root_itself()).ok()?;
+    let mut total = 0_u64;
+    for store in [STORE, FALLBACK_STORE] {
+        let path = root.store(store);
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+        };
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return None;
+        }
+        let euid = rustix::process::geteuid().as_raw();
+        if require_exact_directory(&path, Some(euid), 0o700).is_err() {
+            continue;
+        }
+        let entries = fs::read_dir(&path).ok()?;
+        for entry in entries {
+            let entry = entry.ok()?;
+            let entry_path = entry.path();
+            if mounts.iter().any(|mount| mount.starts_with(&entry_path)) {
+                continue;
+            }
+            let metadata = match fs::symlink_metadata(&entry_path) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return None,
+            };
+            if metadata.uid() != euid {
+                continue;
+            }
+            total = total.saturating_add(entry_bytes(&entry_path, &metadata)?);
+        }
+    }
+    Some(total)
+}
+
+fn entry_bytes(path: &Path, metadata: &fs::Metadata) -> Option<u64> {
+    if metadata.file_type().is_symlink() || metadata.is_file() {
+        return Some(metadata.len());
+    }
+    if !metadata.is_dir() {
+        return Some(0);
+    }
+    let entries = match fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(0),
+        Err(_) => return None,
+    };
+    let mut total = 0_u64;
+    for entry in entries {
+        let entry = entry.ok()?;
+        let path = entry.path();
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+        };
+        total = total.saturating_add(entry_bytes(&path, &metadata)?);
+    }
+    Some(total)
 }
 
 /// One pass's view of the model store, read once and only if a key records

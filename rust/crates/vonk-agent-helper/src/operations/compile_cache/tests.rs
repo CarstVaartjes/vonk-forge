@@ -588,3 +588,49 @@ fn unknown_model_links_keep_the_key() {
     collect(&executor, &HashSet::new());
     assert!(key.exists());
 }
+
+#[test]
+fn publishes_measured_unmounted_compile_cache_bytes_for_the_agent() {
+    let (_root, executor, _run) = fixture();
+    let persistent = executor.roots.data.store(STORE);
+    cache_directory(&persistent).unwrap();
+    let entry = persistent.join("key");
+    cache_directory(&entry).unwrap();
+    fs::create_dir_all(entry.join("data")).unwrap();
+    fs::write(entry.join("data").join("kernel"), b"1234567").unwrap();
+
+    let fallback = executor.roots.data.store(FALLBACK_STORE);
+    cache_directory(&fallback).unwrap();
+    let mounted = fallback.join("run");
+    cache_directory(&mounted).unwrap();
+    fs::write(mounted.join("home"), b"abc").unwrap();
+
+    let mounts = HashSet::from([mounted.clone()]);
+    executor.publish_compile_cache_observation(Some(&mounts));
+    let path = executor
+        .roots
+        .data
+        .store(crate::stores::COMPILE_CACHE_OBSERVATION);
+    let observation: CompileCacheObservation =
+        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(observation.unused_bytes, Some(7));
+    assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o644);
+
+    executor.publish_compile_cache_observation(None);
+    let observation: CompileCacheObservation =
+        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(observation.unused_bytes, None);
+}
+
+#[test]
+fn compile_cache_measurement_does_not_follow_a_symlink() {
+    let (_root, executor, _run) = fixture();
+    let persistent = executor.roots.data.store(STORE);
+    cache_directory(&persistent).unwrap();
+    let entry = persistent.join("key");
+    cache_directory(&entry).unwrap();
+    symlink("outside", entry.join("link")).unwrap();
+
+    let bytes = unused_compile_cache_bytes(&executor.roots.data, &HashSet::new()).unwrap();
+    assert_eq!(bytes, "outside".len() as u64);
+}

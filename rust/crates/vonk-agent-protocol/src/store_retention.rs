@@ -316,6 +316,8 @@ pub const STORES: &[Store] = &[
     Store("host-memory-evidence/", Claim, "the host memory guard; absent containers' receipts", Helper),
     Store("compile-cache/", Claim, "content identities; containers of claimed or live runs pin the entries they mount, otherwise kept until low space, a waiting load or (after one day) a waiting swap file, oldest unused first, or until a model object it was built from leaves the store", Helper),
     Store("compile-cache-fallback/", Claim, "fresh per-run compile scratch; the same mount pins, one day or disk pressure", Helper),
+    Store("compile-cache-observation.json", Bookkeeping, "the helper's latest freeable compile-cache measurement", Helper),
+    Store(".compile-cache-observation-*.tmp", Ended, "an interrupted compile-cache observation publication", Helper),
     Store("runtime-images/", Claim, "the existing unused runtime-image collector", Helper),
     Store("incoming/", Ended, "a completed or interrupted package transfer", Helper),
     Store("runtime-requests/", Ended, "a signed request whose five-minute grant expired", Helper),

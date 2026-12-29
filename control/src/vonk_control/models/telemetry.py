@@ -149,6 +149,8 @@ class NodeInventorySnapshot(NodeSnapshot):
     )
     # NULL: the agent did not report its unused model bytes (unknown).
     unused_model_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    # NULL: the agent did not report its unused compile-cache bytes (unknown).
+    unused_compile_cache_bytes: Mapped[int | None] = mapped_column(BigInteger)
     model_objects: Mapped[list[ModelStoreObject] | Residue | None] = mapped_column(
         ContractJSON[list[ModelStoreObject]](
             "node_inventory_snapshots", "model_objects", none_as_null=True

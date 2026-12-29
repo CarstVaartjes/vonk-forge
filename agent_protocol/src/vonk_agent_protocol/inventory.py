@@ -249,6 +249,10 @@ class InventoryRequest(OptionalEvidenceModel, WireModel):
             (("unused_model_bytes",),),
         ),
         EvidenceGroup(
+            AgentEvidenceCode.INVENTORY_UNUSED_COMPILE_CACHE_BYTES_DROPPED,
+            (("unused_compile_cache_bytes",),),
+        ),
+        EvidenceGroup(
             AgentEvidenceCode.INVENTORY_MODEL_OBJECTS_DROPPED, (("model_objects",),)
         ),
         EvidenceGroup(
@@ -305,6 +309,10 @@ class InventoryRequest(OptionalEvidenceModel, WireModel):
     # Spark frees itself, least recently used first, before a claim writes.
     # None: the agent predates this evidence or could not read every plan.
     unused_model_bytes: int | None = Field(default=None, ge=0, le=16 * 1024**4)
+    # Bytes of unmounted compile-cache directories the helper reclaims under
+    # space pressure. None: the agent predates this evidence or the helper has
+    # not published a valid measurement.
+    unused_compile_cache_bytes: int | None = Field(default=None, ge=0, le=16 * 1024**4)
     model_objects: list[ModelStoreObject] | None = None
     nvidia_driver_version: RuntimeVersion
     container_runtime_version: RuntimeVersion

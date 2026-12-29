@@ -30,3 +30,9 @@ def test_free_disk_counts_unused_model_files_less_the_claims_own_counted_ones() 
     # Reused bytes whose files are unknown are all taken off.
     assert spark_free_bytes(100, 50, own_unknown_bytes=20) == 130
     assert spark_free_bytes(100, 10, own_unknown_bytes=20) == 100
+    # Freeable compile caches are added on top, independent of model claims.
+    assert spark_free_bytes(100, 50, 30) == 180
+    assert spark_free_bytes(100, None, 30) == 130
+    assert spark_free_bytes(100, 50, None) == 150
+    assert spark_free_bytes(100, 50, 30, own=own(True)) == 160
+    assert spark_free_bytes(100, 50, 30, own_unknown_bytes=50) == 130

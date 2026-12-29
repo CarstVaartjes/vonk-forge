@@ -167,7 +167,11 @@ def _disk_admitted(session: Session, inventory: PlanInventory, node_id: str) -> 
         )
     )
     return (
-        spark_free_bytes(snapshot.disk_free_bytes, snapshot.unused_model_bytes)
+        spark_free_bytes(
+            snapshot.disk_free_bytes,
+            snapshot.unused_model_bytes,
+            snapshot.unused_compile_cache_bytes,
+        )
         - committed
         >= 0
     )

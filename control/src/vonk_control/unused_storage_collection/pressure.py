@@ -96,15 +96,7 @@ def _pressures(self: UnusedStorageCollector, now: datetime) -> list[_Pressure]:
             total,
             received,
             largest_install,
-            # A target measured against an earlier report is stale: what that
-            # report counted free (unused model files) may since be linked or
-            # protected, so it would ask for more than the work lacks. The work
-            # renews it against the next report while it still waits.
-            [
-                demand
-                for demand in demands
-                if demand.scope == scope and demand.measured_at in (None, received)
-            ],
+            [demand for demand in demands if demand.scope == scope],
         )
         if pressure is not None:
             pressures.append(pressure)
@@ -149,15 +141,17 @@ def _pressure(
     reserve = max(self._reserve_floor_bytes, math.ceil(total * self._reserve_fraction))
     if self._demands is not None:
         self._demands.settle(scope, free)
-    wanted = max((demand.required_free_bytes for demand in demands), default=0)
+    unmet = [demand for demand in demands if demand.required_free_bytes > free]
     line_shortfall = max(0, mark - free)
-    if wanted > free:
-        # The refused work's own gap, the one relief told it it waits for: the
-        # low-space line below it is a reason to free more, never a reason to
-        # free nothing for the work that asked.
-        shortfall = wanted - free
+    if unmet:
+        # Each refused request waits for its own gap above the free space this
+        # report measures. Concurrent gaps add up: evicting enough for only
+        # one would leave the other refused. The low-space line below is a
+        # reason to free more, never a reason to free nothing for the work
+        # that asked.
+        shortfall = sum(demand.required_free_bytes - free for demand in unmet)
         why = "refused: " + "; ".join(
-            sorted({f"{demand.source} {demand.reason}" for demand in demands})
+            sorted({f"{demand.source} {demand.reason}" for demand in unmet})
         )
         demanded = True
     elif line_shortfall:

@@ -480,6 +480,7 @@ class InstallPlanningService:
                 spark_free_bytes(
                     snapshot.disk_free_bytes,
                     snapshot.unused_model_bytes,
+                    snapshot.unused_compile_cache_bytes,
                     own=()
                     if set_stored
                     else [held_objects[digest] for digest in reused_digests],

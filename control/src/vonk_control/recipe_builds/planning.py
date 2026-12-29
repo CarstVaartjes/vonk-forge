@@ -129,7 +129,11 @@ def _admit_spark_build(
     # Preserve a separate host reserve so an admitted build cannot crowd
     # out the Spark itself.
     disk_needed = disk_envelope + _build_disk_reserve(snapshot.disk_total_bytes)
-    free = spark_free_bytes(snapshot.disk_free_bytes, snapshot.unused_model_bytes)
+    free = spark_free_bytes(
+        snapshot.disk_free_bytes,
+        snapshot.unused_model_bytes,
+        snapshot.unused_compile_cache_bytes,
+    )
     if free - disk_reserved < disk_needed:
         if self._spark_space is not None:
             self._spark_space(

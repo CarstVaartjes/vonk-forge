@@ -590,6 +590,7 @@ class ResourceFitMixin:
                         spark_free_bytes(
                             snapshot.disk_free_bytes,
                             snapshot.unused_model_bytes,
+                            snapshot.unused_compile_cache_bytes,
                             own=own,
                             own_unknown_bytes=own_unknown_bytes,
                         )

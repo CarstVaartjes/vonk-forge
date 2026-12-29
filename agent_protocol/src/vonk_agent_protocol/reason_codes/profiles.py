@@ -114,6 +114,9 @@ class ProjectionCode(WireEnum):
     INSTALL_PARTIAL = "install.partial"
     INVENTORY_MISSING = "inventory.missing"
     INVENTORY_STALE = "inventory.stale"
+    #: The newest inventory omits storage fields a current agent reports: the
+    #: agent is older than the Controller and its disk accounting is incomplete.
+    INVENTORY_AGENT_OUTDATED = "inventory.agent-outdated"
     #: One RDMA device of a cabled port stays flat while its sibling carries traffic.
     NETWORK_RAILS_UNDERUSED = "network.rails-underused"
     #: The Spark declares a fabric address, yet no RDMA port is ACTIVE.

@@ -867,30 +867,61 @@ def test_no_relief_is_offered_when_the_free_space_is_unknown_or_enough(
     )
 
 
-def test_a_shortfall_holds_only_against_the_report_it_was_measured_on(
+def test_a_spark_demand_survives_a_newer_report_until_free_space_settles_it(
     world: Catalog,
 ) -> None:
-    """Catches a stale target evicting for nothing: a load short by 50 GiB of
-    400 GiB free asks for 450; the next report shows 350 free because the
-    load's own files are no longer flagged unused (now protected). The load is
-    still only short by what its admission measures; the old target would
-    evict another 100 GiB until it lapsed."""
+    """Catches a newer inventory report dropping a still-unmet Spark demand:
+    a load short by 50 GiB of 400 GiB free asks for 450; the next report shows
+    425 free, still short, so the demand stays active and evicts. A later
+    report at 450 free settles it."""
 
-    _three_idle(world, newest_age=timedelta(days=2))
+    oldest, _middle, _newest = _three_idle(world, newest_age=timedelta(days=2))
     lifecycle = FakeLifecycle(world.sessions)
     _within_grace(world)
-    collector = _collector(
-        world, lifecycle, free=400 * GIB, demands=StorageDemands(lambda: world.now)
-    )
+    demands = StorageDemands(lambda: world.now)
+    collector = _collector(world, lifecycle, free=400 * GIB, demands=demands)
     assert collector.relief_for_spark(
         NODE, 50 * GIB, source="profile-load", subject="p", reason="x"
     )
     world.now += timedelta(seconds=1)
-    _report_disk(world.sessions, 350 * GIB, at=world.now)
+    _report_disk(world.sessions, 425 * GIB, at=world.now)
 
     collector.collect()
 
-    assert lifecycle.removed == []
+    assert demands.active()
+    assert lifecycle.removed == [oldest]
+
+    # Enough free space settles the demand instead of evicting for it.
+    world.now += timedelta(seconds=1)
+    _report_disk(world.sessions, 450 * GIB, at=world.now)
+    collector.collect()
+
+    assert demands.active() == []
+    assert lifecycle.removed == [oldest]
+
+
+def test_concurrent_spark_demands_sum_their_gaps(world: Catalog) -> None:
+    """Catches relieving only the largest of two refused works on one Spark:
+    each is short by 50 GiB and 30 GiB above 400 GiB free, so the pass needs
+    80 GiB, not 50 GiB."""
+
+    oldest, middle, _newest = _three_idle(world, newest_age=timedelta(days=2))
+    lifecycle = FakeLifecycle(world.sessions)
+    _within_grace(world)
+    demands = StorageDemands(lambda: world.now)
+    collector = _collector(world, lifecycle, free=400 * GIB, demands=demands)
+    assert collector.relief_for_spark(
+        NODE, 50 * GIB, source="profile-load", subject="p", reason="x"
+    )
+    assert collector.relief_for_spark(
+        NODE, 30 * GIB, source="install", subject="i", reason="y"
+    )
+
+    result = collector.collect()
+
+    assert _scope(result, spark_scope(NODE))["needed_bytes"] == 80 * GIB
+    # 80 GiB shortfall + the 2% reserve (20 GiB) needs two 80 GiB removals.
+    assert lifecycle.removed == [oldest, middle]
 
 
 def test_a_spark_demand_enters_only_measured_against_a_report() -> None:

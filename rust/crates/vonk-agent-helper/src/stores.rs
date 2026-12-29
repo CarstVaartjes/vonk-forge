@@ -20,6 +20,8 @@ pub const RUNTIME_IDENTITIES: StoreName = StoreName::declared(Helper, "runtime-i
 pub const GPU_CLOCK: StoreName = StoreName::declared(Helper, "gpu-clock");
 pub const GPU_CLOCK_OBSERVATION: StoreName =
     StoreName::declared(Helper, "gpu-clock-observation.json");
+pub const COMPILE_CACHE_OBSERVATION: StoreName =
+    StoreName::declared(Helper, "compile-cache-observation.json");
 pub const HOST_MEMORY_EVIDENCE: StoreName = StoreName::declared(Helper, "host-memory-evidence");
 pub const INCOMING: StoreName = StoreName::declared(Helper, "incoming");
 pub const PACKAGE_CANDIDATES: StoreName = StoreName::declared(Helper, "helper/package-candidates");

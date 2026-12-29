@@ -73,6 +73,7 @@ pub(crate) fn valid_inventory() -> InventoryRequest {
         host_settings: None,
         installations: None,
         unused_model_bytes: None,
+        unused_compile_cache_bytes: None,
         model_objects: None,
         runs: None,
         installation_bytes: None,

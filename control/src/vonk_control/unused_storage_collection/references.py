@@ -350,8 +350,8 @@ def _latest_snapshots(
     session: Session, node_id: str | None = None
 ) -> dict[str, tuple[int, int, datetime]]:
     """Each live Spark's latest reported (free, total, received at) disk. Free
-    counts the unused model files its agent removes itself before a claim
-    writes: only a need beyond them uninstalls anything."""
+    counts the unused model files and compile caches the Spark frees itself
+    before a claim writes: only a need beyond them uninstalls anything."""
 
     live = select(AgentNode.node_id).where(AgentNode.revoked_at.is_(None))
     if node_id is not None:
@@ -361,6 +361,7 @@ def _latest_snapshots(
             NodeInventorySnapshot.node_id,
             NodeInventorySnapshot.disk_free_bytes,
             NodeInventorySnapshot.unused_model_bytes,
+            NodeInventorySnapshot.unused_compile_cache_bytes,
             NodeInventorySnapshot.disk_total_bytes,
             NodeInventorySnapshot.received_at,
         ).where(
@@ -370,8 +371,12 @@ def _latest_snapshots(
         )
     )
     return {
-        found: (spark_free_bytes(free, unused), total, _utc(received))
-        for found, free, unused, total, received in rows
+        found: (
+            spark_free_bytes(free, unused, unused_compile_cache),
+            total,
+            _utc(received),
+        )
+        for found, free, unused, unused_compile_cache, total, received in rows
     }
 
 

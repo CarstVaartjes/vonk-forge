@@ -363,9 +363,10 @@ class UnusedStorageCollector:
         it: admission alone knows which unused model files the work cannot
         count (its own), so the collector does not measure it again. The demand
         asks for that much beyond the free space the Spark's latest report
-        shows and holds against that report only; the work renews it while it
-        waits. Returns that report's time, or ``None`` when nothing is missing
-        or the Spark's free space cannot be read. Never fails the work.
+        shows; it stays active across newer reports until its required free
+        space is reached or it expires. Returns that report's time, or ``None``
+        when nothing is missing or the Spark's free space cannot be read. Never
+        fails the work.
         """
 
         if missing_bytes <= 0:

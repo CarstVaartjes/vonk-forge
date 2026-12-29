@@ -12,6 +12,8 @@ from sqlalchemy.orm import sessionmaker
 
 from vonk_agent_protocol.claims import AgentRuntimeIdentity
 from vonk_agent_protocol.gpu_clock import default_gpu_clock
+from vonk_agent_protocol.inventory import ModelStoreObject
+from vonk_agent_protocol.reason_codes.profiles import ProjectionCode
 from vonk_agent_protocol.state_machines import NodeIdentityState
 from vonk_agent_protocol.swap import default_swap
 from vonk_agent_protocol.telemetry import TelemetrySample
@@ -313,6 +315,8 @@ def test_read_uses_postgresql_registration_latest_rows_and_a_bounded_query_set()
                     "container_runtime_version": "29.6.2",
                     "network_interfaces": None,
                     "nas_route_interface": None,
+                    "unused_model_bytes": 0,
+                    "unused_compile_cache_bytes": 0,
                 },
                 "telemetry": {
                     "age_seconds": 1.75,
@@ -386,6 +390,8 @@ def test_read_uses_postgresql_registration_latest_rows_and_a_bounded_query_set()
                     "container_runtime_version": "29.6.2",
                     "network_interfaces": None,
                     "nas_route_interface": None,
+                    "unused_model_bytes": 0,
+                    "unused_compile_cache_bytes": 0,
                 },
                 "telemetry": None,
                 "installed": [],
@@ -871,3 +877,69 @@ def test_freshness_boundaries_keep_telemetry_agent_and_inventory_independent() -
             "fresh",
         ),
     ]
+
+
+@pytest.mark.parametrize(
+    "missing",
+    ["unused_model_bytes", "unused_compile_cache_bytes", "model_object_unused"],
+)
+def test_older_agent_missing_storage_inventory_fields_warns_to_upgrade(
+    missing: str,
+) -> None:
+    """Catches a Spark whose older agent omits storage evidence being shown
+    without the operator notice that its accounting is incomplete."""
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(engine, expire_on_commit=False)
+    snapshot = _inventory(NODE_A, NOW, free_bytes=800)
+    if missing == "unused_model_bytes":
+        snapshot.unused_model_bytes = None
+    elif missing == "unused_compile_cache_bytes":
+        snapshot.unused_compile_cache_bytes = None
+    else:
+        snapshot.model_objects = [
+            ModelStoreObject(sha256="a" * 64, bytes=1, unused=None)
+        ]
+    with sessions.begin() as session:
+        session.add(
+            AgentNode(
+                node_id=NODE_A,
+                state="active",
+                contact=AgentNodeContact(last_seen_at=NOW),
+            )
+        )
+        session.add(snapshot)
+
+    snapshot_view = FleetProjection(sessions, clock=lambda: NOW).read()
+
+    (node,) = snapshot_view.nodes
+    (warning,) = [
+        item
+        for item in node.warnings
+        if item.code == ProjectionCode.INVENTORY_AGENT_OUTDATED
+    ]
+    assert warning.severity == "warning"
+    assert "older than the Controller" in warning.detail
+    assert "upgrade the spark agent" in warning.detail.lower()
+    assert warning.recommendation is not None
+
+
+def test_complete_storage_inventory_has_no_outdated_agent_warning() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(engine, expire_on_commit=False)
+    with sessions.begin() as session:
+        session.add(
+            AgentNode(
+                node_id=NODE_A,
+                state="active",
+                contact=AgentNodeContact(last_seen_at=NOW),
+            )
+        )
+        session.add(_inventory(NODE_A, NOW, free_bytes=800))
+
+    (node,) = FleetProjection(sessions, clock=lambda: NOW).read().nodes
+
+    assert all(
+        item.code != ProjectionCode.INVENTORY_AGENT_OUTDATED for item in node.warnings
+    )

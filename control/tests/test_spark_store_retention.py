@@ -252,9 +252,12 @@ def test_missing_model_dependency_defers_collection_instead_of_authorizing_parti
 FIXTURE_WORKING_AND_MARGIN = 4096
 
 
-def _pending_run(world: Catalog, *, state: str) -> tuple[str, str]:
+def _pending_run(
+    world: Catalog, *, state: str, revision_id: str | None = None
+) -> tuple[str, str]:
     """An application with one queued run on NODE; returns it and the RUN item id."""
-    revision_id = world.revision("glm", 1, head="active")
+    if revision_id is None:
+        revision_id = world.revision("glm", 1, head="active")
     with world.sessions() as session:
         revision = session.get(CatalogDocumentRevision, revision_id)
         assert revision is not None
@@ -339,3 +342,21 @@ def test_pending_run_demands_its_working_space_on_its_spark_only(world) -> None:
         settled = store_retention_request(session, NODE, NOW)
     assert settled is not None
     assert settled.required_free_bytes == 0
+
+
+def test_concurrent_applications_sum_their_spark_storage_demands(world) -> None:
+    """Catches replacing the largest application demand with the only one: two
+    active loads each waiting for a run's working space on NODE need both."""
+    first, _ = _pending_run(world, state=LifecycleState.RUNNING)
+    with world.sessions() as session:
+        application = session.get(FleetProfileApplication, first)
+        assert application is not None
+        progress = FleetProfileApplicationProgress.model_validate(application.progress)
+        adapter = progress.switch_adapter
+        assert adapter is not None
+        revision_id = adapter.assignments[0].recipe_revision_id
+    _pending_run(world, state=LifecycleState.RUNNING, revision_id=revision_id)
+    with world.sessions() as session:
+        request = store_retention_request(session, NODE, NOW)
+    assert request is not None
+    assert request.required_free_bytes == 2 * FIXTURE_WORKING_AND_MARGIN

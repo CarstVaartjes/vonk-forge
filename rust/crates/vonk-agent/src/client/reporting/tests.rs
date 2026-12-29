@@ -31,6 +31,7 @@ fn out_of_contract_inventory_is_clamped_instead_of_refused() {
         host_settings: None,
         installations: None,
         unused_model_bytes: None,
+        unused_compile_cache_bytes: Some(u64::MAX),
         model_objects: None,
         runs: None,
         installation_bytes: None,
@@ -43,6 +44,10 @@ fn out_of_contract_inventory_is_clamped_instead_of_refused() {
     assert_eq!(request.disk_free_bytes, 100);
     assert_eq!(request.capabilities, vec!["runtime.oci".to_owned()]);
     assert_eq!(request.fabric_bandwidth_mbps, None);
+    assert_eq!(
+        request.unused_compile_cache_bytes,
+        Some(16 * 1024_u64.pow(4))
+    );
     assert_eq!(request.nvidia_driver_version, "580.1");
 
     // A missing version is never invented: the report stays invalid.

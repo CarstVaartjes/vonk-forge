@@ -121,7 +121,11 @@ def recipe_build_disk_wait(
             excluded_build_ids=(str(payload.build_id),),
         )
     )
-    free = spark_free_bytes(snapshot.disk_free_bytes, snapshot.unused_model_bytes)
+    free = spark_free_bytes(
+        snapshot.disk_free_bytes,
+        snapshot.unused_model_bytes,
+        snapshot.unused_compile_cache_bytes,
+    )
     return RecipeBuildCode.INSUFFICIENT_DISK if free - reserved < required else None
 
 
