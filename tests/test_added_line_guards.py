@@ -29,8 +29,21 @@ def test_only_new_inline_digest_literals_outside_owners_are_refused(
     _write(tmp_path, owner, ['DIGEST_PATTERN = r"^[0-9a-f]{64}$"'])
     rust_owner = "rust/crates/vonk-agent-protocol/src/canonical.rs"
     _write(tmp_path, rust_owner, ['const PATTERN: &str = "sha256:[0-9a-f]{64}";'])
+    rust_generated = "rust/crates/vonk-agent-protocol/src/generated.rs"
+    _write(tmp_path, rust_generated, ['const PATTERN: &str = "^[0-9a-f]{64}$";'])
+    rust_codegen = "rust/crates/vonk-wire-codegen/src/bounds.rs"
+    _write(tmp_path, rust_codegen, ['const PATTERN: &str = "^[0-9a-f]{64}$";'])
     rust = "rust/crates/vonk-agent/src/x.rs"
-    _write(tmp_path, rust, ['const PATTERN: &str = "[0-9a-f]{64}";'])
+    _write(
+        tmp_path,
+        rust,
+        [
+            'const PATTERN: &str = "[0-9a-f]{64}";',
+            "if d.len() != 64 || !d.bytes().all(|b| b.is_ascii_hexdigit()) {",
+            "if raw.len() == 71",
+            "    && raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {",
+        ],
+    )
     test_source = "control/src/vonk_control/test_x.py"
     _write(tmp_path, test_source, ['PATTERN = r"^[0-9a-f]{64}$"'])
     patch = (
@@ -47,9 +60,19 @@ def test_only_new_inline_digest_literals_outside_owners_are_refused(
         f"diff --git a/{rust_owner} b/{rust_owner}\n"
         f"--- a/{rust_owner}\n+++ b/{rust_owner}\n"
         f"@@ -0,0 +1,1 @@\n+{_read_line(tmp_path, rust_owner, 1)}\n"
+        f"diff --git a/{rust_generated} b/{rust_generated}\n"
+        f"--- a/{rust_generated}\n+++ b/{rust_generated}\n"
+        f"@@ -0,0 +1,1 @@\n+{_read_line(tmp_path, rust_generated, 1)}\n"
+        f"diff --git a/{rust_codegen} b/{rust_codegen}\n"
+        f"--- a/{rust_codegen}\n+++ b/{rust_codegen}\n"
+        f"@@ -0,0 +1,1 @@\n+{_read_line(tmp_path, rust_codegen, 1)}\n"
         f"diff --git a/{rust} b/{rust}\n"
         f"--- a/{rust}\n+++ b/{rust}\n"
-        f"@@ -0,0 +1,1 @@\n+{_read_line(tmp_path, rust, 1)}\n"
+        f"@@ -0,0 +1,4 @@\n"
+        f"+{_read_line(tmp_path, rust, 1)}\n"
+        f"+{_read_line(tmp_path, rust, 2)}\n"
+        f"+{_read_line(tmp_path, rust, 3)}\n"
+        f"+{_read_line(tmp_path, rust, 4)}\n"
         f"diff --git a/{test_source} b/{test_source}\n"
         f"--- a/{test_source}\n+++ b/{test_source}\n"
         f"@@ -0,0 +1,1 @@\n+{_read_line(tmp_path, test_source, 1)}\n"
@@ -58,6 +81,8 @@ def test_only_new_inline_digest_literals_outside_owners_are_refused(
         f"{python}:2",
         f"{python}:3",
         f"{rust}:1",
+        f"{rust}:2",
+        f"{rust}:4",
     ]
 
 

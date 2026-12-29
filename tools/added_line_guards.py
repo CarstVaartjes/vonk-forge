@@ -251,8 +251,12 @@ DIGEST_SCOPE = (
 DIGEST_OWNERS = {
     "agent_protocol/src/vonk_agent_protocol/identifiers.py",
     "rust/crates/vonk-agent-protocol/src/canonical.rs",
+    "rust/crates/vonk-agent-protocol/src/generated.rs",
+    "rust/crates/vonk-wire-codegen/src/bounds.rs",
 }
 _DIGEST_LITERAL = re.compile(r"\[[^\]]*(?:0-9|a-f|A-F)[^\]]*\]\{64\}")
+_RUST_HEX_CHECK = re.compile(r"is_ascii_hexdigit|b'a'\.\.=b'f'")
+_RUST_DIGEST_LEN = re.compile(r"\.len\(\)\s*(?:==|!=)\s*(?:64|71)\b")
 
 
 def _test_source(path: str) -> bool:
@@ -265,8 +269,17 @@ def _test_source(path: str) -> bool:
     )
 
 
+def _inline_rust_digest_check(lines: list[str], number: int) -> bool:
+    line = lines[number - 1]
+    if not _RUST_HEX_CHECK.search(line):
+        return False
+    start = max(0, number - 4)
+    end = min(len(lines), number + 3)
+    return any(_RUST_DIGEST_LEN.search(lines[i]) for i in range(start, end))
+
+
 def inline_digest_patterns(patch: str, root: Path = ROOT) -> list[str]:
-    """``path:line`` of each added inline 64-hex digest regex/pattern literal."""
+    """``path:line`` of each added inline 64-hex digest regex or Rust hex check."""
     found = []
     for path, numbers in added_lines(patch).items():
         if (
@@ -281,10 +294,15 @@ def inline_digest_patterns(patch: str, root: Path = ROOT) -> list[str]:
         if not file.is_file():
             continue
         lines = file.read_text(encoding="utf-8").splitlines()
+        is_rust = Path(path).suffix == ".rs"
         found.extend(
             f"{path}:{number}"
             for number in sorted(numbers)
-            if number <= len(lines) and _DIGEST_LITERAL.search(lines[number - 1])
+            if number <= len(lines)
+            and (
+                _DIGEST_LITERAL.search(lines[number - 1])
+                or (is_rust and _inline_rust_digest_check(lines, number))
+            )
         )
     return found
 

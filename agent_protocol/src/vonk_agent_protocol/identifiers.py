@@ -41,7 +41,6 @@ def is_prefixed_digest(value: object) -> TypeGuard[str]:
 
 Digest = Annotated[str, StringConstraints(pattern=DIGEST_PATTERN)]
 PrefixedDigest = Annotated[str, StringConstraints(pattern=OCI_DIGEST_PATTERN)]
-Sha256Digest = PrefixedDigest
 OciDigest = PrefixedDigest
 NodeId = Annotated[str, StringConstraints(pattern=NODE_PATTERN)]
 UuidId = Annotated[str, StringConstraints(pattern=UUID_PATTERN)]
