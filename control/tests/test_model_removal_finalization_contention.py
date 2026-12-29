@@ -120,10 +120,9 @@ def test_finalization_gate_contention_defers_without_blocking_unrelated_removal(
             assert gate is not None
             assert gate.removal_owner_id == removal_a.id
 
-            # PostgreSQL NOWAIT contention at finalization is translated to a
-            # retryable wait after the failed transaction unwinds. Earlier unlink
-            # and membership checkpoints remain committed under A's same fence.
-            assert service.advance_removals(limit=1) == 0
+            # PostgreSQL NOWAIT contention at finalization defers A to backoff
+            # while unrelated due removal B still advances in the same pass.
+            assert service.advance_removals(limit=1) == 1
             deferred_a = service.get_operation(removal_a.id)
             assert deferred_a.state == LifecycleState.BACKOFF
             assert deferred_a.retryable is True

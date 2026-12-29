@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime
@@ -42,6 +42,7 @@ from vonk_control.model_cache.provider_waits import payload_kinds, provider_wait
 from vonk_control.model_cache.states import derive_set_state, set_has_live_operation
 from vonk_control.models.cache import ModelCacheOperation, ModelCacheSet
 from vonk_control.operations.contract import AvailabilityOperationFailure
+from vonk_control.optimistic import Applied, Stale, transition
 from vonk_control.stored.rows import read_row_column
 
 if TYPE_CHECKING:
@@ -66,8 +67,8 @@ class CoreMixin:
         # releasing the service. HTTP clients have bounded read timeouts, so
         # this wait is finite while preventing post-shutdown DB/file writes.
         cache._executor.shutdown(wait=True, cancel_futures=True)
+        cache._advance_background_operations()
         with cache._lock:
-            cache._advance_background_operations()
             cache._progress_checkpoints.clear()
 
     @property
@@ -97,6 +98,24 @@ class CoreMixin:
                 yield session
             finally:
                 _CACHE_SESSION.reset(token)
+
+    def _transition[T](self, decide: Callable[[Session], T]) -> Applied[T] | Stale:
+        """Apply one optimistic model-cache decision on a fresh transaction.
+
+        The decision session is the service's active write scope: lifecycle
+        hooks that read through ``_session`` see the same transaction instead
+        of opening a second connection (or rolling back a shared one).
+        """
+        cache = cast("ModelCacheService", self)
+
+        def scoped(session: Session) -> T:
+            token = _CACHE_SESSION.set((cache, session, True))
+            try:
+                return decide(session)
+            finally:
+                _CACHE_SESSION.reset(token)
+
+        return transition(cache._sessions, scoped)
 
     def running_here(self) -> frozenset[str]:
         """Operations this process is transferring right now (``CacheEffects``)."""

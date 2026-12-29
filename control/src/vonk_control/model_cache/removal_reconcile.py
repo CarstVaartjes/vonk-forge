@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Sequence
 from datetime import timedelta
-from typing import TYPE_CHECKING, cast, get_args
+from typing import TYPE_CHECKING, Any, cast, get_args
 
 from pydantic import ValidationError
 from sqlalchemy import and_, false, or_, select, true
@@ -64,6 +64,7 @@ from vonk_control.models.cache import (
 )
 from vonk_control.models.jobs import Job
 from vonk_control.operations.contract import AvailabilityOperationFailure
+from vonk_control.optimistic import Stale
 
 if TYPE_CHECKING:
     from vonk_control.model_cache.service import ModelCacheService
@@ -114,15 +115,15 @@ class RemovalReconcileMixin:
                 is not None
             )
 
-        with cache._session(write=True) as session:
-            operation = session.get(
-                ModelCacheOperation, operation_id, with_for_update={"nowait": True}
-            )
+        def observe_scope(
+            session: Session,
+        ) -> tuple[str, ModelCacheRemovalPayload | None, Any] | None:
+            operation = session.get(ModelCacheOperation, operation_id)
             if operation is None or operation.state not in model_cache_states.LIVE:
-                return False
+                return None
             checkpoint = cache._removal_or_none(operation)
             if checkpoint is None or not checkpoint.scope_pending:
-                return False
+                return None
             if newer_request(session, operation, checkpoint):
                 # Pending scope has no executable effects or committed gates.
                 # New preparation wins before this old intent can acquire them.
@@ -135,7 +136,7 @@ class RemovalReconcileMixin:
                     ),
                     cache._clock(),
                 )
-                return True
+                return ("cancelled", None, None)
             if (
                 checkpoint.scope_from_content
                 and checkpoint.model_content_sha256 is not None
@@ -165,8 +166,7 @@ class RemovalReconcileMixin:
                     .execution_options(stream_results=True)
                 ):
                     if not isinstance(digest, str) or not _is_digest(digest):
-                        session.rollback()
-                        return False
+                        return None
                     if digest in owned or session.get(ModelCacheSet, digest) is None:
                         recovered_sets.add(digest)
                 checkpoint = checkpoint.model_copy(
@@ -198,6 +198,16 @@ class RemovalReconcileMixin:
                         break
             session.flush()
             scope = cache._model_removal_scope_for_sets(session, checkpoint.selected)
+            return ("scope", checkpoint, scope)
+
+        outcome = cache._transition(observe_scope)
+        if isinstance(outcome, Stale) or outcome.value is None:
+            return False
+        tag, resolved_checkpoint, scope = outcome.value
+        if tag == "cancelled":
+            return True
+        assert resolved_checkpoint is not None
+        checkpoint = resolved_checkpoint
         identities = (
             *(ArtifactIdentity("model-set", digest) for digest in scope.selected_sets),
             *(
@@ -206,8 +216,22 @@ class RemovalReconcileMixin:
             ),
         )
         cache._reconcile_exact_scope_owners(operation_id, identities)
-        with cache._session(write=True) as session:
+
+        def commit_scope(session: Session) -> bool:
             now = cache._clock()
+            operation = session.get(ModelCacheOperation, operation_id)
+            if operation is None or operation.state not in model_cache_states.LIVE:
+                return False
+            current = cache._removal_or_none(operation)
+            if current is None or current != checkpoint:
+                return False
+            if newer_request(session, operation, current):
+                return False
+            confirmed = cache._model_removal_scope_for_sets(
+                session, checkpoint.selected
+            )
+            if confirmed != scope:
+                return False
             reserve_removal(
                 session,
                 identities,
@@ -216,25 +240,6 @@ class RemovalReconcileMixin:
                 fence=checkpoint.removal_fence,
                 now=now,
             )
-            operation = session.get(
-                ModelCacheOperation, operation_id, with_for_update={"nowait": True}
-            )
-            if operation is None or operation.state not in model_cache_states.LIVE:
-                session.rollback()
-                return False
-            current = cache._removal_or_none(operation)
-            if current is None or current != checkpoint:
-                session.rollback()
-                return False
-            if newer_request(session, operation, current):
-                session.rollback()
-                return False
-            confirmed = cache._model_removal_scope_for_sets(
-                session, checkpoint.selected
-            )
-            if confirmed != scope:
-                session.rollback()
-                return False
             resolved = checkpoint.model_copy(
                 update={
                     "scope_pending": False,
@@ -247,7 +252,10 @@ class RemovalReconcileMixin:
                 resolved, actor=operation.actor, request_key=operation.request_key
             )
             _store_operation_payload(operation, "remove", resolved)
-        return True
+            return True
+
+        outcome = cache._transition(commit_scope)
+        return not isinstance(outcome, Stale) and outcome.value
 
     def _reconcile_exact_scope_owners(
         self, request_id: str, identities: Sequence[ArtifactIdentity]
@@ -266,92 +274,97 @@ class RemovalReconcileMixin:
                 )
                 if gate is None or gate.removal_owner_id in {None, request_id}:
                     continue
-            with (
-                cache._model_storage_lock(
-                    identity.sha256, model_set=identity.kind == "model-set"
-                ),
-                cache._session(write=True) as session,
+            with cache._model_storage_lock(
+                identity.sha256, model_set=identity.kind == "model-set"
             ):
-                gate = session.get(
-                    ArtifactLifecycleGate,
-                    (identity.kind, identity.sha256),
-                    with_for_update={"nowait": True},
-                )
-                if gate is None or gate.removal_owner_id in {None, request_id}:
-                    continue
-                requester = session.get(
-                    ModelCacheOperation,
-                    request_id,
-                    with_for_update={"nowait": True},
-                )
-                if requester is None or requester.state not in model_cache_states.LIVE:
-                    return
-                owner = session.get(
-                    ModelCacheOperation,
-                    gate.removal_owner_id,
-                    with_for_update={"nowait": True},
-                )
-                checkpoint = None if owner is None else cache._removal_or_none(owner)
-                if (
-                    checkpoint is None
-                    and owner is not None
-                    and owner.kind == requester.kind
-                    and owner.state in model_cache_states.LIVE
-                ):
-                    residue = _operation_removal(owner)
-                    if isinstance(residue, Residue):
-                        cache._retire_unreadable(owner, residue, now=cache._clock())
-                covered = checkpoint is not None and (
-                    identity.sha256
-                    in (
-                        checkpoint.selected
-                        if identity.kind == "model-set"
-                        else set(checkpoint.delete_objects)
-                        | (
-                            set()
-                            if checkpoint.fleet is None
-                            else checkpoint.fleet.removal_objects
-                        )
+
+                def reconcile(
+                    session: Session, identity: ArtifactIdentity = identity
+                ) -> str:
+                    gate = session.get(
+                        ArtifactLifecycleGate,
+                        (identity.kind, identity.sha256),
+                        with_for_update={"nowait": True},
                     )
-                    and checkpoint.removal_fence == gate.removal_fence
-                )
-                if (
-                    covered
-                    and owner is not None
-                    and owner.kind == requester.kind
-                    and owner.state in model_cache_states.LIVE
-                ):
-                    if _aware(owner.created_at) > _aware(requester.created_at):
+                    if gate is None or gate.removal_owner_id in {None, request_id}:
+                        return "continue"
+                    requester = session.get(ModelCacheOperation, request_id)
+                    if (
+                        requester is None
+                        or requester.state not in model_cache_states.LIVE
+                    ):
+                        return "stop"
+                    owner = session.get(ModelCacheOperation, gate.removal_owner_id)
+                    checkpoint = (
+                        None if owner is None else cache._removal_or_none(owner)
+                    )
+                    if (
+                        checkpoint is None
+                        and owner is not None
+                        and owner.kind == requester.kind
+                        and owner.state in model_cache_states.LIVE
+                    ):
+                        residue = _operation_removal(owner)
+                        if isinstance(residue, Residue):
+                            cache._retire_unreadable(owner, residue, now=cache._clock())
+                    covered = checkpoint is not None and (
+                        identity.sha256
+                        in (
+                            checkpoint.selected
+                            if identity.kind == "model-set"
+                            else set(checkpoint.delete_objects)
+                            | (
+                                set()
+                                if checkpoint.fleet is None
+                                else checkpoint.fleet.removal_objects
+                            )
+                        )
+                        and checkpoint.removal_fence == gate.removal_fence
+                    )
+                    if (
+                        covered
+                        and owner is not None
+                        and owner.kind == requester.kind
+                        and owner.state in model_cache_states.LIVE
+                    ):
+                        if _aware(owner.created_at) > _aware(requester.created_at):
+                            cache._lifecycle.settle(
+                                requester,
+                                Reported(
+                                    Outcome.CANCELLED,
+                                    effect=Effect.UNKNOWN,
+                                    reason="newer removal intent observed",
+                                ),
+                                cache._clock(),
+                            )
+                            return "stop"
                         cache._lifecycle.settle(
-                            requester,
+                            owner,
                             Reported(
                                 Outcome.CANCELLED,
                                 effect=Effect.UNKNOWN,
-                                reason="newer removal intent observed",
+                                reason="newer exact removal intent observed",
                             ),
                             cache._clock(),
                         )
-                        return
-                    cache._lifecycle.settle(
-                        owner,
-                        Reported(
-                            Outcome.CANCELLED,
-                            effect=Effect.UNKNOWN,
-                            reason="newer exact removal intent observed",
-                        ),
-                        cache._clock(),
-                    )
-                # Missing, wrong-kind, damaged or now-terminal owners cannot
-                # execute this exact identity after its lock was acquired.
-                if gate.removal_authority_expires_at is None:
-                    open_gate(session, gate, cache._clock())
-                else:
-                    release_dead_removal_nowait(
-                        session,
-                        identity,
-                        owner_kind="model-cache-operation",
-                        now=cache._clock(),
-                    )
+                    # Missing, wrong-kind, damaged or now-terminal owners cannot
+                    # execute this exact identity after its lock was acquired.
+                    if gate.removal_authority_expires_at is None:
+                        open_gate(session, gate, cache._clock())
+                    else:
+                        release_dead_removal_nowait(
+                            session,
+                            identity,
+                            owner_kind="model-cache-operation",
+                            now=cache._clock(),
+                        )
+                    return "continue"
+
+                outcome = cache._transition(reconcile)
+                if isinstance(outcome, Stale):
+                    return
+                if outcome.value == "stop":
+                    return
 
     def _model_removal_owner_snapshot(
         self,
@@ -374,7 +387,6 @@ class RemovalReconcileMixin:
                 select(ModelCacheOperation)
                 .where(ModelCacheOperation.id == operation_id)
                 .execution_options(populate_existing=True)
-                .with_for_update(nowait=True)
             )
             if (
                 operation is None
@@ -407,12 +419,12 @@ class RemovalReconcileMixin:
     ) -> bool:
         cache = cast("ModelCacheService", self)
         now = cache._clock()
-        with cache._session(write=True) as session:
+
+        def decide(session: Session) -> bool:
             operation = session.scalar(
                 select(ModelCacheOperation)
                 .where(ModelCacheOperation.id == operation_id)
                 .execution_options(populate_existing=True)
-                .with_for_update(nowait=True)
             )
             if (
                 operation is None
@@ -463,7 +475,10 @@ class RemovalReconcileMixin:
             cache._lifecycle.renew(
                 operation, cache._claim_owner, _TRANSFER_CLAIM_SECONDS, now
             )
-        return True
+            return True
+
+        outcome = cache._transition(decide)
+        return not isinstance(outcome, Stale) and outcome.value
 
     def _defer_model_removal(
         self,
@@ -482,8 +497,8 @@ class RemovalReconcileMixin:
         """
         cache = cast("ModelCacheService", self)
         now = cache._clock()
-        ended = False
-        with cache._session(write=True) as session:
+
+        def decide(session: Session) -> bool:
             operation = session.scalar(
                 select(ModelCacheOperation)
                 .where(
@@ -491,13 +506,12 @@ class RemovalReconcileMixin:
                     ModelCacheOperation.kind == "remove",
                     ModelCacheOperation.state.in_(model_cache_states.LIVE),
                 )
-                .with_for_update(skip_locked=True)
                 .execution_options(populate_existing=True)
             )
             if operation is None:
-                return
+                return False
             if cache._payload_or_retire(operation, now=now) is None:
-                return
+                return False
             # The dependency's own hint is a floor; the core's bounded backoff
             # is the schedule (one policy for every kind, one clock).
             settled = cache._lifecycle.settle(
@@ -532,9 +546,9 @@ class RemovalReconcileMixin:
                 checkpoint = _operation_removal(operation)
                 if isinstance(checkpoint, Residue):
                     cache._retire_unreadable(operation, checkpoint, now=now)
-                    return
+                    return False
                 if next_retry is None:
-                    return
+                    return False
                 delay = max(
                     1, round((_aware(next_retry) - _aware(now)).total_seconds())
                 )
@@ -566,7 +580,10 @@ class RemovalReconcileMixin:
                 )
                 operation.last_error = redact_text(detail)[:512]
                 _store_operation_payload(operation, "remove", checkpoint)
-        if ended:
+            return ended
+
+        outcome = cache._transition(decide)
+        if not isinstance(outcome, Stale) and outcome.value:
             cache.reconcile_removal_gates()
 
     def reconcile_requested_removals(self, *, limit: int = 64) -> int:
@@ -713,24 +730,32 @@ class RemovalReconcileMixin:
                 remover.last_error = reason
 
             try:
-                with (
-                    cache._model_storage_lock(
-                        identity.sha256, model_set=identity.kind == "model-set"
-                    ),
-                    cache._session(write=True) as session,
+                with cache._model_storage_lock(
+                    identity.sha256, model_set=identity.kind == "model-set"
                 ):
-                    changed += int(
-                        supersede_removal_nowait(
-                            session,
-                            identity,
-                            owner_kind="model-cache-operation",
-                            request_id=request_id,
-                            validate=validate,
-                            cancel=cancel,
-                            now=cache._clock(),
+                    outcome = cache._transition(
+                        lambda session, _identity=identity, _request_id=request_id, _validate=validate, _cancel=cancel: (
+                            int(
+                                supersede_removal_nowait(
+                                    session,
+                                    _identity,
+                                    owner_kind="model-cache-operation",
+                                    request_id=_request_id,
+                                    validate=_validate,
+                                    cancel=_cancel,
+                                    now=cache._clock(),
+                                )
+                            )
                         )
                     )
-            except _ArtifactWriterBusy, ArtifactLifecycleError, OSError:
+                    if isinstance(outcome, Stale):
+                        continue
+                    changed += outcome.value
+            except (
+                _ArtifactWriterBusy,
+                ArtifactLifecycleError,
+                OSError,
+            ):
                 continue  # the queued request retries; no transfer slot is held
         return changed
 
@@ -796,6 +821,7 @@ class RemovalReconcileMixin:
             raise InvalidValue("model removal batch limit is invalid")
         cache.reconcile_removal_gates()
         now = cache._clock()
+        candidate_limit = min(100, max(limit * 4, 32))
         with cache._session() as session:
             operation_ids = tuple(
                 session.scalars(
@@ -811,8 +837,7 @@ class RemovalReconcileMixin:
                         ),
                     )
                     .order_by(ModelCacheOperation.updated_at, ModelCacheOperation.id)
-                    .with_for_update(skip_locked=True)
-                    .limit(limit)
+                    .limit(candidate_limit)
                 )
             )
         advanced = 0
@@ -834,19 +859,26 @@ class RemovalReconcileMixin:
                 # A corrupt owner's document cannot be rewritten into a valid
                 # default. Preserve it and its fences for inspection, isolate
                 # its failure, and allow unrelated eligible work to continue.
-                with cache._session(write=True) as session:
+
+                corrupt_reason = f"{error.code}: {error.detail}"
+
+                def fail(
+                    session: Session,
+                    operation_id: str = operation_id,
+                    corrupt_reason: str = corrupt_reason,
+                ) -> None:
                     row = session.scalar(
                         select(ModelCacheOperation)
                         .where(
                             ModelCacheOperation.id == operation_id,
                             ModelCacheOperation.kind == "remove",
                         )
-                        .with_for_update(skip_locked=True)
+                        .execution_options(populate_existing=True)
                     )
                     if row is not None:
-                        cache._lifecycle.fail_corrupt(
-                            row, f"{error.code}: {error.detail}", now
-                        )
+                        cache._lifecycle.fail_corrupt(row, corrupt_reason, now)
+
+                cache._transition(fail)
                 log_event(
                     _LOGGER,
                     ModelCacheCode.REMOVAL_INVALID,

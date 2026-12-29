@@ -6,6 +6,7 @@ import hashlib
 from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.http_failure import TransientReason
 from vonk_agent_protocol.lifecycle_vocabulary import (
@@ -29,6 +30,7 @@ from vonk_control.model_cache.contract import (
 )
 from vonk_control.model_cache.errors import (
     ModelCacheConflictInvalid,
+    ModelCacheContendedUnknown,
     ModelCacheNotFoundInvalid,
 )
 from vonk_control.model_cache.persistence import (
@@ -43,6 +45,7 @@ from vonk_control.model_cache.source_helpers import _request_key
 from vonk_control.model_cache.transfer_admission import admit_transfer, refreshes
 from vonk_control.model_cache.views import CacheOperationView
 from vonk_control.models.cache import ModelCacheOperation
+from vonk_control.optimistic import Stale
 from vonk_control.strict_json import serialize_json_value
 
 if TYPE_CHECKING:
@@ -75,10 +78,9 @@ class RetryMixin:
         cache = cast("ModelCacheService", self)
 
         request_key = _request_key(request_key)
-        with cache._lock, cache._session(write=True) as session:
-            previous = session.get(
-                ModelCacheOperation, operation_id, with_for_update=True
-            )
+
+        def decide(session: Session) -> CacheOperationView:
+            previous = session.get(ModelCacheOperation, operation_id)
             if previous is None:
                 raise ModelCacheNotFoundInvalid(
                     ModelCacheCode.OPERATION_MISSING, "cache operation was not found"
@@ -163,6 +165,13 @@ class RetryMixin:
                 session.flush()
             return cache._operation_view(operation)
 
+        outcome = cache._transition(decide)
+        if isinstance(outcome, Stale):
+            raise ModelCacheContendedUnknown(
+                "cache operation changed concurrently; read it and retry"
+            )
+        return outcome.value
+
     def check_access_and_resume(
         self,
         operation_id: str,
@@ -185,10 +194,9 @@ class RetryMixin:
         assert requested_set is not None
         assert requested_plan is not None
         auth_codes = set(ModelAccessReason)
-        with cache._lock, cache._session(write=True) as session:
-            previous = session.get(
-                ModelCacheOperation, operation_id, with_for_update=True
-            )
+
+        def decide(session: Session) -> CacheOperationView:
+            previous = session.get(ModelCacheOperation, operation_id)
             if previous is None:
                 raise ModelCacheNotFoundInvalid(
                     ModelCacheCode.OPERATION_MISSING, "cache operation was not found"
@@ -313,16 +321,22 @@ class RetryMixin:
             )
             return cache._operation_view(operation)
 
+        outcome = cache._transition(decide)
+        if isinstance(outcome, Stale):
+            raise ModelCacheContendedUnknown(
+                "cache operation changed concurrently; read it and retry"
+            )
+        return outcome.value
+
     def _mark_running(self, operation_id: str) -> int | None:
         """The worker starts (or resumes) the transfer: claim or renew, then run."""
         cache = cast("ModelCacheService", self)
 
         stop = cache._transfer_stop(operation_id)
         now = cache._clock()
-        with cache._session(write=True) as session:
-            operation = session.get(
-                ModelCacheOperation, operation_id, with_for_update=True
-            )
+
+        def decide(session: Session) -> int | None:
+            operation = session.get(ModelCacheOperation, operation_id)
             if operation is None or operation.state == LifecycleState.CANCELLED:
                 return None  # gone or cancelled: nothing left to record (rule 5)
             payload = cache._payload_or_none(operation)
@@ -343,21 +357,25 @@ class RetryMixin:
                     operation.kind,
                     payload.model_copy(update={"failure": None, "blockers": []}),
                 )
-                # A settled failed transfer stopped its siblings. A newly
-                # accepted attempt resumes; durable cancellation above wins.
-                stop.clear()
-                return operation.attempt
-        return None
+                return int(operation.attempt)
+            return None
+
+        outcome = cache._transition(decide)
+        if isinstance(outcome, Stale) or outcome.value is None:
+            return None
+        # A settled failed transfer stopped its siblings. A newly accepted
+        # attempt resumes; durable cancellation above wins.
+        stop.clear()
+        return outcome.value
 
     def _finish_succeeded(
         self, operation_id: str, result: ModelCacheDownloadResult
     ) -> None:
         cache = cast("ModelCacheService", self)
         now = cache._clock()
-        with cache._session(write=True) as session:
-            operation = session.get(
-                ModelCacheOperation, operation_id, with_for_update=True
-            )
+
+        def decide(session: Session) -> None:
+            operation = session.get(ModelCacheOperation, operation_id)
             if operation is None or operation.state == LifecycleState.CANCELLED:
                 return  # gone or cancelled: nothing left to record (rule 5)
             payload = cache._transfer_or_none(operation)
@@ -393,6 +411,8 @@ class RetryMixin:
                 operation, Reported(Outcome.DONE, fence=cache._claim_owner), now
             )
 
+        cache._transition(decide)
+
     def _set_operation_progress(
         self,
         operation_id: str,
@@ -407,18 +427,16 @@ class RetryMixin:
     ) -> None:
         cache = cast("ModelCacheService", self)
         now = cache._clock()
-        with cache._session(write=True) as session:
-            operation = session.get(
-                ModelCacheOperation, operation_id, with_for_update=True
-            )
+
+        def decide(session: Session) -> bool:
+            operation = session.get(ModelCacheOperation, operation_id)
             if operation is None or operation.state == LifecycleState.CANCELLED:
-                return  # gone or cancelled: nothing left to record (rule 5)
+                return False  # gone or cancelled: nothing left to record (rule 5)
             payload = cache._transfer_or_none(operation)
             if payload is None:
-                return  # unreadable: the claim loop reconciles it
+                return False  # unreadable: the claim loop reconciles it
             if payload.cancellation is not None:
-                cache._transfer_stop(operation_id).set()
-                return
+                return True
             old_progress = _operation_progress(operation)
             old_downloaded = old_progress.downloaded_bytes
             old_completed = old_progress.completed_artifacts
@@ -438,3 +456,8 @@ class RetryMixin:
             cache._lifecycle.renew(
                 operation, cache._claim_owner, _TRANSFER_CLAIM_SECONDS, now, take=False
             )
+            return False
+
+        outcome = cache._transition(decide)
+        if not isinstance(outcome, Stale) and outcome.value:
+            cache._transfer_stop(operation_id).set()

@@ -7,7 +7,6 @@ import threading
 import time
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from importlib import resources
 from pathlib import Path
@@ -16,7 +15,7 @@ import httpx2
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from vonk_forge_contracts import ModelDefinition, document_sha256
 
@@ -359,28 +358,23 @@ def test_postgres_concurrent_claims_are_distinct(
         [_artifact("pg-b", b"b")],
         "00000000-0000-4000-8000-000000000312",
     )
-    # The second worker pauses at its locking SELECT until the first worker
-    # has committed its claim; the locked read must see that claim state.
+    # The second worker pauses after deciding on its candidate until the first
+    # worker has committed the claim; its stale version must lose the fence.
     second_loaded = threading.Event()
     first_committed = threading.Event()
-    original_session = second._session
+    original_transition = second._transition
 
-    @contextmanager
-    def pause_before_lock(*, write=False):
-        with original_session(write=write) as session:
+    def pause_before_claim(decide):
+        def wrapped(session):
+            result = decide(session)
+            if not second_loaded.is_set():
+                second_loaded.set()
+                assert first_committed.wait(timeout=10)
+            return result
 
-            def before_lock(state):
-                if (
-                    state.statement._for_update_arg is not None
-                    and not second_loaded.is_set()
-                ):
-                    second_loaded.set()
-                    assert first_committed.wait(timeout=10)
+        return original_transition(wrapped)
 
-            event.listen(session, "do_orm_execute", before_lock)
-            yield session
-
-    monkeypatch.setattr(second, "_session", pause_before_lock)
+    monkeypatch.setattr(second, "_transition", pause_before_claim)
     with ThreadPoolExecutor(max_workers=1) as executor:
         pending = executor.submit(
             second._claim_operations, limit=1, respect_backoff=True

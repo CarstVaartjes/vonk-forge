@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import ClassVar
 
 from sqlalchemy import (
     JSON,
@@ -148,6 +149,10 @@ class ModelCacheOperation(Base):
     """Restart-safe NAS operation with per-artifact byte checkpoints."""
 
     __tablename__ = "model_cache_operations"
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    __mapper_args__: ClassVar = {"version_id_col": version}
     wait_evidence: Mapped[WaitEvidence | Residue | None] = wait_evidence_column(
         __tablename__
     )

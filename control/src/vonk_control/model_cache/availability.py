@@ -218,7 +218,7 @@ class AvailabilityMixin:
         """
         cache = cast("ModelCacheService", self)
 
-        with cache._lock, cache._session(write=True) as session:
+        with cache._session(write=True) as session:
             now = cache._clock()
             cache._require_model_sets_open(
                 session,

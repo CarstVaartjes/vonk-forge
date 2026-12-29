@@ -270,6 +270,26 @@ class StorageMixin:
         )
         return 0 if own == 0 else own + sum(others.values()) + peaks
 
+    def _measured_shortfall(
+        self,
+        need: TransferNeed,
+        running: RunningTransfers,
+        *,
+        total_bytes: int,
+        free_bytes: int,
+        operation_id: str | None = None,
+    ) -> StorageShortfall | None:
+        """The shortfall against one disk measurement; no disk read, no demand."""
+        cache = cast("ModelCacheService", self)
+
+        committed = cache._committed_bytes(need, running, operation_id=operation_id)
+        if committed == 0:
+            return None
+        reserve = cache.reserve_of(total_bytes)
+        if committed <= max(0, free_bytes - reserve):
+            return None
+        return StorageShortfall(committed, free_bytes, reserve)
+
     def _storage_shortfall(
         self,
         need: TransferNeed,
@@ -288,17 +308,22 @@ class StorageMixin:
         """
         cache = cast("ModelCacheService", self)
 
-        committed = cache._committed_bytes(need, running, operation_id=operation_id)
-        if committed == 0:
-            return None
         usage = shutil.disk_usage(cache._root)
-        reserve = cache.reserve_of(usage.total)
-        if committed <= max(0, usage.free - reserve):
+        shortfall = cache._measured_shortfall(
+            need,
+            running,
+            total_bytes=usage.total,
+            free_bytes=usage.free,
+            operation_id=operation_id,
+        )
+        if shortfall is None:
             return None
         cache._request_storage(
-            committed, ModelCacheBlockerCode.INSUFFICIENT_RESERVED_STORAGE, reserve
+            shortfall.required,
+            ModelCacheBlockerCode.INSUFFICIENT_RESERVED_STORAGE,
+            shortfall.reserve,
         )
-        return StorageShortfall(committed, usage.free, reserve)
+        return shortfall
 
     def storage_summary(self) -> StorageSummary:
         cache = cast("ModelCacheService", self)

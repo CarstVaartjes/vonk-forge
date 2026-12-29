@@ -265,16 +265,11 @@ class DownloadMixin:
             or cache._operation_cancellation_pending(operation_id)
         ):
             raise OperationInterrupted("model download cancelled during verification")
-        # Removal and publication share this process lock.  The durable
-        # operation state is checked while holding it, closing the race where
-        # a worker verifies an object just as an operator removes its set.
+        if not cache._publication_allowed(operation_id, set_digest, spec.sha256):
+            raise OperationInterrupted("model download was removed during verification")
         with cache._lock:
-            if not cache._publication_allowed(operation_id, set_digest, spec.sha256):
-                raise OperationInterrupted(
-                    "model download was removed during verification"
-                )
             cache._place_object(spec, part)
-            cache._mark_artifact_verified(set_digest)
+        cache._mark_artifact_verified(set_digest)
 
     def _publication_allowed(
         self, operation_id: str, set_digest: str, object_digest: str | None = None
@@ -410,20 +405,20 @@ class DownloadMixin:
             )
         reservation = 2 * spec.expected_bytes
         with cache._lock:
-            if not cache._ranges_fit(reservation):
-                cleanup_ranges(
-                    part, spec.expected_bytes, workers=_PARALLEL_RANGE_WORKERS
-                )
-                cache._checkpoint_artifact(
-                    spec,
-                    operation_id=operation_id,
-                    set_digest=set_digest,
-                    actual_bytes=part.stat().st_size if part.exists() else 0,
-                    state=ModelFileState.PARTIAL,
-                    completed_artifacts=completed_artifacts,
-                )
-                return False
-            cache._range_reserved_bytes += reservation
+            fits = cache._ranges_fit(reservation)
+            if fits:
+                cache._range_reserved_bytes += reservation
+        if not fits:
+            cleanup_ranges(part, spec.expected_bytes, workers=_PARALLEL_RANGE_WORKERS)
+            cache._checkpoint_artifact(
+                spec,
+                operation_id=operation_id,
+                set_digest=set_digest,
+                actual_bytes=part.stat().st_size if part.exists() else 0,
+                state=ModelFileState.PARTIAL,
+                completed_artifacts=completed_artifacts,
+            )
+            return False
         client = cache._http
         owns_client = client is None
         try:

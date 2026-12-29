@@ -155,7 +155,7 @@ class DownloadAdmissionMixin:
         delay = 0.01
         while True:
             try:
-                with admitting(), cache._lock, cache._session(write=True) as session:
+                with admitting(), cache._session(write=True) as session:
                     replay = cache._download_replay(
                         session,
                         request_key,
