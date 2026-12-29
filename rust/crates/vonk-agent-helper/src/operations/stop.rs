@@ -28,6 +28,12 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 self.job_cancellation.cancel(identity)?;
             }
             self.runtime_stop_once(identity, logical_run_id, timeout)?;
+            if !cancel_pending_start {
+                self.record_compile_cache_run_normal_stop(
+                    &identity.runtime_id.to_string(),
+                    Some(identity.run_generation),
+                );
+            }
         }
         if cancel_pending_start {
             self.job_cancellation
