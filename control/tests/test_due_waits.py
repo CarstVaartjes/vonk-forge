@@ -53,6 +53,7 @@ from vonk_control.recipe_operations.lifecycle_contract import (
     RecipeOperationProgressResult,
     RecipeOperationResult,
 )
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.stored.rows import read_row_column
 from vonk_control.waits.contract import WaitEvidence
 from vonk_control.waits.due import DueWaitBackstop, WaitSource
@@ -530,7 +531,7 @@ def test_due_recipe_parent_uses_normal_phase_advancement_after_restart(
         )
     saved_result = None
     if missing_receipt:
-        with sessions.begin() as session:
+        with write_guard_mode(strict=False), sessions.begin() as session:
             parent = session.get(Job, started.id)
             assert parent is not None
             saved_result = parent.result
@@ -577,7 +578,7 @@ def test_due_recipe_parent_uses_normal_phase_advancement_after_restart(
     assert backstop is not None
     backstop()
     if missing_receipt:
-        with sessions.begin() as session:
+        with write_guard_mode(strict=False), sessions.begin() as session:
             parent = session.get(Job, started.id)
             assert parent is not None
             wait = read_wait(parent)

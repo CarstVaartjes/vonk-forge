@@ -64,6 +64,7 @@ from vonk_control.source_bundles import (
     generate_source_bundle,
     parse_source_bundle,
 )
+from vonk_control.stored.json_values import write_guard_mode
 
 from .display_fixtures import reword
 
@@ -236,7 +237,7 @@ def test_sync_run_state_admits_only_its_enum_words(tmp_path: Path) -> None:
     now = datetime(2026, 9, 5, tzinfo=UTC)
 
     def insert(state: str) -> None:
-        with sessions.begin() as session:
+        with write_guard_mode(strict=False), sessions.begin() as session:
             session.add(
                 RecipeLibrarySyncRun(
                     request_key=str(uuid.uuid4()),

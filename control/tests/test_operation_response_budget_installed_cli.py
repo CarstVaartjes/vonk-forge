@@ -39,6 +39,7 @@ from vonk_control.operation_api.responses import (
 )
 from vonk_control.operations.item_contract import operation_item
 from vonk_control.operations.progress import aggregate_progress
+from vonk_control.stored.json_values import write_guard_mode
 
 from .test_profile_load_installed_cli import _https_api_peer, _process_environment
 
@@ -70,7 +71,7 @@ def test_installed_activity_byte_continuation_and_aggregate_fact_recovery(
     progress = OperationProgress(phase="copying", members=_members(64))
     # Every individual source report fits the existing ingress/reader budget.
     assert len(canonical_message(progress)) < MAX_CONTROL_DOCUMENT_BYTES
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(AgentNode(node_id=NODE, state="active"))
         job = Job(
             request_id="22222222-2222-4222-8222-222222222222",

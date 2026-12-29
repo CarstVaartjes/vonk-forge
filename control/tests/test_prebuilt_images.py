@@ -69,6 +69,7 @@ from vonk_control.source_policy import (
     SourcePolicyFinding,
     SourcePolicyReport,
 )
+from vonk_control.stored.json_values import write_guard_mode
 
 from .runtime_identity_support import PACKAGED_RUNTIME_IDENTITY, inventory_items_fixture
 from .stored_documents_support import valid_policy_report
@@ -733,7 +734,7 @@ def test_a_spark_build_upload_is_converted_into_the_store_after_success(
     upload = tmp_path / IMAGE_CACHE_DIRECTORY / upload_sha256
     upload.parent.mkdir(parents=True)
     upload.write_bytes(b"docker archive from a Spark build")
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             RecipeBuild(
                 id="00000000-0000-4000-8000-00000000d001",
@@ -792,7 +793,7 @@ def _succeeded_upload(sessions, revision_id: str, tmp_path: Path, n: int, at) ->
     upload = tmp_path / IMAGE_CACHE_DIRECTORY / sha
     upload.parent.mkdir(parents=True, exist_ok=True)
     upload.write_bytes(b"docker archive")
-    with sessions.begin() as session:
+    with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(
             RecipeBuild(
                 id=f"00000000-0000-4000-8000-00000000e00{n}",
