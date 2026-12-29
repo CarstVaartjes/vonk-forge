@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import case, func, select
 
+from vonk_agent_protocol.identifiers import is_digest
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.outcome import SecurityRefusalError, UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.recipes import RecipeBuildCode
@@ -29,7 +30,6 @@ from vonk_control.recipe_builds.common import (
     _BUILD_RUNTIME_INTERFACE,
     _BUILD_RUNTIME_PLATFORM,
     _LOGGER,
-    _SHA256,
     BUILD_ARTIFACT_FORMAT,
     RecipeBuildRefused,
     RecipeBuildResolution,
@@ -151,7 +151,7 @@ def reconcile_source_bundles(self: RecipeBuildService) -> bool:
             if digest is None:  # the query names only revisions with one
                 continue
             candidates.setdefault(digest, []).append(revision_id)
-    wanted = {digest for digest in candidates if _SHA256.fullmatch(digest)}
+    wanted = {digest for digest in candidates if is_digest(digest)}
     for digest in candidates.keys() - wanted:
         _LOGGER.warning("source verification pending: invalid digest %s", digest)
     repaired = False
@@ -374,10 +374,7 @@ def _resolve_once(
                     if node is not None
                     else None
                 )
-            if (
-                not isinstance(builder_digest, str)
-                or _SHA256.fullmatch(builder_digest) is None
-            ):
+            if not isinstance(builder_digest, str) or not is_digest(builder_digest):
                 continue
             if not reusable_build(
                 resolution,

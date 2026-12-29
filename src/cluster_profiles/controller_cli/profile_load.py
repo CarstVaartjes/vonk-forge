@@ -35,6 +35,7 @@ from cluster_profiles.controller_cli.submission import (
     _accepted_submission,
     _submit_idempotent_request,
 )
+from cluster_profiles.digests import is_sha256_digest
 from cluster_profiles.error_reporting import ClientCode, protocol_context
 from cluster_profiles.generated_control.models.fleet_profile_application_view import (
     FleetProfileApplicationView,
@@ -69,16 +70,13 @@ class ReviewedDraft:
     save: Callable[[], None]
 
 
-_EFFECTS_DIGEST = re.compile(r"[0-9a-f]{64}")
-
-
 def _reviewed_effects_digest(preview: object) -> str:
     """Forward the Controller binding unchanged; admission belongs to its owner."""
     if not isinstance(preview, Mapping):
         raise ControlMalformedResponse("profile review binding is unreadable")
     digest = preview.get("effects_digest")
     # Consent binds to one plan: only a well-formed digest may carry it.
-    if isinstance(digest, str) and _EFFECTS_DIGEST.fullmatch(digest):
+    if isinstance(digest, str) and is_sha256_digest(digest):
         return digest
     raise ControlMalformedResponse("profile review binding is unreadable")
 
@@ -385,7 +383,7 @@ def _submit_fleet_upgrade(
             or not isinstance(operation_id, str)
             or not operation_id
             or not isinstance(plan_digest, str)
-            or re.fullmatch(r"[0-9a-f]{64}", plan_digest) is None
+            or not is_sha256_digest(plan_digest)
             or not isinstance(targets, list)
             or len(targets) > 64
             or not all(

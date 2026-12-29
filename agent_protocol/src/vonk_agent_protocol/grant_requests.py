@@ -16,7 +16,7 @@ from vonk_agent_protocol.host_helper import (
     ContainerRuntimeActionName,
     SignedHostHelperGrant,
 )
-from vonk_agent_protocol.identifiers import UUID4_PATTERN
+from vonk_agent_protocol.identifiers import UUID4_PATTERN, Digest
 from vonk_agent_protocol.integer_domains import MAX_DATABASE_BIGINT
 from vonk_agent_protocol.package_upgrade import PackageActivationReceipt
 from vonk_agent_protocol.recipe_operations import RecipeReconciliationIdentity
@@ -32,13 +32,11 @@ class _AgentGrantRequest(StrictJSONModel):
 
 
 class HostRuntimeGrantRequest(_AgentGrantRequest):
-    installation_intent_nonce: str | None = Field(
-        default=None, pattern=r"^[0-9a-f]{64}$"
-    )
+    installation_intent_nonce: Digest | None = None
     action: ContainerRuntimeActionName
-    request_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    start_plan_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    stop_plan_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    request_sha256: Digest
+    start_plan_sha256: Digest | None = None
+    stop_plan_sha256: Digest | None = None
     run_generation: (
         Annotated[int, Field(ge=1, le=MAX_DATABASE_BIGINT, strict=True)] | None
     ) = None
@@ -146,7 +144,7 @@ class PackageActivationGrantRequest(StrictJSONModel):
 
 
 class AgentUpgradeGrantRequest(_AgentGrantRequest):
-    package_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    package_sha256: Digest
     package_signature: str = Field(pattern=r"^[0-9a-f]{128}$")
 
 

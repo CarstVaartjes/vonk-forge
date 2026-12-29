@@ -10,14 +10,14 @@ template it was built from. A difference is reported as attention with the fix
 from __future__ import annotations
 
 import os
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from vonk_agent_protocol.identifiers import is_digest
+
 ENVIRONMENT_VARIABLE = "VONK_COMPOSE_BUNDLE_DIGEST"
 EMBEDDED_DIGEST = Path("/usr/local/share/vonk-forge/compose-bundle-digest")
-_DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
 @dataclass(frozen=True)
@@ -41,12 +41,12 @@ def compose_bundle(
         expected = embedded.read_text(encoding="ascii").strip()
     except OSError, UnicodeError:
         return None
-    if _DIGEST.fullmatch(expected) is None:
+    if not is_digest(expected):
         return None
     stamped = environ.get(ENVIRONMENT_VARIABLE)
     if not stamped:
         running = "missing"
-    elif _DIGEST.fullmatch(stamped) is None:
+    elif not is_digest(stamped):
         running = "invalid"
     else:
         running = stamped

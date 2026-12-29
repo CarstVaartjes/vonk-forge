@@ -43,12 +43,14 @@ pub(super) fn empty_result(result: &generated::AgentResultResult) -> bool {
     passthrough::WireDocument::of(result).is_ok_and(|document| document.is_object_of_nulls())
 }
 
+/// Exactly `length` ASCII hex digits, in either case.
+pub fn valid_hex(value: &str, length: usize) -> bool {
+    value.len() == length && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 /// Exactly `length` lowercase hex digits.
 pub fn lower_hex(value: &str, length: usize) -> bool {
-    value.len() == length
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    valid_hex(value, length) && !value.bytes().any(|byte| byte.is_ascii_uppercase())
 }
 
 /// A bare SHA-256 digest: 64 lowercase hex digits.

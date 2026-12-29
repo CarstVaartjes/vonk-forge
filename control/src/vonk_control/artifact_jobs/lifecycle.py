@@ -9,7 +9,6 @@ their exact references.
 from __future__ import annotations
 
 import hashlib
-import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -21,6 +20,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import Disposition
+from vonk_agent_protocol.identifiers import is_digest
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
     LifecycleState,
@@ -37,7 +37,6 @@ from vonk_control.models.jobs import Job
 
 ArtifactKind = Literal["model-set", "model-object", "runtime-image"]
 RemovalOwnerKind = Literal["model-cache-operation", "recipe-image-job"]
-_DIGEST = re.compile(r"^[0-9a-f]{64}$")
 _RETRYABLE_SQLSTATES = frozenset({"55P03", "40P01", "40001"})
 
 
@@ -52,7 +51,7 @@ class ArtifactIdentity:
                 "artifact lifecycle kind is invalid",
                 reason=InvalidRequestReason.UNSUPPORTED,
             )
-        if _DIGEST.fullmatch(self.sha256) is None:
+        if not is_digest(self.sha256):
             raise InvalidValue(
                 "artifact lifecycle digest is invalid",
                 reason=InvalidRequestReason.MALFORMED,

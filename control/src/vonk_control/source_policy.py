@@ -12,10 +12,11 @@ from pathlib import PurePosixPath
 
 import yaml
 
+from vonk_agent_protocol.identifiers import DIGEST_BODY_PATTERN
 from vonk_agent_protocol.reason_codes.sources import SourceBundleCode, SourcePolicyCode
 from vonk_control.source_bundles import GeneratedSourceBundle
 
-_PINNED_IMAGE = re.compile(r"^[^\s$]+@sha256:([0-9a-f]{64})$")
+_PINNED_IMAGE = re.compile(rf"^[^\s$]+@sha256:({DIGEST_BODY_PATTERN})$")
 _NON_ROOT_USER = re.compile(r"^[1-9][0-9]*(?::[1-9][0-9]*)?$")
 _COMPOSE_NAMES = frozenset(
     {"compose.yml", "compose.yaml", "docker-compose.yml", "docker-compose.yaml"}

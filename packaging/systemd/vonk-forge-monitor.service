@@ -6,6 +6,9 @@ PartOf=vonk-forge-agent.service
 StartLimitIntervalSec=0
 
 [Service]
+Slice=vonkforge.slice
+OOMScoreAdjust=-900
+MemoryMin=512M
 Type=simple
 User=vonk-agent
 Group=vonk-agent

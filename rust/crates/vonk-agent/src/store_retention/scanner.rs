@@ -12,6 +12,7 @@ use std::{
 };
 
 use vonk_agent_protocol::store_retention::{DataRoot, StoreName, StoreRoot::Agent};
+use vonk_agent_protocol::valid_sha256;
 
 const INSTALLATION_CURSOR: StoreName = StoreName::declared(Agent, "installation-inventory-cursor");
 const RUN_CURSOR: StoreName = StoreName::declared(Agent, "run-inventory-cursor");
@@ -202,11 +203,7 @@ pub fn model_objects(
         let entry = entry.ok()?;
         let name = entry.file_name().into_string().ok()?;
         let metadata = fs::symlink_metadata(entry.path()).ok()?;
-        if name.len() == 64
-            && name
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        {
+        if valid_sha256(&name) {
             if !metadata.is_file() {
                 return None;
             }
@@ -253,11 +250,7 @@ pub(super) fn installation_name(name: &str) -> bool {
 /// A file at its digest name is a model object; any other name in the model
 /// store is a transfer checkpoint or an isolated entry.
 pub(super) fn model_object(name: &str, metadata: &fs::Metadata) -> bool {
-    metadata.is_file()
-        && name.len() == 64
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    metadata.is_file() && valid_sha256(name)
 }
 
 /// When anything last changed the entry: its bytes, its links, its name.

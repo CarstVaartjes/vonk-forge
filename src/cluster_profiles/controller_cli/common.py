@@ -16,6 +16,7 @@ from cluster_profiles.control_client.errors import (
     ControlHTTPError,
     ControlMalformedResponse,
 )
+from cluster_profiles.digests import is_sha256_digest
 
 if TYPE_CHECKING:
     from cluster_profiles.generated_control.models.fleet_profile_endpoints_view import (
@@ -229,7 +230,7 @@ def _line_limit(value: str) -> int:
 
 
 def _sha256_digest(value: str) -> str:
-    if re.fullmatch(r"[0-9a-f]{64}", value) is None:
+    if not is_sha256_digest(value):
         raise argparse.ArgumentTypeError(
             "review digest must be the complete lowercase SHA-256 value"
         )

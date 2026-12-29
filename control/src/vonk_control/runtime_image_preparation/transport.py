@@ -6,11 +6,10 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 
+from vonk_agent_protocol.identifiers import is_digest, is_prefixed_digest
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.reason_codes.runtime import RuntimeImageCode
 from vonk_control.runtime_image_preparation.contracts import (
-    _IMAGE_DIGEST,
-    _SHA256,
     PulledImageEvidence,
     RuntimeImagePreparationUnknown,
     _runtime_interface_label,
@@ -75,21 +74,18 @@ def _validate_evidence(
         raise RuntimeImagePreparationUnknown(
             RuntimeImageCode.EVIDENCE_INVALID, "OCI transport returned invalid evidence"
         )
-    if _IMAGE_DIGEST.fullmatch(evidence.manifest_digest) is None:
+    if not is_prefixed_digest(evidence.manifest_digest):
         raise RuntimeImagePreparationUnknown(
             RuntimeImageCode.EVIDENCE_INVALID,
             "OCI transport manifest observation is unreadable",
         )
-    if (
-        _IMAGE_DIGEST.fullmatch(evidence.config_id) is None
-        or not evidence.local_reference
-    ):
+    if not is_prefixed_digest(evidence.config_id) or not evidence.local_reference:
         raise RuntimeImagePreparationUnknown(
             RuntimeImageCode.EVIDENCE_INVALID,
             "OCI transport did not return local image identity",
         )
     if (
-        _SHA256.fullmatch(evidence.archive_sha256) is None
+        not is_digest(evidence.archive_sha256)
         or type(evidence.archive_bytes) is not int
         or evidence.archive_bytes < 1
     ):
@@ -114,7 +110,7 @@ def _config_digest(raw_manifest: str) -> str:
     value = _run_json_text(raw_manifest)
     config = value.get("config") if isinstance(value, Mapping) else None
     digest = config.get("digest") if isinstance(config, Mapping) else None
-    if not isinstance(digest, str) or _IMAGE_DIGEST.fullmatch(digest) is None:
+    if not isinstance(digest, str) or not is_prefixed_digest(digest):
         raise RuntimeImagePreparationUnknown(
             RuntimeImageCode.CONFIG_MISSING,
             "OCI manifest config digest is missing",

@@ -12,10 +12,10 @@ use thiserror::Error;
 use url::Url;
 use x509_parser::{extensions::GeneralName, parse_x509_certificate, pem::parse_x509_pem};
 
-use vonk_agent_protocol::canonical_generated_json;
 pub use vonk_agent_protocol::generated::{
     EnrollmentEvidence, EnrollmentSubmitRequest, IssuedCertificateResponse,
 };
+use vonk_agent_protocol::{canonical_generated_json, valid_sha256};
 
 use crate::{
     client::{ClientError, ControllerError, Disposition},
@@ -244,11 +244,7 @@ pub fn validate_enrollment_response(
 }
 
 pub fn verify_ca_pin(ca_pem: &[u8], expected: &str) -> Result<(), PairingError> {
-    if expected.len() != 64
-        || !expected
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-    {
+    if !valid_sha256(expected) {
         return Err(PairingError::CaPin);
     }
     let mut reader = BufReader::new(Cursor::new(ca_pem));
@@ -282,11 +278,7 @@ fn collect_evidence_from(
 ) -> Result<EnrollmentEvidence, PairingError> {
     let machine = bounded_file(machine_path)?;
     let native_evidence = bounded_file(native_evidence_path)?;
-    if native_evidence.len() != 64
-        || !native_evidence
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !valid_sha256(&native_evidence) {
         return Err(PairingError::Response);
     }
     Ok(EnrollmentEvidence {

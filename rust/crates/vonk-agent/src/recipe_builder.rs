@@ -20,6 +20,7 @@ use vonk_agent_protocol::generated::{FailureStage, RuntimePreflightFindingCode};
 use vonk_agent_protocol::{
     RecipeBuildAdapter, RecipeBuildCleanupEvidence, RecipeBuildCleanupRequest, RecipeBuildEvidence,
     RecipeBuildRequest, canonical_json, generated::RecipeBuildEnvironmentArgumentValue, hex_sha256,
+    valid_oci_digest, valid_sha256,
 };
 
 use crate::{

@@ -15,7 +15,9 @@ from typing import Protocol, TypedDict
 
 from jsonschema import Draft202012Validator
 
-_DIGEST = re.compile(r"[0-9a-f]{64}\Z")
+from cluster_profiles.digests import is_sha256_digest
+
+_DIGEST = is_sha256_digest
 
 
 _KEY = re.compile(r"[a-z0-9][a-z0-9-]{0,62}/[a-z0-9][a-z0-9-]{0,62}\Z")

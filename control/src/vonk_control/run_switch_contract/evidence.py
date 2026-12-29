@@ -16,7 +16,7 @@ from vonk_forge_contracts import EndpointAlias
 from vonk_forge_contracts.recipe import Scalar
 
 from vonk_agent_protocol.compiled_execution_plan import MemoryKind
-from vonk_agent_protocol.identifiers import Digest, NodeId
+from vonk_agent_protocol.identifiers import Digest, NodeId, PrefixedDigest
 from vonk_agent_protocol.integer_domains import MAX_DATABASE_INTEGER
 from vonk_agent_protocol.inventory import MemoryPool
 from vonk_control.identifiers import UuidId
@@ -178,9 +178,7 @@ class BuildCompatibilityEvidence(StrictModel):
 class RuntimeImageStorageImpact(StrictModel):
     build_id: UuidId | None
     preparation_required: bool
-    image_digest: (
-        Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")] | None
-    )
+    image_digest: PrefixedDigest | None
     oci_layout_sha256: Digest | None = None
     image_bytes: int | None = Field(default=None, ge=0)
     required_bytes: int | None = Field(default=None, ge=0)
@@ -206,9 +204,7 @@ class RunSwitchBuildEvidence(StrictModel):
     # is filled only after the durable build child records its receipt.
     build_input_sha256: Digest | None = None
     builder_node_id: NodeId | None = None
-    image_digest: (
-        Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")] | None
-    )
+    image_digest: PrefixedDigest | None
     image_bytes: int | None = Field(default=None, ge=0)
     oci_layout_sha256: Digest | None = None
     source: BuildSourceEvidence

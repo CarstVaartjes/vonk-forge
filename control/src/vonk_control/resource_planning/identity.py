@@ -7,6 +7,8 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import TypeGuard
 
+from vonk_agent_protocol.identifiers import is_digest
+
 
 def _canonical(value: object) -> object:
     if isinstance(value, Mapping):
@@ -26,8 +28,4 @@ def _digest(value: object) -> str:
 
 
 def _is_digest(value: object) -> TypeGuard[str]:
-    return (
-        isinstance(value, str)
-        and len(value) == 64
-        and all(char in "0123456789abcdef" for char in value)
-    )
+    return is_digest(value)

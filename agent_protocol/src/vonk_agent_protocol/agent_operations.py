@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from vonk_agent_protocol.failure_evidence import FailureDiagnostics
+from vonk_agent_protocol.identifiers import PrefixedDigest
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.optional_evidence import EvidenceDrop
 from vonk_agent_protocol.package_upgrade import PackageActivationReceipt
@@ -41,7 +42,7 @@ class AgentUpgradeResult(WireModel):
 
     architecture: Literal["linux-arm64"]
     binary_digest: DigestText
-    build_digest: Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
+    build_digest: PrefixedDigest
     package_sha256: DigestText
     package_version: Annotated[
         str, Field(pattern=r"^[0-9A-Za-z][0-9A-Za-z.+~-]{0,127}$")

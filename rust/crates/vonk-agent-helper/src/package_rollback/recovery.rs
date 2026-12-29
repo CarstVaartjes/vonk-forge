@@ -11,6 +11,15 @@ use super::{
     AGENT, HELPER, PROCESS_PROOF_INTERVAL, PROCESS_PROOF_TIMEOUT, ROLLBACK_RETRY_TIMEOUT, Store,
     Transaction,
 };
+use crate::package_hooks::{Host, SystemHost, account};
+
+/// Restoring an older package removes the user-manager drop-in this release
+/// installed and the older package does not own. Best effort.
+pub(crate) fn remove_user_manager_restart(host: &mut impl Host) {
+    if let Some(ids) = account::ids(host) {
+        account::remove_user_manager_restart(host, ids.uid);
+    }
+}
 
 impl Store {
     pub fn watch(&self) -> Result<(), String> {
@@ -130,6 +139,7 @@ impl Store {
             }
         }
         for unit in [
+            "vonk-forge-monitor.service",
             "vonk-forge-agent.service",
             "vonk-forge-package-helper.service",
         ] {
@@ -142,6 +152,7 @@ impl Store {
                 command("/usr/bin/systemctl", &["--system", "stop", unit], false)?;
             }
         }
+        remove_user_manager_restart(&mut SystemHost);
         command(
             "/usr/bin/dpkg",
             &[
@@ -160,6 +171,7 @@ impl Store {
         for unit in [
             "vonk-forge-package-helper.socket",
             "vonk-forge-agent.service",
+            "vonk-forge-monitor.service",
         ] {
             command("/usr/bin/systemctl", &["--system", "restart", unit], false)?;
         }
@@ -177,6 +189,7 @@ impl Store {
 fn start_services() {
     for unit in [
         "vonk-forge-package-helper.socket",
+        "vonk-forge-monitor.service",
         "vonk-forge-agent.service",
     ] {
         // --no-block: a Type=notify agent must not hold the store lock.

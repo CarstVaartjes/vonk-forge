@@ -19,7 +19,6 @@ turns an upstream source reference into an agent download instruction.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Literal
@@ -56,7 +55,12 @@ from vonk_agent_protocol.compiled_execution_plan import (
 from vonk_agent_protocol.document_limits import (
     MAX_COMPILED_EXECUTION_PLAN_DOCUMENT_BYTES,
 )
-from vonk_agent_protocol.identifiers import Digest, OciDigest
+from vonk_agent_protocol.identifiers import (
+    Digest,
+    OciDigest,
+    is_digest,
+    is_prefixed_digest,
+)
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.content_identity import same_model_object
 from vonk_control.runtime.spec_contract import RuntimeSpec
@@ -386,8 +390,7 @@ class VerifiedExecutionPlan(StrictModel):
 def _digest(value: object, label: str, *, image: bool = False) -> str:
     if not isinstance(value, str):
         raise CompiledExecutionPlanError(f"{label} is missing")
-    expected = r"^sha256:[0-9a-f]{64}$" if image else r"^[0-9a-f]{64}$"
-    if re.fullmatch(expected, value) is None:
+    if not (is_prefixed_digest(value) if image else is_digest(value)):
         raise CompiledExecutionPlanError(f"{label} is invalid")
     return value
 

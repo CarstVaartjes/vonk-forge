@@ -31,6 +31,7 @@ from vonk_agent_protocol.contracts import PAYLOAD_MODELS
 from vonk_agent_protocol.grant_requests import HostHelperGrantResponse
 from vonk_agent_protocol.host_helper import SignedHostHelperGrant
 from vonk_agent_protocol.http_failure import TransientReason
+from vonk_agent_protocol.identifiers import Digest, PrefixedDigest, is_digest
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.optional_evidence import OptionalEvidenceModel
 from vonk_agent_protocol.outcome import (
@@ -71,9 +72,6 @@ from vonk_control.source_bundles import SourceBundleStoreProtocol
 from vonk_control.strict_json import StrictJSONModel, read_stored_model
 
 """mTLS-authenticated machine agent API routes."""
-
-
-_DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 
 
 RECIPE_RUN_DISPOSITION_HEADER = "x-vonk-recipe-run-disposition"
@@ -291,7 +289,7 @@ class EnrollmentGrantResponse(StrictJSONModel):
     token: str = Field(min_length=43, max_length=64)
     controller_endpoint: str = Field(min_length=1, max_length=2048)
     enrollment_endpoint: str = Field(min_length=1, max_length=2048)
-    ca_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    ca_fingerprint: Digest
     controller_address: str | None = None
     service_hostnames: list[str] = Field(default_factory=list)
     installer_url: InstallerUrl
@@ -427,8 +425,8 @@ class RecipeImageUploadHeaders(BaseModel):
     """Identity and cursor for one authenticated resumable archive transfer."""
 
     model_config = ConfigDict(extra="forbid")
-    layout_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    image_digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    layout_sha256: Digest
+    image_digest: PrefixedDigest
     image_bytes: int = Field(gt=0)
     offset: int = Field(default=0, ge=0)
 
@@ -604,7 +602,7 @@ def _owned_artifact(
     services: AgentApiServices, identity: AgentIdentity, digest: str
 ) -> tuple[Path, int]:
     """Return the stored artifact this node's live operation names, and its size."""
-    if _DIGEST.fullmatch(digest) is None:
+    if not is_digest(digest):
         raise HTTPException(status_code=404, detail="artifact not found")
     for _ in range(2):
         with services.sessions() as session:

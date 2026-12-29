@@ -141,7 +141,7 @@ pub(super) fn valid_loopback_registry(value: &str) -> bool {
         .is_some_and(|port| port >= 1024)
 }
 
-pub(super) use vonk_agent_protocol::{lower_hex, valid_oci_digest};
+pub(super) use vonk_agent_protocol::{lower_hex, valid_hex, valid_oci_digest, valid_sha256};
 
 pub(super) fn numeric_non_root_user(value: &str) -> bool {
     let mut parts = value.split(':');

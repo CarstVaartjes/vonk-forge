@@ -20,6 +20,7 @@ from vonk_agent_protocol.error_response import (
     RequestValidationIssue,
     RequestValidationProblem,
 )
+from vonk_agent_protocol.identifiers import DIGEST_BODY_PATTERN
 from vonk_agent_protocol.lifecycle_vocabulary import SecurityRefusalReason
 from vonk_agent_protocol.reason_codes.admission import ControllerErrorCode
 from vonk_agent_protocol.reason_codes.catalog import CatalogCode
@@ -58,7 +59,7 @@ _ARTIFACT_INPUT_UPLOAD = re.compile(
 
 
 _ARTIFACT_OUTPUT_UPLOAD = re.compile(
-    r"/agent/recipe-jobs/[0-9a-f-]{36}/outputs/[0-9a-f]{64}\Z"
+    rf"/agent/recipe-jobs/[0-9a-f-]{{36}}/outputs/{DIGEST_BODY_PATTERN}\Z"
 )
 
 

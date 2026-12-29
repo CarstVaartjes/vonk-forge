@@ -1,12 +1,11 @@
 use super::account::Ids;
 use super::{Host, Kind};
+use vonk_agent_protocol::valid_sha256;
 
 const PATH: &str = "/var/lib/vonk-forge-agent/machine-evidence";
 
 fn well_formed(text: &str) -> bool {
-    text.strip_suffix('\n').is_some_and(|line| {
-        line.len() == 64 && line.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-    })
+    text.strip_suffix('\n').is_some_and(valid_sha256)
 }
 
 /// Root-owned, group-readable, stable per machine. Evidence of any other

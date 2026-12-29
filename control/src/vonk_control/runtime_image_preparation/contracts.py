@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import uuid
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager, suppress
@@ -30,12 +29,6 @@ from vonk_agent_protocol.outcome import (
 from vonk_agent_protocol.reason_codes.runtime import RuntimeImageCode
 from vonk_agent_protocol.wire_model import WireModel, canonical_message
 from vonk_control.categorized_faults import security_reason
-
-_IMAGE_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
-
-
-_SHA256 = re.compile(r"^[0-9a-f]{64}$")
-
 
 _LOGGER = logging.getLogger(__name__)
 

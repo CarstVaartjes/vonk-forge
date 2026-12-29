@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-import re
 from datetime import timedelta
 
 from vonk_control.agent_operation_facts import AGENT_UPGRADE_RECOVERY_FENCE
 from vonk_control.jobs import states as job_states
-
-_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
-
 
 _ONLINE_WINDOW = timedelta(seconds=150)
 

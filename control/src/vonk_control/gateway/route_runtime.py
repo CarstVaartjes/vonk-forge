@@ -21,6 +21,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from vonk_agent_protocol.identifiers import is_digest
 from vonk_agent_protocol.lifecycle_vocabulary import ErrorCategory, WaitReason
 from vonk_agent_protocol.outcome import SecurityRefusalError, UnknownError
 from vonk_agent_protocol.route_activation import (
@@ -41,7 +42,6 @@ _PUBLICATION_LOCK_BUDGET_SECONDS = 30.0
 _PUBLICATION_LOCK_RETRY_SECONDS = 0.05
 
 _LOGGER = logging.getLogger(__name__)
-_DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 RECIPE_ROUTE_AUTHORITY_ID = str(
     uuid.uuid5(uuid.NAMESPACE_URL, "https://vonkforge.ai/local-recipes")
 )
@@ -255,10 +255,7 @@ class AtomicRouteBundlePublisher:
             raise RouteRuntimeError("reconciliation ID is invalid") from error
         if str(parsed) != authority_id:
             raise RouteRuntimeError("reconciliation ID is not canonical")
-        if (
-            _DIGEST.fullmatch(plan_digest) is None
-            or _DIGEST.fullmatch(evidence_digest) is None
-        ):
+        if not is_digest(plan_digest) or not is_digest(evidence_digest):
             raise RouteRuntimeError("publication digest identity is invalid")
 
     @contextmanager

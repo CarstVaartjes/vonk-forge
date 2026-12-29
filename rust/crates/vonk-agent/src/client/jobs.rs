@@ -8,12 +8,7 @@ impl AgentHttpClient {
         source_sha256: &str,
         expected_bytes: u64,
     ) -> Result<Vec<u8>, ClientError> {
-        if source_sha256.len() != 64
-            || !source_sha256
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-            || !(1..=64 * 1024 * 1024).contains(&expected_bytes)
-        {
+        if !valid_sha256(source_sha256) || !(1..=64 * 1024 * 1024).contains(&expected_bytes) {
             return Err(ClientError::Protocol);
         }
         let inactivity = Inactivity::new(self.transfer_inactivity);

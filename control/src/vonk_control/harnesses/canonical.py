@@ -29,6 +29,7 @@ from vonk_agent_protocol.compiled_execution_plan import (
     CompiledEnvironment,
 )
 from vonk_agent_protocol.document_limits import MAX_ARGV_BYTES
+from vonk_agent_protocol.identifiers import is_digest
 from vonk_agent_protocol.telemetry import EngineFormat
 from vonk_control.harnesses.canonical_metadata import (
     CANONICAL_HARNESSES,
@@ -70,7 +71,6 @@ _MAX_ARGV_BYTES = MAX_ARGV_BYTES
 # Engine variables such as Ray's RAY_memory_usage_threshold are case-sensitive,
 # so only the first character is held to upper case.
 _SAFE_ENV_NAME = re.compile(r"^[A-Z][A-Za-z0-9_]{0,127}$")
-_DIGEST = re.compile(r"^[a-f0-9]{64}$")
 # The agent launch plan's own argv and environment rules, so the recipe edge
 # refuses exactly what the compiled plan would refuse at install time.
 _WIRE_ARGV: TypeAdapter[list[str]] = TypeAdapter(CompiledArgv)
@@ -147,7 +147,7 @@ def _image(package: object) -> tuple[str, str]:
     digest = _package_value(package, "image_digest", "built_image_digest", "digest")
     if type(digest) is str and digest.startswith("sha256:"):
         digest = digest[7:]
-    if type(digest) is not str or _DIGEST.fullmatch(digest) is None:
+    if type(digest) is not str or not is_digest(digest):
         raise HarnessCompileError(
             "source-build recipe requires an exact built image receipt"
         )

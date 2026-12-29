@@ -94,7 +94,7 @@ def _parse_recipe_case(
     limits = _object(item.get("output_limits"), f"recipe fixture {key} output_limits")
     timeout = item.get("timeout_seconds")
     assertions = item.get("assertions")
-    if not isinstance(digest, str) or not _DIGEST.fullmatch(digest):
+    if not isinstance(digest, str) or not _DIGEST(digest):
         raise FixtureError(f"recipe fixture {key} digest is invalid")
     if interface not in _INTERFACES:
         raise FixtureError(f"recipe fixture {key} interface is invalid")

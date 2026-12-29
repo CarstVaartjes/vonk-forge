@@ -86,7 +86,7 @@ def validate_outputs(
             or isinstance(size, bool)
             or not 0 <= size <= 1024**3
             or not isinstance(digest, str)
-            or not _DIGEST.fullmatch(digest)
+            or not _DIGEST(digest)
         ):
             raise FixtureObservationUnknown("artifact output metadata is unavailable")
         outputs.append(dict(item))

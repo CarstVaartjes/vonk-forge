@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import Field, ValidationError, field_validator
 
 from vonk_agent_protocol.distribution import DistributionAssignment
+from vonk_agent_protocol.identifiers import Digest
 from vonk_agent_protocol.integer_domains import MAX_DATABASE_INTEGER
 from vonk_agent_protocol.wire_model import AgentProtocolError, canonical_message
 
@@ -21,15 +22,15 @@ class NodeDistributionAssignment(DistributionAssignment):
     """
 
     assignment_id: str = Field(json_schema_extra={"format": "uuid"})
-    plan_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    plan_digest: Digest
     generation: int = Field(le=MAX_DATABASE_INTEGER, ge=1)
     node_id: str = Field(pattern=r"^spk_[0-9a-f]{32}$")
     expires_at: datetime
-    model_artifact_set_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    model_artifact_set_sha256: Digest
     # The runtime image's address in the Controller's layered store (its
     # manifest digest hex); the reference lifecycle protects it while the
     # grant is open. The node pulls the image by ``oci_image_digest``.
-    oci_archive_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    oci_archive_sha256: Digest
 
     @field_validator("assignment_id")
     @classmethod

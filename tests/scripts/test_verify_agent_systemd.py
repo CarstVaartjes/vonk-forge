@@ -34,12 +34,20 @@ def test_memory_protected_services_share_one_effective_slice() -> None:
     slice_unit = ConfigParser(strict=False)
     slice_unit.read(slice_path)
     members = []
+    protected = set()
     for path in (ROOT / "packaging/systemd").glob("*.service"):
         unit = ConfigParser(strict=False)
         unit.read(path)
         if "MemoryMin" in unit["Service"]:
             assert unit["Service"]["Slice"] == slice_path.name, path.name
+            assert unit["Service"]["OOMScoreAdjust"] == "-900", path.name
+            protected.add(path.name)
             members.append(_memory_bytes(unit["Service"]["MemoryMin"]))
+    assert protected == {
+        "vonk-forge-agent.service",
+        "vonk-forge-monitor.service",
+        "vonk-forge-package-helper.service",
+    }
     assert members
     assert _memory_bytes(slice_unit["Slice"]["MemoryMin"]) >= sum(members)
 

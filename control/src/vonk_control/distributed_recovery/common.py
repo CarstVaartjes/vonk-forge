@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -74,9 +73,6 @@ from vonk_control.stored.states import CatalogRevisionState, RouteHold
 from vonk_control.waits.persisted import read_wait, schedule_wait, write_wait
 
 """Durable controller coordination for distributed recipe recovery."""
-
-
-_DIGEST = re.compile(r"^[0-9a-f]{64}$")
 
 
 #: A degraded recovery pauses this long before it inspects again.

@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from vonk_forge_contracts import RecipeDefinition, read_recipe
 
 from vonk_agent_protocol.agent_words import Disposition
+from vonk_agent_protocol.identifiers import is_digest
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
     LifecycleState,
@@ -82,7 +83,6 @@ _SUCCEEDED = job_states.words(LifecycleState.SUCCEEDED)
 SCHEMA_VERSION = 2
 OPERATION_KIND = "recipe.image.availability.v2"
 REMOVE_OPERATION_KIND = RECIPE_CACHE_REMOVE_KIND
-_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _CANCELLATION_UUID = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 )
@@ -425,11 +425,11 @@ def _iso(value: datetime) -> str:
 
 
 def _is_digest(value: object) -> bool:
-    return isinstance(value, str) and _SHA256.fullmatch(value) is not None
+    return is_digest(value)
 
 
 def _digest(value: object, *, field: str) -> str:
-    if not isinstance(value, str) or _SHA256.fullmatch(value) is None:
+    if not is_digest(value):
         raise RecipeImageAvailabilityInvalid(
             RecipeImageCode.IDENTITY_INVALID,
             f"{field} must be a lowercase SHA-256 digest",

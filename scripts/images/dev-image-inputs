@@ -15,6 +15,7 @@ CONTEXTS = {
         "deploy/compose/python-bootstrap.lock",
         "agent_protocol/src/vonk_agent_protocol/route_activation.py",
         "agent_protocol/src/vonk_agent_protocol/route_activation_words.py",
+        "agent_protocol/src/vonk_agent_protocol/identifiers.py",
     ),
 }
 # Include the complete build/acceptance policy, including this input definition.

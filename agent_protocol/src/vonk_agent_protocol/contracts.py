@@ -42,6 +42,11 @@ from vonk_agent_protocol.document_limits import (
     MAX_DOCUMENT_BYTES,
 )
 from vonk_agent_protocol.failure_evidence import ModelStoreLayoutFault
+from vonk_agent_protocol.identifiers import (
+    DIGEST_BODY_PATTERN,
+    Digest,
+    PrefixedDigest,
+)
 from vonk_agent_protocol.lifecycle_vocabulary import AgentResultState, FailureCode
 from vonk_agent_protocol.optional_evidence import (
     EvidenceGroup,
@@ -85,23 +90,27 @@ from vonk_agent_protocol.wire_model import (
     canonical_message,
 )
 
-DIGEST = re.compile(r"[0-9a-f]{64}\Z")
+DIGEST = re.compile(rf"{DIGEST_BODY_PATTERN}\Z")
 VERSIONED_PLATFORM_TARGET = re.compile(
-    r"platform/releases/"
-    r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)/"
-    r"[0-9a-f]{64}\.json\Z"
+    rf"platform/releases/"
+    rf"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)/"
+    rf"{DIGEST_BODY_PATTERN}\.json\Z"
 )
 UNSAFE_KEY = re.compile(
     r"password|secret|token|authorization|private.?key|command|shell|environment",
     re.IGNORECASE,
 )
-MODEL_REVISION = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64}|sha256:[0-9a-f]{64})\Z")
+MODEL_REVISION = re.compile(
+    rf"(?:[0-9a-f]{{40}}|{DIGEST_BODY_PATTERN}|sha256:{DIGEST_BODY_PATTERN})\Z"
+)
 MODEL_REPOSITORY = re.compile(
     r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
     r"(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,127}){1,7}\Z"
 )
 MODEL_QUERY_COMPONENT = re.compile(r"[A-Za-z0-9._~-]{1,128}\Z")
-PINNED_OCI_IMAGE = re.compile(r"[a-z0-9][a-z0-9._:/-]{0,511}@sha256:[0-9a-f]{64}\Z")
+PINNED_OCI_IMAGE = re.compile(
+    rf"[a-z0-9][a-z0-9._:/-]{{0,511}}@sha256:{DIGEST_BODY_PATTERN}\Z"
+)
 
 
 def _ascii_case_pattern(token: str, *, initial_upper: bool = False) -> str:
@@ -172,7 +181,7 @@ class AgentUpgradePayload(WireModel):
     ]
     schema_version: Literal[1]
     target_binary_digest: DigestText
-    target_build_digest: Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
+    target_build_digest: PrefixedDigest
 
 
 PROTOCOL_FORMAT_CHECKER = FormatChecker()
@@ -625,7 +634,7 @@ def _deadline(value: Any) -> datetime:
 class ArtifactDistributionPayload(WireModel):
     """Accepted transfer identity, including its exact read-only probe subject."""
 
-    plan_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    plan_digest: Digest
     assignment: DistributionAssignment
 
 

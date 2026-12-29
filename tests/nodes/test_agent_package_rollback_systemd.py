@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import json
 import os
+import pwd
 import shutil
 import subprocess
 import tempfile
@@ -27,6 +28,7 @@ NODE = "spk_" + "1" * 32
 AGENT = Path("/usr/lib/vonk-forge/vonk-agent")
 HELPER = AGENT.with_name("vonk-agent-helper")
 UNIT = "vonk-forge-package-rollback.service"
+MONITOR = "vonk-forge-monitor.service"
 
 
 def run(
@@ -51,6 +53,22 @@ def run(
 
 def sha(path: Path) -> str:
     return hashlib.file_digest(path.open("rb"), "sha256").hexdigest()
+
+
+def running_digest(unit: str) -> str | None:
+    pid = run(
+        "/usr/bin/systemctl", "show", "--property=MainPID", "--value", unit
+    ).stdout.strip()
+    try:
+        return sha(Path(f"/proc/{pid}/exe")) if pid != "0" else None
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        # The supervised process can restart between the PID and exe reads.
+        return None
+
+
+def user_manager_dropin() -> Path:
+    uid = pwd.getpwnam("vonk-agent").pw_uid
+    return Path(f"/etc/systemd/system/user@{uid}.service.d/vonk-forge.conf")
 
 
 def write(path: Path, data: str, mode: int = 0o644) -> None:
@@ -115,19 +133,36 @@ def build(work: Path, helper: Path, generation: int, fault: str = "") -> dict[st
         if generation == 1
         else ""
     )
+    dropin = (
+        "uid=$(id -u vonk-agent)\n"
+        "mkdir -p /etc/systemd/system/user@$uid.service.d\n"
+        "printf '[Service]\\nRestart=on-failure\\nRestartSec=5s\\n' "
+        "> /etc/systemd/system/user@$uid.service.d/vonk-forge.conf\n"
+        if generation > 1
+        else ""
+    )
     write(
         stage / "DEBIAN/postinst",
         "#!/bin/sh\nset -eu\n"
         + pause
+        + dropin
         + failure
-        + 'if [ "${SYSTEMD_OFFLINE:-0}" != 1 ]; then /usr/bin/systemctl daemon-reload; /usr/bin/systemctl restart vonk-forge-agent.service; fi\n',
+        + 'if [ "${SYSTEMD_OFFLINE:-0}" != 1 ]; then /usr/bin/systemctl daemon-reload; /usr/bin/systemctl restart vonk-forge-monitor.service vonk-forge-agent.service; fi\n',
         0o755,
     )
     write(
         stage / "lib/systemd/system/vonk-forge-agent.service",
-        "[Unit]\nDescription=Current-contract acceptance agent\n[Service]\nType=simple\nExecStart=/usr/lib/vonk-forge/vonk-agent\nRestart=on-failure\n[Install]\nWantedBy=multi-user.target\n",
+        "[Unit]\nDescription=Current-contract acceptance agent\nWants=vonk-forge-monitor.service\n[Service]\nType=simple\nExecStart=/usr/lib/vonk-forge/vonk-agent\nRestart=on-failure\n[Install]\nWantedBy=multi-user.target\n",
     )
     shutil.copy2(ROOT / "packaging/systemd" / UNIT, stage / "lib/systemd/system" / UNIT)
+    shutil.copy2(
+        ROOT / "packaging/systemd" / MONITOR,
+        stage / "lib/systemd/system" / MONITOR,
+    )
+    shutil.copy2(
+        ROOT / "packaging/systemd" / "vonkforge.slice",
+        stage / "lib/systemd/system" / "vonkforge.slice",
+    )
     package = work / f"package-{generation}.deb"
     run(
         "/usr/bin/dpkg-deb",
@@ -186,6 +221,21 @@ def main() -> None:
         "/usr/share/keyrings",
     ):
         Path(directory).mkdir(parents=True, exist_ok=True)
+    if run("/usr/bin/getent", "group", "vonk-agent", check=False).returncode != 0:
+        run("/usr/sbin/addgroup", "--system", "vonk-agent")
+    if run("/usr/bin/getent", "passwd", "vonk-agent", check=False).returncode != 0:
+        run(
+            "/usr/sbin/adduser",
+            "--system",
+            "--ingroup",
+            "vonk-agent",
+            "--home",
+            "/var/lib/vonk-forge-agent",
+            "--no-create-home",
+            "--shell",
+            "/usr/sbin/nologin",
+            "vonk-agent",
+        )
     STATE.parent.chmod(0o755)
     os.chown(STATE.parent, 0, 0)
     incoming = STATE.parent / "incoming"
@@ -239,6 +289,7 @@ def main() -> None:
             if STATE.exists():
                 shutil.rmtree(STATE)
             RECEIPT.unlink(missing_ok=True)
+            shutil.rmtree(user_manager_dropin().parent, ignore_errors=True)
             run(
                 "/usr/bin/dpkg",
                 "--remove",
@@ -263,6 +314,7 @@ def main() -> None:
             )
             run("/usr/bin/systemctl", "start", "vonk-forge-agent.service")
             assert sha(AGENT) == source["binary_sha256"]
+            assert not user_manager_dropin().exists()
             for item in (source, candidate, broken):
                 path = incoming / f"{item['package_sha256']}.deb"
                 shutil.copyfile(item["package"], path)
@@ -328,6 +380,7 @@ def main() -> None:
                     and sha(AGENT) == binary_sha256
                     and sha(HELPER) == helper_sha256
                     and sha(Path(f"/proc/{pid}/exe")) == binary_sha256
+                    and running_digest(MONITOR) == binary_sha256
                 )
             except (FileNotFoundError, ProcessLookupError):
                 # The supervised process can restart between PID and exe reads.
@@ -344,6 +397,7 @@ def main() -> None:
             pending = operation()
             probe(pending)
             wait(candidate_running, "fresh candidate did not execute")
+            assert user_manager_dropin().exists()
             confirmation = ack.copy()
             confirmation["attempt_nonce"] = pending["rollback"]["attempt_nonce"]
             probe(confirmation)
@@ -387,6 +441,9 @@ def main() -> None:
                 "vonk-forge-agent.service",
             ).stdout.strip()
             assert sha(Path(f"/proc/{pid}/exe")) == source["binary_sha256"]
+            assert running_digest(MONITOR) == source["binary_sha256"]
+            assert not user_manager_dropin().exists()
+            assert not user_manager_dropin().parent.exists()
             assert receipt["source_package_sha256"] == source["package_sha256"]
             assert receipt["node_id"] == NODE
             evidence.append({"case": label, **receipt})

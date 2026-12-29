@@ -43,7 +43,6 @@ from vonk_control.model_cache.catalog_helpers import (
     _recipe_model_content_digests,
     _recipe_model_file_ids,
 )
-from vonk_control.model_cache.constants import _DIGEST_PATTERN
 from vonk_control.model_cache.contract import (
     CachedModelResolution,
     CachedRecipeResolution,
@@ -329,7 +328,7 @@ class ResolutionMixin:
         """Resolve one current model selector inside its caller's snapshot."""
 
         fallback: list[ColumnElement[bool]] | None = None
-        if re.fullmatch(_DIGEST_PATTERN, selector):
+        if _is_digest(selector):
             rows = list(
                 session.scalars(
                     select(CatalogDocumentRevision).where(
@@ -471,7 +470,7 @@ class ResolutionMixin:
         )
 
         with cache._session() as session:
-            if re.fullmatch(_DIGEST_PATTERN, identity):
+            if _is_digest(identity):
                 seed = session.scalar(
                     select(CatalogDocumentRevision)
                     .options(WITHOUT_DOCUMENT)
@@ -545,7 +544,7 @@ class ResolutionMixin:
                         ModelCacheCode.RECIPE_REVISION_MISSING,
                         "selected recipe revision was not found",
                     )
-            elif re.fullmatch(_DIGEST_PATTERN, identity) or (
+            elif _is_digest(identity) or (
                 re.fullmatch(UUID_PATTERN, identity) and seed.id == identity
             ):
                 exact = seed

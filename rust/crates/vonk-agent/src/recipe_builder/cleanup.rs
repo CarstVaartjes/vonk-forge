@@ -172,11 +172,7 @@ pub fn cleanup_build_storage<R: ProcessRunner + ?Sized>(
         let Some(identity) = name.to_str().and_then(|name| name.strip_suffix(&suffix)) else {
             continue;
         };
-        if identity.len() != 64
-            || !identity
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        {
+        if !valid_sha256(identity) {
             continue;
         }
         let metadata = fs::symlink_metadata(entry.path()).map_err(at("stat", &entry.path()))?;

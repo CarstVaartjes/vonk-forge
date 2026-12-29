@@ -7,7 +7,7 @@ from typing import Any, ClassVar, Literal
 
 from pydantic import Field, model_validator
 
-from vonk_agent_protocol.identifiers import Digest
+from vonk_agent_protocol.identifiers import Digest, PrefixedDigest
 from vonk_agent_protocol.optional_evidence import (
     EvidenceGroup,
     OptionalEvidenceModel,
@@ -23,7 +23,7 @@ class AgentRuntimeIdentity(WireModel):
     semantic_version: str = Field(
         pattern=r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$"
     )
-    build_digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    build_digest: PrefixedDigest
     binary_digest: Digest
     package_activation: PackageActivationReceipt | None = None
 

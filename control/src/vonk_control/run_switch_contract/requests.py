@@ -13,7 +13,7 @@ from pydantic import (
 from vonk_forge_contracts import EndpointAlias
 
 from vonk_agent_protocol.gpu_clock import GpuClockRange
-from vonk_agent_protocol.identifiers import Digest, NodeId
+from vonk_agent_protocol.identifiers import Digest, NodeId, PrefixedDigest
 from vonk_agent_protocol.integer_domains import MAX_DATABASE_INTEGER
 from vonk_control.identifiers import UuidId
 from vonk_control.run_switch_contract.vocabulary import RunSwitchPlacementAction
@@ -203,7 +203,7 @@ class RunSwitchReconciliationAuthority(StrictModel):
     mapping_id: UuidId
     mapping_generation: int = Field(le=MAX_DATABASE_INTEGER, ge=1)
     recipe_build_id: UuidId | None
-    image_digest: Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
+    image_digest: PrefixedDigest
     model_content_sha256: Digest | None
     targets: list[RunSwitchReconciliationTarget] = Field(min_length=1)
 

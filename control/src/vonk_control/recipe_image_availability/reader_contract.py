@@ -8,13 +8,13 @@ from typing import Annotated, Any, cast
 from pydantic import (
     BaseModel,
     ConfigDict,
-    Field,
     TypeAdapter,
     ValidationInfo,
     field_validator,
 )
 from vonk_forge_contracts import RecipeDefinition, read_recipe
 
+from vonk_agent_protocol.identifiers import Digest
 from vonk_agent_protocol.wire_model import OperationProgress
 from vonk_control.jobs.documents import AvailabilityJobPayload
 from vonk_control.model_cache.contract import (
@@ -36,7 +36,7 @@ class StoredAvailabilityIdentity(BaseModel):
     recipe_revision_id: Annotated[str | None, readable_or_none(TypeAdapter(str))] = None
     recipe_content_sha256: Annotated[
         str | None,
-        readable_or_none(TypeAdapter(Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")])),
+        readable_or_none(TypeAdapter(Digest)),
     ] = None
     # Through the tolerant reader: a field an older contract wrote never makes
     # a stored recipe unreadable.

@@ -607,7 +607,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         let exit = exit.map(|mut exit| {
             // Names can be reused by a new attempt; evidence is keyed to the
             // exact immutable container id, never to a run name.
-            let id = if target.len() == 64 && target.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            let id = if valid_hex(target, 64) {
                 Some(target.to_owned())
             } else {
                 self.runner

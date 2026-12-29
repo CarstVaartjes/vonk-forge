@@ -10,6 +10,7 @@ from typing import Protocol
 
 from vonk_forge_contracts import RecipeDefinition, document_sha256, read_recipe
 
+from vonk_agent_protocol.identifiers import is_digest, is_prefixed_digest
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.reason_codes.runtime import RuntimeImageCode
 from vonk_control.content_identity import ImageContent, same_image
@@ -18,11 +19,9 @@ from vonk_control.operations.contract import AvailabilityRecoveryAction
 from vonk_control.runtime.adapters import RuntimeAdapter, resolve_runtime_adapter
 from vonk_control.runtime.spec_contract import RuntimeSpec
 from vonk_control.runtime_image_preparation.contracts import (
-    _IMAGE_DIGEST,
     _RUNTIME_ARCHITECTURE,
     _RUNTIME_INTERFACE,
     _RUNTIME_INTERFACE_LABEL,
-    _SHA256,
     OCIImageTransport,
     RuntimeArchitecture,
     RuntimeImagePreparationError,
@@ -215,7 +214,7 @@ def _prepare_from_build(
             reason=WaitReason.RECEIPT_MISSING,
         )
     archive_sha = value.get("oci_layout_sha256")
-    if not isinstance(archive_sha, str) or _SHA256.fullmatch(archive_sha) is None:
+    if not isinstance(archive_sha, str) or not is_digest(archive_sha):
         # Without the archive identity nothing can be located or re-derived.
         raise RuntimeImagePreparationUnknown(
             RuntimeImageCode.RECEIPT_INVALID,
@@ -236,10 +235,7 @@ def _prepare_from_build(
     # and only a field that no evidence supplies leaves the receipt unconfirmed
     # (the build is then observed and, if need be, run again).
     image_digest = value.get("image_digest")
-    if (
-        not isinstance(image_digest, str)
-        or _IMAGE_DIGEST.fullmatch(image_digest) is None
-    ):
+    if not isinstance(image_digest, str) or not is_prefixed_digest(image_digest):
         image_digest = None if cached is None else cached.image_digest
     build_id = value.get("build_id")
     if not isinstance(build_id, str) or not build_id:
@@ -262,8 +258,7 @@ def _prepare_from_build(
         )
     raw_build_input = value.get("build_input_sha256")
     if raw_build_input is not None and (
-        not isinstance(raw_build_input, str)
-        or _SHA256.fullmatch(raw_build_input) is None
+        not isinstance(raw_build_input, str) or not is_digest(raw_build_input)
     ):
         # Reuse provenance only: the cached receipt's own identity (below) or
         # none, never a reason to refuse an image whose archive verifies.

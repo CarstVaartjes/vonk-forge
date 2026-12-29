@@ -17,6 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vonk_agent_protocol::store_retention::DataRoot;
+use vonk_agent_protocol::valid_sha256;
 
 use crate::operations::{CommandRunner, ProcessCommandRunner};
 use vonk_agent_protocol::failure_evidence::{
@@ -147,10 +148,7 @@ fn evidence_path(data_root: &DataRoot, id: &str) -> Option<PathBuf> {
     })
 }
 fn valid_id(id: &str) -> bool {
-    id.len() == 64
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    valid_sha256(id)
 }
 
 pub fn load_evidence(data_root: &DataRoot, id: &str) -> Option<FailureDiagnostics> {

@@ -69,7 +69,7 @@ class _FixtureMembers(Mapping[str, Fixture]):
                 or not isinstance(media_type, str)
                 or not _MEDIA_TYPE.fullmatch(media_type)
                 or not isinstance(digest, str)
-                or not _DIGEST.fullmatch(digest)
+                or not _DIGEST(digest)
             ):
                 raise FixtureError("fixture content descriptor is unavailable")
             content = _load_content(self.root, item)

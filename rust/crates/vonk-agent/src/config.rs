@@ -8,6 +8,7 @@ use serde::{Deserialize, Deserializer};
 use thiserror::Error;
 use url::Url;
 use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
+use vonk_agent_protocol::valid_sha256;
 
 pub const DEFAULT_CONFIG_PATH: &str = "/etc/vonk-forge-agent/agent.toml";
 /// Controller poll and retry backoff bounds; fixed for every Spark.
@@ -80,12 +81,7 @@ impl AgentConfig {
                 return Err(ConfigError::Unsafe(name));
             }
         }
-        if self.ca_sha256.len() != 64
-            || !self
-                .ca_sha256
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-        {
+        if !valid_sha256(&self.ca_sha256) {
             return Err(ConfigError::Unsafe("ca_sha256"));
         }
         if self.node_id.len() != 36
