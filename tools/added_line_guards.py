@@ -273,7 +273,7 @@ def _inline_rust_digest_check(lines: list[str], number: int) -> bool:
     line = lines[number - 1]
     if not _RUST_HEX_CHECK.search(line):
         return False
-    start = max(0, number - 4)
+    start = max(0, number - 7)
     end = min(len(lines), number + 3)
     return any(_RUST_DIGEST_LEN.search(lines[i]) for i in range(start, end))
 

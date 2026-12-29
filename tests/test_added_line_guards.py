@@ -42,6 +42,11 @@ def test_only_new_inline_digest_literals_outside_owners_are_refused(
             "if d.len() != 64 || !d.bytes().all(|b| b.is_ascii_hexdigit()) {",
             "if raw.len() == 71",
             "    && raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {",
+            "if self.ca_sha256.len() != 64",
+            "    || !self",
+            "        .ca_sha256",
+            "        .bytes()",
+            "        .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())",
         ],
     )
     test_source = "control/src/vonk_control/test_x.py"
@@ -68,11 +73,16 @@ def test_only_new_inline_digest_literals_outside_owners_are_refused(
         f"@@ -0,0 +1,1 @@\n+{_read_line(tmp_path, rust_codegen, 1)}\n"
         f"diff --git a/{rust} b/{rust}\n"
         f"--- a/{rust}\n+++ b/{rust}\n"
-        f"@@ -0,0 +1,4 @@\n"
+        f"@@ -0,0 +1,9 @@\n"
         f"+{_read_line(tmp_path, rust, 1)}\n"
         f"+{_read_line(tmp_path, rust, 2)}\n"
         f"+{_read_line(tmp_path, rust, 3)}\n"
         f"+{_read_line(tmp_path, rust, 4)}\n"
+        f"+{_read_line(tmp_path, rust, 5)}\n"
+        f"+{_read_line(tmp_path, rust, 6)}\n"
+        f"+{_read_line(tmp_path, rust, 7)}\n"
+        f"+{_read_line(tmp_path, rust, 8)}\n"
+        f"+{_read_line(tmp_path, rust, 9)}\n"
         f"diff --git a/{test_source} b/{test_source}\n"
         f"--- a/{test_source}\n+++ b/{test_source}\n"
         f"@@ -0,0 +1,1 @@\n+{_read_line(tmp_path, test_source, 1)}\n"
@@ -83,6 +93,7 @@ def test_only_new_inline_digest_literals_outside_owners_are_refused(
         f"{rust}:1",
         f"{rust}:2",
         f"{rust}:4",
+        f"{rust}:9",
     ]
 
 
