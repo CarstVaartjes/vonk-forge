@@ -174,6 +174,75 @@ def test_fleet_profile_applications_use_optimistic_writes_not_row_locks() -> Non
     )
 
 
+_RAW_ARTIFACT_JOB_LOCK = re.compile(
+    r"artifact_jobs.*\bFOR\s+(NO\s+KEY\s+)?UPDATE\b"
+    r"|\bLOCK\s+TABLE\s+artifact_jobs\b",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _names_artifact_job(node: ast.AST) -> bool:
+    return any(
+        isinstance(child, ast.Name) and child.id == "ArtifactJob"
+        for child in ast.walk(node)
+    )
+
+
+def artifact_job_locks(source: str) -> list[int]:
+    tree = ast.parse(source)
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr == "with_for_update":
+            targets = [k.value for k in node.keywords if k.arg == "of"] or [func.value]
+            if any(_names_artifact_job(target) for target in targets):
+                found.append(node.lineno)
+        elif (
+            isinstance(func, ast.Attribute)
+            and func.attr == "get"
+            and node.args
+            and _names_artifact_job(node.args[0])
+            and any(k.arg == "with_for_update" for k in node.keywords)
+        ) or (
+            (
+                (isinstance(func, ast.Name) and func.id == "AdmissionRowLock")
+                or (isinstance(func, ast.Attribute) and func.attr == "AdmissionRowLock")
+            )
+            and any(
+                _names_artifact_job(arg)
+                for arg in (*node.args, *(kw.value for kw in node.keywords))
+            )
+        ):
+            found.append(node.lineno)
+    found += [
+        node.lineno
+        for node in _sql_strings(tree)
+        if _RAW_ARTIFACT_JOB_LOCK.search(ast.unparse(node))
+    ]
+    return sorted(found)
+
+
+def test_artifact_jobs_use_optimistic_writes_not_row_locks() -> None:
+    locks = {
+        path.relative_to(ROOT).as_posix(): lines
+        for path in sorted(SRC.rglob("*.py"))
+        if (lines := artifact_job_locks(path.read_text(encoding="utf-8")))
+    }
+    assert locks == {}
+    assert artifact_job_locks(
+        "s.scalar(select(ArtifactJob).with_for_update(of=ArtifactJob))"
+    )
+    assert artifact_job_locks("s.get(ArtifactJob, job_id, with_for_update=True)")
+    assert artifact_job_locks(
+        'AdmissionRowLock("prior", ArtifactJob, select(ArtifactJob))'
+    )
+    assert artifact_job_locks(
+        "s.execute(text('SELECT 1 FROM artifact_jobs FOR UPDATE'))"
+    )
+
+
 def test_whole_table_locks_only_at_their_reviewed_owners() -> None:
     table_lock = re.compile(r"\bLOCK\s+TABLE\b")
     owners = {

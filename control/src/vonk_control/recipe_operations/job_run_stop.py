@@ -13,6 +13,7 @@ from typing import cast as typing_cast
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.lifecycle_vocabulary import (
@@ -398,6 +399,10 @@ class JobRunStopMixin:
                     job = service._insert_job(session, job)
                 session.flush()
                 return service._view(job)
+        except StaleDataError as error:
+            raise RecipeRetryLater(
+                "artifact job changed while stopping; retry later"
+            ) from error
         except OperationalError as error:
             if not is_admission_contention(error):
                 raise
@@ -443,7 +448,6 @@ class JobRunStopMixin:
             select(ArtifactJob)
             .where(ArtifactJob.run_id == run.id)
             .order_by(ArtifactJob.created_at, ArtifactJob.id)
-            .with_for_update(of=ArtifactJob)
         ):
             may_remain = _jobrun_effect_may_remain(adapter, artifact)
             frozen_for_job = frozen_targets.get(artifact.id, [])

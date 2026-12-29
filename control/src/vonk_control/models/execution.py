@@ -377,6 +377,10 @@ class ArtifactJob(Base):
     """Persisted controller authority for one artifact-producing run invocation."""
 
     __tablename__ = "artifact_jobs"
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    __mapper_args__: ClassVar = {"version_id_col": version}
     wait_evidence: Mapped[WaitEvidence | Residue | None] = wait_evidence_column(
         __tablename__
     )

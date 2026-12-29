@@ -40,6 +40,10 @@ ENDED: tuple[str, ...] = (SUCCEEDED, FAILED, CANCELLED)
 QUEUED_OR_RUNNING: tuple[str, ...] = (QUEUED, RUNNING)
 #: Waiting for its order's next claim: never issued, or put back for reissue.
 AWAITING_CLAIM: tuple[str, ...] = (QUEUED, BACKOFF)
+#: Outcomes a cancellation can no longer replace.
+UNCANCELLABLE: tuple[str, ...] = (SUCCEEDED, FAILED)
+#: Stored targets whose recorded effect is never left as residue doubt.
+DOUBT_FREE: tuple[str, ...] = (SUCCEEDED, QUEUED)
 
 
 def preparation_of(job: Any) -> str | None:

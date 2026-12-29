@@ -30,6 +30,7 @@ from vonk_agent_protocol.state_machines import (
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control import agent_operation_states
 from vonk_control.admission_locking import admission_attempts, admission_wait_exhausted
+from vonk_control.artifact_jobs import states as ajs
 from vonk_control.cancelled_runtime import cancellation_stop_current
 from vonk_control.installations.installed_bytes import demote_ranks_on_lost_image
 from vonk_control.jobs.documents import RecipeBuildCleanupParent
@@ -352,7 +353,7 @@ class ResultConsumptionMixin:
         succeeded = state == LifecycleState.SUCCEEDED.value
         raw_evidence: LifecycleNodeResult | None = None
         unproven: str | None = None
-        if state not in {LifecycleState.SUCCEEDED.value, LifecycleState.FAILED.value}:
+        if state not in ajs.UNCANCELLABLE:
             unproven = "the agent result carried no final evidence"
         else:
             raw_evidence = _node_result(job.kind, operation.node_id, result)

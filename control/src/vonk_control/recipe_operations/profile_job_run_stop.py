@@ -361,7 +361,6 @@ class ProfileJobRunStopMixin:
             select(ArtifactJob)
             .where(ArtifactJob.run_id == run.id)
             .order_by(ArtifactJob.created_at, ArtifactJob.id)
-            .with_for_update(of=ArtifactJob)
         ):
             if artifact.operation_id is None and not _issued_orders_off_link(
                 session, artifact
@@ -557,7 +556,6 @@ class ProfileJobRunStopMixin:
                     artifact_job_states.sql_preparing_or_live(ArtifactJob),
                 )
                 .order_by(ArtifactJob.created_at, ArtifactJob.id)
-                .with_for_update(of=ArtifactJob)
             )
         )
         pending: RecipeArtifactJobCancellationPending | None = None
