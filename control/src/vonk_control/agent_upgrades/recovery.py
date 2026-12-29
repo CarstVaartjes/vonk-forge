@@ -12,11 +12,11 @@ from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.contracts import AgentResult
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_control import agent_operation_states
-from vonk_control.admission_locking import (
-    AdmissionLockBusy,
-    AdmissionRowLock,
-    label_transaction,
-    lock_admission_rows,
+from vonk_control.admission_locking import label_transaction
+from vonk_control.agent_jobs.reconciler_writes import (
+    guard_job,
+    is_reconciler_conflict,
+    limit_lock_wait,
 )
 from vonk_control.agent_jobs.retry import schedule_agent_upgrade_retry
 from vonk_control.jobs import states as job_states
@@ -133,25 +133,30 @@ class RecoveryMixin:
             try:
                 with service._sessions.begin() as session:
                     label_transaction(session, "upgrade-redrive")
-                    rows = lock_admission_rows(
-                        session,
-                        (
-                            AdmissionRowLock(
-                                "upgrade-targets",
-                                AgentNode,
-                                select(AgentNode).where(AgentNode.node_id.in_(targets)),
-                            ),
-                            AdmissionRowLock(
-                                "upgrade-owner",
-                                Job,
-                                select(Job).where(Job.id == job_id),
-                            ),
-                        ),
-                    )
-                    parent = next(iter(rows["upgrade-owner"]), None)
-                    if parent is None or parent.targets != targets:
+                    limit_lock_wait(session)
+                    parent = session.get(Job, job_id)
+                    if (
+                        parent is None
+                        or parent.targets != targets
+                        or parent.kind != KIND
+                    ):
                         continue
-                    if parent.kind != KIND:
+                    if parent.state == LifecycleState.FAILED:
+                        if parent.status_reason != UNSUPPORTED_DISPATCH:
+                            continue
+                    elif parent.state not in _ACTIVE_ROLLOUT_STATES or (
+                        parent.state == LifecycleState.RUNNING
+                        and service._dispatch_is_live(session, parent, now)
+                    ):
+                        continue
+                    if not guard_job(session, parent):
+                        continue
+                    parent = session.get(Job, job_id, populate_existing=True)
+                    if (
+                        parent is None
+                        or parent.targets != targets
+                        or parent.kind != KIND
+                    ):
                         continue
                     before = (
                         parent.state,
@@ -173,7 +178,7 @@ class RecoveryMixin:
                         and service._dispatch_is_live(session, parent, now)
                     ):
                         continue
-                    service._advance(session, parent)
+                    service._advance(session, parent, lock_rows=False)
                     after = (
                         parent.state,
                         parent.result,
@@ -186,8 +191,10 @@ class RecoveryMixin:
                         ),
                     )
                     healed = before != after or healed
-            except AdmissionLockBusy:
-                continue
+            except Exception as error:
+                if is_reconciler_conflict(error):
+                    continue
+                raise
         if healed:
             service._operations.notify_available()
         return healed

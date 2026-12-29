@@ -67,6 +67,7 @@ def enqueue_in_session(
     payload: object,
     *,
     operation_id: str,
+    lock_rows: bool = True,
 ) -> StoredOperation:
     """Attach a caller-identified operation to the caller's transaction."""
     self._mark_started()
@@ -96,7 +97,7 @@ def enqueue_in_session(
     # A busy admission lock is an unknown outcome the owner of this
     # transaction already translates and retries (``AdmissionLockBusy`` is
     # what every caller catches); it is not translated a second time here.
-    if uses_workload_admission:
+    if uses_workload_admission and lock_rows:
         acquire_admission_keys(
             session,
             tuple(node_admission_key(target) for target in scope),
@@ -107,6 +108,7 @@ def enqueue_in_session(
         {"enqueue": (parent_job_id, scope)},
         node_id,
         nowait=uses_workload_admission,
+        lock_rows=lock_rows,
     )
     if not scopes_locked:
         raise InvalidValue(

@@ -29,6 +29,7 @@ def end_unobserved_order(
     *,
     reason: WaitReason,
     note: str,
+    lock_parent: bool = True,
 ) -> None:
     """End obsolete authority, never assert that an unobserved remote effect stopped.
 
@@ -47,7 +48,7 @@ def end_unobserved_order(
         now,
     )
     if parent is not None:
-        service._aggregate_parent(session, parent.id)
+        service._aggregate_parent(session, parent.id, lock_parent=lock_parent)
         if parent.state in {
             LifecycleState.CANCELLED,
             LifecycleState.FAILED,

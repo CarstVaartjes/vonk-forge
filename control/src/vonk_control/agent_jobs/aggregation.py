@@ -52,7 +52,11 @@ if TYPE_CHECKING:
 
 
 def _aggregate_parent(
-    self: AgentJobService, session: Session, parent_job_id: str
+    self: AgentJobService,
+    session: Session,
+    parent_job_id: str,
+    *,
+    lock_parent: bool = True,
 ) -> None:
     """Aggregate a parent from its orders, then project a one-shot job's state.
 
@@ -60,7 +64,7 @@ def _aggregate_parent(
     its order) is updated by the same transaction that changed the order.
     """
 
-    self._aggregate_parent_state(session, parent_job_id)
+    self._aggregate_parent_state(session, parent_job_id, lock_parent=lock_parent)
     parent = session.get(Job, parent_job_id)
     if parent is not None and parent.kind == FailureStage.ARTIFACT_DISTRIBUTION:
         projection = project_child(session, parent, self._clock())
@@ -75,15 +79,24 @@ def _aggregate_parent(
         for order in orders:
             adapter.project_for_order(order, self._clock())
         # The parent's end follows the artifact job just projected.
-        self._aggregate_parent_state(session, parent_job_id)
+        self._aggregate_parent_state(session, parent_job_id, lock_parent=lock_parent)
 
 
 def _aggregate_parent_state(
-    self: AgentJobService, session: Session, parent_job_id: str
+    self: AgentJobService,
+    session: Session,
+    parent_job_id: str,
+    *,
+    lock_parent: bool = True,
 ) -> None:
-    job = session.scalar(
-        select(Job).where(Job.id == parent_job_id).with_for_update(of=Job)
-    )
+    if lock_parent:
+        job = session.scalar(
+            select(Job).where(Job.id == parent_job_id).with_for_update(of=Job)
+        )
+    else:
+        # Background reconcilers update the versioned parent optimistically;
+        # the mapper's version fence rejects a concurrent aggregate.
+        job = session.get(Job, parent_job_id)
     if job is None:
         raise MissingRecord(parent_job_id, reason=InvalidRequestReason.NOT_FOUND)
     if (
@@ -103,7 +116,7 @@ def _aggregate_parent_state(
         )
         return
     if job.kind == "agent-upgrade" and self._advance_rollout is not None:
-        self._advance_rollout(session, job)
+        self._advance_rollout(session, job, lock_rows=lock_parent)
         return
     operations = list(
         session.scalars(
