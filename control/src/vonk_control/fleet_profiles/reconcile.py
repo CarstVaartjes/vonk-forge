@@ -314,7 +314,7 @@ class FleetProfileService:
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
 
         row = session.get(FleetProfileApplication, application_id)
-        if row is None:
+        if row is None or row.state not in fleet_profile_states.IN_FLIGHT:
             return _Done(False)
         plan = _persisted_profile_plan(row)
         stored = _stored_progress(row)
@@ -406,10 +406,7 @@ class FleetProfileService:
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
 
         row = session.get(FleetProfileApplication, application_id)
-        if row is None or row.state not in {
-            LifecycleState.QUEUED.value,
-            LifecycleState.RUNNING.value,
-        }:
+        if row is None or row.state not in fleet_profile_states.IN_FLIGHT:
             return _Done(False)
         plan = _persisted_profile_plan(row)
         stored = _stored_progress(row)
@@ -720,7 +717,7 @@ class FleetProfileService:
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
 
         row = session.get(FleetProfileApplication, application_id)
-        if row is None:
+        if row is None or row.state not in fleet_profile_states.IN_FLIGHT:
             return False
         if isinstance(error, FleetProfilePermissionDenied):
             self._defer_exact_step(

@@ -45,7 +45,7 @@ def test_profile_load_does_not_wait_behind_held_reconcile_tick(
     tmp_path, postgres_engine
 ) -> None:
     """Advancement holds no claim transaction that blocks a new profile load."""
-    _sessions, _run_switch, service, profile, application, adapter, _nodes = (
+    sessions, _run_switch, service, profile, application, adapter, _nodes = (
         _application(tmp_path, engine=postgres_engine)
     )
     assert service.tick() is True
@@ -76,9 +76,20 @@ def test_profile_load_does_not_wait_behind_held_reconcile_tick(
                 assert fresh.id != application.id
                 assert fresh.state in {"queued", "running"}
                 assert service.application(application.id).state == "superseded"
+                with sessions() as session:
+                    superseded = session.get(FleetProfileApplication, application.id)
+                    assert superseded is not None
+                    superseded_version = superseded.version
+                    superseded_progress = superseded.progress
             finally:
                 release.set()
             assert worker.result(timeout=10) is False
+        with sessions() as session:
+            after = session.get(FleetProfileApplication, application.id)
+            assert after is not None
+            assert after.state == "superseded"
+            assert after.version == superseded_version
+            assert after.progress == superseded_progress
     finally:
         adapter.advance = original_advance
 

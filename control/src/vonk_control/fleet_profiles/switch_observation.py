@@ -33,6 +33,7 @@ from vonk_control.fleet_profile_contract.switch_state import (
     FleetProfileSwitchQueueItem,
     FleetProfileSwitchSkipReason,
 )
+from vonk_control.fleet_profiles import states as fleet_profile_states
 from vonk_control.fleet_profiles.assessment_support import _stored_state
 from vonk_control.fleet_profiles.continuing_effects import _adopted_application_scope
 from vonk_control.fleet_profiles.dependencies import _CHILD_PENDING_STATES
@@ -102,6 +103,8 @@ class RunSwitchFleetProfileAdapter:
             raise MissingRecord(application_id, reason=InvalidRequestReason.NOT_FOUND)
         progress = _persisted_profile_progress(application)
         cancelling = progress.cancellation is not None
+        if not cancelling and application.state not in fleet_profile_states.IN_FLIGHT:
+            return self._view_from_state(application, state)
         adopted_scope = _adopted_application_scope(session, application)
         pending_scopes: list[set[str]] = []
         lost_children: dict[int, FleetProfileSwitchPendingChild] = {}
