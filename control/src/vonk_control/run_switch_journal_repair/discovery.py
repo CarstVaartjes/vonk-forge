@@ -7,7 +7,7 @@ import json
 from dataclasses import asdict, dataclass
 from datetime import datetime
 
-from sqlalchemy import CursorResult, select, update
+from sqlalchemy import ColumnElement, CursorResult, exists, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -67,6 +67,7 @@ class _Discovery:
     native_ids: tuple[str, ...]
     attempt_ids: tuple[str, ...]
     fingerprints: tuple[tuple[str, str, str], ...]
+    node_states: tuple[tuple[str, str, bool, int], ...]
 
 
 def _fingerprint(
@@ -156,6 +157,17 @@ def _discover(session: Session, operation_id: str) -> _Discovery | None:
         native_ids=tuple(sorted(row.id for row in operations)),
         attempt_ids=tuple(sorted(row.id for row in attempts)),
         fingerprints=tuple(sorted(_fingerprint(row) for row in rows)),
+        node_states=tuple(
+            sorted(
+                (
+                    node.node_id,
+                    node.state,
+                    node.revoked_at is not None,
+                    node.workload_intent_ordinal,
+                )
+                for node in nodes
+            )
+        ),
     )
 
 
@@ -186,54 +198,12 @@ def _lock_rows[T](
         raise
 
 
-def _lock_node_snapshot(session: Session, targets: tuple[str, ...]) -> None:
-    """Share-lock the node identity facts without excluding capacity admission.
-
-    Admission updates non-key node facts with FOR NO KEY UPDATE, which never
-    conflicts with FOR KEY SHARE. A concurrent FOR UPDATE node writer is a real
-    ownership transition, so it refuses the repair immediately.
-    """
-
-    try:
-        tuple(
-            session.scalars(
-                select(AgentNode)
-                .where(AgentNode.node_id.in_(targets))
-                .with_for_update(of=AgentNode, read=True, key_share=True, nowait=True)
-                .execution_options(populate_existing=True)
-            )
-        )
-    except OperationalError as error:
-        if is_admission_contention(error):
-            raise _busy(error, "node") from error
-        raise
-
-
 def _lock_discovery_jobs(session: Session, job_ids: tuple[str, ...]) -> None:
     _lock_rows(
         session,
-        select(Job).where(Job.id.in_(job_ids)),
+        select(Job).where(Job.id.in_(job_ids)).order_by(Job.id),
         Job,
         "operation",
-    )
-
-
-def _lock_discovery_native(
-    session: Session,
-    native_ids: tuple[str, ...],
-    attempt_ids: tuple[str, ...],
-) -> None:
-    _lock_rows(
-        session,
-        select(AgentOperation).where(AgentOperation.id.in_(native_ids)),
-        AgentOperation,
-        "order",
-    )
-    _lock_rows(
-        session,
-        select(AgentOperationAttempt).where(AgentOperationAttempt.id.in_(attempt_ids)),
-        AgentOperationAttempt,
-        "attempt",
     )
 
 
@@ -242,7 +212,9 @@ def _lock_child_native_scope(session: Session, child_id: str | None) -> None:
         return
     operations = _lock_rows(
         session,
-        select(AgentOperation).where(AgentOperation.parent_job_id == child_id),
+        select(AgentOperation)
+        .where(AgentOperation.parent_job_id == child_id)
+        .order_by(AgentOperation.id),
         AgentOperation,
         "order",
     )
@@ -250,43 +222,64 @@ def _lock_child_native_scope(session: Session, child_id: str | None) -> None:
         return
     _lock_rows(
         session,
-        select(AgentOperationAttempt).where(
+        select(AgentOperationAttempt)
+        .where(
             AgentOperationAttempt.operation_id.in_(
                 tuple(operation.id for operation in operations)
             )
-        ),
+        )
+        .order_by(AgentOperationAttempt.id),
         AgentOperationAttempt,
         "attempt",
     )
 
 
-def _lock_discovery(session: Session, captured: _Discovery) -> None:
-    # Fence only the operation/native rows this repair can change, in canonical
-    # order. Nodes use FOR KEY SHARE, which is compatible with every capacity
-    # admission lock; the profile application is revalidated by fingerprint but
-    # never locked so profile capacity admission cannot refuse it.
-    _lock_node_snapshot(session, captured.targets)
-    _lock_discovery_jobs(session, captured.job_ids)
-    _lock_discovery_native(session, captured.native_ids, captured.attempt_ids)
-
-
 def _conditional_job_update(
-    session: Session, job: Job, values: dict[str, object]
+    session: Session,
+    job: Job,
+    values: dict[str, object],
+    *,
+    node_states: tuple[tuple[str, str, bool, int], ...] = (),
 ) -> bool:
-    """Advance one Job only when the version, state and attempt still match."""
+    """Advance one Job only when version, state, attempt, request and nodes match."""
 
-    result = session.execute(
-        update(Job)
-        .where(
-            Job.id == job.id,
-            Job.kind == job.kind,
-            Job.version == job.version,
-            Job.state == job.state,
-            Job.current_attempt == job.current_attempt,
+    conditions: list[ColumnElement[bool]] = [
+        Job.id == job.id,
+        Job.kind == job.kind,
+        Job.version == job.version,
+        Job.state == job.state,
+        Job.current_attempt == job.current_attempt,
+        Job.request_id == job.request_id,
+    ]
+    for node_id, state, revoked, ordinal in node_states:
+        conditions.append(
+            exists(
+                select(1).where(
+                    AgentNode.node_id == node_id,
+                    AgentNode.state == state,
+                    AgentNode.revoked_at.is_not(None)
+                    if revoked
+                    else AgentNode.revoked_at.is_(None),
+                    AgentNode.workload_intent_ordinal == ordinal,
+                )
+            )
         )
-        .values(**values, version=job.version + 1)
-        .execution_options(synchronize_session=False)
-    )
+    is_pg = session.get_bind().dialect.name == "postgresql"
+    if is_pg:
+        session.execute(text("SET LOCAL lock_timeout = '1ms'"))
+    try:
+        result = session.execute(
+            update(Job)
+            .where(*conditions)
+            .values(**values, version=job.version + 1)
+            .execution_options(synchronize_session=False)
+        )
+    except OperationalError as error:
+        if is_admission_contention(error):
+            raise _busy(error, "operation") from error
+        raise
+    if is_pg:
+        session.execute(text("RESET lock_timeout"))
     return isinstance(result, CursorResult) and result.rowcount == 1
 
 

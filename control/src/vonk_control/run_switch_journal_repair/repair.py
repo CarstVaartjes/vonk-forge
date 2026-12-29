@@ -34,7 +34,6 @@ from vonk_control.run_switch_journal_repair.discovery import (
     _candidate,
     _conditional_job_update,
     _discover,
-    _lock_discovery,
     _plan_digest,
     journal_document,
 )
@@ -66,7 +65,6 @@ def _try_repair_once(
             return JournalRepairDisposition.DEFERRED
     try:
         with sessions.begin() as session:
-            _lock_discovery(session, captured)
             if _discover(session, operation_id) != captured:
                 return JournalRepairDisposition.DEFERRED
             job = session.get(Job, operation_id)
@@ -157,7 +155,18 @@ def _try_repair_once(
             except KeyError, TypeError, ValueError, UnknownOutcomeError:
                 witnesses = None
             if witnesses is None:
-                job.status_reason = f"{REPAIR_WAIT}: waiting for exact accepted zero-transfer/native sample evidence; existing observation deadline remains unchanged"
+                _conditional_job_update(
+                    session,
+                    job,
+                    {
+                        "status_reason": (
+                            f"{REPAIR_WAIT}: waiting for exact accepted "
+                            "zero-transfer/native sample evidence; existing "
+                            "observation deadline remains unchanged"
+                        )
+                    },
+                    node_states=captured.node_states,
+                )
                 return JournalRepairDisposition.DEFERRED
             original = journal_document(job.result)
             assert job.result is not None
@@ -217,6 +226,7 @@ def _try_repair_once(
                         else job.status_reason
                     ),
                 },
+                node_states=captured.node_states,
             ):
                 raise _DeferredRepair
             if previous is None:

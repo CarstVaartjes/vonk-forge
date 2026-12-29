@@ -44,6 +44,7 @@ from vonk_control.inventory.repository import (
 )
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
+from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.run_switch_contract.progress_view import RECOVERY_STALL_WINDOW
 from vonk_control.run_switch_contract.requests import (
@@ -721,6 +722,38 @@ def test_a_long_preparation_that_loses_its_publication_is_published_again(
     """A conflict is redone; it is not a failure of the preparation."""
 
     _assert_lost_contention_is_redone(tmp_path, monkeypatch, contended)
+
+
+def test_fenced_publish_refuses_overwrite_when_spark_ordinal_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Concurrent Spark intent change makes _fenced_job_update refuse publication."""
+
+    failed = RuntimeImagePreparationUnknown(RecipeImageCode.PREPARATION_FAILED, "once")
+    switch = _background_image_switch(tmp_path, failures=[failed])
+    original_fenced = publish._fenced_job_update
+    outcomes: list[bool] = []
+
+    def bump_ordinal_once(*args: Any, **kwargs: Any) -> bool:
+        if not outcomes:
+            with switch.sessions.begin() as other:
+                node = other.get(AgentNode, switch.node_id)
+                assert node is not None
+                node.workload_intent_ordinal += 1
+        updated = original_fenced(*args, **kwargs)
+        outcomes.append(updated)
+        return updated
+
+    monkeypatch.setattr(publish, "_fenced_job_update", bump_ordinal_once)
+    with closing(switch.worker.composite):
+        _drive_until(switch, lambda view: view.result.retry_reason is not None)
+        _prepare_for_three_windows(switch)
+        (future, _started), *_ = switch.worker.composite._runtime_image_futures.values()
+        wait([future], timeout=10)
+        switch.drive()
+        held = switch.view()
+        assert outcomes == [False]
+        assert not _past_image(held)
 
 
 @pytest.mark.parametrize("contended", ["operation row"])

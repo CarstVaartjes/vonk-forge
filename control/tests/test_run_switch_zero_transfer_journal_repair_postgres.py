@@ -6,7 +6,6 @@ import copy
 import hashlib
 import json
 import subprocess
-import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -22,6 +21,7 @@ from sqlalchemy.engine import ExceptionContext
 from vonk_agent_protocol.contracts import AgentResult
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.runs import JournalRepairCode
+from vonk_agent_protocol.state_machines import ReservationState
 from vonk_agent_protocol.wire_model import OperationProgress, canonical_message
 from vonk_control import terminal_history_collection
 from vonk_control.admission_locking import (
@@ -53,6 +53,7 @@ from vonk_control.run_switch_contract.journal import (
     RunSwitchJournalRepairPendingState,
 )
 from vonk_control.run_switch_contract.requests import RunSwitchApplyRequest
+from vonk_control.run_switch_journal_repair import ending as ending_owner
 from vonk_control.run_switch_journal_repair import repair as repair_owner
 from vonk_control.run_switch_journal_repair.discovery import journal_document
 from vonk_control.run_switch_journal_repair.observation import (
@@ -920,32 +921,36 @@ def test_new_native_identity_after_discovery_aborts_declared_lock_set(
 
     with sessions() as session:
         before_attempts = set(session.scalars(select(AgentOperationAttempt.id)))
-    lock_declared = repair_owner._lock_discovery
+    original_discover = repair_owner._discover
     changed = []
+    calls = 0
 
-    def complete_current_native_before_lock(session, captured):
-        # Real exact native completion emits the next role via its normal
-        # producer after immutable discovery, before any declared row lock.
-        jobs.record_result(
-            AgentResult.model_validate_json(
-                canonical_message(
-                    {
-                        "fence": claim.fence,
-                        "state": "succeeded",
-                        "result": {"installed_bytes": 64},
-                    }
-                ),
-                strict=True,
+    def complete_current_native_before_recheck(session, op_id):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            # Real exact native completion emits the next role via its normal
+            # producer after immutable discovery, before the write recheck.
+            jobs.record_result(
+                AgentResult.model_validate_json(
+                    canonical_message(
+                        {
+                            "fence": claim.fence,
+                            "state": "succeeded",
+                            "result": {"installed_bytes": 64},
+                        }
+                    ),
+                    strict=True,
+                )
             )
-        )
-        # Main queues the ranks together. Claiming the next queued rank adds a
-        # genuine attempt identity after discovery without changing the order IDs.
-        assert claim_agent(jobs, nodes[1], "serial-1", 60) is not None
-        changed.append(True)
-        lock_declared(session, captured)
+            # Main queues the ranks together. Claiming the next queued rank adds a
+            # genuine attempt identity after discovery without changing the order IDs.
+            assert claim_agent(jobs, nodes[1], "serial-1", 60) is not None
+            changed.append(True)
+        return original_discover(session, op_id)
 
     monkeypatch.setattr(
-        repair_owner, "_lock_discovery", complete_current_native_before_lock
+        repair_owner, "_discover", complete_current_native_before_recheck
     )
     assert (
         try_repair_zero_transfer_journal(sessions, switch_id, clock[0])
@@ -1458,23 +1463,23 @@ def test_capacity_admission_succeeds_while_journal_repair_transaction_is_held(
         _claims,
         _native_ids,
     ) = faulty_install
-    original_lock_discovery = repair_owner._lock_discovery
+    original_prove = repair_owner._prove
     locked = Event()
     release = Event()
 
-    def hold_after_discovery_lock(session, captured):
-        original_lock_discovery(session, captured)
+    def hold_before_conditional_update(session, job, progress, now, purpose):
+        witnesses = original_prove(session, job, progress, now, purpose)
         locked.set()
         assert release.wait(30), "test did not release journal repair"
+        return witnesses
 
-    monkeypatch.setattr(repair_owner, "_lock_discovery", hold_after_discovery_lock)
+    monkeypatch.setattr(repair_owner, "_prove", hold_before_conditional_update)
     with ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(
             try_repair_zero_transfer_journal, sessions, switch_id, clock[0]
         )
         try:
-            assert locked.wait(30), "journal repair did not acquire its transaction"
-            started = time.monotonic()
+            assert locked.wait(30), "journal repair did not reach its transaction"
             with sessions.begin() as admission:
                 admission.execute(text("SET LOCAL lock_timeout = '2s'"))
                 assert (
@@ -1514,7 +1519,6 @@ def test_capacity_admission_succeeds_while_journal_repair_transaction_is_held(
                     .values(workload_intent_ordinal=ordinal + 1)
                 )
                 assert updated.rowcount == 1
-            assert time.monotonic() - started < 5
         finally:
             release.set()
         disposition = future.result(timeout=30)
@@ -1526,3 +1530,47 @@ def test_capacity_admission_succeeds_while_journal_repair_transaction_is_held(
         node = session.get(AgentNode, nodes[0])
         assert node is not None
         assert node.workload_intent_ordinal == ordinal + 1
+
+
+def test_end_unproven_journal_rolls_back_reservations_on_deferred_conflict(
+    faulty_install, monkeypatch
+) -> None:
+    """Deferred expiry rolls back reservation releases instead of committing them."""
+
+    (
+        sessions,
+        _lifecycle,
+        _profiles,
+        _planner,
+        _jobs,
+        clock,
+        _nodes,
+        _application,
+        switch_id,
+        _install_id,
+        _claim,
+        _identity,
+        _raw,
+        claims,
+        _native_ids,
+    ) = faulty_install
+    assert claims
+    original_lock_jobs = ending_owner._lock_discovery_jobs
+
+    def fail_after_release(session, job_ids):
+        original_lock_jobs(session, job_ids)
+        raise ending_owner._DeferredEnd
+
+    monkeypatch.setattr(ending_owner, "_lock_discovery_jobs", fail_after_release)
+    disposition = ending_owner._end_unproven_journal(sessions, switch_id, clock[0])
+    assert disposition == JournalRepairDisposition.DEFERRED
+    claim_ids = tuple(claim[0] for claim in claims)
+    with sessions() as session:
+        states = {
+            row.id: row.state
+            for row in session.scalars(
+                select(ResourceReservation).where(ResourceReservation.id.in_(claim_ids))
+            )
+        }
+        assert len(states) == len(claim_ids)
+        assert all(state == ReservationState.ACTIVE.value for state in states.values())

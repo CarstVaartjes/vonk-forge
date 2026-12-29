@@ -34,7 +34,6 @@ from vonk_control.run_switch_journal_repair.discovery import (
     _fingerprint,
     _lock_child_native_scope,
     _lock_discovery_jobs,
-    _lock_node_snapshot,
     journal_document,
 )
 from vonk_control.run_switch_journal_repair.pending import _pending
@@ -44,6 +43,10 @@ from vonk_control.stored.rows import read_row_column
 
 class _DeferredEnd(Exception):
     """A concurrent transition won before the conditional ending updates."""
+
+
+class _NotApplicableEnd(Exception):
+    """The operation is no longer an applicable unproven journal."""
 
 
 def _busy_sqlstate(error: OperationalError) -> str | None:
@@ -58,7 +61,8 @@ def _release_reservations(
 
     if not reservations:
         return
-    if session.get_bind().dialect.name == "postgresql":
+    is_pg = session.get_bind().dialect.name == "postgresql"
+    if is_pg:
         # A concurrently held admission claim is a transient ownership conflict;
         # never wait for capacity admission to release it.
         session.execute(text("SET LOCAL lock_timeout = '1ms'"))
@@ -85,6 +89,8 @@ def _release_reservations(
             raise
         if not isinstance(result, CursorResult) or result.rowcount != 1:
             raise _DeferredEnd
+    if is_pg:
+        session.execute(text("RESET lock_timeout"))
 
 
 def _end_unproven_journal(
@@ -171,11 +177,9 @@ def _end_unproven_journal(
             )
         )
         release_rows = tuple(sorted(releases.items()))
-        targets = tuple(snapshot.targets)
         job_ids = tuple(sorted({operation_id, child_id} - {None}))
-    with sessions.begin() as session:
-        try:
-            _lock_node_snapshot(session, targets)
+    try:
+        with sessions.begin() as session:
             _release_reservations(session, release_rows, now)
             _lock_discovery_jobs(session, job_ids)
             _lock_child_native_scope(session, child_id)
@@ -192,7 +196,7 @@ def _end_unproven_journal(
                 LifecycleState.RUNNING.value,
                 LifecycleState.OBSERVING.value,
             }:
-                return JournalRepairDisposition.NOT_APPLICABLE
+                raise _NotApplicableEnd
             row, state = _pending(session, job, now)
             parent = _run_switch_payload(job)
             child = (
@@ -283,6 +287,8 @@ def _end_unproven_journal(
             )
             # Do not replace or bless the damaged measurement at expiry.
             session.delete(row)
-        except AdmissionLockBusy, _DeferredEnd:
-            return JournalRepairDisposition.DEFERRED
+    except AdmissionLockBusy, _DeferredEnd:
+        return JournalRepairDisposition.DEFERRED
+    except _NotApplicableEnd:
+        return JournalRepairDisposition.NOT_APPLICABLE
     return JournalRepairDisposition.ENDED
