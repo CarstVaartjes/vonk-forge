@@ -89,3 +89,4 @@ class RouteIdentityDocument(StrictModel):
     schema_version: Literal[1] = 1
     runs: list[RouteRunIdentity | RouteAcceptedRunIdentity]
     aliases: dict[EndpointAlias, str]
+    switching: list[EndpointAlias] | None = None

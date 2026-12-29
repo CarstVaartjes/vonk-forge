@@ -161,6 +161,7 @@ class AtomicRecipeRoutePublisher:
             or _UPSTREAM_MODEL.fullmatch(upstream_model) is None
             or params.api_base != endpoint.api_base.rstrip("/")
             or params.api_key != "os.environ/LITELLM_UPSTREAM_KEY"
+            or params.num_retries is not None
         ):
             return None
         # The entry parsed as a LiteLlmConfig and the checks above hold, so the

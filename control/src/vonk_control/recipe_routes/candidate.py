@@ -19,6 +19,7 @@ from vonk_forge_contracts import ENDPOINT_ALIAS_PATTERN, read_recipe
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.state_machines import RouteState as RunRouteState
 from vonk_agent_protocol.state_machines import RunState
+from vonk_control.gateway.alias_namespace import switching_aliases
 from vonk_control.gateway.litellm import LiteLlmPolicy, RouteState, ServedModelInfo
 from vonk_control.gateway.route_bundle_contract import (
     RouteAcceptedModelPolicy,
@@ -350,17 +351,22 @@ def _candidate_once(
             if retained_aliases:
                 included.add(run.id)
                 self._note_retained(run.id, [str(error)])
-    identity = RouteIdentityDocument(runs=run_identities, aliases=aliases)
+    switching = tuple(sorted(switching_aliases(session) - set(aliases)))
+    identity = RouteIdentityDocument(
+        runs=run_identities,
+        aliases=aliases,
+        switching=list(switching) or None,
+    )
     digest = hashlib.sha256(
         json.dumps(
             # An absent fact is not part of the identity, so a route without
-            # model_info keeps the digest it had before the field existed.
+            # model_info or switching aliases keeps the digest it had before.
             identity.model_dump(mode="json", exclude_none=True),
             sort_keys=True,
             separators=(",", ":"),
         ).encode()
     ).hexdigest()
-    state = RouteState(aliases=aliases, digest=digest)
+    state = RouteState(aliases=aliases, digest=digest, switching=switching)
     policy = LiteLlmPolicy(models=model_policies)
     return _RecipeCandidate(state, frozenset(included), policy, endpoints)
 

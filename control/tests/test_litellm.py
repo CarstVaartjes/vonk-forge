@@ -7,6 +7,8 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from vonk_control.gateway.litellm import (
+    MODEL_SWITCHING_API_BASE,
+    MODEL_SWITCHING_RETRIES,
     LiteLlmConfig,
     LiteLlmModelInfo,
     LiteLlmPolicy,
@@ -38,6 +40,62 @@ def test_litellm_cannot_add_unknown_repository_model() -> None:
 
     fresh = json.loads(render_config(_snapshot(), _policy()))
     assert [item["model_name"] for item in fresh["model_list"]] == ["deepseek"]
+
+
+def test_switching_alias_stays_listed_on_the_retryable_503_responder() -> None:
+    """Catches dropping a switching alias into model-not-found during a swap."""
+
+    switching = RouteState(
+        {"deepseek": "http://node.internal:8000/v1"},
+        "b" * 64,
+        switching=("switching",),
+    )
+    config = json.loads(render_config(switching, _policy()))
+    entries = {item["model_name"]: item for item in config["model_list"]}
+    assert set(entries) == {"deepseek", "switching"}
+    assert entries["deepseek"]["litellm_params"]["api_key"] == (
+        "os.environ/LITELLM_UPSTREAM_KEY"
+    )
+    assert "num_retries" not in entries["deepseek"]["litellm_params"]
+    assert entries["switching"]["litellm_params"] == {
+        "model": "openai/model-switching",
+        "api_base": MODEL_SWITCHING_API_BASE,
+        "api_key": "os.environ/LITELLM_UPSTREAM_KEY",
+        "num_retries": MODEL_SWITCHING_RETRIES,
+    }
+    assert "model_info" not in entries["switching"]
+    # The rendered document reads back as the same typed config.
+    assert [
+        entry.model_name
+        for entry in LiteLlmConfig.model_validate_json(
+            render_config(switching, _policy())
+        ).model_list
+    ] == ["deepseek", "switching"]
+
+
+def test_switching_responder_can_be_the_only_gateway_entry() -> None:
+    """The last route of a switching profile still renders its placeholder."""
+
+    switching = RouteState({}, "b" * 64, switching=("switching",))
+    config = json.loads(render_config(switching, LiteLlmPolicy(models={})))
+    assert [item["model_name"] for item in config["model_list"]] == ["switching"]
+    assert config["model_list"][0]["litellm_params"]["api_base"] == (
+        MODEL_SWITCHING_API_BASE
+    )
+
+
+def test_real_route_wins_over_a_same_named_switching_alias() -> None:
+    snapshot = RouteState(
+        {"deepseek": "http://node.internal:8000/v1"},
+        "b" * 64,
+        switching=("deepseek",),
+    )
+    config = json.loads(render_config(snapshot, _policy()))
+    assert [item["model_name"] for item in config["model_list"]] == ["deepseek"]
+    assert config["model_list"][0]["litellm_params"]["api_base"] == (
+        "http://node.internal:8000/v1"
+    )
+    assert "num_retries" not in config["model_list"][0]["litellm_params"]
 
 
 def test_rendered_config_contains_secret_references_not_values() -> None:

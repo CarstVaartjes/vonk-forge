@@ -273,13 +273,40 @@
 	}
 }
 
+# The gateway's own answer while a model-profile switch is in flight. Only the
+# internal inference listener serves it; the Controller renders the switching
+# alias against this path so LiteLLM retries it internally before handing the
+# 503 to a client. Retry-After is the one client retry budget (5 seconds).
+(litellm_switching_503) {
+	@model_switching path /internal/model-switching /internal/model-switching/*
+	handle @model_switching {
+		header Content-Type "application/json"
+		header Retry-After 5
+		header Cache-Control no-store
+		header X-Vonk-Model-Switching 1
+		respond `{"error":{"message":"model route switch in progress","type":"service_unavailable","code":"503"}}` 503
+	}
+}
+
 # Every LiteLLM upstream gets the same request: no browser Cookie. The
 # Controller's session and CSRF cookies are never LiteLLM's business, and the
 # LiteLLM UI authenticates with its own bearer (Vonk configures no SSO or MCP
 # OAuth, the only LiteLLM routes that read cookies).
+# A switching responder's 503 is recognised by the marker it carries through
+# LiteLLM as an upstream-prefixed header; surface the wait only on that exact
+# answer, hide the marker, and leave every other gateway response unchanged.
 (litellm_upstream) {
 	reverse_proxy litellm:4000 {
 		header_up -Cookie
+		@switching_model_answer {
+			status 503
+			header llm_provider-x-vonk-model-switching 1
+		}
+		handle_response @switching_model_answer {
+			header Retry-After 5
+			header -Llm_provider-X-Vonk-Model-Switching
+			copy_response
+		}
 	}
 }
 
@@ -452,6 +479,7 @@ https://{$VONK_CONTROL_HOSTNAME}:{$VONK_BACKEND_PORT:8443}, https://{$VONK_LITEL
 # Internal inference clients reach the published routes without exposing
 # LiteLLM's native listener or management routes.
 :8081 {
+	import litellm_switching_503
 	@app_model_list {
 		method GET
 		import app_model_list_paths
