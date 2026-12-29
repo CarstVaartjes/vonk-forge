@@ -30,6 +30,7 @@ class AgentJobQueue(Protocol):
         payload: object,
         *,
         operation_id: str,
+        lock_rows: bool = True,
     ) -> AgentOperation: ...
 
     def notify_available(self) -> None: ...

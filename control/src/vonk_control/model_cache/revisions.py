@@ -9,20 +9,19 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, cast
 
-from sqlalchemy import Nullable, func, select
+from sqlalchemy import Nullable, func, select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, defer
+from sqlalchemy.orm.attributes import set_committed_value
 
 from vonk_agent_protocol.agent_words import RunSwitchReasonScopeName
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
-from vonk_control.admission_locking import (
-    AdmissionLockBusy,
-    AdmissionRowLock,
-    lock_admission_rows,
-)
+from vonk_control.agent_operation_facts import aware
 from vonk_control.artifact_reference_scan.model_references import (
     model_set_reference_reasons,
 )
 from vonk_control.catalog.queries import WITHOUT_DOCUMENT, active_head_revision
+from vonk_control.conditional_update import conditional_update
 from vonk_control.failures.classification import wait_reason
 from vonk_control.logging import log_event
 from vonk_control.model_cache.artifacts import ArtifactSetManifest
@@ -167,56 +166,64 @@ class RevisionsMixin:
         provenance fields and exact physical identity of the reusable set.
         """
         cache = cast("ModelCacheService", self)
-        try:
-            with session.no_autoflush:
-                locked = lock_admission_rows(
-                    session,
-                    (
-                        AdmissionRowLock(
-                            "binding",
-                            ModelCacheSet,
-                            select(ModelCacheSet).where(
-                                ModelCacheSet.artifact_set_sha256
-                                == row.artifact_set_sha256,
-                            ),
-                        ),
-                    ),
-                )["binding"]
-        except AdmissionLockBusy as error:
-            raise ModelCacheConflictUnknown(error.code, str(error)) from error
-        if not locked:
-            return
-        row = cast(ModelCacheSet, locked[0])
-        stored = cache._stored_manifest(row)
-        if stored is None or incoming.digest != row.artifact_set_sha256:
-            return
-        contents = {reference.content_sha256 for reference in stored.verified_models}
-        if incoming.model_content_sha256 is not None:
-            contents.add(incoming.model_content_sha256)
-        elected: dict[tuple[str, str], CatalogDocumentRevision] = {}
-        for revision in session.scalars(
-            select(CatalogDocumentRevision)
-            .where(
-                CatalogDocumentRevision.kind == RunSwitchReasonScopeName.MODEL,
-                CatalogDocumentRevision.content_digest.in_(contents),
+        with session.no_autoflush:
+            stored = cache._stored_manifest(row)
+            if stored is None or incoming.digest != row.artifact_set_sha256:
+                return
+            contents = {
+                reference.content_sha256 for reference in stored.verified_models
+            }
+            if incoming.model_content_sha256 is not None:
+                contents.add(incoming.model_content_sha256)
+            elected: dict[tuple[str, str], CatalogDocumentRevision] = {}
+            for revision in session.scalars(
+                select(CatalogDocumentRevision)
+                .where(
+                    CatalogDocumentRevision.kind == RunSwitchReasonScopeName.MODEL,
+                    CatalogDocumentRevision.content_digest.in_(contents),
+                )
+                .order_by(
+                    CatalogDocumentRevision.revision_number.desc(),
+                    CatalogDocumentRevision.created_at.desc(),
+                    CatalogDocumentRevision.id.desc(),
+                )
+            ):
+                elected.setdefault((revision.publisher, revision.slug), revision)
+            references = tuple(
+                reference
+                for key in sorted(elected)
+                if (reference := _revision_identity(elected[key])) is not None
             )
-            .order_by(
-                CatalogDocumentRevision.revision_number.desc(),
-                CatalogDocumentRevision.created_at.desc(),
-                CatalogDocumentRevision.id.desc(),
-            )
-        ):
-            elected.setdefault((revision.publisher, revision.slug), revision)
-        references = tuple(
-            reference
-            for key in sorted(elected)
-            if (reference := _revision_identity(elected[key])) is not None
-        )
-        if references != stored.verified_models:
+            if references == stored.verified_models:
+                return
             updated = replace(stored, verified_models=references)
-            row.manifest = ArtifactSetManifest.from_contract(
-                updated.contract()
-            ).document()
+            document = ArtifactSetManifest.from_contract(updated.contract()).document()
+            changed_at = aware(cache._clock())
+            previous = aware(row.updated_at)
+            if changed_at <= previous:
+                changed_at = previous + timedelta(microseconds=1)
+            try:
+                won = conditional_update(
+                    session,
+                    update(ModelCacheSet)
+                    .where(
+                        ModelCacheSet.artifact_set_sha256 == row.artifact_set_sha256,
+                        ModelCacheSet.state == row.state,
+                        ModelCacheSet.updated_at == row.updated_at,
+                    )
+                    .values(manifest=document, updated_at=changed_at),
+                )
+            except OperationalError as error:
+                if getattr(error.orig, "sqlstate", None) != "55P03":
+                    raise
+                raise ModelCacheConflictUnknown(
+                    ModelCacheConflictUnknown.code,
+                    "model cache set is held by another writer",
+                ) from error
+            if not won:
+                return
+            set_committed_value(row, "manifest", document)
+            set_committed_value(row, "updated_at", changed_at)
 
     def _reconcile_verified_models(self, stored: _StoredSets) -> bool:
         """Replay completed current downloads into the same manifest publisher.
