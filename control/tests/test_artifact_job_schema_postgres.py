@@ -35,6 +35,7 @@ def test_an_old_artifact_job_table_is_reconciled_in_place(postgres_engine):
         Base.metadata.create_all(connection)
         connection.execute(text(f"ALTER TABLE {TABLE} DROP COLUMN preparation"))
         connection.execute(text(f"ALTER TABLE {TABLE} DROP COLUMN cancel_requested_at"))
+        connection.execute(text(f"ALTER TABLE {TABLE} DROP COLUMN version"))
         connection.execute(text(f"ALTER TABLE {TABLE} ALTER COLUMN state SET NOT NULL"))
         connection.execute(
             text(f"ALTER TABLE {TABLE} DROP CONSTRAINT ck_artifact_jobs_state")
@@ -56,6 +57,8 @@ def test_an_old_artifact_job_table_is_reconciled_in_place(postgres_engine):
         assert "preparation" in columns
         assert "cancel_requested_at" in columns
         assert columns["state"]["nullable"] is True
+        assert columns["version"]["nullable"] is False
+        assert "1" in str(columns["version"]["default"])
         check = next(
             item["sqltext"]
             for item in inspect(connection).get_check_constraints(TABLE)

@@ -53,8 +53,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import Select, or_, select, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from vonk_agent_protocol.agent_operations import AgentFailureResult
@@ -86,7 +85,7 @@ from vonk_control.lifecycle.agent_operation import (
     receipt_effect,
     set_parent_state,
 )
-from vonk_control.lifecycle.core import transition
+from vonk_control.lifecycle.core import transition as core_transition
 from vonk_control.lifecycle.job_ranks import fan_in_cancellation_key, resolve_owner
 from vonk_control.lifecycle.reconciler import settle
 from vonk_control.lifecycle.types import (
@@ -103,8 +102,8 @@ from vonk_control.models.execution import ArtifactJob, RecipeRun
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation as StoredOperation
 from vonk_control.models.operations import AgentOperationAttempt
+from vonk_control.optimistic import Stale, transition
 from vonk_control.runs.states import STOPPABLE_RUN_STATES
-from vonk_control.settings import DATABASE_WAIT_BUDGETS
 from vonk_control.stored.rows import read_row_column
 from vonk_control.waits.persisted import lifecycle_wait
 from vonk_control.waits.stall_window import stall_deadline
@@ -125,6 +124,8 @@ _ENDING_DOUBT = (
     "stage",
     "diagnostic",
 )
+#: Core states whose stored reason reads as an uncertain job state.
+_UNCERTAIN_CORE_STATES = frozenset((State.OBSERVING, State.BACKOFF))
 
 
 def _agent_report(
@@ -580,7 +581,7 @@ class ArtifactJobAdapter:
     def _default_reason(after: Lifecycle, target: str | None) -> str | None:
         if after.cancel_requested and not after.terminal:
             return WaitReason.JOB_STOP_UNCONFIRMED
-        if after.state in {State.OBSERVING, State.BACKOFF}:
+        if after.state in _UNCERTAIN_CORE_STATES:
             return WaitReason.JOB_STATE_UNCERTAIN
         if target == "cancelled":
             if after.effect is Effect.UNKNOWN and after.attempt > 0:
@@ -632,7 +633,7 @@ class ArtifactJobAdapter:
         doubtful = (
             after.effect is Effect.UNKNOWN
             and target is not None
-            and target not in {ajs.SUCCEEDED, ajs.QUEUED}
+            and target not in ajs.DOUBT_FREE
         )
         if doubtful:
             cancel = after.cancel_requested or target == ajs.CANCELLED
@@ -680,8 +681,8 @@ class ArtifactJobAdapter:
     ) -> Lifecycle:
         """Feed an owner's ``event`` to the core and write what it decides, inline.
 
-        The caller holds the job's lock; ``job`` is changed in place.  An event the
-        job absorbs (it already ended) writes nothing.
+        The caller owns the optimistic transaction; ``job`` is changed in place.
+        An event the job absorbs (it already ended) writes nothing.
         """
 
         now = aware(now)
@@ -992,11 +993,10 @@ class ArtifactJobAdapter:
         assert session is not None
         if operation.kind != JOB_RUN_OPERATION:
             return False
-        job = _observe_job(
-            session,
+        job = session.scalar(
             select(ArtifactJob).where(
                 ArtifactJob.operation_id == operation.parent_job_id
-            ),
+            )
         )
         return False if job is None else self.project(job, now)
 
@@ -1049,39 +1049,18 @@ class ArtifactJobAdapter:
 
     def redrive(self, job_id: str) -> bool:
         assert self._sessions is not None
-        with self._sessions.begin() as session:
-            job = _observe_job(
-                session, select(ArtifactJob).where(ArtifactJob.id == job_id)
-            )
+
+        def project(session: Session) -> bool:
+            job = session.get(ArtifactJob, job_id)
             return job is not None and ArtifactJobAdapter(
                 session, clock=self._clock
             ).project(job, self.now())
 
-
-def _observe_job(
-    session: Session, statement: Select[ArtifactJob]
-) -> ArtifactJob | None:
-    """A busy projection is a miss; the order remains its durable source."""
-    try:
-        with session.begin_nested():
-            if session.get_bind().dialect.name == "postgresql":
-                session.execute(
-                    text("SELECT set_config('lock_timeout', :timeout, true)"),
-                    {
-                        "timeout": (
-                            f"{DATABASE_WAIT_BUDGETS.admission_lock_timeout_ms}ms"
-                        )
-                    },
-                )
-            return session.scalar(
-                statement.with_for_update(
-                    of=ArtifactJob, nowait=True
-                ).execution_options(populate_existing=True)
-            )
-    except OperationalError:
-        # No projection owns execution authority. A database observation miss
-        # leaves the persisted order authoritative and fresh admission ungated.
-        return None
+        outcome = transition(self._sessions, project)
+        if isinstance(outcome, Stale):
+            # A busy projection is a miss; the order remains its durable source.
+            return False
+        return outcome.value
 
 
 def _with_effect(row: Lifecycle, effect: Effect) -> Lifecycle:
@@ -1093,7 +1072,7 @@ def transition_of(
 ):
     """The core's decision for ``event`` without writing it (tests and probes)."""
 
-    return transition(row, event, adapter, aware(now))
+    return core_transition(row, event, adapter, aware(now))
 
 
 __all__ = [

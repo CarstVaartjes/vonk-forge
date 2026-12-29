@@ -5,6 +5,9 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterable
 
+from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
+
 from vonk_agent_protocol.job_limits import MAX_INPUT_FILE_BYTES
 from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason, WaitReason
 from vonk_agent_protocol.outcome import UnknownOutcomeError
@@ -25,6 +28,7 @@ from vonk_control.categorized_errors import MissingRecord
 from vonk_control.lifecycle.artifact_job import ArtifactJobAdapter
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.execution import ArtifactJob, ArtifactJobFile
+from vonk_control.optimistic import Stale, transition
 
 
 class ArtifactJobService(StorageService):
@@ -142,8 +146,9 @@ class ArtifactJobService(StorageService):
         stored: StoredArtifactBlob,
     ) -> ArtifactJobView:
         now = self._clock()
-        with self._sessions.begin() as session:
-            job = session.get(ArtifactJob, job_id, with_for_update=True)
+
+        def attach(session: Session) -> ArtifactJobView:
+            job = session.get(ArtifactJob, job_id)
             if job is None:
                 raise MissingRecord(job_id, reason=InvalidRequestReason.NOT_FOUND)
             declaration = self._input_declaration(session, job, name)
@@ -186,13 +191,23 @@ class ArtifactJobService(StorageService):
                 )
             )
             job.updated_at = now
+            flag_modified(job, "updated_at")
             session.flush()
             return self._view_in_session(session, job)
 
+        outcome = transition(self._sessions, attach)
+        if isinstance(outcome, Stale):
+            raise ArtifactJobUnavailableError(
+                "artifact input attachment is contended; retry later",
+                reason=WaitReason.SCOPE_CHANGED,
+            )
+        return outcome.value
+
     def finalize(self, job_id: str) -> ArtifactJobView:
         for _attempt in bounded_attempts():
-            with self._sessions.begin() as session:
-                job = session.get(ArtifactJob, job_id, with_for_update=True)
+
+            def finalize_once(session: Session) -> ArtifactJobView | None:
+                job = session.get(ArtifactJob, job_id)
                 if job is None:
                     raise MissingRecord(job_id, reason=InvalidRequestReason.NOT_FOUND)
                 # Replays reconnect to the same job, even after it moved on.
@@ -208,8 +223,27 @@ class ArtifactJobService(StorageService):
                 ):
                     ArtifactJobAdapter.mark_ready(job, self._clock())
                     return self._view_in_session(session, job)
-        with self._sessions.begin() as session:
-            job = session.get(ArtifactJob, job_id, with_for_update=True)
+                return None
+
+            outcome = transition(self._sessions, finalize_once)
+            if isinstance(outcome, Stale):
+                raise ArtifactJobUnavailableError(
+                    "artifact input finalization is contended; retry later",
+                    reason=WaitReason.SCOPE_CHANGED,
+                )
+            if outcome.value is not None:
+                return outcome.value
+
+        def end(session: Session) -> ArtifactJobView:
+            job = session.get(ArtifactJob, job_id)
             if job is None:
                 raise MissingRecord(job_id, reason=InvalidRequestReason.NOT_FOUND)
             return self._end_preparation(session, job)
+
+        outcome = transition(self._sessions, end)
+        if isinstance(outcome, Stale):
+            raise ArtifactJobUnavailableError(
+                "artifact input finalization is contended; retry later",
+                reason=WaitReason.SCOPE_CHANGED,
+            )
+        return outcome.value

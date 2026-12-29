@@ -150,13 +150,9 @@ class ArtifactJobService:
         job_id: str,
         node_id: str,
         *,
-        lock: bool = False,
         owner_only: bool = False,
     ) -> ArtifactJob:
-        statement = select(ArtifactJob).where(ArtifactJob.id == job_id)
-        if lock:
-            statement = statement.with_for_update(of=ArtifactJob)
-        job = session.scalar(statement)
+        job = session.scalar(select(ArtifactJob).where(ArtifactJob.id == job_id))
         if job is None or job.operation_id is None:
             raise MissingRecord(job_id, reason=InvalidRequestReason.NOT_FOUND)
         parent = session.get(Job, job.operation_id)
