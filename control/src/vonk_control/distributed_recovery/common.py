@@ -13,6 +13,7 @@ from typing import Protocol
 
 from sqlalchemy import CursorResult, exists, or_, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 from vonk_forge_contracts import RecipeDefinition, read_recipe
 
 from vonk_agent_protocol.agent_words import Disposition
@@ -67,7 +68,6 @@ from vonk_control.recovery_policy import DISTRIBUTED_RECOVERY, schedule
 from vonk_control.runs.states import (
     STOPPABLE_NOT_RUNNING_RUN_STATES,
     STOPPABLE_RUN_STATES,
-    transition_rank,
     transition_rank_conditionally,
     transition_run,
 )
@@ -625,7 +625,8 @@ def settle_absent_run_in_session(
     """Record a run its Sparks report gone as stopped and release its claims."""
 
     for node in run_nodes:
-        transition_rank(node, RunState.STOPPED, now=now)
+        if not transition_rank_conditionally(session, node, RunState.STOPPED, now=now):
+            raise StaleDataError("run node changed while settling absent run")
     transition_run(run, RunState.STOPPED, now=now)
     run.route_error = None
     schedule_wait(run, None)

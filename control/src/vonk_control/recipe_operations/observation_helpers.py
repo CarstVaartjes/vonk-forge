@@ -66,9 +66,9 @@ from vonk_control.recipe_operations.execution_contract import (
 )
 from vonk_control.recipe_operations.lifecycle_contract import JOB_ACTIVATION
 from vonk_control.runs.states import (
+    RANK_EDGES,
     STOPPABLE_NOT_RUNNING_RUN_STATES,
     STOPPABLE_RUN_STATES,
-    transition_rank,
 )
 from vonk_control.stored.rows import read_row_column
 from vonk_control.stored.states import CatalogRevisionState, RecipeBuildState
@@ -159,8 +159,6 @@ def reinstall_in_flight(session: Session, installation_id: str) -> str | None:
 def _active_recipe_revision(
     session: Session,
     revision_id: str | None,
-    *,
-    for_update: bool = False,
 ) -> CatalogDocumentRevision | None:
     """Load only an active canonical Recipe revision by stable id."""
 
@@ -171,8 +169,6 @@ def _active_recipe_revision(
         CatalogDocumentRevision.kind == "recipe",
         CatalogDocumentRevision.state == CatalogRevisionState.ACTIVE,
     )
-    if for_update:
-        statement = statement.with_for_update(of=CatalogDocumentRevision)
     return session.scalar(statement)
 
 
@@ -339,7 +335,7 @@ def prepare_exact_recipe_run_observation_nodes(
     *,
     now: datetime,
 ) -> tuple[RunNode, ...]:
-    """Lock this node's stoppable ranks; an empty report fails running ones.
+    """Observe this node's stoppable ranks; an empty report fails running ones.
 
     A complete empty report is also the Spark's word that no local run exists.
     For a stoppable run that is not running and owned by no live operation (a
@@ -358,7 +354,6 @@ def prepare_exact_recipe_run_observation_nodes(
                 RecipeRun.state.in_(STOPPABLE_RUN_STATES),
             )
             .order_by(RunNode.run_id)
-            .with_for_update(of=RunNode)
         )
     )
     if included_run_ids - {node.run_id for node, _ in assigned}:
@@ -371,7 +366,9 @@ def prepare_exact_recipe_run_observation_nodes(
     received_at = _aware(now)
     if not included_run_ids:
         for node, run in assigned:
-            if _aware(node.updated_at) >= received_at or (
+            read_state = node.state
+            read_updated_at = node.updated_at
+            if _aware(read_updated_at) >= received_at or (
                 node.observed_run_generation == run.run_generation
                 and node.observation_observed_at is not None
                 and _aware(node.observation_observed_at) >= observed_at
@@ -380,20 +377,59 @@ def prepare_exact_recipe_run_observation_nodes(
             if run.state not in STOPPABLE_NOT_RUNNING_RUN_STATES:
                 if _run_is_one_shot(session, run):
                     continue
-                transition_rank(node, RunState.FAILED, now=received_at)
-                node.observed_run_generation = None
-                node.observation_process_running = None
-                node.observation_failure_diagnostics = None
-                node.observation_observed_at = None
-                node.observation_received_at = None
-                node.observation_endpoint_ready = None
+                source_state = (
+                    read_state
+                    if isinstance(read_state, RunState)
+                    else RunState(read_state)
+                )
+                if (
+                    RunState.FAILED is not source_state
+                    and RunState.FAILED not in RANK_EDGES[source_state]
+                ):
+                    raise ValueError(
+                        f"rank transition {source_state.value} -> {RunState.FAILED.value} is not allowed"
+                    )
+                updated = conditional_update(
+                    session,
+                    update(RunNode)
+                    .where(
+                        RunNode.id == node.id,
+                        RunNode.state == read_state,
+                        RunNode.updated_at == read_updated_at,
+                    )
+                    .values(
+                        state=RunState.FAILED,
+                        updated_at=received_at,
+                        observed_run_generation=None,
+                        observation_process_running=None,
+                        observation_failure_diagnostics=None,
+                        observation_observed_at=None,
+                        observation_received_at=None,
+                        observation_endpoint_ready=None,
+                    ),
+                )
+                if not updated:
+                    raise StaleDataError("run node changed during empty observation")
             elif _aware(run.updated_at) < received_at and not run_has_live_operation(
                 session, run.id
             ):
-                node.observed_run_generation = run.run_generation
-                node.observation_process_running = False
-                node.observation_observed_at = observed_at
-                node.observation_received_at = received_at
+                updated = conditional_update(
+                    session,
+                    update(RunNode)
+                    .where(
+                        RunNode.id == node.id,
+                        RunNode.state == read_state,
+                        RunNode.updated_at == read_updated_at,
+                    )
+                    .values(
+                        observed_run_generation=run.run_generation,
+                        observation_process_running=False,
+                        observation_observed_at=observed_at,
+                        observation_received_at=received_at,
+                    ),
+                )
+                if not updated:
+                    raise StaleDataError("run node changed during empty observation")
     return tuple(node for node, _ in assigned)
 
 

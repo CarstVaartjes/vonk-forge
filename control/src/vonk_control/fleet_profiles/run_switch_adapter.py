@@ -6,7 +6,6 @@ from contextlib import nullcontext
 from datetime import datetime
 
 from pydantic import ValidationError
-from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from vonk_agent_protocol.agent_words import (
@@ -17,7 +16,6 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
     LifecycleState,
 )
 from vonk_agent_protocol.outcome import UnknownOutcomeError
-from vonk_agent_protocol.state_machines import ReservationState
 from vonk_control.categorized_errors import MissingRecord
 from vonk_control.failures.classification import is_definite
 from vonk_control.fleet_profile_contract.applications import FleetProfileChildOperation
@@ -71,9 +69,7 @@ from vonk_control.lifecycle.evidence import (
     retire_as_unknown,
 )
 from vonk_control.models.catalog import CatalogDocumentRevision
-from vonk_control.models.execution import ResourceReservation
 from vonk_control.models.fleet import FleetProfileApplication
-from vonk_control.models.telemetry import NodeInventorySnapshot
 from vonk_control.preparation_contract import RuntimeImageIdentity
 from vonk_control.recipe_operations.runtime_specs import resolve_recipe_entities
 from vonk_control.run_switch_contract.operations import RunSwitchOperation
@@ -511,48 +507,6 @@ class RunSwitchFleetProfileAdapter(
             for effect in reviewed.effects.adopted
             for assignment_id in effect.assignment_ids
         }
-        node_ids = tuple(
-            sorted(
-                {
-                    node.node_id
-                    for assignment in assignments
-                    if assignment.id not in adopted_assignments
-                    for node in assignment.nodes
-                }
-                & live_scope
-            )
-        )
-        if node_ids:
-            # Admission already holds the exact AgentNode rows. Lock the
-            # mutable capacity facts those nodes reference so an inventory
-            # refresh or reservation writer cannot change the fit between the
-            # recheck and the claims committed below. Inserts are fenced by
-            # the parent AgentNode row lock and do not require a table lock.
-            tuple(
-                session.scalars(
-                    select(NodeInventorySnapshot.id)
-                    .where(NodeInventorySnapshot.node_id.in_(node_ids))
-                    .order_by(
-                        NodeInventorySnapshot.node_id,
-                        NodeInventorySnapshot.observed_at,
-                        NodeInventorySnapshot.id,
-                    )
-                    .with_for_update(nowait=True)
-                )
-            )
-            tuple(
-                session.scalars(
-                    select(ResourceReservation)
-                    .where(
-                        ResourceReservation.node_id.in_(node_ids),
-                        ResourceReservation.state.in_(
-                            (ReservationState.ACTIVE, ReservationState.PROMISED)
-                        ),
-                    )
-                    .order_by(ResourceReservation.node_id, ResourceReservation.id)
-                    .with_for_update(nowait=True)
-                )
-            )
         assessments = {item.assignment_id: item for item in reviewed.assessments}
         decisions = {item.assignment_id: item for item in reviewed.admission_decisions}
         changing = {

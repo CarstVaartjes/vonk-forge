@@ -10,8 +10,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.claims import ClaimRequest
 from vonk_agent_protocol.contracts import AgentClaim
@@ -44,6 +45,7 @@ from vonk_control.agent_api.common import (
 )
 from vonk_control.agent_jobs.contracts import StaleAgentAttempt
 from vonk_control.auth import AgentIdentity
+from vonk_control.conditional_update import conditional_update
 from vonk_control.download_contract import download_responses
 from vonk_control.enrollment.responses import _now
 from vonk_control.http_errors import temporary_http_answer
@@ -398,6 +400,17 @@ def install_observations_routes(
                             or _now(run.updated_at).astimezone(UTC) > now
                         ):
                             continue
+                        if not conditional_update(
+                            session,
+                            update(RunNode)
+                            .where(
+                                RunNode.id == node.id,
+                                RunNode.state == node.state,
+                                RunNode.updated_at == node.updated_at,
+                            )
+                            .values(updated_at=node.updated_at),
+                        ):
+                            raise StaleDataError("run node changed during observation")
                         accepted += 1
                         observed_nodes.append(node.id)
                         node.observed_run_generation = run.run_generation
@@ -509,6 +522,17 @@ def install_observations_routes(
                                 else "workload process is not running"
                             ),
                         )
+                    if not conditional_update(
+                        session,
+                        update(RunNode)
+                        .where(
+                            RunNode.id == node.id,
+                            RunNode.state == node.state,
+                            RunNode.updated_at == node.updated_at,
+                        )
+                        .values(updated_at=node.updated_at),
+                    ):
+                        raise StaleDataError("run node changed during observation")
                     transition_rank(node, verdict.state, now=now)
                     node.observation_unready_since = verdict.unready_since
                     node.requests_stalled_generation = (

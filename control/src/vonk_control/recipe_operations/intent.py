@@ -211,7 +211,7 @@ def _active_owned_workload_jobs(
 
 
 def _unissued_workload_children(
-    session: Session, job: Job, *, lock: bool = False
+    session: Session, job: Job
 ) -> tuple[AgentOperation, ...] | None:
     ordinal = _parent_intent(job)
     if type(ordinal) is not int or ordinal < 1:
@@ -221,8 +221,6 @@ def _unissued_workload_children(
         .where(AgentOperation.parent_job_id == job.id)
         .order_by(AgentOperation.id)
     )
-    if lock:
-        statement = statement.with_for_update(of=AgentOperation)
     children = tuple(session.scalars(statement))
     if not children or any(
         child.state != LifecycleState.QUEUED.value

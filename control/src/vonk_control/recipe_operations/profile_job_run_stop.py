@@ -150,7 +150,6 @@ def _issued_orders_off_link(
                 AgentOperation.current_attempt > 0,
             )
             .order_by(AgentOperation.id)
-            .with_for_update(of=AgentOperation)
         )
     )
 
@@ -183,17 +182,13 @@ def _exact_jobrun_sources(
                 select(AgentOperation)
                 .where(AgentOperation.parent_job_id == artifact.operation_id)
                 .order_by(AgentOperation.id)
-                .with_for_update(of=AgentOperation)
             )
         )
         issued = [child for child in children if child.current_attempt > 0]
         candidates = list(children) if len(children) == 1 else issued
     if frozen:
         held = [
-            session.get(
-                AgentOperation, target.source_operation_id, with_for_update=True
-            )
-            for target in frozen
+            session.get(AgentOperation, target.source_operation_id) for target in frozen
         ]
         candidates = [order for order in held if order is not None]
         issued += [child for child in candidates if child.current_attempt > 0]
@@ -595,9 +590,9 @@ class ProfileJobRunStopMixin:
             parent = session.get(Job, order_id)
             children = off_link or tuple(
                 session.scalars(
-                    select(AgentOperation)
-                    .where(AgentOperation.parent_job_id == order_id)
-                    .with_for_update(of=AgentOperation)
+                    select(AgentOperation).where(
+                        AgentOperation.parent_job_id == order_id
+                    )
                 )
             )
             if (

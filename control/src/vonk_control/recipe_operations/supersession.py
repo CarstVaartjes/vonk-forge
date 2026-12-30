@@ -7,12 +7,17 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
-from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason
+from vonk_agent_protocol.lifecycle_vocabulary import (
+    InvalidRequestReason,
+    LifecycleState,
+)
 from vonk_agent_protocol.reason_codes.runs import SupersedeCode
 from vonk_agent_protocol.state_machines import NodeIdentityState
+from vonk_control.conditional_update import conditional_update
 from vonk_control.lifecycle.agent_operation import AgentOperationAdapter
 from vonk_control.lifecycle.evidence import BookkeepingReason, retire_as_unknown
 from vonk_control.lifecycle.recipe_operation import RecipeOperationAdapter
@@ -223,7 +228,7 @@ class SupersessionMixin:
                     or previous_ordinal >= workload_intent_ordinal
                 ):
                     continue
-                children = _unissued_workload_children(session, job, lock=True)
+                children = _unissued_workload_children(session, job)
                 if children is None:
                     continue
                 RecipeOperationAdapter().cancelled(
@@ -234,6 +239,21 @@ class SupersessionMixin:
                 )
                 adapter = AgentOperationAdapter(session)
                 for child in children:
+                    if not conditional_update(
+                        session,
+                        update(AgentOperation)
+                        .where(
+                            AgentOperation.id == child.id,
+                            AgentOperation.state == LifecycleState.QUEUED.value,
+                            AgentOperation.current_attempt == 0,
+                            AgentOperation.workload_intent_ordinal == previous_ordinal,
+                            AgentOperation.updated_at == child.updated_at,
+                        )
+                        .values(updated_at=child.updated_at),
+                    ):
+                        raise StaleDataError(
+                            "unissued workload child changed while superseding"
+                        )
                     adapter.settle(
                         child,
                         None,

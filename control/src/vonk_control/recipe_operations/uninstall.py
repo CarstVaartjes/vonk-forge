@@ -243,12 +243,14 @@ class UninstallMixin:
         try:
             with admitting(), service._sessions.begin() as session:
                 installation_fence = session.scalar(
-                    select(RecipeInstallation)
-                    .where(RecipeInstallation.id == installation_id)
-                    .with_for_update(of=RecipeInstallation)
+                    select(RecipeInstallation).where(
+                        RecipeInstallation.id == installation_id
+                    )
                 )
                 if installation_fence is None:
                     raise RecipeRequestInvalid("recipe installation does not exist")
+                read_installation_state = installation_fence.state
+                read_installation_updated_at = installation_fence.updated_at
                 existing = service._idempotent_in_session(
                     session,
                     request_id,
@@ -262,7 +264,6 @@ class UninstallMixin:
                 plan = service._uninstall_plan_in_session(
                     session,
                     installation_id,
-                    lock=True,
                     also_removing=also_removing,
                     preserve_model_files=preserve_model_files,
                 )
@@ -291,6 +292,19 @@ class UninstallMixin:
                     now=now,
                 )
                 compiled_plans = {} if isinstance(compiled, Residue) else compiled
+                if not conditional_update(
+                    session,
+                    update(RecipeInstallation)
+                    .where(
+                        RecipeInstallation.id == installation_id,
+                        RecipeInstallation.state == read_installation_state,
+                        RecipeInstallation.updated_at == read_installation_updated_at,
+                    )
+                    .values(updated_at=read_installation_updated_at),
+                ):
+                    raise RunAdmissionBusy(
+                        "installation changed while queuing uninstall"
+                    )
                 job = service._queue_in_session(
                     session,
                     kind=WireAgentOperation.RECIPE_UNINSTALL.value,
@@ -389,9 +403,7 @@ class UninstallMixin:
                         "installation was adopted meanwhile; it cannot be abandoned",
                         reason=InvalidRequestReason.UNSUPPORTED,
                     )
-                plan = service._uninstall_plan_in_session(
-                    session, installation_id, lock=True
-                )
+                plan = service._uninstall_plan_in_session(session, installation_id)
                 if not plan.allowed or plan.disposition != "abandon":
                     raise RecipeRequestInvalid(
                         "installation is not a never-installed plan; it cannot be abandoned",

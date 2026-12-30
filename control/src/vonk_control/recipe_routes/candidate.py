@@ -116,8 +116,6 @@ def _candidate_once(
         .where(RunNode.run_id.in_([run.id for run in candidate_runs]))
         .order_by(RunNode.run_id, RunNode.rank, RunNode.node_id)
     )
-    if lock:
-        node_statement = node_statement.with_for_update(of=RunNode)
     nodes_by_run: dict[str, list[RunNode]] = {run.id: [] for run in candidate_runs}
     if candidate_runs:
         for node in session.scalars(node_statement):

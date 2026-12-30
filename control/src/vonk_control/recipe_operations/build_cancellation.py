@@ -288,7 +288,7 @@ class BuildCancellationMixin:
         now = service._clock()
         with service._sessions.begin() as session:
             optimistic_lock_timeout(session)
-            node = session.get(AgentNode, node_id, with_for_update={"nowait": True})
+            node = session.get(AgentNode, node_id)
             job = session.get(Job, job_id)
             if node is None or job is None or job.targets != [node_id]:
                 retire_as_unknown(
@@ -307,7 +307,6 @@ class BuildCancellationMixin:
                     select(AgentOperation)
                     .where(AgentOperation.parent_job_id == job.id)
                     .order_by(AgentOperation.id)
-                    .with_for_update(of=AgentOperation, nowait=True)
                 )
             )
             if len(children) != 1 or children[0].node_id != node_id:
@@ -374,11 +373,13 @@ class BuildCancellationMixin:
                 if read_build_state == RecipeBuildState.BUILDING.value
                 else read_build_state
             )
+            build_id = build.id
+            build_input_sha256 = build.build_input_sha256
             updated_build = conditional_update(
                 session,
                 update(RecipeBuild)
                 .where(
-                    RecipeBuild.id == build.id,
+                    RecipeBuild.id == build_id,
                     RecipeBuild.state == read_build_state,
                     RecipeBuild.updated_at == read_build_updated_at,
                 )
@@ -392,10 +393,27 @@ class BuildCancellationMixin:
                 raise RecipeBuildOwnershipBusy(
                     "recipe build changed while recording cancellation"
                 )
-            session.expire(build)
             # An unissued order left nothing on the Spark, and a retired Spark
             # can never run a cleanup: either way the build ends here.
             if child.current_attempt == 0 or node.revoked_at is not None:
+                if child.state not in {
+                    LifecycleState.SUCCEEDED.value,
+                    LifecycleState.FAILED.value,
+                    LifecycleState.CANCELLED.value,
+                } and not conditional_update(
+                    session,
+                    update(AgentOperation)
+                    .where(
+                        AgentOperation.id == child.id,
+                        AgentOperation.state == child.state,
+                        AgentOperation.current_attempt == child.current_attempt,
+                        AgentOperation.updated_at == child.updated_at,
+                    )
+                    .values(updated_at=child.updated_at),
+                ):
+                    raise RecipeBuildOwnershipBusy(
+                        "build order changed while recording cancellation"
+                    )
                 AgentOperationAdapter(session).record_outcome(
                     child, None, job, Outcome.CANCELLED, now
                 )
@@ -405,24 +423,24 @@ class BuildCancellationMixin:
                         update={LifecycleState.CANCELLED.value: True}
                     )
                 )
-                service._release_cancelled_build(session, build.id, now)
+                service._release_cancelled_build(session, build_id, now)
                 return True
-            cleanup_key = _next_cleanup_key(session, build.id, child.id, _aware(now))
+            cleanup_key = _next_cleanup_key(session, build_id, child.id, _aware(now))
             if cleanup_key is None:
                 return False
             payload = RecipeBuildCleanupRequest(
-                build_id=build.id, operation_id=child.id
+                build_id=build_id, operation_id=child.id
             )
             service._queue_in_session(
                 session,
                 kind=WireAgentOperation.RECIPE_BUILD_CLEANUP.value,
                 owner_kind="recipe-build",
-                owner_id=build.id,
-                plan_digest=build.build_input_sha256,
+                owner_id=build_id,
+                plan_digest=build_input_sha256,
                 actor=actor,
                 request_id=cleanup_key,
                 node_payloads=((node_id, serialize_json_value(payload)),),
-                authority_digest=build.build_input_sha256,
+                authority_digest=build_input_sha256,
                 now=now,
                 job_context={
                     "build_cancellation": controller_recipe_document(cancellation)

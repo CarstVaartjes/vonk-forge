@@ -602,8 +602,7 @@ class _FakeInstallService(InstallationPreparationMixin, UninstallMixin):
         del session, installation, now
         return {node_id: {"compiled": True} for node_id in node_ids}
 
-    def _uninstall_plan_in_session(self, _session, _installation_id, *, lock: bool):
-        del lock
+    def _uninstall_plan_in_session(self, _session, _installation_id):
         return type("Plan", (), {"allowed": True, "disposition": "abandon"})()
 
     def _release(self, *_args, **_kwargs) -> None:

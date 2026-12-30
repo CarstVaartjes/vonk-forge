@@ -88,7 +88,6 @@ class ReconciliationAuthorityMixin:
             return service._uninstall_plan_in_session(
                 session,
                 installation_id,
-                lock=False,
                 also_removing=also_removing,
                 preserve_model_files=preserve_model_files,
             )
@@ -323,7 +322,7 @@ class ReconciliationAuthorityMixin:
         # The revision row is provenance: retention may remove it while the
         # installation's bytes remain, so their cleanup names the digest the
         # installation's accepted plan recorded.
-        revision = _uninstall_recipe(session, installation, lock=False)
+        revision = _uninstall_recipe(session, installation)
         if revision is None:
             blocked(
                 ReconcileCode.RECIPE_REVISION_UNAVAILABLE,
