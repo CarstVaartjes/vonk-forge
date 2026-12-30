@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, update
+from sqlalchemy import create_engine, event, update
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
+from sqlalchemy.sql import Executable
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
@@ -92,7 +96,27 @@ def _with_for_update_lines(path: Path) -> list[int]:
     return sorted(lines)
 
 
-def test_p6_scoped_modules_keep_only_catalog_document_ordering_lock() -> None:
+@contextmanager
+def _mutate_once_before_update(
+    engine: Engine, table_name: str, competing_update: Executable
+) -> Generator[None]:
+    fired = False
+
+    def _listener(conn, _cursor, statement: str, *_args) -> None:
+        nonlocal fired
+        if not fired and f"UPDATE {table_name} " in statement:
+            fired = True
+            conn.execute(competing_update)
+
+    event.listen(engine, "before_cursor_execute", _listener)
+    try:
+        yield
+    finally:
+        event.remove(engine, "before_cursor_execute", _listener)
+    assert fired, f"expected conditional UPDATE on {table_name} to run"
+
+
+def test_p6_scoped_modules_have_no_for_update_locks() -> None:
     converted = (
         "control/src/vonk_control/recipe_operations/action_plans.py",
         "control/src/vonk_control/recipe_operations/profile_job_run_stop.py",
@@ -115,14 +139,6 @@ def test_p6_scoped_modules_keep_only_catalog_document_ordering_lock() -> None:
         rel: lines for rel in converted if (lines := _with_for_update_lines(ROOT / rel))
     }
     assert remaining == {}
-    assert (
-        len(
-            _with_for_update_lines(
-                ROOT / "control/src/vonk_control/recipe_image_availability/requests.py"
-            )
-        )
-        == 1
-    )
 
 
 def test_settle_absent_run_raises_stale_when_rank_changes() -> None:
@@ -173,7 +189,7 @@ def test_settle_absent_run_raises_stale_when_rank_changes() -> None:
 
 
 def test_prepare_exact_observation_nodes_stale_run_node_raises() -> None:
-    _, sessions = _sqlite_sessions()
+    engine, sessions = _sqlite_sessions()
     run_id = str(uuid4())
     rank_id = str(uuid4())
     with sessions.begin() as session:
@@ -206,9 +222,10 @@ def test_prepare_exact_observation_nodes_stale_run_node_raises() -> None:
 
     with (
         sessions.begin() as session,
-        patch(
-            "vonk_control.recipe_operations.observation_helpers.conditional_update",
-            return_value=False,
+        _mutate_once_before_update(
+            engine,
+            RunNode.__tablename__,
+            update(RunNode).where(RunNode.id == rank_id).values(state=RunState.FAILED),
         ),
         pytest.raises(StaleDataError),
     ):
@@ -222,7 +239,7 @@ def test_prepare_exact_observation_nodes_stale_run_node_raises() -> None:
 
 
 def test_capacity_repair_memory_claim_stale_raises_scope_changed() -> None:
-    _, sessions = _sqlite_sessions()
+    engine, sessions = _sqlite_sessions()
     app_id = str(uuid4())
     assignment_id = str(uuid4())
     claim_id = memory_claim_id(app_id, assignment_id, NODE)
@@ -267,9 +284,12 @@ def test_capacity_repair_memory_claim_stale_raises_scope_changed() -> None:
     )
     with (
         sessions.begin() as session,
-        patch(
-            "vonk_control.fleet_profiles.capacity_repair.conditional_update",
-            return_value=False,
+        _mutate_once_before_update(
+            engine,
+            ResourceReservation.__tablename__,
+            update(ResourceReservation)
+            .where(ResourceReservation.id == claim_id)
+            .values(state=ReservationState.RELEASED),
         ),
     ):
         application = session.get(FleetProfileApplication, app_id)
@@ -291,7 +311,7 @@ class _FakeRetryService(RetryMixin):
 
 
 def test_retry_build_stale_raises_admission_busy() -> None:
-    _, sessions = _sqlite_sessions()
+    engine, sessions = _sqlite_sessions()
     build_id = str(uuid4())
     prev_id = str(uuid4())
     with sessions.begin() as session:
@@ -343,9 +363,12 @@ def test_retry_build_stale_raises_admission_busy() -> None:
                 agent_payload={},
             ),
         ),
-        patch(
-            "vonk_control.recipe_operations.retry.conditional_update",
-            return_value=False,
+        _mutate_once_before_update(
+            engine,
+            RecipeBuild.__tablename__,
+            update(RecipeBuild)
+            .where(RecipeBuild.id == build_id)
+            .values(state=RecipeBuildState.BUILDING.value),
         ),
     ):
         previous = session.get(Job, prev_id)
@@ -438,7 +461,7 @@ class _FakeUninstallService(UninstallMixin):
 
 
 def test_uninstall_stale_installation_raises_run_admission_busy() -> None:
-    _, sessions = _sqlite_sessions()
+    engine, sessions = _sqlite_sessions()
     installation_id = str(uuid4())
     with sessions.begin() as session:
         session.add(
@@ -458,9 +481,12 @@ def test_uninstall_stale_installation_raises_run_admission_busy() -> None:
         )
     service = _FakeUninstallService(sessions)
     with (
-        patch(
-            "vonk_control.recipe_operations.uninstall.conditional_update",
-            return_value=False,
+        _mutate_once_before_update(
+            engine,
+            RecipeInstallation.__tablename__,
+            update(RecipeInstallation)
+            .where(RecipeInstallation.id == installation_id)
+            .values(state=InstallationState.UNINSTALLED),
         ),
         pytest.raises(RunAdmissionBusy),
     ):

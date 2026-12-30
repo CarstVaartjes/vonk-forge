@@ -16,6 +16,7 @@ from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOper
 from vonk_agent_protocol.build_import import RecipeBuildCleanupRequest
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.reason_codes.recipes import RecipeBuildCode
+from vonk_control import agent_operation_states
 from vonk_control.admission_locking import admission_attempts, admission_wait_exhausted
 from vonk_control.conditional_update import conditional_update
 from vonk_control.jobs import states as job_states
@@ -396,20 +397,19 @@ class BuildCancellationMixin:
             # An unissued order left nothing on the Spark, and a retired Spark
             # can never run a cleanup: either way the build ends here.
             if child.current_attempt == 0 or node.revoked_at is not None:
-                if child.state not in {
-                    LifecycleState.SUCCEEDED.value,
-                    LifecycleState.FAILED.value,
-                    LifecycleState.CANCELLED.value,
-                } and not conditional_update(
-                    session,
-                    update(AgentOperation)
-                    .where(
-                        AgentOperation.id == child.id,
-                        AgentOperation.state == child.state,
-                        AgentOperation.current_attempt == child.current_attempt,
-                        AgentOperation.updated_at == child.updated_at,
+                if (
+                    child.state not in agent_operation_states.FINISHED
+                    and not conditional_update(
+                        session,
+                        update(AgentOperation)
+                        .where(
+                            AgentOperation.id == child.id,
+                            AgentOperation.state == child.state,
+                            AgentOperation.current_attempt == child.current_attempt,
+                            AgentOperation.updated_at == child.updated_at,
+                        )
+                        .values(updated_at=child.updated_at),
                     )
-                    .values(updated_at=child.updated_at),
                 ):
                     raise RecipeBuildOwnershipBusy(
                         "build order changed while recording cancellation"

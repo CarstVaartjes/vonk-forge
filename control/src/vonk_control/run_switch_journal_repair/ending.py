@@ -278,7 +278,7 @@ def _end_unproven_journal(
                             )
                         ):
                             try:
-                                ended = conditional_update(
+                                fenced_attempt = conditional_update(
                                     session,
                                     update(AgentOperationAttempt)
                                     .where(
@@ -292,9 +292,7 @@ def _end_unproven_journal(
                                         == retained_attempt.lease_deadline,
                                     )
                                     .values(
-                                        state=LifecycleState.FAILED.value,
-                                        observation_cause=None,
-                                        lease_deadline=now,
+                                        lease_deadline=retained_attempt.lease_deadline
                                     ),
                                 )
                             except OperationalError as error:
@@ -304,8 +302,11 @@ def _end_unproven_journal(
                                         sqlstate=_busy_sqlstate(error),
                                     ) from error
                                 raise
-                            if not ended:
+                            if not fenced_attempt:
                                 raise _DeferredEnd
+                            AgentOperationAdapter.end_unobserved_attempt(
+                                retained_attempt, now
+                            )
                 if child.state not in {
                     LifecycleState.SUCCEEDED.value,
                     LifecycleState.FAILED.value,
