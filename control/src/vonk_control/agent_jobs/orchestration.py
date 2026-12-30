@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import uuid
 from contextlib import nullcontext
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -36,6 +36,8 @@ from vonk_control.own_cleanup import CLEANUP_KINDS
 
 if TYPE_CHECKING:
     from vonk_control.agent_jobs.service import AgentJobService
+
+_JSON_OBJECT: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
 
 
 def enqueue(
@@ -180,12 +182,14 @@ def enqueue_in_session(
         parent.version += 1
         reserved_fence = str(uuid.uuid4())
         payload_bytes = canonical_payload(protocol_operation, payload)
-        final_payload = json.loads(payload_bytes)
-        validated = AgentClaim(
-            fence=reserved_fence,
-            operation=protocol_operation,
-            payload=final_payload,
-            deadline=now,
+        final_payload = _JSON_OBJECT.validate_json(payload_bytes)
+        validated = AgentClaim.model_validate(
+            {
+                "fence": reserved_fence,
+                "operation": protocol_operation,
+                "payload": final_payload,
+                "deadline": now,
+            }
         )
         stored = AgentOperationAdapter.new_order(
             id=operation_id,

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from typing import cast as typing_cast
 
+from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -70,6 +70,8 @@ from vonk_control.stored.rows import read_row_column
 
 if TYPE_CHECKING:
     from vonk_control.recipe_operations.service import RecipeOperationService
+
+_JSON_OBJECT: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
 
 
 class StartMixin:
@@ -424,7 +426,7 @@ def _start_in_capacity_scope(
         return node_id, typed
 
     start_payloads = tuple(
-        (node_id, json.loads(canonical_message(payload)))
+        (node_id, _JSON_OBJECT.validate_json(canonical_message(payload)))
         for node_id, payload in (start_payload(node) for node in plan.nodes)
     )
     role_phases = _role_phases(start_order, start_payloads)

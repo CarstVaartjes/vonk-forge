@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import uuid
 from collections.abc import Callable, Sequence
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from typing import cast as typing_cast
 
+from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, object_session
@@ -86,6 +86,8 @@ from vonk_control.workload_intent import allocate_workload_intent
 
 if TYPE_CHECKING:
     from vonk_control.recipe_operations.service import RecipeOperationService
+
+_JSON_OBJECT: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
 
 
 class PersistenceMixin:
@@ -568,7 +570,7 @@ def _queue_in_capacity_scope(
                 {
                     "operation_id": operation_id,
                     "node_id": node_id,
-                    "payload": json.loads(canonical_message(payload)),
+                    "payload": _JSON_OBJECT.validate_json(canonical_message(payload)),
                 }
                 for operation_id, node_id, payload in group
             ]
@@ -648,7 +650,7 @@ def _queue_in_capacity_scope(
             node_id,
             kind,
             authority_digest.removeprefix("sha256:"),
-            json.loads(
+            _JSON_OBJECT.validate_json(
                 canonical_message(
                     _RECIPE_WIRE_PAYLOAD_MODELS[kind].model_validate_json(
                         canonical_message(payload)
