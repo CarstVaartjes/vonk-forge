@@ -40,6 +40,12 @@ from vonk_control.fleet_profiles.application_cancel_api import (
 from vonk_control.gateway.app_images import install_app_image_routes
 from vonk_control.gateway.app_model_list import install_app_model_list_routes
 from vonk_control.gateway.app_videos import install_app_video_routes
+from vonk_control.gateway.app_voices import install_app_voice_routes
+from vonk_control.gateway.client_voices import (
+    ClientVoiceService,
+    default_client_voice_service,
+    voice_blob_root_for_sessions,
+)
 from vonk_control.gateway.download_links import ArtifactDownloadLinkCodec
 from vonk_control.gateway.keys import GatewayKeyService, install_gateway_key_routes
 from vonk_control.installations.reconciliation_api import (
@@ -90,7 +96,9 @@ def create_app(
     model_cache: Any | None = None,
     recipe_image_availability: Any | None = None,
     gateway_keys: GatewayKeyService | None = None,
+    client_voices: ClientVoiceService | None = None,
     sessions: sessionmaker[Session] | None = None,
+    gateway_transport: Any | None = None,
     download_links: ArtifactDownloadLinkCodec | None = None,
     control_hostname: str | None = None,
     lifespan: Any | None = None,
@@ -177,7 +185,24 @@ def create_app(
         gateway_keys=gateway_keys,
         artifact_jobs=artifact_jobs,
     )
-    install_app_model_list_routes(app, sessions=sessions, gateway_keys=gateway_keys)
+    if client_voices is None and sessions is not None and gateway_keys is not None:
+        blob_root = voice_blob_root_for_sessions(sessions)
+        if blob_root is not None:
+            client_voices = default_client_voice_service(sessions, blob_root=blob_root)
+    install_app_model_list_routes(
+        app,
+        sessions=sessions,
+        gateway_keys=gateway_keys,
+        client_voices=client_voices,
+        transport=gateway_transport,
+    )
+    install_app_voice_routes(
+        app,
+        sessions=sessions,
+        gateway_keys=gateway_keys,
+        client_voices=client_voices,
+        transport=gateway_transport,
+    )
     install_app_video_routes(
         app,
         sessions=sessions,

@@ -48,6 +48,7 @@ from vonk_control.artifact_jobs.api import (
 from vonk_control.auth import TrustedProxyAgentIdentityMiddleware
 from vonk_control.control_limits import MAX_CONTROL_DOCUMENT_BYTES
 from vonk_control.failures.classification import disposition as failure_disposition
+from vonk_control.gateway.client_voices import MAX_VOICE_REQUEST_BYTES
 from vonk_control.http_errors import RetryAfterMiddleware
 from vonk_control.logging import current_request_id
 from vonk_control.metrics.registry import MetricsRegistry
@@ -132,6 +133,9 @@ def install_request_boundaries(
             "/v1/images/generations",
             "/v1/images/edits",
         }
+        voice_upload = (
+            request.method == "POST" and request.url.path == "/v1/audio/voices"
+        )
         maximum = (
             MAX_RECIPE_IMAGE_BYTES
             if recipe_image_upload
@@ -141,6 +145,8 @@ def install_request_boundaries(
             if artifact_output_upload
             else APP_JOB_REQUEST_MAX_BYTES
             if app_job_request
+            else MAX_VOICE_REQUEST_BYTES
+            if voice_upload
             else MAX_CONTROL_DOCUMENT_BYTES
         )
         try:

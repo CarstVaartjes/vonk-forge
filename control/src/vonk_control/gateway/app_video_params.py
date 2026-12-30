@@ -27,6 +27,7 @@ from vonk_forge_contracts.recipe import RecipeJobKnob
 
 from vonk_agent_protocol.job_limits import APP_JOB_REQUEST_MAX_BYTES
 from vonk_control.compiled_artifact_contract import ParameterScalar
+from vonk_control.gateway.app_model_list import _client_secret
 from vonk_control.gateway.keys import (
     GatewayKeyError,
     GatewayKeyService,
@@ -412,18 +413,37 @@ async def parse_request_fields(
     return dict(body)
 
 
-def require_job_key(
-    request: Request, gateway_keys: GatewayKeyService
-) -> VerifiedJobKey:
+def _bearer_secret(request: Request) -> str:
     header = request.headers.get("authorization") or ""
     if not header.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="missing client bearer key")
-    secret = header.removeprefix("Bearer ").strip()
+    return header.removeprefix("Bearer ").strip()
+
+
+def require_job_key(
+    request: Request, gateway_keys: GatewayKeyService
+) -> VerifiedJobKey:
+    secret = _bearer_secret(request)
     try:
         return gateway_keys.verify_job_key(secret)
     except JobKeyUnauthorizedError as error:
         raise HTTPException(status_code=401, detail=str(error)) from error
     except JobKeyForbiddenError as error:
         raise HTTPException(status_code=403, detail=str(error)) from error
+    except GatewayKeyError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+
+
+def require_client_key(
+    request: Request, gateway_keys: GatewayKeyService
+) -> VerifiedJobKey:
+    """Authenticate any managed client key; jobs scope is not required."""
+    secret = _client_secret(request)
+    if secret is None:
+        raise HTTPException(status_code=401, detail="missing client key")
+    try:
+        return gateway_keys.verify_client_key(secret)
+    except JobKeyUnauthorizedError as error:
+        raise HTTPException(status_code=401, detail=str(error)) from error
     except GatewayKeyError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error

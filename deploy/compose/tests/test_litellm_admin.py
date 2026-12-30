@@ -1,14 +1,25 @@
+import http.client
 import json
+import re
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 
 from deploy.compose.tests.test_agent_ingress import (
+    DEV_CADDY_IMAGE,
+    DEV_CADDYFILE,
     _adapted_caddy,
     _adapted_development_caddy,
+    _caddy_snippet,
     _environment,
     _rendered,
+    _require_docker_runtime,
     _routes_with_handlers,
     _server_on_port,
 )
@@ -25,6 +36,7 @@ MODEL_LIST_MATCH = [
     }
 ]
 RELAY_MODEL_LIST_MATCH = [{"method": ["GET"], "path": ["/v1/models", "/v1/model/info"]}]
+RELAY_AUDIO_SPEECH_MATCH = [{"method": ["POST"], "path": ["/v1/audio/speech"]}]
 
 
 def _upstream(route: dict[str, Any]) -> str | None:
@@ -97,15 +109,25 @@ def test_every_caddyfile_has_a_v1_only_internal_inference_edge() -> None:
             MODEL_LIST_MATCH,
             [{"path": ["/v1/images/*"]}],
             [{"path": ["/v1/videos", "/v1/videos/*"]}],
+            [
+                {
+                    "method": ["POST", "DELETE"],
+                    "path": [
+                        "/v1/audio/voices",
+                        "/v1/audio/voices/*",
+                        "/v1/audio/speech",
+                    ],
+                }
+            ],
             [{"path": ["/v1/*"]}],
             None,
         ]
         switching = json.dumps(routes[0], sort_keys=True)
         assert '"Retry-After": ["5"]' in switching
         assert '"status_code": 503' in switching
-        for index in range(1, 4):
+        for index in range(1, 5):
             assert _reverse_proxy_dials(routes[index]) == ["control-api:8000"]
-        _assert_litellm_route_proxies_directly(routes[4])
+        _assert_litellm_route_proxies_directly(routes[5])
         assert routes[-1]["handle"] == [
             {"handler": "static_response", "status_code": 404}
         ]
@@ -225,12 +247,226 @@ def test_controller_relay_forwards_only_key_routes_and_native_model_reads() -> N
             }
         ],
         RELAY_MODEL_LIST_MATCH,
+        RELAY_AUDIO_SPEECH_MATCH,
         None,
     ]
-    assert _reverse_proxy_dials(relay["routes"][:2]) == ["litellm:4000"] * 2
+    assert _reverse_proxy_dials(relay["routes"][:3]) == ["litellm:4000"] * 3
     assert relay["routes"][-1]["handle"] == [
         {"handler": "static_response", "status_code": 404}
     ]
+
+
+def _voice_relay_caddyfile(control_port: int, litellm_port: int) -> str:
+    """The real :8080, :8081 and :8087 sites and snippets, dialled at test ports."""
+    text = DEV_CADDYFILE.read_text(encoding="utf-8")
+    snippets = (
+        "edge_headers",
+        "edge_guards",
+        "litellm_inference_post_paths",
+        "app_job_post_paths",
+        "app_model_list_paths",
+        "app_voice_paths",
+        "browser_edge_guards",
+        "litellm_large_body_gate",
+        "browser_proxy_headers",
+        "controller_page_policy",
+        "litellm_switching_503",
+        "litellm_restart_503",
+        "litellm_upstream",
+        "litellm_browser_routes",
+        "browser_control_proxy",
+    )
+    blocks = [_caddy_snippet(name) for name in snippets]
+    for site in (":8080", ":8081", "http://:8087"):
+        match = re.search(
+            rf"^{re.escape(site)} \{{\n.*?^\}}\n", text, re.DOTALL | re.MULTILINE
+        )
+        assert match is not None, site
+        blocks.append(match.group(0))
+    return "{\n admin off\n auto_https off\n}\n" + "\n".join(blocks).replace(
+        "control-api:8000", f"control-api:{control_port}"
+    ).replace("litellm:4000", f"litellm:{litellm_port}")
+
+
+def _published_port(container: str, inner: int) -> int:
+    output = subprocess.run(
+        ["docker", "port", container, f"{inner}/tcp"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    ).stdout
+    return int(output.splitlines()[0].rsplit(":", 1)[1])
+
+
+@pytest.mark.needs_docker
+@pytest.mark.slow(30)
+def test_speech_through_the_real_edges_reaches_litellm_without_looping(
+    tmp_path: Path,
+) -> None:
+    """The real :8080/:8081 -> control-api -> :8087 -> litellm speech path.
+
+    Catches: Caddy's voice route looping a Controller speech relay back to the
+    Controller, and the Controller-only :8087 relay not forwarding speech.
+    """
+    _require_docker_runtime()
+    litellm_calls: list[tuple[str, bytes, str | None]] = []
+    control_calls: list[tuple[str, bytes]] = []
+    ports: dict[str, int] = {}
+
+    class LiteLlmStub(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("content-length", "0"))
+            body = self.rfile.read(length)
+            litellm_calls.append((self.path, body, self.headers.get("authorization")))
+            answer = b'{"ok":true}'
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(answer)))
+            self.end_headers()
+            self.wfile.write(answer)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    class ControlStub(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path == "/healthz":
+                self.send_response(200)
+                self.send_header("content-length", "0")
+                self.end_headers()
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("content-length", "0"))
+            body = self.rfile.read(length)
+            control_calls.append((self.path, body))
+            forward = {
+                key: value
+                for key, value in self.headers.items()
+                if key.lower() not in {"host", "connection"}
+            }
+            connection = http.client.HTTPConnection(
+                "127.0.0.1", ports["relay"], timeout=5
+            )
+            try:
+                connection.request("POST", self.path, body=body, headers=forward)
+                response = connection.getresponse()
+                answer = response.read()
+                status = response.status
+            finally:
+                connection.close()
+            self.send_response(status)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(answer)))
+            self.end_headers()
+            self.wfile.write(answer)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    litellm_server = ThreadingHTTPServer(("0.0.0.0", 0), LiteLlmStub)
+    control_server = ThreadingHTTPServer(("0.0.0.0", 0), ControlStub)
+    threading.Thread(target=litellm_server.serve_forever, daemon=True).start()
+    threading.Thread(target=control_server.serve_forever, daemon=True).start()
+    caddyfile = tmp_path / "Caddyfile"
+    caddyfile.write_text(
+        _voice_relay_caddyfile(
+            control_server.server_address[1], litellm_server.server_address[1]
+        ),
+        encoding="utf-8",
+    )
+    container = f"vonk-speech-relay-{uuid4().hex[:12]}"
+    subprocess.run(
+        [
+            "docker",
+            "run",
+            "-d",
+            "--rm",
+            "--name",
+            container,
+            "--add-host",
+            "control-api:host-gateway",
+            "--add-host",
+            "litellm:host-gateway",
+            "-e",
+            "VONK_CONTROL_HOSTNAME=control.test.example",
+            "-e",
+            "VONK_AGENT_PROXY_AUTH=test-proxy-secret",
+            "-p",
+            "127.0.0.1::8080",
+            "-p",
+            "127.0.0.1::8081",
+            "-p",
+            "127.0.0.1::8087",
+            "-v",
+            f"{caddyfile}:/etc/caddy/Caddyfile:ro",
+            DEV_CADDY_IMAGE,
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    try:
+        ports["relay"] = _published_port(container, 8087)
+        browser_port = _published_port(container, 8080)
+        deadline = time.monotonic() + 10
+        while True:
+            connection = http.client.HTTPConnection(
+                "127.0.0.1", browser_port, timeout=3
+            )
+            try:
+                connection.request(
+                    "GET", "/healthz", headers={"Host": "control.test.example"}
+                )
+                if connection.getresponse().status == 200:
+                    break
+            except (OSError, http.client.HTTPException):
+                if time.monotonic() >= deadline:
+                    raise
+            finally:
+                connection.close()
+            time.sleep(0.1)
+
+        request_body = b'{"model":"drama-3","voice":"default","input":"hi"}'
+        for site in (8080, 8081):
+            litellm_calls.clear()
+            control_calls.clear()
+            connection = http.client.HTTPConnection(
+                "127.0.0.1", _published_port(container, site), timeout=5
+            )
+            try:
+                connection.request(
+                    "POST",
+                    "/v1/audio/speech",
+                    body=request_body,
+                    headers={
+                        "Host": "control.test.example",
+                        "Authorization": "Bearer sk-test",
+                        "Content-Type": "application/json",
+                    },
+                )
+                response = connection.getresponse()
+                answer = response.read()
+                assert response.status == 200, (site, response.status, answer)
+            finally:
+                connection.close()
+            assert answer == b'{"ok":true}'
+            assert control_calls == [("/v1/audio/speech", request_body)]
+            assert litellm_calls == [
+                ("/v1/audio/speech", request_body, "Bearer sk-test")
+            ]
+    finally:
+        subprocess.run(
+            ["docker", "rm", "-f", container],
+            capture_output=True,
+            check=False,
+            timeout=10,
+        )
+        control_server.shutdown()
+        litellm_server.shutdown()
 
 
 @pytest.mark.parametrize("native", NATIVE_INFERENCE_ROUTES)
