@@ -14,7 +14,11 @@ from typing import Literal, get_args
 from pydantic import ConfigDict, Field
 
 from vonk_agent_protocol.wire_model import canonical_message
-from vonk_control.lifecycle.evidence import BookkeepingReason, retire_as_unknown
+from vonk_control.lifecycle.evidence import (
+    BookkeepingReason,
+    Residue,
+    retire_as_unknown,
+)
 from vonk_control.strict_json import (
     StrictJSONModel,
     read_stored_model,
@@ -103,7 +107,7 @@ def read_result_evidence(value: object) -> ArtifactJobResultEvidence | None:
     unknown and the job is shown without it.
     """
 
-    if value is None:
+    if value is None or isinstance(value, Residue):
         return None
     try:
         return read_stored_model(
