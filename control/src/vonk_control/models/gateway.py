@@ -155,7 +155,3 @@ class GatewayVoice(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
-
-
-# The ownership shape is the same fact from either side of the API.
-ClientVoice = GatewayVoice

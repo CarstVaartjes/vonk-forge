@@ -2,7 +2,7 @@
 
 The database row owns identity, ownership and metadata; the Controller's
 content-addressed blob store owns the audio bytes. A client key can list, use
-and delete only its own voices, and every lookup is scoped by ``client_key_id``.
+and delete only its own voices, and every lookup is scoped by its key id.
 """
 
 from __future__ import annotations
@@ -10,16 +10,18 @@ from __future__ import annotations
 import hashlib
 import io
 import re
-import tempfile
 import wave
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
-from sqlalchemy import delete, func, or_, select
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy import delete, or_, select
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from vonk_control.artifact_jobs.blob_store import (
@@ -31,11 +33,14 @@ from vonk_control.artifact_jobs.blob_store import (
 )
 from vonk_control.gateway.keys import VerifiedJobKey
 from vonk_control.models.gateway import GatewayVoice
+from vonk_control.settings import GATEWAY_VOICE_STORAGE_MAX_BYTES
+from vonk_control.strict_json import StrictModel
 
 MAX_VOICE_AUDIO_BYTES = 10 * 1024 * 1024
 MAX_VOICE_REQUEST_BYTES = 16 * 1024 * 1024
 MAX_VOICE_TRANSCRIPT_CHARS = 16_384
 MAX_VOICE_NAME_CHARS = 128
+MAX_VOICES_PER_KEY = 200
 _VOICE_NAME_RE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}")
 _WAV_MEDIA_TYPES = frozenset(
     {
@@ -93,19 +98,30 @@ class StoredVoice:
     def storage_key(self) -> str:
         return f"{self.audio_sha256[:2]}/{self.audio_sha256}"
 
-    def public(self) -> dict[str, object]:
-        return {
-            "id": self.id,
-            "object": "voice",
-            "name": self.name,
-            "transcript": self.transcript,
-            "text": self.transcript,
-            "created": int(self.created_at.timestamp()),
-            "created_at": int(self.created_at.timestamp()),
-            "audio_sha256": self.audio_sha256,
-            "audio_content_type": self.audio_content_type,
-            "audio_bytes": self.audio_bytes,
-        }
+
+class ClientVoiceView(StrictModel):
+    """The one public representation of a stored cloned voice."""
+
+    id: str
+    object: Literal["voice"] = "voice"
+    name: str
+    transcript: str
+    audio_sha256: str
+    audio_content_type: str
+    audio_bytes: int
+    created_at: datetime
+
+    @classmethod
+    def from_stored(cls, voice: StoredVoice) -> ClientVoiceView:
+        return cls(
+            id=voice.id,
+            name=voice.name,
+            transcript=voice.transcript,
+            audio_sha256=voice.audio_sha256,
+            audio_content_type=voice.audio_content_type,
+            audio_bytes=voice.audio_bytes,
+            created_at=voice.created_at,
+        )
 
 
 def validate_voice_name(value: str) -> str:
@@ -153,8 +169,8 @@ def validate_voice_audio(content: bytes, content_type: str) -> str:
     return "audio/wav"
 
 
-def voice_blob_root_for_sessions(sessions: object) -> Path:
-    """A durable sibling of a SQLite test database, or a stable temp default."""
+def voice_blob_root_for_sessions(sessions: object) -> Path | None:
+    """A durable sibling of a file-backed SQLite test database, else unknown."""
     kw = getattr(sessions, "kw", {})
     if isinstance(kw, Mapping):
         bind = kw.get("bind")
@@ -168,19 +184,18 @@ def voice_blob_root_for_sessions(sessions: object) -> Path:
             and database not in ("", ":memory:")
         ):
             return Path(database).resolve().parent / "gateway-voices" / "blobs"
-    return Path(tempfile.gettempdir()) / "vonk-control-gateway-voices" / "blobs"
+    return None
 
 
 def default_client_voice_service(
     sessions: sessionmaker[Session],
     *,
-    blob_root: Path | None = None,
-    max_stored_bytes: int = 4 * 1024**3,
+    blob_root: Path,
+    max_stored_bytes: int = GATEWAY_VOICE_STORAGE_MAX_BYTES,
 ) -> ClientVoiceService:
-    root = blob_root or voice_blob_root_for_sessions(sessions)
     return ClientVoiceService(
         sessions,
-        ArtifactBlobStore(root, max_stored_bytes=max_stored_bytes),
+        ArtifactBlobStore(blob_root, max_stored_bytes=max_stored_bytes),
     )
 
 
@@ -201,19 +216,6 @@ class ClientVoiceService:
     @property
     def blobs(self) -> ArtifactBlobStore:
         return self._blobs
-
-    def _owned(
-        self, session: Session, client_key_id: str, reference: str
-    ) -> GatewayVoice | None:
-        return session.scalar(
-            select(GatewayVoice)
-            .where(
-                GatewayVoice.client_key_id == client_key_id,
-                or_(GatewayVoice.id == reference, GatewayVoice.name == reference),
-            )
-            .order_by(GatewayVoice.id == reference)
-            .limit(2)
-        )
 
     def _owned_one(
         self, session: Session, client_key_id: str, reference: str
@@ -239,6 +241,62 @@ class ClientVoiceService:
                 return row
         return rows[0]
 
+    @staticmethod
+    def _upsert_voice(
+        session: Session,
+        *,
+        voice_id: str,
+        client_key_id: str,
+        name: str,
+        transcript: str,
+        audio_sha256: str,
+        audio_content_type: str,
+        audio_bytes: int,
+        created_at: datetime,
+    ) -> None:
+        dialect = session.get_bind().dialect.name
+        if dialect == "postgresql":
+            statement = postgresql_insert(GatewayVoice)
+        elif dialect == "sqlite":
+            statement = sqlite_insert(GatewayVoice)
+        else:
+            raise VoiceUnavailable("voice metadata storage is unavailable")
+        session.execute(
+            statement.values(
+                id=voice_id,
+                client_key_id=client_key_id,
+                name=name,
+                transcript=transcript,
+                audio_sha256=audio_sha256,
+                audio_content_type=audio_content_type,
+                audio_bytes=audio_bytes,
+                created_at=created_at,
+            ).on_conflict_do_update(
+                index_elements=["client_key_id", "name"],
+                set_={
+                    "transcript": transcript,
+                    "audio_sha256": audio_sha256,
+                    "audio_content_type": audio_content_type,
+                    "audio_bytes": audio_bytes,
+                },
+            )
+        )
+
+    def _release_blob_if_unreferenced(self, sha256: str) -> None:
+        storage_key = f"{sha256[:2]}/{sha256}"
+        # Exclusive reference fence: no create can attach a new row to this
+        # digest between the reference check and the unlink.
+        with self._blobs.reference_reconciliation():
+            with self._sessions() as session:
+                referenced = session.scalar(
+                    select(GatewayVoice.id)
+                    .where(GatewayVoice.audio_sha256 == sha256)
+                    .limit(1)
+                )
+            if referenced is not None:
+                return
+            self._blobs.delete(storage_key, sha256)
+
     def create(
         self,
         verified: VerifiedJobKey,
@@ -252,6 +310,7 @@ class ClientVoiceService:
         normalized_transcript = validate_voice_transcript(transcript)
         normalized_type = validate_voice_audio(content, content_type)
         sha256 = hashlib.sha256(content).hexdigest()
+        old_sha256: str | None = None
         try:
             with self._blobs.reference_attachment():
                 self._blobs.put_bytes(
@@ -259,37 +318,44 @@ class ClientVoiceService:
                 )
                 with self._sessions.begin() as session:
                     existing = session.scalar(
+                        select(GatewayVoice)
+                        .where(
+                            GatewayVoice.client_key_id == verified.key_id,
+                            GatewayVoice.name == normalized_name,
+                        )
+                        .with_for_update()
+                    )
+                    if existing is not None and existing.audio_sha256 != sha256:
+                        old_sha256 = existing.audio_sha256
+                    voice_id = (
+                        existing.id if existing is not None else f"voice_{uuid4().hex}"
+                    )
+                    created_at = (
+                        existing.created_at if existing is not None else self._now()
+                    )
+                    self._upsert_voice(
+                        session,
+                        voice_id=voice_id,
+                        client_key_id=verified.key_id,
+                        name=normalized_name,
+                        transcript=normalized_transcript,
+                        audio_sha256=sha256,
+                        audio_content_type=normalized_type,
+                        audio_bytes=len(content),
+                        created_at=created_at,
+                    )
+                    session.expire_all()
+                    row = session.scalar(
                         select(GatewayVoice).where(
-                            GatewayVoice.client_key_id == verified.client_id,
+                            GatewayVoice.client_key_id == verified.key_id,
                             GatewayVoice.name == normalized_name,
                         )
                     )
-                    created = existing is None
-                    if existing is None:
-                        row = GatewayVoice(
-                            id=f"voice_{uuid4().hex}",
-                            client_key_id=verified.client_id,
-                            name=normalized_name,
-                            transcript=normalized_transcript,
-                            audio_sha256=sha256,
-                            audio_content_type=normalized_type,
-                            audio_bytes=len(content),
-                            created_at=self._now(),
-                        )
-                        session.add(row)
-                    else:
-                        row = existing
-                        row.transcript = normalized_transcript
-                        row.audio_sha256 = sha256
-                        row.audio_content_type = normalized_type
-                        row.audio_bytes = len(content)
-                    session.flush()
+                    assert row is not None
+                    created = existing is None and row.id == voice_id
                     stored = StoredVoice.from_row(row)
-                    return stored, created
-        except IntegrityError as error:
-            raise VoiceInvalid(
-                "a voice with that name was created concurrently; retry the request"
-            ) from error
+            if old_sha256 is not None:
+                self._release_blob_if_unreferenced(old_sha256)
         except (ArtifactBlobInvalid, ArtifactBlobStoreError) as error:
             if isinstance(error, (ArtifactBlobQuotaExhausted, ArtifactBlobBusy)):
                 raise VoiceUnavailable(
@@ -302,6 +368,7 @@ class ClientVoiceService:
             ) from error
         except SQLAlchemyError as error:
             raise VoiceUnavailable("voice metadata storage is unavailable") from error
+        return stored, created
 
     def list_for(self, verified: VerifiedJobKey) -> tuple[StoredVoice, ...]:
         try:
@@ -309,56 +376,38 @@ class ClientVoiceService:
                 rows = list(
                     session.scalars(
                         select(GatewayVoice)
-                        .where(GatewayVoice.client_key_id == verified.client_id)
+                        .where(GatewayVoice.client_key_id == verified.key_id)
                         .order_by(GatewayVoice.created_at, GatewayVoice.id)
+                        .limit(MAX_VOICES_PER_KEY)
                     )
                 )
         except SQLAlchemyError as error:
             raise VoiceUnavailable("voice metadata storage is unavailable") from error
         return tuple(StoredVoice.from_row(row) for row in rows)
 
-    def has_reference(self, reference: str) -> bool:
-        """Whether any client key owns a voice with this id or name."""
-        try:
-            with self._sessions() as session:
-                return (
-                    session.scalar(
-                        select(GatewayVoice.id)
-                        .where(
-                            or_(
-                                GatewayVoice.id == reference,
-                                GatewayVoice.name == reference,
-                            )
-                        )
-                        .limit(1)
-                    )
-                    is not None
-                )
-        except SQLAlchemyError as error:
-            raise VoiceUnavailable("voice metadata storage is unavailable") from error
-
     def resolve_for_speech(
         self, verified: VerifiedJobKey, reference: str
     ) -> StoredVoice | None:
-        """The caller's stored voice, None for an engine voice, 404 for another key's."""
+        """The caller's own stored voice; 404 only for another key's voice_* id."""
         try:
             with self._sessions() as session:
-                own = self._owned(session, verified.client_id, reference)
+                own = self._owned_one(session, verified.key_id, reference)
                 if own is not None:
                     return StoredVoice.from_row(own)
-                foreign = session.scalar(
-                    select(GatewayVoice.id)
-                    .where(
-                        GatewayVoice.client_key_id != verified.client_id,
-                        or_(
-                            GatewayVoice.id == reference,
-                            GatewayVoice.name == reference,
-                        ),
+                if reference.startswith("voice_"):
+                    foreign = session.scalar(
+                        select(GatewayVoice.id)
+                        .where(
+                            GatewayVoice.client_key_id != verified.key_id,
+                            or_(
+                                GatewayVoice.id == reference,
+                                GatewayVoice.name == reference,
+                            ),
+                        )
+                        .limit(1)
                     )
-                    .limit(1)
-                )
-                if foreign is not None:
-                    raise VoiceNotFound("voice not found")
+                    if foreign is not None:
+                        raise VoiceNotFound("voice not found")
         except SQLAlchemyError as error:
             raise VoiceUnavailable("voice metadata storage is unavailable") from error
         return None
@@ -373,55 +422,49 @@ class ClientVoiceService:
             content = path.read_bytes()
         except OSError as error:
             raise VoiceUnavailable("stored voice audio is unavailable") from error
-        if (
-            len(content) != voice.audio_bytes
-            or hashlib.sha256(content).hexdigest() != voice.audio_sha256
-        ):
+        if len(content) != voice.audio_bytes:
             raise VoiceUnavailable("stored voice audio is damaged")
         return content
 
     def delete(self, verified: VerifiedJobKey, reference: str) -> StoredVoice:
         removed: StoredVoice | None = None
-        remaining_references = 1
         try:
             with self._sessions.begin() as session:
-                row = self._owned_one(session, verified.client_id, reference)
+                row = self._owned_one(session, verified.key_id, reference)
                 if row is None:
                     raise VoiceNotFound("voice not found")
                 removed = StoredVoice.from_row(row)
                 session.execute(
                     delete(GatewayVoice).where(
                         GatewayVoice.id == row.id,
-                        GatewayVoice.client_key_id == verified.client_id,
+                        GatewayVoice.client_key_id == verified.key_id,
                     )
-                )
-                session.flush()
-                remaining_references = int(
-                    session.scalar(
-                        select(func.count())
-                        .select_from(GatewayVoice)
-                        .where(GatewayVoice.audio_sha256 == removed.audio_sha256)
-                    )
-                    or 0
                 )
         except SQLAlchemyError as error:
             raise VoiceUnavailable("voice metadata storage is unavailable") from error
         assert removed is not None
-        if remaining_references == 0:
-            try:
-                self._blobs.delete(removed.storage_key, removed.audio_sha256)
-            except OSError as error:
+        try:
+            self._release_blob_if_unreferenced(removed.audio_sha256)
+        except OSError as error:
+            raise VoiceUnavailable(
+                "voice blob cleanup is temporarily unavailable"
+            ) from error
+        except ArtifactBlobStoreError as error:
+            if isinstance(error, (ArtifactBlobQuotaExhausted, ArtifactBlobBusy)):
                 raise VoiceUnavailable(
                     "voice blob cleanup is temporarily unavailable"
                 ) from error
+            raise
         return removed
 
 
 __all__ = [
+    "MAX_VOICES_PER_KEY",
     "MAX_VOICE_AUDIO_BYTES",
     "MAX_VOICE_REQUEST_BYTES",
     "MAX_VOICE_TRANSCRIPT_CHARS",
     "ClientVoiceService",
+    "ClientVoiceView",
     "StoredVoice",
     "VoiceError",
     "VoiceInvalid",

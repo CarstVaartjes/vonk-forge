@@ -31,6 +31,7 @@ from vonk_control.fleet_profile_contract.alias_suggestion import (
 from vonk_control.gateway.alias_namespace import external_aliases
 from vonk_control.gateway.client_voices import (
     ClientVoiceService,
+    ClientVoiceView,
     StoredVoice,
     VoiceUnavailable,
 )
@@ -129,6 +130,20 @@ def _job_key(request: Request, keys: GatewayKeyService | None) -> VerifiedJobKey
     except GatewayKeyError, CapabilityUnavailableError:
         _LOGGER.warning("Jobs right unavailable; returning only the LiteLLM listing")
         return None
+
+
+def _client_secret(request: Request) -> str | None:
+    """One LiteLLM credential from the request, in any accepted key header."""
+    credentials = [(k, v) for k, v in request.headers.items() if k in _AUTH_HEADERS]
+    if len(credentials) != 1:
+        return None
+    header, value = credentials[0]
+    if header == "authorization":
+        if not value.startswith("Bearer "):
+            return None
+        value = value.removeprefix("Bearer ").strip()
+    stripped = value.strip()
+    return stripped or None
 
 
 def _job_models(
@@ -430,11 +445,10 @@ def install_app_model_list_routes(
     gateway_keys: GatewayKeyService | None,
     transport: httpx.BaseTransport | None = None,
     client_voices: ClientVoiceService | None = None,
-    voices: ClientVoiceService | None = None,
 ) -> None:
     if sessions is None and transport is None:
         return
-    voice_service = client_voices or voices
+    voice_service = client_voices
 
     @app.get(_MODELS, tags=["app-models"])
     @app.get(_MODEL_INFO, tags=["app-models"])
@@ -469,6 +483,29 @@ def install_app_model_list_routes(
 
     @app.get(_AUDIO_VOICES, tags=["app-models"])
     def list_audio_voices(request: Request) -> Response:
+        verified: VerifiedJobKey | None = None
+        if voice_service is not None and sessions is not None and gateway_keys:
+            secret = _client_secret(request)
+            if secret is None:
+                return JSONResponse(
+                    {"error": {"message": "missing client bearer key"}},
+                    status_code=401,
+                    headers={"cache-control": "no-store"},
+                )
+            try:
+                verified = gateway_keys.verify_client_key(secret)
+            except JobKeyUnauthorizedError as error:
+                return JSONResponse(
+                    {"error": {"message": str(error)}},
+                    status_code=401,
+                    headers={"cache-control": "no-store"},
+                )
+            except GatewayKeyError as error:
+                return JSONResponse(
+                    {"error": {"message": str(error)}},
+                    status_code=503,
+                    headers={"cache-control": "no-store"},
+                )
         headers = [(k, v) for k, v in request.headers.items() if k in _REQUEST_HEADERS]
         try:
             with httpx.Client(
@@ -503,21 +540,22 @@ def install_app_model_list_routes(
                 headers=response_headers,
             )
         stored: tuple[StoredVoice, ...] = ()
-        if voice_service is not None and sessions is not None:
-            key = _job_key(request, gateway_keys)
-            if key is not None:
-                try:
-                    stored = voice_service.list_for(key)
-                except VoiceUnavailable:
-                    _LOGGER.warning(
-                        "Cloned voices unavailable; returning only published voices"
-                    )
+        if voice_service is not None and verified is not None:
+            try:
+                stored = voice_service.list_for(verified)
+            except VoiceUnavailable:
+                _LOGGER.warning(
+                    "Cloned voices unavailable; returning only published voices"
+                )
         status, answer = _voices_answer(
             listing, request.query_params.get("model"), stored
         )
         if status == 200 and stored:
             answer = {
                 **answer,
-                "data": [voice.public() for voice in stored],
+                "data": [
+                    ClientVoiceView.from_stored(voice).model_dump(mode="json")
+                    for voice in stored
+                ],
             }
         return JSONResponse(answer, status_code=status, headers=response_headers)

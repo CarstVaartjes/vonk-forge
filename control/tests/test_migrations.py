@@ -34,6 +34,7 @@ from vonk_control.distribution.service import DistributionService
 from vonk_control.distribution.sources import MemoryObjectSource
 from vonk_control.model_primitives import Base
 from vonk_control.models.fleet import AgentNode
+from vonk_control.models.gateway import GatewayVoice
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import ArtifactDistributionAssignment
 from vonk_control.models.routes import RoutePublicationOwner
@@ -315,6 +316,66 @@ def test_postgres_fresh_schema_matches_metadata_has_current_kind_and_roundtrips_
             .returning(RoutePublicationOwner.singleton_id)
         ).scalar_one()
         assert owner_id == 1
+
+
+def test_postgres_reconciliation_adds_gateway_voices_table(
+    postgres_engine, caplog
+) -> None:
+    """An existing database gains the cloned-voice table cleanly on startup."""
+    database_url = postgres_engine.url.render_as_string(hide_password=False)
+    _upgrade(database_url)
+    with postgres_engine.begin() as connection:
+        connection.exec_driver_sql("DROP TABLE gateway_voices")
+
+    assert _startup_drift(database_url, caplog) == {}
+
+    with postgres_engine.connect() as connection:
+        inspector = inspect(connection)
+        columns = {
+            column["name"]: column for column in inspector.get_columns("gateway_voices")
+        }
+        assert set(columns) == {
+            "id",
+            "client_key_id",
+            "name",
+            "transcript",
+            "audio_sha256",
+            "audio_content_type",
+            "audio_bytes",
+            "created_at",
+        }
+        assert all(column["nullable"] is False for column in columns.values())
+        assert {
+            item["name"] for item in inspector.get_check_constraints("gateway_voices")
+        } >= {
+            "ck_gateway_voices_audio_bytes_positive",
+            "ck_gateway_voices_sha256_length",
+        }
+        assert any(
+            set(item["column_names"]) == {"client_key_id", "name"}
+            for item in inspector.get_unique_constraints("gateway_voices")
+        )
+        assert {item["name"] for item in inspector.get_indexes("gateway_voices")} >= {
+            "ix_gateway_voices_client_key_id",
+            "ix_gateway_voices_audio_sha256",
+        }
+    with Session(postgres_engine) as session, session.begin():
+        session.add(
+            GatewayVoice(
+                id="voice_1",
+                client_key_id="client_1",
+                name="alice",
+                transcript="hi",
+                audio_sha256="a" * 64,
+                audio_content_type="audio/wav",
+                audio_bytes=4,
+                created_at=datetime(2026, 12, 29, tzinfo=UTC),
+            )
+        )
+    with postgres_engine.begin() as connection:
+        verify_schema_is_current(connection)
+    with Session(postgres_engine) as session:
+        assert session.scalars(select(GatewayVoice.name)).one() == "alice"
 
 
 def test_postgres_reconciliation_preserves_unknown_column_data(

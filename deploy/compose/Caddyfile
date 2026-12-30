@@ -46,7 +46,7 @@
 }
 
 # Controller-owned cloned-voice upload/delete and speech dispatch routes. The
-# Controller stores voices by client key and provisions the live speech route.
+# Controller stores voices by client key and injects the inline voice reference.
 (app_voice_paths) {
 	method POST DELETE
 	path /v1/audio/voices /v1/audio/voices/* /v1/audio/speech
@@ -418,9 +418,10 @@ http://:8084 {
 	respond 404
 }
 
-# The Controller uses this relay for LiteLLM key administration and the
-# unmodified discovery listings. LiteLLM authenticates both with their own
-# credentials; this listener never sends a discovery request back to Control.
+# The Controller uses this relay for LiteLLM key administration, the
+# unmodified discovery listings, and speech dispatch (with any inline voice
+# reference) after its own voice handling. LiteLLM authenticates each request
+# with its own credentials; this listener never sends work back to Control.
 http://:8087 {
 	@litellm_key_admin path /key/generate /key/list /key/info /key/update /key/delete
 	handle @litellm_key_admin {
@@ -431,6 +432,13 @@ http://:8087 {
 		path /v1/models /v1/model/info
 	}
 	handle @litellm_model_list {
+		import litellm_upstream
+	}
+	@litellm_audio_speech {
+		method POST
+		path /v1/audio/speech
+	}
+	handle @litellm_audio_speech {
 		import litellm_upstream
 	}
 	respond 404
