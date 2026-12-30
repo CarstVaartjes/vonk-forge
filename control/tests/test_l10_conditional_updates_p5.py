@@ -9,9 +9,11 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, delete, event, select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
 
+from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.contracts import AgentResult
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.outcome import UnknownOutcomeError
@@ -27,6 +29,7 @@ from vonk_control.agent_jobs.contracts import StaleAgentFence
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.agent_upgrades.stored import _stored_package
 from vonk_control.evidence_repeats import note_repeat
+from vonk_control.failures.classification import disposition
 from vonk_control.lifecycle_preflight import LifecyclePreflight
 from vonk_control.model_primitives import Base
 from vonk_control.models.catalog import CatalogDocumentRevision
@@ -469,3 +472,109 @@ def test_lifecycle_preflight_returns_revoked_when_node_revoked_before_guard(
 
     assert flipped == [True]
     assert blocked == RuntimePreflightCode.NODE_REVOKED
+
+
+def test_lifecycle_preflight_maps_non_revoked_node_change_to_scope_changed(
+    tmp_path: Path,
+) -> None:
+    """A concurrent non-revoked AgentNode.state change maps to UnknownOutcomeError(SCOPE_CHANGED)."""
+    sessions, _lifecycle, queue, _, _, nodes = setup_services(tmp_path, nodes=1)
+    _clear(sessions)
+    engine = sessions.kw["bind"]
+    node_id = nodes[0]
+    with sessions() as session:
+        revision = session.scalar(
+            select(CatalogDocumentRevision).where(
+                CatalogDocumentRevision.kind == "recipe"
+            )
+        )
+        assert revision is not None
+        document = revision.document
+    service = LifecyclePreflight(sessions, queue, lambda: NOW, 10)
+
+    flipped: list[bool] = []
+
+    def _race(conn, _cursor, statement, _parameters, _context, _many) -> None:
+        if (
+            not flipped
+            and "UPDATE agent_nodes" in statement
+            and "WHERE agent_nodes.node_id" in statement
+        ):
+            flipped.append(True)
+            conn.execute(
+                update(AgentNode)
+                .where(AgentNode.node_id == node_id)
+                .values(state=NodeIdentityState.RETIRED.value, revoked_at=None)
+            )
+
+    event.listen(engine, "before_cursor_execute", _race)
+    try:
+        with pytest.raises(UnknownOutcomeError) as exc:
+            service.ensure(
+                document=document,
+                nodes={node_id: False},
+                phase_index=0,
+                request_key=str(uuid4()),
+                actor="test",
+                previous=None,
+            )
+    finally:
+        event.remove(engine, "before_cursor_execute", _race)
+
+    assert flipped == [True]
+    assert exc.value.typed_reason == WaitReason.SCOPE_CHANGED
+
+
+def test_lifecycle_preflight_maps_lock_timeout_to_scope_changed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OperationalError(55P03) during preflight guard maps to UnknownOutcomeError(SCOPE_CHANGED)."""
+    sessions, _lifecycle, queue, _, _, nodes = setup_services(tmp_path, nodes=1)
+    _clear(sessions)
+    node_id = nodes[0]
+    with sessions() as session:
+        revision = session.scalar(
+            select(CatalogDocumentRevision).where(
+                CatalogDocumentRevision.kind == "recipe"
+            )
+        )
+        assert revision is not None
+        document = revision.document
+    service = LifecyclePreflight(sessions, queue, lambda: NOW, 10)
+
+    class _BusyOrig(Exception):
+        sqlstate = "55P03"
+
+    def _raise_busy(_session, _statement) -> bool:
+        raise OperationalError(
+            "UPDATE agent_nodes", {}, _BusyOrig("lock not available")
+        )
+
+    monkeypatch.setattr(
+        "vonk_control.lifecycle_preflight.conditional_update", _raise_busy
+    )
+    with pytest.raises(UnknownOutcomeError) as exc:
+        service.ensure(
+            document=document,
+            nodes={node_id: False},
+            phase_index=0,
+            request_key=str(uuid4()),
+            actor="test",
+            previous=None,
+        )
+
+    assert exc.value.typed_reason == WaitReason.SCOPE_CHANGED
+
+
+def test_claim_contention_errors_classify_as_wait_not_500() -> None:
+    """StaleDataError and OperationalError(55P03) classify as WAIT (HTTP 503 via middleware)."""
+
+    class _BusyOrig(Exception):
+        sqlstate = "55P03"
+
+    assert disposition(StaleDataError("concurrent update")) is Disposition.WAIT
+    assert (
+        disposition(OperationalError("UPDATE", {}, _BusyOrig("lock not available")))
+        is Disposition.WAIT
+    )
