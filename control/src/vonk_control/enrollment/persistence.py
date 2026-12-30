@@ -31,6 +31,7 @@ from vonk_control.enrollment.validation import (
     _stored_utc,
     _validate_evidence,
 )
+from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.fleet import (
     AgentCertificate,
     AgentCertificateRotation,
@@ -299,10 +300,12 @@ def _rotation_claim(
 
 
 def _issuance_binding(
-    value: JsonValue | None,
+    value: CertificateIssuanceBinding | Residue | JsonValue | None,
 ) -> CertificateIssuanceBinding | None:
-    if value is None:
+    if value is None or isinstance(value, Residue):
         return None
+    if isinstance(value, CertificateIssuanceBinding):
+        return value
     try:
         return CertificateIssuanceBinding.model_validate_json(
             json.dumps(value, allow_nan=False)
@@ -314,7 +317,8 @@ def _issuance_binding(
 
 
 def _require_issuance_binding(
-    stored: JsonValue | None, expected: CertificateIssuanceBinding
+    stored: CertificateIssuanceBinding | Residue | JsonValue | None,
+    expected: CertificateIssuanceBinding,
 ) -> None:
     """The same exact accepted binding fences admission and result adoption."""
     if _issuance_binding(stored) != expected:

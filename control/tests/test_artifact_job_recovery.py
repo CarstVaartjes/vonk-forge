@@ -44,6 +44,7 @@ from vonk_control.inventory.repository import (
     InventoryRepository,
     NodeInventoryReport,
 )
+from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.execution import ArtifactJob, ArtifactJobFile, RecipeRun
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
@@ -115,7 +116,7 @@ def test_replay_repairs_the_original_binding_before_comparing_input(tmp_path, da
         row = session.get(ArtifactJob, original.id)
         assert row is not None
         if damaged == "manifest":
-            row.input_manifest = {"damaged": True}
+            row.input_manifest = {"damaged": True}  # pyright: ignore[reportAttributeAccessIssue]  # fault injection of damaged JSON row
         elif damaged == "digest":
             row.input_manifest_sha256 = "f" * 64
         else:
@@ -143,7 +144,7 @@ def test_draft_limit_damage_ends_replay_and_admits_fresh_intent(tmp_path):
     with sessions.begin() as session:
         row = session.get(ArtifactJob, original.id)
         assert row is not None
-        row.output_limits = {"damaged": True}
+        row.output_limits = {"damaged": True}  # pyright: ignore[reportAttributeAccessIssue]  # fault injection of damaged JSON row
     observed = service.get(original.id)
     assert observed.output_limits is None
     ended = create_artifact_job(service, **request)
@@ -216,7 +217,7 @@ def test_submitted_limits_are_recovered_from_the_exact_accepted_request(tmp_path
     with sessions.begin() as session:
         row = session.get(ArtifactJob, original.id)
         assert row is not None
-        row.output_limits = {"damaged": True}
+        row.output_limits = {"damaged": True}  # pyright: ignore[reportAttributeAccessIssue]  # fault injection of damaged JSON row
     assert service.get(original.id).output_limits == original.output_limits
     content = b"png"
     digest = hashlib.sha256(content).hexdigest()
@@ -232,7 +233,10 @@ def test_submitted_limits_are_recovered_from_the_exact_accepted_request(tmp_path
     with sessions() as session:
         row = session.get(ArtifactJob, original.id)
         assert row is not None
-        assert row.output_limits == original.output_limits.model_dump()
+        assert not isinstance(row.output_limits, Residue)
+        assert row.output_limits.model_dump(
+            mode="json"
+        ) == original.output_limits.model_dump(mode="json")
     # A newer request cancels the still-unissued order and obtains its own fence.
     fresh = submitted_artifact_job(service, run_id, request_suffix=1022)
     assert fresh.operation_id is not None

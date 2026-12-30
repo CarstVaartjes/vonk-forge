@@ -1,6 +1,5 @@
 """Connected enrollment recovery: exact effects, real ending and fresh admission."""
 
-import json
 import uuid
 from contextlib import contextmanager
 from dataclasses import replace
@@ -196,7 +195,8 @@ def test_exhausted_rotation_releases_gate_and_reconciles_late_effect(
         material = ended.csr_pem
     # A late CA effect belongs only to the ended binding.
 
-    binding = CertificateIssuanceBinding.model_validate_json(json.dumps(accepted[0]))
+    binding = accepted[0]
+    assert isinstance(binding, CertificateIssuanceBinding)
     original_renew(NODE_ID, material.encode("ascii"), clock.now, request=binding)
     monkeypatch.setattr(authority, "observe_node", original_observe)
     issued = enrollment.renew(NODE_ID, source.serial, csr())

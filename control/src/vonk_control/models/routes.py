@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import (
-    JSON,
     BigInteger,
     CheckConstraint,
     DateTime,
@@ -15,10 +14,13 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from vonk_agent_protocol.route_activation import ActivationMarker
 from vonk_agent_protocol.state_machines import RoutePublicationState, machine_check
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.model_primitives import Base
 from vonk_control.models.waits import wait_due_column, wait_evidence_column
+from vonk_control.stored.documents import RouteClaimMarker
+from vonk_control.stored.json_values import ContractJSON
 from vonk_control.waits.contract import WaitEvidence
 
 
@@ -75,7 +77,14 @@ class RoutePublication(Base):
     route_digest: Mapped[str | None] = mapped_column(String(64))
     litellm_digest: Mapped[str | None] = mapped_column(String(64))
     bundle_digest: Mapped[str | None] = mapped_column(String(64))
-    activation_marker: Mapped[dict[str, object] | None] = mapped_column(JSON)
+    activation_marker: Mapped[ActivationMarker | RouteClaimMarker | Residue | None] = (
+        mapped_column(
+            ContractJSON[ActivationMarker | RouteClaimMarker](
+                __tablename__, "activation_marker", none_as_null=True
+            ),
+            nullable=True,
+        )
+    )
     activation_marker_digest: Mapped[str | None] = mapped_column(String(64))
 
 

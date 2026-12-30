@@ -6,7 +6,6 @@ import uuid
 from datetime import datetime
 from typing import ClassVar
 
-from pydantic import JsonValue
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -23,6 +22,8 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 from vonk_forge_contracts.endpoint_alias import ENDPOINT_ALIAS_MAX_LENGTH
 
+from vonk_agent_protocol.failure_evidence import FailureDiagnostics
+from vonk_agent_protocol.job_inputs import RecipeJobInputManifest
 from vonk_agent_protocol.job_limits import MAX_TIMEOUT_SECONDS
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, LifecycleSubject
 from vonk_agent_protocol.state_machines import (
@@ -33,6 +34,11 @@ from vonk_agent_protocol.state_machines import (
     RunState,
     machine_check,
 )
+from vonk_control.artifact_jobs.evidence import ArtifactJobResultEvidence
+from vonk_control.compiled_artifact_contract import (
+    ArtifactOutputLimits,
+    CompiledArtifactContract,
+)
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.model_primitives import (
     Base,
@@ -41,6 +47,7 @@ from vonk_control.model_primitives import (
     _state_in,
 )
 from vonk_control.models.waits import wait_due_column, wait_evidence_column
+from vonk_control.stored.json_values import ContractJSON
 from vonk_control.stored.states import RouteHold
 from vonk_control.waits.contract import WaitEvidence
 
@@ -342,12 +349,24 @@ class RunNode(Base):
         DateTime(timezone=True)
     )
     observation_endpoint_ready: Mapped[bool | None] = mapped_column(Boolean)
-    observation_failure_diagnostics: Mapped[JsonValue | None] = mapped_column(JSON)
+    observation_failure_diagnostics: Mapped[FailureDiagnostics | Residue | None] = (
+        mapped_column(
+            ContractJSON[FailureDiagnostics](
+                __tablename__, "observation_failure_diagnostics", none_as_null=True
+            ),
+            nullable=True,
+        )
+    )
     #: The last exited process's own account of this rank: its exit facts and
     #: retained output.  Recovery clears the current observation above, never
     #: this, so the cause of a crash outlives the restart that heals it; the
     #: next exit replaces it and the row's retention bounds it.
-    last_exit_diagnostics: Mapped[JsonValue | None] = mapped_column(JSON)
+    last_exit_diagnostics: Mapped[FailureDiagnostics | Residue | None] = mapped_column(
+        ContractJSON[FailureDiagnostics](
+            __tablename__, "last_exit_diagnostics", none_as_null=True
+        ),
+        nullable=True,
+    )
     #: When a running endpoint owner's own readiness probe first failed in
     #: the current unbroken run of failures; ``None`` while it answers.
     observation_unready_since: Mapped[datetime | None] = mapped_column(
@@ -442,8 +461,14 @@ class ArtifactJob(Base):
     request_id: Mapped[str] = mapped_column(String(36), unique=True, nullable=False)
     interface: Mapped[str] = mapped_column(String(24), nullable=False)
     parameters: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False)
-    output_limits: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False)
-    compiled_contract: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False)
+    output_limits: Mapped[ArtifactOutputLimits | Residue] = mapped_column(
+        ContractJSON[ArtifactOutputLimits](__tablename__, "output_limits"),
+        nullable=False,
+    )
+    compiled_contract: Mapped[CompiledArtifactContract | Residue] = mapped_column(
+        ContractJSON[CompiledArtifactContract](__tablename__, "compiled_contract"),
+        nullable=False,
+    )
     contract_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     #: The lifecycle state; ``NULL`` until the job is submitted (it is preparing).
     state: Mapped[str | None] = mapped_column(String(24), index=True)
@@ -453,13 +478,21 @@ class ArtifactJob(Base):
     cancel_requested_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )
-    input_manifest: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False)
+    input_manifest: Mapped[RecipeJobInputManifest | Residue] = mapped_column(
+        ContractJSON[RecipeJobInputManifest](__tablename__, "input_manifest"),
+        nullable=False,
+    )
     input_manifest_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     input_total_bytes: Mapped[int] = mapped_column(
         BigInteger, nullable=False, default=0, server_default="0"
     )
     output_manifest_sha256: Mapped[str | None] = mapped_column(String(64))
-    result_evidence: Mapped[dict[str, object] | None] = mapped_column(JSON)
+    result_evidence: Mapped[ArtifactJobResultEvidence | Residue | None] = mapped_column(
+        ContractJSON[ArtifactJobResultEvidence](
+            __tablename__, "result_evidence", none_as_null=True
+        ),
+        nullable=True,
+    )
     timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
     actor: Mapped[str] = mapped_column(String(200), nullable=False)
     status_reason: Mapped[str | None] = mapped_column(String(512))

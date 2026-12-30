@@ -444,9 +444,9 @@ class ArtifactJobService(OutputService):
             # binding before repairing the other damaged projections.
             if existing.operation_id is None and (
                 existing.input_manifest_sha256 == manifest_digest
-                or existing.input_manifest == manifest.model_dump(mode="json")
+                or existing.input_manifest == manifest
             ):
-                existing.input_manifest = manifest.model_dump(mode="json")
+                existing.input_manifest = manifest
                 existing.input_manifest_sha256 = manifest_digest
                 existing.input_total_bytes = total
             recovered = self._stored_input_manifest(session, existing, repair=True)
@@ -455,7 +455,7 @@ class ArtifactJobService(OutputService):
         if existing is not None and (
             existing.run_id != run_id
             or existing.interface != interface
-            or existing.input_manifest != manifest.model_dump(mode="json")
+            or existing.input_manifest != manifest
             or existing.input_manifest_sha256 != manifest_digest
             or existing.input_total_bytes != total
             or existing.timeout_seconds != timeout_seconds

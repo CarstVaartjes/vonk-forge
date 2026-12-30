@@ -9,7 +9,6 @@ without leases or a permanently poisoned owner after process death.
 from __future__ import annotations
 
 import hashlib
-import json
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -284,12 +283,7 @@ class LocalCertificateAuthority(NodeCertificateAuthority):
             self._locks(session, *identities)
             row = session.get(LocalCertificateIssuance, request.request_id)
             if row is not None:
-                if (
-                    CertificateIssuanceBinding.model_validate_json(
-                        json.dumps(row.binding)
-                    )
-                    != request
-                ):
+                if row.binding != request:
                     self._refuse(CertificateCode.REQUEST_BINDING_MISMATCH)
                 if session.get(LocalCertificateRevocation, request.serial) is not None:
                     self._refuse(CertificateCode.ISSUANCE_REVOKED)
@@ -315,7 +309,7 @@ class LocalCertificateAuthority(NodeCertificateAuthority):
                     LocalCertificateIssuance(
                         request_id=request.request_id,
                         serial=request.serial,
-                        binding=request.model_dump(mode="json"),
+                        binding=request,
                     )
                 )
         # A crash here leaves PENDING. Any observer or issuer that finds the row
@@ -331,10 +325,7 @@ class LocalCertificateAuthority(NodeCertificateAuthority):
             if row is None:
                 self._refuse(CertificateCode.ATTEMPT_SUPERSEDED)
             assert row is not None
-            if (
-                CertificateIssuanceBinding.model_validate_json(json.dumps(row.binding))
-                != request
-            ):
+            if row.binding != request:
                 self._refuse(CertificateCode.REQUEST_BINDING_MISMATCH)
             if session.get(LocalCertificateRevocation, request.serial) is not None:
                 self._refuse(CertificateCode.ISSUANCE_REVOKED)

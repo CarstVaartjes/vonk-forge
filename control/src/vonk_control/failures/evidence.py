@@ -898,8 +898,7 @@ class FailureEvidenceService:
                 AgentOperation,
                 or_(
                     AgentOperation.parent_job_id == Job.id,
-                    AgentOperation.parent_job_id
-                    == Job.result["child_operation_id"].as_string(),
+                    AgentOperation.parent_job_id == Job.result_child_operation_id,
                 ),
             )
             .join(
@@ -909,7 +908,7 @@ class FailureEvidenceService:
             .where(
                 Job.kind == ProfileChildJobKind.RUN_SWITCH.value,
                 Job.state.in_(FAILED_ATTEMPT_STATES),
-                Job.result["profile_application_id"].as_string() == application_id,
+                Job.result_profile_application_id == application_id,
                 failed_attempt_condition(AgentOperation, AgentOperationAttempt),
                 AgentOperationAttempt.result["diagnostics"].as_string().is_not(None),
             )

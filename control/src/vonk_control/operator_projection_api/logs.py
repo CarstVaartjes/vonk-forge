@@ -402,8 +402,7 @@ class AgentFailureLogProvider:
             query = (
                 query.join(
                     RecipeInstallation,
-                    RecipeInstallation.id
-                    == AgentOperation.payload["installation_id"].as_string(),
+                    RecipeInstallation.id == AgentOperation.installation_id,
                 )
                 .join_from(RecipeInstallation, CatalogDocumentRevision)
                 .where(_names_recipe(recipe))

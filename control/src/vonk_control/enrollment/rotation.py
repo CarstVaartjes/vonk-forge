@@ -341,7 +341,7 @@ class RotationService(EnrollmentCore):
                 source_serial=serial,
                 generation=intent.generation,
             )
-            intent.provider_request = binding.model_dump(mode="json")
+            intent.provider_request = binding
             intent.provider_request_id = binding.request_id
             session.add(intent)
             session.flush()
@@ -598,7 +598,7 @@ class RotationService(EnrollmentCore):
                 source_serial=serial,
                 generation=generation,
             )
-            intent.provider_request = binding.model_dump(mode="json")
+            intent.provider_request = binding
             intent.provider_request_id = binding.request_id
             session.add(intent)
             return _rotation_claim(intent, owner=True)
@@ -670,11 +670,7 @@ class RotationService(EnrollmentCore):
                     committed.fingerprint = issued.fingerprint
                     committed.not_before = issued.not_before
                     committed.not_after = issued.not_after
-                    committed.provider_request = (
-                        claim.provider_request.model_dump(mode="json")
-                        if claim.provider_request is not None
-                        else None
-                    )
+                    committed.provider_request = claim.provider_request
                     committed.csr_pem = claim.csr_pem.decode("ascii")
                     return CertificateRecordState.STAGED
             if (

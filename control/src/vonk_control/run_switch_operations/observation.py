@@ -8,7 +8,7 @@ from typing import (
 )
 from typing import cast as typing_cast
 
-from sqlalchemy import String, and_, cast, func, literal, or_, select
+from sqlalchemy import and_, or_, select
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
@@ -102,50 +102,43 @@ class ObservationMixin:
         wake_evidence_waits(service._sessions, _now(service._clock))
 
         # Canonical JSON emits UTC as Z; the clock's isoformat uses +00:00.
-        # Compare the same spelling so an exactly due operation is eligible.
+        # The stored generated columns normalize Z -> +00:00 so eligibility
+        # and LIMIT 16 stay in SQL with zero JSON-path expressions.
+        now = _now(service._clock)
+        now_iso = now.isoformat()
         due_at = Job.next_action_at
-        deadline_at = func.replace(
-            Job.result["observation_deadline_at"].as_string(), "Z", "+00:00"
-        )
-        recovery_deadline_at = func.replace(
-            Job.result["recovery_deadline_at"].as_string(), "Z", "+00:00"
-        )
-
         with service._sessions() as session:
             active = (
                 select(Job.id)
                 .where(
                     Job.kind.in_(_OPERATION_KINDS),
-                    or_(
-                        Job.state.in_(
-                            job_states.words(
-                                LifecycleState.QUEUED,
-                                LifecycleState.RUNNING,
-                                LifecycleState.OBSERVING,
-                            )
-                        ),
+                    Job.state.in_(
+                        job_states.words(
+                            LifecycleState.QUEUED,
+                            LifecycleState.RUNNING,
+                            LifecycleState.OBSERVING,
+                        )
                     ),
                     or_(
                         Job.id.in_(select(RunSwitchJournalRepairPending.job_id)),
                         # Broad, cast-safe triage only; the journal owner proves
-                        # the exact typed fault before any repair. An unrelated
-                        # child observation clock cannot conceal damaged evidence.
+                        # the exact typed fault before any repair. Require
+                        # completed_bytes to be present so NULL != '0' never
+                        # fires on missing counters.
                         and_(
-                            cast(Job.result["total_bytes_known"].as_string(), String)
-                            == cast(literal(True), String),
-                            cast(Job.result["total_bytes"].as_string(), String)
-                            == cast(literal(0), String),
-                            cast(Job.result["completed_bytes"].as_string(), String)
-                            != cast(literal(0), String),
+                            Job.result_total_bytes_known.in_(("true", "1")),
+                            Job.result_total_bytes == "0",
+                            Job.result_completed_bytes.is_not(None),
+                            Job.result_completed_bytes != "0",
                         ),
                         due_at.is_(None),
-                        due_at <= _now(service._clock),
-                        deadline_at <= _now(service._clock).isoformat(),
-                        recovery_deadline_at <= _now(service._clock).isoformat(),
+                        due_at <= now,
+                        Job.result_observation_deadline_at <= now_iso,
+                        Job.result_recovery_deadline_at <= now_iso,
                         # A cancel in flight is looked at on every tick: it ends as
                         # soon as its child does (its stop attempts are spaced by
                         # the core, not by this clock).
-                        Job.result["cancellation"].as_string().is_not(None),
+                        Job.result_cancellation.is_not(None),
                     ),
                 )
                 .order_by(Job.id)
