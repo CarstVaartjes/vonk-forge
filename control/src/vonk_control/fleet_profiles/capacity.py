@@ -56,6 +56,7 @@ from vonk_control.fleet_profiles.persistence import _intended_profile
 from vonk_control.fleet_profiles.port_promises import clear_port_promises
 from vonk_control.fleet_profiles.switch_children import _assignment_intent
 from vonk_control.jobs import states as job_states
+from vonk_control.jobs.documents import RunSwitchJobPayload
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.execution import RecipeRun, ResourceReservation
@@ -67,6 +68,7 @@ from vonk_control.resource_planning.memory_kinds import memory_reservation_kind
 from vonk_control.run_switch_contract.evidence import StopImpact
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
 from vonk_control.run_switch_contract.plans import RunSwitchPlan
+from vonk_control.stored.rows import read_row_column
 
 
 def reservation_visible(
@@ -326,21 +328,21 @@ def profile_build_memory_claims(
     The promise remains parent-owned until the runtime's atomic handoff.
     """
     claims: dict[str, ResourceReservation] = {}
-    query = (
-        select(Job)
-        .where(
-            Job.kind == ProfileChildJobKind.RUN_SWITCH.value,
-            Job.payload["plan"]["build"]["build_input_sha256"].as_string()
-            == build.build_input_sha256,
-        )
-        .order_by(Job.id)
+    query = select(Job).where(
+        Job.kind == ProfileChildJobKind.RUN_SWITCH.value,
     )
     if request_id is None:
         query = query.where(Job.state.in_(job_states.IN_FLIGHT))
-    candidates = tuple(session.scalars(query))
+    candidates = tuple(session.scalars(query.order_by(Job.id)))
     for candidate in candidates:
         if request_id is not None and request_id != str(
             uuid5(UUID(candidate.request_id), "container-build")
+        ):
+            continue
+        payload = read_row_column(candidate, "payload")
+        if not (
+            isinstance(payload, RunSwitchJobPayload)
+            and payload.plan.build.build_input_sha256 == build.build_input_sha256
         ):
             continue
         job = session.get(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from datetime import UTC
 from typing import TYPE_CHECKING, cast
 
@@ -148,6 +149,20 @@ def cancel(
     return self.get(operation_id)
 
 
+def _model_child_id(job: Job) -> str | None:
+    payload = read_row_column(job, "payload")
+    if isinstance(payload, AvailabilityJobPayload):
+        child = payload.model_child
+        return child.id if child is not None else None
+    if not isinstance(payload, Residue):
+        return None
+    child = job.payload.get("model_child")
+    if not isinstance(child, Mapping):
+        return None
+    identifier = child.get("id")
+    return identifier if isinstance(identifier, str) else None
+
+
 def _request_cancellation(
     self: RecipeImageAvailabilityService,
     session: Session,
@@ -201,8 +216,7 @@ def _request_cancellation(
             Job.id != job.id,
             or_(
                 Job.request_id == cancellation_id,
-                Job.payload["cancellation"]["cancel_request_id"].as_string()
-                == cancellation_id,
+                Job.cancellation_request_id == cancellation_id,
             ),
         )
         .limit(1)
@@ -449,8 +463,8 @@ def _model_child_cancellation_pending(
             or model_child.state not in model_cache_states.ACTIVE
         ):
             return False, False, None
-        shared = session.scalar(
-            select(Job.id)
+        active_jobs = session.scalars(
+            select(Job)
             .where(
                 Job.id != operation_id,
                 Job.kind == OPERATION_KIND,
@@ -461,11 +475,10 @@ def _model_child_cancellation_pending(
                         LifecycleState.BACKOFF,
                     )
                 ),
-                Job.payload["model_child"]["id"].as_string() == model_child.id,
             )
-            .limit(1)
+            .order_by(Job.id)
         )
-        if shared is not None:
+        if any(_model_child_id(job) == model_child.id for job in active_jobs):
             return False, False, None
         if model_child.kind != "download":
             # The current ModelCache cancellation contract owns

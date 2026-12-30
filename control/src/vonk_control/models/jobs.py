@@ -35,6 +35,8 @@ class Job(Base):
             _state_in(LifecycleSubject.JOB, *LifecycleState), name="ck_jobs_state"
         ),
         Index("ix_jobs_owner", "owner_id", "owner_kind", "state"),
+        Index("ix_jobs_plan_digest", "plan_digest"),
+        Index("ix_jobs_cancellation_request_id", "cancellation_request_id"),
     )
     wait_evidence: Mapped[WaitEvidence | Residue | None] = wait_evidence_column(
         __tablename__
@@ -65,6 +67,32 @@ class Job(Base):
     )
     owner_id: Mapped[str | None] = mapped_column(
         Text, Computed("payload ->> 'owner_id'", persisted=True)
+    )
+    #: The exact accepted plan digest a recipe operation or profile child orders.
+    #: Derived from the payload so every writer agrees and exact-plan lookups are
+    #: an indexed column comparison, never a JSON path filter.
+    plan_digest: Mapped[str | None] = mapped_column(
+        Text, Computed("payload ->> 'plan_digest'", persisted=True)
+    )
+    #: The cancellation request key recorded on a recipe operation payload.
+    cancellation_request_id: Mapped[str | None] = mapped_column(
+        Text,
+        Computed("payload -> 'cancellation' ->> 'cancel_request_id'", persisted=True),
+    )
+    #: The installation a Run/Switch order names in its plan or cleanup intent.
+    plan_installation_id: Mapped[str | None] = mapped_column(
+        Text, Computed("payload -> 'plan' ->> 'installation_id'", persisted=True)
+    )
+    intent_installation_id: Mapped[str | None] = mapped_column(
+        Text, Computed("payload -> 'intent' ->> 'installation_id'", persisted=True)
+    )
+    #: The stage of an accepted service Stop's reviewed route withdrawal.
+    service_stop_review_stage: Mapped[str | None] = mapped_column(
+        Text, Computed("payload -> 'service_stop_review' ->> 'stage'", persisted=True)
+    )
+    #: A build parent's accepted producer intent kind (independent/dependency).
+    build_intent_kind: Mapped[str | None] = mapped_column(
+        Text, Computed("payload -> 'build_intent' ->> 'kind'", persisted=True)
     )
     result: Mapped[dict[str, object] | None] = mapped_column(JSON)
     status_reason: Mapped[str | None] = mapped_column(Text)

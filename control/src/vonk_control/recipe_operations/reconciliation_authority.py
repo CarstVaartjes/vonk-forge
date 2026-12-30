@@ -191,7 +191,7 @@ class ReconciliationAuthorityMixin:
                     Job.state == LifecycleState.SUCCEEDED.value,
                     Job.owner_kind == OwnerKind.INSTALLATION,
                     Job.owner_id == installation.id,
-                    Job.payload["plan_digest"].as_string() == installation.plan_digest,
+                    Job.plan_digest == installation.plan_digest,
                 )
             )
         )

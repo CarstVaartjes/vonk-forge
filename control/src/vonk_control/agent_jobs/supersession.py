@@ -9,7 +9,7 @@ from contextlib import suppress
 from datetime import datetime, timedelta
 from typing import NoReturn
 
-from sqlalchemy import and_, or_, select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -145,6 +145,45 @@ def _claim_children_by_parent(
     return {parent_id: tuple(by_parent.get(parent_id, ())) for parent_id in parent_ids}
 
 
+def _superseded_parent_ids(
+    session: Session, scope: tuple[str, ...], ordinal: int
+) -> tuple[tuple[str, ...], dict[str, Job]]:
+    candidates = tuple(
+        session.execute(
+            select(
+                StoredOperation.parent_job_id,
+                StoredOperation.workload_intent_ordinal,
+            )
+            .join(Job, Job.id == StoredOperation.parent_job_id)
+            .where(
+                StoredOperation.node_id.in_(scope),
+                StoredOperation.kind.in_(_WORKLOAD_INTENT_OPERATIONS - CLEANUP_KINDS),
+                or_(
+                    StoredOperation.workload_intent_ordinal.is_(None),
+                    StoredOperation.workload_intent_ordinal < ordinal,
+                ),
+                Job.state.in_(job_states.LIVE),
+            )
+            .distinct()
+        )
+    )
+    parents = _claim_parents(
+        session, sorted({parent_id for parent_id, _ in candidates})
+    )
+    included: set[str] = set()
+    for parent_id, operation_ordinal in candidates:
+        if operation_ordinal is not None:
+            included.add(parent_id)
+            continue
+        parent = parents.get(parent_id)
+        if (
+            parent is not None
+            and column_field(parent, "payload", "workload_intent_ordinal") is None
+        ):
+            included.add(parent_id)
+    return tuple(sorted(included)), parents
+
+
 def request_superseded_workload_cancellation_in_session(
     session: Session, targets: Sequence[str], ordinal: int, now: datetime
 ) -> None:
@@ -163,30 +202,7 @@ def request_superseded_workload_cancellation_in_session(
             "workload cancellation scope is invalid",
             reason=InvalidRequestReason.MALFORMED,
         )
-    parent_ids = tuple(
-        session.scalars(
-            select(StoredOperation.parent_job_id)
-            .join(Job, Job.id == StoredOperation.parent_job_id)
-            .where(
-                StoredOperation.node_id.in_(scope),
-                StoredOperation.kind.in_(_WORKLOAD_INTENT_OPERATIONS - CLEANUP_KINDS),
-                or_(
-                    and_(
-                        StoredOperation.workload_intent_ordinal.is_not(None),
-                        StoredOperation.workload_intent_ordinal < ordinal,
-                    ),
-                    and_(
-                        StoredOperation.workload_intent_ordinal.is_(None),
-                        Job.payload["workload_intent_ordinal"].as_integer().is_(None),
-                    ),
-                ),
-                Job.state.in_(job_states.LIVE),
-            )
-            .distinct()
-            .order_by(StoredOperation.parent_job_id)
-        )
-    )
-    parents = _claim_parents(session, parent_ids)
+    parent_ids, parents = _superseded_parent_ids(session, scope, ordinal)
     abandon_superseded_idempotent_operations_in_session(session, scope, ordinal, now)
     children_by_parent = _claim_children_by_parent(session, tuple(parents))
     adapter = AgentOperationAdapter(session)

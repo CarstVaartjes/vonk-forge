@@ -499,24 +499,25 @@ def _enqueue_recovery_stop(
 def _original_start_authority(session: Session, run: RecipeRun) -> Job | Residue:
     """The exact accepted Start of the run's current plan that recovery replays."""
 
-    starts = tuple(
-        session.scalars(
-            select(Job)
-            .where(
-                Job.kind == "recipe.start",
-                Job.owner_kind == "run",
-                Job.owner_id == run.id,
-                Job.payload["recovery"].as_string().is_(None),
-            )
-            .order_by(Job.created_at, Job.id)
+    starts = session.scalars(
+        select(Job)
+        .where(
+            Job.kind == "recipe.start",
+            Job.owner_kind == "run",
+            Job.owner_id == run.id,
         )
+        .order_by(Job.created_at, Job.id)
     )
-    starts = tuple(
-        start
-        for start in starts
-        if start.state == LifecycleState.SUCCEEDED
-        and _start_binds_current_run_plan(session, start, run)
-    )
+    selected: list[Job] = []
+    for start in starts:
+        if start.state != LifecycleState.SUCCEEDED:
+            continue
+        parent = _parent(start)
+        if not isinstance(parent, RecipeStartParent) or parent.recovery is not None:
+            continue
+        if _start_binds_current_run_plan(session, start, run):
+            selected.append(start)
+    starts = tuple(selected)
     if not starts:
         return _unproven(
             run.id, _MISSING, "distributed recovery lacks its start authority"

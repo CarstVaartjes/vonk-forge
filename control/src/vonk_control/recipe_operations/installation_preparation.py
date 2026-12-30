@@ -388,8 +388,7 @@ class InstallationPreparationMixin:
                         Job.kind == WireAgentOperation.RECIPE_INSTALL.value,
                         Job.state == LifecycleState.SUCCEEDED.value,
                         Job.owner_id == installation_id,
-                        Job.payload["plan_digest"].as_string()
-                        == installation.plan_digest,
+                        Job.plan_digest == installation.plan_digest,
                     )
                     .order_by(Job.updated_at.desc())
                     .limit(1)
@@ -414,7 +413,7 @@ class InstallationPreparationMixin:
                         (LifecycleState.QUEUED.value, LifecycleState.RUNNING.value)
                     ),
                     Job.owner_id == installation_id,
-                    Job.payload["plan_digest"].as_string() == installation.plan_digest,
+                    Job.plan_digest == installation.plan_digest,
                 )
                 .order_by(Job.updated_at.desc(), Job.id)
                 .limit(1)

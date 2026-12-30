@@ -279,7 +279,7 @@ class CancellationMixin:
                     Job.state.in_(job_states.LIVE),
                     or_(
                         _JsonFlagIsTrue(Job.result, "cancel_requested").is_(True),
-                        Job.payload["build_intent"]["kind"].as_string() == "dependency",
+                        Job.build_intent_kind == "dependency",
                     ),
                 )
                 .order_by(Job.id)
