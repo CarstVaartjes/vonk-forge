@@ -196,6 +196,71 @@ def test_reused_session_refreshes_committed_deletion_fence(
         assert reference_gate_is_open_nowait(session, identity)
 
 
+def test_gate_guard_rejects_concurrent_state_change_without_overwriting(
+    artifact_engine: Engine,
+    artifact_sessions: sessionmaker[Session],
+) -> None:
+    identity = ArtifactIdentity("runtime-image", "d" * 64)
+    old_owner = "8f19e31a-7155-45da-9f1b-c7da400180b7"
+    old_fence = "ac30cde4-34ee-4b4a-9ad0-e9da0ba2dffd"
+    new_owner = "1b7f4d0a-6b2d-4b8f-9c52-3f2a7b8c9d10"
+    new_fence = "2c8e5b1a-7c3e-4c9f-8d63-4a3b8c9d0e21"
+    with artifact_sessions.begin() as session:
+        reserve_removal(
+            session,
+            (identity,),
+            owner_kind="recipe-image-job",
+            owner_id=old_owner,
+            fence=old_fence,
+            now=datetime.now(UTC),
+        )
+
+    injected = False
+
+    def replace_before_guard(_connection, _cursor, statement, *_args) -> None:
+        nonlocal injected
+        if injected or not statement.lstrip().startswith(
+            "UPDATE artifact_lifecycle_gates"
+        ):
+            return
+        injected = True
+        with artifact_sessions.begin() as winner:
+            row = winner.get(
+                ArtifactLifecycleGate,
+                {"artifact_kind": identity.kind, "artifact_sha256": identity.sha256},
+            )
+            assert row is not None
+            row.removal_owner_id = new_owner
+            row.removal_fence = new_fence
+            row.updated_at = datetime.now(UTC)
+
+    event.listen(artifact_engine, "before_cursor_execute", replace_before_guard)
+    try:
+        with (
+            artifact_sessions.begin() as session,
+            pytest.raises(ArtifactReferenceUnsettled) as busy,
+        ):
+            release_dead_removal_nowait(
+                session,
+                identity,
+                owner_kind="recipe-image-job",
+                now=datetime.now(UTC),
+            )
+    finally:
+        event.remove(artifact_engine, "before_cursor_execute", replace_before_guard)
+
+    assert injected
+    assert busy.value.code == ArtifactLifecycleCode.REFERENCE_BUSY
+    with artifact_sessions.begin() as session:
+        row = session.get(
+            ArtifactLifecycleGate,
+            {"artifact_kind": identity.kind, "artifact_sha256": identity.sha256},
+        )
+        assert row is not None
+        assert row.removal_owner_id == new_owner
+        assert row.removal_fence == new_fence
+
+
 def test_removal_fence_nowait_reports_row_contention_then_recovers(
     artifact_sessions: sessionmaker[Session],
 ) -> None:
