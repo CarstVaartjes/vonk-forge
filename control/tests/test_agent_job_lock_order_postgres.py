@@ -329,16 +329,15 @@ def test_revocation_between_hint_and_lock_stays_fail_closed(queue, postgres_engi
 def test_dual_node_enqueues_follow_claim_lock_order(
     queue, postgres_engine, acquirer_delay
 ):
-    """A dual-node enqueue takes the first node's key; the loser refuses fast.
+    """A dual-node enqueue serializes on the first node's ``node_capacity`` CAS.
 
-    The held "owner" is the thread whose try-lock really returned true, never
-    the one whose hook ran first: ``acquirer-hook-descheduled`` lets the
-    acquirer's hook run 0.3 s late while the loser's try-lock (false) runs in
-    between, the order that made the old hook-order owner flaky (#1940 CI).
+    The held "owner" is the thread whose CAS update really matched rowcount 1,
+    never the one whose hook ran first: ``acquirer-hook-descheduled`` lets the
+    acquirer's hook run 0.3 s late while the loser's update contends on the
+    same row, the order that made the old hook-order owner flaky (#1940 CI).
     """
     sessions, parent, services, original = queue
     operation_ids = (str(uuid.uuid4()), str(uuid.uuid4()))
-    expected_key = f"vonk-admission:node:{NODES[0]}"
     owner_has_key = threading.Event()
     release_owner = threading.Event()
     first_tried = threading.Event()
@@ -347,15 +346,12 @@ def test_dual_node_enqueues_follow_claim_lock_order(
     def hold_first_key_owner(
         _connection, cursor, statement, parameters, _context, _many
     ):
-        if "pg_try_advisory_xact_lock" not in statement:
+        if "UPDATE node_capacity" not in statement:
             return
         values = parameters if isinstance(parameters, dict) else {}
-        if values.get("key") != expected_key:
+        if NODES[0] not in values.values():
             return
-        # Read the try-lock's own answer, then rewind for SQLAlchemy.
-        row = cursor.fetchone()
-        cursor.scroll(0, mode="absolute")
-        acquired = row is not None and row[0] is True
+        acquired = cursor.rowcount == 1
         index = getattr(thread_index, "value", None)
         if index == 0:
             first_tried.set()
@@ -367,7 +363,7 @@ def test_dual_node_enqueues_follow_claim_lock_order(
     def enqueue(index):
         thread_index.value = index
         if acquirer_delay and index == 1:
-            # Thread 0 has tried (and taken) the key; this one tries next.
+            # Thread 0 has tried (and taken) the node capacity row; this one tries next.
             assert first_tried.wait(timeout=10)
         try:
             with sessions.begin() as session:

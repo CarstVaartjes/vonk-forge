@@ -637,22 +637,36 @@ def test_profile_load_parks_while_shared_node_admission_is_held(
             )
         )
 
-    expected_key = f"vonk-admission:node:{nodes[0]}"
     run_thread_ids: list[int] = []
     run_key_acquired = threading.Event()
     release_run = threading.Event()
-    observed_keys: list[tuple[int, str | None]] = []
+    observed_keys: list[tuple[int, str]] = []
+
+    def record_capacity_attempt(
+        _connection, _cursor, statement, parameters, _context, _many
+    ):
+        if (
+            "UPDATE node_capacity" not in statement
+            and "INSERT INTO node_capacity" not in statement
+            and "UPDATE agent_nodes" not in statement
+        ):
+            return
+        values = parameters if isinstance(parameters, dict) else {}
+        if nodes[0] in values.values():
+            observed_keys.append((threading.get_ident(), nodes[0]))
 
     def hold_after_run_admission_key(
         _connection, _cursor, statement, parameters, _context, _many
     ):
-        if "pg_try_advisory_xact_lock" not in statement:
+        if "UPDATE node_capacity" not in statement:
             return
         values = parameters if isinstance(parameters, dict) else {}
         thread_id = threading.get_ident()
-        key = values.get("key")
-        observed_keys.append((thread_id, key))
-        if key == expected_key and run_thread_ids and thread_id == run_thread_ids[0]:
+        if (
+            nodes[0] in values.values()
+            and run_thread_ids
+            and thread_id == run_thread_ids[0]
+        ):
             run_key_acquired.set()
             assert release_run.wait(timeout=10), (
                 "test did not release the run admission"
@@ -667,6 +681,7 @@ def test_profile_load_parks_while_shared_node_admission_is_held(
             request_id=str(uuid4()),
         )
 
+    event.listen(postgres_engine, "before_cursor_execute", record_capacity_attempt)
     event.listen(postgres_engine, "after_cursor_execute", hold_after_run_admission_key)
     try:
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -680,9 +695,9 @@ def test_profile_load_parks_while_shared_node_admission_is_held(
                         "request_key": request_key,
                     },
                 )
-                assert sum(key == expected_key for _, key in observed_keys) >= 2
+                assert sum(key == nodes[0] for _, key in observed_keys) >= 2
                 assert any(
-                    thread_id != run_thread_ids[0] and key == expected_key
+                    thread_id != run_thread_ids[0] and key == nodes[0]
                     for thread_id, key in observed_keys
                 )
                 assert response.status_code == 202, response.text
@@ -710,6 +725,7 @@ def test_profile_load_parks_while_shared_node_admission_is_held(
             started = future.result(timeout=10)
     finally:
         release_run.set()
+        event.remove(postgres_engine, "before_cursor_execute", record_capacity_attempt)
         event.remove(
             postgres_engine, "after_cursor_execute", hold_after_run_admission_key
         )

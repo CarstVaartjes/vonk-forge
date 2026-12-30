@@ -506,19 +506,18 @@ def test_postgres_start_waiting_on_accepted_uninstall_is_rejected(
     release_uninstall = threading.Event()
 
     def before_lock(connection, _cursor, statement, _parameters, _context, _many):
-        if (
-            getattr(role, "value", None) == "start"
-            and "FROM recipe_installations" in statement
-            and "FOR UPDATE" in statement
+        if getattr(role, "value", None) == "start" and (
+            "INSERT INTO recipe_runs" in statement
+            or "UPDATE node_capacity" in statement
+            or "INSERT INTO node_capacity" in statement
+            or "UPDATE agent_nodes" in statement
         ):
-            assert "NOWAIT" in statement.upper()
             start_lock_started.set()
 
     def after_lock(connection, _cursor, statement, _parameters, _context, _many):
         if (
             getattr(role, "value", None) == "uninstall"
-            and "FROM recipe_installations" in statement
-            and "FOR UPDATE" in statement
+            and "UPDATE node_capacity" in statement
         ):
             uninstall_locked.set()
             # Outlives the observer's bound: only a bounded start returns.
@@ -610,7 +609,7 @@ def test_postgres_start_waiting_on_accepted_uninstall_is_rejected(
 def test_postgres_start_refuses_without_waiting_on_a_busy_agent_node(
     tmp_path: Path, postgres_engine
 ) -> None:
-    """A node-row conflict returns a domain refusal before releasing its holder."""
+    """A node-capacity conflict returns a domain refusal before releasing its holder."""
     Base.metadata.drop_all(postgres_engine)
     sessions, service, queue, mapping_id, build_id, nodes = setup_services(
         tmp_path, nodes=2, engine=postgres_engine
@@ -629,8 +628,7 @@ def test_postgres_start_refuses_without_waiting_on_a_busy_agent_node(
     ):
         if (
             getattr(role, "value", None) == "start"
-            and "FROM agent_nodes" in statement
-            and "FOR NO KEY UPDATE" in statement
+            and "UPDATE node_capacity" in statement
         ):
             start_node_lock_requested.set()
 
@@ -646,12 +644,20 @@ def test_postgres_start_refuses_without_waiting_on_a_busy_agent_node(
     event.listen(postgres_engine, "before_cursor_execute", observe_start_node_lock)
     pool = ThreadPoolExecutor(max_workers=1)
     try:
+        with sessions.begin() as seed:
+            node_capacity_module.ensure_node_capacity_row(seed, nodes[0])
         with sessions() as holder:
             holder.begin()
             locked_node = holder.scalar(
-                select(AgentNode).where(AgentNode.node_id == nodes[0]).with_for_update()
+                select(AgentNode).where(AgentNode.node_id == nodes[0])
             )
             assert locked_node is not None
+            locked_capacity = holder.scalar(
+                select(node_capacity_module.NodeCapacity)
+                .where(node_capacity_module.NodeCapacity.node_id == nodes[0])
+                .with_for_update()
+            )
+            assert locked_capacity is not None
             future = pool.submit(start)
             lock_requested = start_node_lock_requested.wait(timeout=10)
             # The holder keeps the row for longer than every admission bound

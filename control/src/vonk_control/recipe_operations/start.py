@@ -9,6 +9,7 @@ from typing import cast as typing_cast
 
 from pydantic import TypeAdapter
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
@@ -27,6 +28,7 @@ from vonk_control.admission_locking import (
     ConstraintReplay,
     admission_attempts,
     admission_wait_exhausted,
+    is_admission_contention,
 )
 from vonk_control.gpu.clock import gpu_clock_start_intent
 from vonk_control.lifecycle.evidence import Residue
@@ -152,6 +154,10 @@ class StartMixin:
                     )
         except AdmissionLockBusy as error:
             raise RunAdmissionBusy("run capacity writer is busy") from error
+        except OperationalError as error:
+            if is_admission_contention(error):
+                raise RunAdmissionBusy("run capacity writer is busy") from error
+            raise
         service._agent_jobs.notify_available()
         return service.get(job.id)
 

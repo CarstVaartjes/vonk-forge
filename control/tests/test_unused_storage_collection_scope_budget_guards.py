@@ -44,9 +44,12 @@ from vonk_control.models.fleet import (
     AgentNode,
     FleetProfileApplication,
     FleetProfileSelection,
+    NodeCapacity,
 )
 from vonk_control.models.jobs import Job
+from vonk_control.node_capacity import bump_node_capacity, read_node_capacity_versions
 from vonk_control.recipe_operations.errors import RecipeRetryLater
+from vonk_control.runs.admission import RunAdmissionBusy
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
 from vonk_control.storage_demands import (
     NAS_MODELS,
@@ -795,11 +798,12 @@ def test_removal_a_guard_refuses_queues_nothing(tmp_path: Path) -> None:
 def test_the_guard_runs_while_the_target_spark_rows_are_locked(
     postgres_engine: Engine, tmp_path: Path
 ) -> None:
-    """Catches a re-check that runs before the Sparks are locked.
+    """Catches a re-check that runs outside the target Sparks' capacity CAS scope.
 
-    A load accepts its job with the target Spark rows locked ``FOR UPDATE``.
-    While the removal's guard decides, a load must therefore not be able to take
-    them: it is either already visible to the guard or waits for the removal.
+    Under L11, removal runs ``unattended_guard`` inside
+    ``node_capacity_admission``. A concurrent load that bumps a target Spark's
+    ``node_capacity`` version while the guard decides must force the removal to
+    abort with ``RunAdmissionBusy`` without queueing its uninstall job.
     """
 
     sessions, service, installation_id, nodes = _real_lifecycle(
@@ -828,22 +832,38 @@ def test_the_guard_runs_while_the_target_spark_rows_are_locked(
     worker.start()
     try:
         assert deciding.wait(30), outcome
-        with sessions() as load:
-            try:
+        with sessions.begin() as load:
+            # AgentNode rows remain unlocked for heartbeats while a concurrent
+            # admission bumps node_capacity.
+            assert (
                 load.execute(
                     select(AgentNode.node_id)
                     .where(AgentNode.node_id.in_(nodes))
                     .with_for_update(nowait=True)
                 ).all()
-            except Exception:  # noqa: BLE001 - inspect actual concurrent effect
-                load.rollback()
-            else:
-                pytest.fail("concurrent load bypassed the held node lock")
+                is not None
+            )
+            versions = read_node_capacity_versions(load, nodes)
+            bump_node_capacity(load, versions, holder="concurrent-load")
     finally:
         released.set()
         worker.join(30)
 
-    assert "error" not in outcome, outcome
+    assert isinstance(outcome.get("error"), RunAdmissionBusy), outcome
+    with sessions() as session:
+        assert session.scalar(select(Job).where(Job.kind == "recipe.uninstall")) is None
+        cap = session.get(NodeCapacity, nodes[0])
+        assert cap is not None
+        assert cap.version >= 1
+    assert _ordinals(sessions) == before
+
+    accepted = service.uninstall(
+        installation_id,
+        actor=ACTOR,
+        request_id=str(uuid.uuid4()),
+        unattended_guard=lambda _session: None,
+    )
+    assert accepted.kind == "recipe.uninstall"
     with sessions() as session:
         job = session.scalar(select(Job).where(Job.kind == "recipe.uninstall"))
         assert job is not None

@@ -14,6 +14,7 @@ from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.execution import RecipeInstallation, ResourceReservation
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
+from vonk_control.node_capacity import ensure_node_capacity_row
 from vonk_control.recipe_builds.service import RecipeBuildService
 
 from .recipe_builds_support import setup as setup_build
@@ -57,25 +58,34 @@ def test_source_build_plan_writer_and_install_retry_share_builder_admission(
     assert existing_jobs == ()
     available_before = queue.available
 
-    expected_key = f"vonk-admission:node:{builder_node_id}"
     owner_thread: int | None = None
     owner_lock = threading.Lock()
     owner_has_key = threading.Event()
     release_owner = threading.Event()
     key_attempt_threads: set[int] = set()
 
+    def record_capacity_attempt(
+        _connection, _cursor, statement, parameters, _context, _many
+    ) -> None:
+        if "UPDATE node_capacity" not in statement:
+            return
+        values = parameters if isinstance(parameters, dict) else {}
+        if builder_node_id not in values.values():
+            return
+        with owner_lock:
+            key_attempt_threads.add(threading.get_ident())
+
     def hold_source_build_key(
         _connection, _cursor, statement, parameters, _context, _many
     ) -> None:
         nonlocal owner_thread
-        if "pg_try_advisory_xact_lock" not in statement:
+        if "UPDATE node_capacity" not in statement:
             return
         values = parameters if isinstance(parameters, dict) else {}
-        if values.get("key") != expected_key:
+        if builder_node_id not in values.values():
             return
         thread_id = threading.get_ident()
         with owner_lock:
-            key_attempt_threads.add(thread_id)
             if owner_thread is None:
                 owner_thread = thread_id
             owns_key = thread_id == owner_thread
@@ -89,7 +99,11 @@ def test_source_build_plan_writer_and_install_retry_share_builder_admission(
         with build_sessions.begin() as session:
             return builds.persist_plan_in_session(session, prepared, now=build_now)
 
+    with sessions.begin() as seed:
+        ensure_node_capacity_row(seed, builder_node_id)
+
     install_request_key = str(uuid4())
+    event.listen(postgres_engine, "before_cursor_execute", record_capacity_attempt)
     event.listen(postgres_engine, "after_cursor_execute", hold_source_build_key)
     try:
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -145,6 +159,7 @@ def test_source_build_plan_writer_and_install_retry_share_builder_admission(
             persisted = future.result(timeout=10)
     finally:
         release_owner.set()
+        event.remove(postgres_engine, "before_cursor_execute", record_capacity_attempt)
         event.remove(postgres_engine, "after_cursor_execute", hold_source_build_key)
 
     assert persisted.build_id == prepared.build_id

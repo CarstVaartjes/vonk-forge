@@ -227,6 +227,12 @@ def test_postgres_raw_pruning_skips_a_latest_pointer_replaced_concurrently(
     repository, sessions = _repository(postgres_engine)
     old_id = str(uuid.uuid4())
     new_id = str(uuid.uuid4())
+    resources = HostResourceSample(
+        memory_total_bytes=None,
+        memory_available_bytes=None,
+        disk_total_bytes=None,
+        disk_free_bytes=None,
+    )
     with sessions.begin() as session:
         session.execute(
             insert(NodeTelemetrySample),
@@ -250,6 +256,31 @@ def test_postgres_raw_pruning_skips_a_latest_pointer_replaced_concurrently(
                     "gpu_utilization_percent": None,
                     "gpu_memory_total_bytes": None,
                     "gpu_memory_free_bytes": None,
+                },
+            ],
+        )
+        session.execute(
+            insert(NodeInventoryResourceSnapshot),
+            [
+                {
+                    "id": str(uuid.uuid4()),
+                    "node_id": NODE_A,
+                    "kind": InventorySnapshotKind.MEASUREMENTS,
+                    "observed_at": NOW - timedelta(hours=25),
+                    "received_at": NOW - timedelta(hours=25),
+                    "source_sample_id": old_id,
+                    "host_resources": resources,
+                    "evidence_digest": hashlib.sha256(old_id.encode()).hexdigest(),
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "node_id": NODE_A,
+                    "kind": InventorySnapshotKind.MEASUREMENTS,
+                    "observed_at": NOW - timedelta(hours=1),
+                    "received_at": NOW - timedelta(hours=1),
+                    "source_sample_id": new_id,
+                    "host_resources": resources,
+                    "evidence_digest": hashlib.sha256(new_id.encode()).hexdigest(),
                 },
             ],
         )

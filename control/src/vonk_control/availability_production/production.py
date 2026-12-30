@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
 from vonk_forge_contracts import RecipeDefinition
@@ -22,7 +23,11 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 from vonk_agent_protocol.outcome import SecurityRefusalError, UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.recipes import RecipeBuildCode, RecipeImageCode
 from vonk_agent_protocol.state_machines import NodeIdentityState
-from vonk_control.admission_locking import AdmissionLockBusy
+from vonk_control.admission_locking import (
+    AdmissionLockBusy,
+    constraint_conflict,
+    is_admission_contention,
+)
 from vonk_control.availability_production.build_observation import (
     AvailabilityUnsettled,
     _cached_build_receipt,
@@ -797,6 +802,49 @@ class _ImageAvailabilitySteps:
                     )
                     continue
                 except AdmissionLockBusy as error:
+                    session.rollback()
+                    skipped[candidate_id] = (
+                        RecipeImageCode.BUILDER_BUSY,
+                        str(error),
+                    )
+                    builder_node_id = None
+                    selected_plan = None
+                    attempted_candidates.add(candidate_id)
+                    selected_candidate = next(
+                        (
+                            other_id
+                            for other_id in candidate_ids
+                            if other_id != candidate_id
+                            and other_id not in attempted_candidates
+                        ),
+                        None,
+                    )
+                    continue
+                except IntegrityError as error:
+                    _, constraint = constraint_conflict(error)
+                    if constraint != "uq_recipe_build_input_builder":
+                        raise
+                    session.rollback()
+                    skipped[candidate_id] = (
+                        RecipeImageCode.BUILDER_BUSY,
+                        "another build plan for this builder is being persisted",
+                    )
+                    builder_node_id = None
+                    selected_plan = None
+                    attempted_candidates.add(candidate_id)
+                    selected_candidate = next(
+                        (
+                            other_id
+                            for other_id in candidate_ids
+                            if other_id != candidate_id
+                            and other_id not in attempted_candidates
+                        ),
+                        None,
+                    )
+                    continue
+                except OperationalError as error:
+                    if not is_admission_contention(error):
+                        raise
                     session.rollback()
                     skipped[candidate_id] = (
                         RecipeImageCode.BUILDER_BUSY,

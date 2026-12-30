@@ -96,6 +96,20 @@ def read_node_capacity_versions(
     return {node_id: int(rows[node_id]) for node_id in ordered if node_id in rows}
 
 
+def _raise_if_contention(error: OperationalError, holder: str | None) -> None:
+    if is_admission_contention(error):
+        original = error.orig
+        sqlstate = getattr(original, "sqlstate", None) or getattr(
+            original, "pgcode", None
+        )
+        raise AdmissionLockBusy(
+            f"admission row is busy (SQLSTATE {sqlstate}); "
+            "blocking pid unavailable after lock refusal",
+            holder=holder,
+            sqlstate=sqlstate,
+        ) from error
+
+
 def bump_node_capacity(
     session: Session,
     expected_versions: Mapping[str, int],
@@ -187,10 +201,16 @@ def node_capacity_admission(
     """
 
     state = _scope_for_transaction(session)
+    if state["depth"] == 0:
+        set_admission_timeout(session)
     versions: dict[str, int] = state["versions"]
     new_nodes = sorted(set(node_ids) - set(versions))
     if new_nodes:
-        versions.update(read_node_capacity_versions(session, new_nodes))
+        try:
+            versions.update(read_node_capacity_versions(session, new_nodes))
+        except OperationalError as error:
+            _raise_if_contention(error, holder or state["holder"])
+            raise
     if holder and not state["holder"]:
         state["holder"] = holder
         label_transaction(session, holder)
@@ -202,6 +222,13 @@ def node_capacity_admission(
     state["depth"] += 1
     try:
         yield versions
+    except OperationalError as error:
+        state["depth"] -= 1
+        scope_holder: str | None = state["holder"]
+        if state["depth"] == 0:
+            session.info.pop(_SESSION_SCOPE_KEY, None)
+        _raise_if_contention(error, scope_holder)
+        raise
     except BaseException:
         state["depth"] -= 1
         if state["depth"] == 0:

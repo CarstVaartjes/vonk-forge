@@ -383,10 +383,11 @@ def label_transaction(session: Session, holder: str) -> None:
 
     if session.get_bind().dialect.name != "postgresql":
         return
-    session.execute(
-        text("SELECT set_config('application_name', :name, true)"),
-        {"name": f"{_HOLDER_PREFIX}{holder}"[:63]},
-    )
+    with session.no_autoflush:
+        session.execute(
+            text("SELECT set_config('application_name', :name, true)"),
+            {"name": f"{_HOLDER_PREFIX}{holder}"[:63]},
+        )
 
 
 def set_admission_timeout(session: Session) -> None:
@@ -395,10 +396,11 @@ def set_admission_timeout(session: Session) -> None:
     if session.get_bind().dialect.name != "postgresql":
         return
     timeout = _PATIENCE_MS.get() or DATABASE_WAIT_BUDGETS.admission_lock_timeout_ms
-    session.execute(
-        text("SELECT set_config('lock_timeout', :timeout, true)"),
-        {"timeout": f"{timeout}ms"},
-    )
+    with session.no_autoflush:
+        session.execute(
+            text("SELECT set_config('lock_timeout', :timeout, true)"),
+            {"timeout": f"{timeout}ms"},
+        )
 
 
 def _sqlstate(error: DBAPIError) -> str | None:

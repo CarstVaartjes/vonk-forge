@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
+from sqlalchemy.exc import OperationalError
+
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason, WaitReason
 from vonk_agent_protocol.outcome import (
@@ -19,6 +21,7 @@ from vonk_control.admission_locking import (
     ConstraintReplay,
     admission_attempts,
     admission_wait_exhausted,
+    is_admission_contention,
 )
 from vonk_control.install_admission.contracts import InstallAdmissionBusy, InstallPlan
 from vonk_control.install_admission.validation import (
@@ -158,6 +161,13 @@ class InstallMixin:
                 InstallAdmissionCode.CAPACITY_BUSY,
                 reason=WaitReason.OBSERVATION_UNAVAILABLE,
             ) from error
+        except OperationalError as error:
+            if is_admission_contention(error):
+                raise InstallAdmissionBusy(
+                    InstallAdmissionCode.CAPACITY_BUSY,
+                    reason=WaitReason.OBSERVATION_UNAVAILABLE,
+                ) from error
+            raise
         service._agent_jobs.notify_available()
         return service.get(job.id)
 

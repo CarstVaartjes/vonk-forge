@@ -557,10 +557,10 @@ def test_admission_serializes_insertion_of_a_previously_unknown_spark(postgres_e
     def after_roster_read(
         _connection, _cursor, statement, _parameters, _context, _many
     ):
-        # Admission locks node rows FOR NO KEY UPDATE.
+        # L11: admission reads active node rows plainly (no row lock).
         if (
             statement.startswith("SELECT agent_nodes.")
-            and "FOR NO KEY UPDATE" in statement
+            and "WHERE agent_nodes.revoked_at IS NULL" in statement
         ):
             snapshot_locked.set()
             assert release.wait(timeout=30)
@@ -852,10 +852,10 @@ def test_admission_serializes_run_replacement_until_acceptance_commits(
     def after_roster_read(
         _connection, _cursor, statement, _parameters, _context, _many
     ):
-        # Admission locks node rows FOR NO KEY UPDATE.
+        # Admission locks reviewed RecipeRun rows FOR UPDATE NOWAIT.
         if (
-            statement.startswith("SELECT agent_nodes.")
-            and "FOR NO KEY UPDATE" in statement
+            statement.startswith("SELECT recipe_runs.")
+            and "FOR UPDATE NOWAIT" in statement
         ):
             snapshot_locked.set()
             assert release.wait(timeout=30)

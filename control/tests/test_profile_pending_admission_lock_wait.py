@@ -20,20 +20,23 @@ from vonk_control.fleet_profile_contract.applications import (
 )
 from vonk_control.fleet_profile_contract.review import FleetProfileApplicationView
 from vonk_control.fleet_profiles.persistence import _persisted_profile_progress
-from vonk_control.models.fleet import AgentNode, FleetProfileApplication
+from vonk_control.models.fleet import FleetProfileApplication, NodeCapacity
+from vonk_control.node_capacity import ensure_node_capacity_row
 from vonk_control.waits.persisted import wait_due
 
 from .test_profile_capacity_admission import _capacity_profile
 
 
 def _hold_node_row(sessions, node_id: str, held: threading.Event, release) -> None:
-    """A node writer (here: a heartbeat) holding the Spark's row."""
+    """A capacity writer holding the Spark's ``node_capacity`` row."""
 
     with sessions.begin() as holder:
+        ensure_node_capacity_row(holder, node_id)
+    with sessions.begin() as holder:
         label_transaction(holder, "agent-heartbeat")
-        assert holder.get(AgentNode, node_id, with_for_update=True) is not None
+        assert holder.get(NodeCapacity, node_id, with_for_update=True) is not None
         held.set()
-        assert release.wait(timeout=30), "test never released the node row"
+        assert release.wait(timeout=30), "test never released the node capacity row"
 
 
 def _pending(sessions, request_key: str) -> FleetProfileApplicationProgress:
@@ -107,7 +110,7 @@ def test_parked_load_reports_unknown_row_holder_then_queues_for_the_lock(
             assert refused.admission_pending is True
             assert refused.admission_attempt == parked.admission_attempt + 1
             detail = " ".join(blocker.detail for blocker in refused.blockers)
-            assert "agent_nodes" in detail, detail
+            assert "node_capacity" in detail, detail
             assert "blocking pid unavailable" in detail, detail
             assert "agent-heartbeat" not in detail, detail
             assert "review again" not in detail.lower(), detail
