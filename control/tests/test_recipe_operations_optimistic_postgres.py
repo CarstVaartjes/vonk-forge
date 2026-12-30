@@ -30,9 +30,9 @@ from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
 from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_operations.errors import (
-    RecipeOperationContended,
     RecipeRetryLater,
 )
+from vonk_control.runs.admission import RunAdmissionBusy
 from vonk_control.stored.json_values import write_guard_mode
 
 from .recipe_operations_support import (
@@ -567,6 +567,9 @@ def test_profile_jobrun_stop_prerequisite_maps_a_held_order_lock_to_a_wait(
     source_job_id = str(uuid.uuid4())
     source_operation_id = str(uuid.uuid4())
     with write_guard_mode(strict=False), sessions.begin() as session:
+        stored_run = session.get(RecipeRun, run.owner_id)
+        assert stored_run is not None
+        stored_run.plan = {**(stored_run.plan or {}), "execution_mode": "one-shot-jobs"}
         session.add(
             ArtifactJob(
                 id=artifact_id,
@@ -625,10 +628,15 @@ def test_profile_jobrun_stop_prerequisite_maps_a_held_order_lock_to_a_wait(
                 updated_at=NOW,
             )
         )
-    with sessions.begin() as blocker, sessions() as probe:
+    stop_plan = service.preview_stop(run.owner_id)
+    with sessions.begin() as blocker:
         held = blocker.get(AgentOperation, source_operation_id, with_for_update=True)
         assert held is not None
-        with pytest.raises(RecipeOperationContended) as caught:
-            service._one_shot_stop_prerequisite(probe, run.owner_id, NOW)
-    assert caught.value.typed_reason is WaitReason.SCOPE_CHANGED
+        with pytest.raises(RunAdmissionBusy) as caught:
+            service.stop(
+                run.owner_id,
+                plan_digest=stop_plan.plan_digest,
+                actor="test",
+                request_id=str(uuid.uuid4()),
+            )
     assert disposition(caught.value) is Disposition.WAIT

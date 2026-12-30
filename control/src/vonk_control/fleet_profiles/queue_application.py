@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from typing import cast as _typing_cast
 
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import (
     Disposition,
@@ -118,6 +119,33 @@ if TYPE_CHECKING:
     from vonk_control.fleet_profiles.service import (
         FleetProfileService as _FleetProfileService,
     )
+
+
+def _verify_profile_build_dependencies_or_busy(
+    session: Session, preview: FleetProfilePreview, application_id: str
+) -> None:
+    """Verify reviewed profile build dependencies, retiring unreadable records and
+    surfacing contention/cancellation waits as FleetProfileAdmissionEffectBusy."""
+
+    dependency_wait: BuildConsumerError | None = None
+    try:
+        verify_profile_build_dependencies(session, preview)
+    except BuildConsumerError as error:
+        if disposition(error) is Disposition.WAIT:
+            dependency_wait = error
+        # The reviewed build record is gone or unreadable: there is no
+        # running build to protect, and the exact image identity is held
+        # by the plan itself and verified again when its child starts.
+        retire_as_unknown(
+            "profile-build-dependency",
+            application_id,
+            BookkeepingReason.EVIDENCE_UNAVAILABLE,
+            f"{error.code}: {error}",
+        )
+    if dependency_wait is not None:
+        raise FleetProfileAdmissionEffectBusy(
+            f"{dependency_wait.code}: {dependency_wait}"
+        ) from dependency_wait
 
 
 class FleetProfileService:
@@ -568,25 +596,7 @@ class FleetProfileService:
                 self._switch_adapter.validate_resources_in_session(
                     session, frozen_assignments, preview
                 )
-            dependency_wait: BuildConsumerError | None = None
-            try:
-                verify_profile_build_dependencies(session, preview)
-            except BuildConsumerError as error:
-                if disposition(error) is Disposition.WAIT:
-                    dependency_wait = error
-                # The reviewed build record is gone or unreadable: there is no
-                # running build to protect, and the exact image identity is held
-                # by the plan itself and verified again when its child starts.
-                retire_as_unknown(
-                    "profile-build-dependency",
-                    application_id,
-                    BookkeepingReason.EVIDENCE_UNAVAILABLE,
-                    f"{error.code}: {error}",
-                )
-            if dependency_wait is not None:
-                raise FleetProfileAdmissionEffectBusy(
-                    f"{dependency_wait.code}: {dependency_wait}"
-                ) from dependency_wait
+            _verify_profile_build_dependencies_or_busy(session, preview, application_id)
             if pending_ordinal is not None:
                 pending_ordinal = _kept_fence_ordinal(
                     affected_nodes, pending_ordinal, pending_fence
@@ -946,21 +956,6 @@ class FleetProfileService:
             # transaction was open must not be joined silently.  Acceptance
             # takes no RecipeBuild row lock; the cancel reconciler re-observes
             # consumers.
-            dependency_wait = None
-            try:
-                verify_profile_build_dependencies(session, preview)
-            except BuildConsumerError as error:
-                if disposition(error) is Disposition.WAIT:
-                    dependency_wait = error
-                retire_as_unknown(
-                    "profile-build-dependency",
-                    application_id,
-                    BookkeepingReason.EVIDENCE_UNAVAILABLE,
-                    f"{error.code}: {error}",
-                )
-            if dependency_wait is not None:
-                raise FleetProfileAdmissionEffectBusy(
-                    f"{dependency_wait.code}: {dependency_wait}"
-                ) from dependency_wait
+            _verify_profile_build_dependencies_or_busy(session, preview, application_id)
             session.flush()
             return self._application_view(row)

@@ -80,20 +80,6 @@ class RecipeBuildOwnershipBusy(RecipeRetryLater):
     disposition = Disposition.WAIT
 
 
-class RecipeOperationContended(RecipeRetryLater):
-    """A recipe operation's owner row is held by another writer: retry later."""
-
-    code = WaitReason.SCOPE_CHANGED.value
-
-    #: A live owner holds the row: a wait, never a spent retry.
-    disposition = Disposition.WAIT
-
-    def __init__(
-        self, message: str, *, reason: WaitReason = WaitReason.SCOPE_CHANGED
-    ) -> None:
-        super().__init__(message, reason=reason)
-
-
 class _RouteNotWithdrawn(UnknownOutcomeError):
     """The run's route is listed again; withdraw it again before dispatching."""
 

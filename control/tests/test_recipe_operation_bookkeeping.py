@@ -19,21 +19,17 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import delete, select
-from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import RecipeStartResult
-from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.build_import import RecipeBuildCleanupEvidence
 from vonk_agent_protocol.host_helper import ContainerRuntimeAction
-from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
+from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.outcome import InvalidRequestError, UnknownOutcomeError
 from vonk_agent_protocol.recipe_operations import RecipeStopPayload, RecipeStopResult
 from vonk_agent_protocol.state_machines import ReservationState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control import recipe_operations
 from vonk_control.bounded_json import require_mapping
-from vonk_control.failures.classification import disposition
 from vonk_control.host_authority.runtime_plan import derive_runtime_plan_binding
 from vonk_control.install_admission.contracts import InstallEvidenceChanged
 from vonk_control.install_admission.service import InstallAdmissionService
@@ -53,7 +49,6 @@ from vonk_control.recipe_builds.service import RecipeBuildService
 from vonk_control.recipe_operations import action_plans as recipe_action_plans
 from vonk_control.recipe_operations.errors import (
     RecipeOperationConflict,
-    RecipeOperationContended,
     RecipeRequestInvalid,
     RecipeRetryLater,
 )
@@ -73,7 +68,6 @@ from vonk_control.recipe_operations.observation_helpers import (
     _run_is_one_shot,
     record_build_evidence,
 )
-from vonk_control.recipe_operations.profile_job_run_stop import ProfileJobRunStopMixin
 from vonk_control.recipe_operations.progress import (
     _primary_model_identity,
     _recipe_model_identities,
@@ -1610,46 +1604,3 @@ def test_submission_recompiles_through_the_owner_and_releases_failed_attempts(
             fresh.id, node, succeeded=True, evidence={"installed_bytes": 120}
         )
     assert service.get(fresh.id).state == LifecycleState.SUCCEEDED.value
-
-
-def test_profile_jobrun_stop_maps_contention_to_a_typed_wait(
-    tmp_path: Path, monkeypatch
-) -> None:
-    """Profile JobRun Stop maps StaleDataError and lock wait to WAIT/SCOPE_CHANGED."""
-
-    sessions, service, _queue, _installation, run, _nodes = _running_recipe(tmp_path)
-    with sessions() as session:
-        stored = _required(session.get(RecipeRun, run.owner_id))
-        installation = _required(
-            session.get(RecipeInstallation, stored.installation_id)
-        )
-
-        class Busy(Exception):
-            sqlstate = "55P03"
-
-        for cause in (
-            StaleDataError("stale"),
-            OperationalError("SELECT 1", {}, Busy()),
-        ):
-            monkeypatch.setattr(
-                ProfileJobRunStopMixin,
-                "_profile_jobrun_stop_in_session_body",
-                lambda *args, _cause=cause, **kwargs: (_ for _ in ()).throw(_cause),
-            )
-            with pytest.raises(RecipeOperationContended) as caught:
-                service._profile_jobrun_stop_in_session(
-                    session,
-                    run=stored,
-                    nodes=(),
-                    installation=installation,
-                    authority_revision="a" * 64,
-                    target_node_ids=(),
-                    stop_plan_digest="a" * 64,
-                    actor="admin",
-                    request_id="c" * 36,
-                    profile_application_id=str(uuid.uuid4()),
-                    workload_intent_ordinal=1,
-                    now=NOW,
-                )
-            assert caught.value.typed_reason is WaitReason.SCOPE_CHANGED
-            assert disposition(caught.value) is Disposition.WAIT

@@ -19,6 +19,7 @@ from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOper
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
     LifecycleState,
+    WaitReason,
 )
 from vonk_agent_protocol.recipe_jobs import RecipeJobRunRequest
 from vonk_agent_protocol.recipe_operations import RecipeStopPayload
@@ -50,7 +51,7 @@ from vonk_control.models.execution import (
 )
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
-from vonk_control.optimistic import bounded_lock_wait
+from vonk_control.optimistic import bounded_lock_wait, optimistic_lock_timeout
 from vonk_control.recipe_operations.errors import (
     RecipeArtifactJobCancellationPending,
     RecipeRequestInvalid,
@@ -110,6 +111,7 @@ class JobRunStopMixin:
                 )
         try:
             with service._sessions.begin() as session:
+                optimistic_lock_timeout(session)
                 # The locked plan read takes the run fence every Stop continuation
                 # commits under, so the lookup behind it sees this key's Stop.
                 admitted = service._stop_plan_in_session(
@@ -403,7 +405,8 @@ class JobRunStopMixin:
                 return service._view(job)
         except StaleDataError as error:
             raise RecipeRetryLater(
-                "artifact job changed while stopping; retry later"
+                "artifact job changed while stopping; retry later",
+                reason=WaitReason.SCOPE_CHANGED,
             ) from error
         except OperationalError as error:
             if not is_admission_contention(error):
