@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import io
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from threading import local
-from typing import cast
 from uuid import uuid4
 
 import pytest
@@ -22,7 +20,6 @@ from vonk_agent_protocol.state_machines import (
     DistributionAssignmentState,
     NodeIdentityState,
 )
-from vonk_control.admission_locking import AdmissionLockKey, node_admission_key
 from vonk_control.auth import CursorCodec
 from vonk_control.catalog.service import CatalogService
 from vonk_control.distribution.service import DistributionService
@@ -270,13 +267,6 @@ def test_identity_insert_keeps_canonical_json_write_validation(postgres_engine):
         with pytest.raises(ValueError, match="jobs.payload"):
             insert_identity(session, candidate, key=("request_id",))
         assert session.scalar(select(Job)) is None
-
-
-def test_admission_advisory_identity_is_node_only():
-    assert node_admission_key("spark").database_key == "vonk-admission:node:spark"
-    constructor = cast(Callable[..., AdmissionLockKey], AdmissionLockKey)
-    with pytest.raises(TypeError):
-        constructor(namespace="request", identity="same-request")
 
 
 def test_identity_replay_refreshes_a_previously_observed_winner(postgres_engine):

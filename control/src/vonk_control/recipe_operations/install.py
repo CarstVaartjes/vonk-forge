@@ -17,10 +17,8 @@ from vonk_agent_protocol.state_machines import InstallationState
 from vonk_control.admission_locking import (
     AdmissionLockBusy,
     ConstraintReplay,
-    acquire_admission_keys,
     admission_attempts,
     admission_wait_exhausted,
-    node_admission_key,
 )
 from vonk_control.install_admission.contracts import InstallAdmissionBusy, InstallPlan
 from vonk_control.install_admission.validation import (
@@ -30,6 +28,7 @@ from vonk_control.install_admission.validation import (
     require_same_execution as require_same_install_execution,
 )
 from vonk_control.models.execution import RecipeInstallation
+from vonk_control.node_capacity import node_capacity_admission
 from vonk_control.recipe_operations.errors import (
     RecipeRequestInvalid,
     RecipeRetryLater,
@@ -86,73 +85,79 @@ class InstallMixin:
             raise retry_later_unless_deterministic(
                 "install receipt refresh", error
             ) from error
-        with service._sessions.begin() as session:
-            try:
-                acquire_admission_keys(
+        try:
+            with service._sessions.begin() as session:
+                replay = service._idempotent_in_session(
                     session,
-                    tuple(node_admission_key(node.node_id) for node in plan.nodes),
+                    request_id,
+                    WireAgentOperation.RECIPE_INSTALL.value,
+                    None,
+                    install_identity=install_identity,
+                )
+                if replay is not None:
+                    return replay
+                with node_capacity_admission(
+                    session,
+                    tuple(node.node_id for node in plan.nodes),
                     holder="recipe-operation",
-                )
-            except AdmissionLockBusy as error:
-                raise InstallAdmissionBusy(
-                    InstallAdmissionCode.CAPACITY_BUSY,
-                    reason=WaitReason.OBSERVATION_UNAVAILABLE,
-                ) from error
-            replay = service._idempotent_in_session(
-                session,
-                request_id,
-                WireAgentOperation.RECIPE_INSTALL.value,
-                None,
-                install_identity=install_identity,
-            )
-            if replay is not None:
-                return replay
-            try:
-                installation_id = service._install_admission.accept_install_in_session(
-                    session, plan, actor=actor, now=now
-                )
-            except SecurityRefusalError, InvalidRequestError, UnknownOutcomeError:
-                raise
-            except (RuntimeError, ValueError, TypeError, OSError) as error:
-                raise retry_later_unless_deterministic(
-                    "install admission", error
-                ) from error
-            installation = session.get(RecipeInstallation, installation_id)
-            if installation is None:
-                raise RecipeRetryLater("installation evidence is unavailable")
-            installation.state = InstallationState.INSTALLING
-            installation.updated_at = now
-            compiled_plans = plan.compiled_plan_by_node
-            if set(compiled_plans) != {node.node_id for node in plan.nodes}:
-                raise RecipeRetryLater(
-                    "compiled execution plan is missing for one or more mapped nodes"
-                )
-            job = service._queue_in_session(
-                session,
-                kind=WireAgentOperation.RECIPE_INSTALL.value,
-                owner_kind="installation",
-                owner_id=installation_id,
-                plan_digest=plan.plan_digest,
-                actor=actor,
-                request_id=request_id,
-                node_payloads=tuple(
-                    (
-                        node.node_id,
-                        {
-                            "installation_id": installation_id,
-                            "plan_digest": plan.plan_digest,
-                            "expected_bytes": node.required_bytes,
-                            "compiled_execution_plan": serialize_json_value(
-                                compiled_plans[node.node_id]
-                            ),
-                        },
+                ):
+                    try:
+                        installation_id = (
+                            service._install_admission.accept_install_in_session(
+                                session, plan, actor=actor, now=now
+                            )
+                        )
+                    except (
+                        SecurityRefusalError,
+                        InvalidRequestError,
+                        UnknownOutcomeError,
+                    ):
+                        raise
+                    except (RuntimeError, ValueError, TypeError, OSError) as error:
+                        raise retry_later_unless_deterministic(
+                            "install admission", error
+                        ) from error
+                    installation = session.get(RecipeInstallation, installation_id)
+                    if installation is None:
+                        raise RecipeRetryLater("installation evidence is unavailable")
+                    installation.state = InstallationState.INSTALLING
+                    installation.updated_at = now
+                    compiled_plans = plan.compiled_plan_by_node
+                    if set(compiled_plans) != {node.node_id for node in plan.nodes}:
+                        raise RecipeRetryLater(
+                            "compiled execution plan is missing for one or more mapped nodes"
+                        )
+                    job = service._queue_in_session(
+                        session,
+                        kind=WireAgentOperation.RECIPE_INSTALL.value,
+                        owner_kind="installation",
+                        owner_id=installation_id,
+                        plan_digest=plan.plan_digest,
+                        actor=actor,
+                        request_id=request_id,
+                        node_payloads=tuple(
+                            (
+                                node.node_id,
+                                {
+                                    "installation_id": installation_id,
+                                    "plan_digest": plan.plan_digest,
+                                    "expected_bytes": node.required_bytes,
+                                    "compiled_execution_plan": serialize_json_value(
+                                        compiled_plans[node.node_id]
+                                    ),
+                                },
+                            )
+                            for node in plan.nodes
+                        ),
+                        authority_digest=plan.recipe_content_sha256,
+                        now=now,
+                        workload_intent_ordinal=workload_intent_ordinal,
                     )
-                    for node in plan.nodes
-                ),
-                authority_digest=plan.recipe_content_sha256,
-                now=now,
-                workload_intent_ordinal=workload_intent_ordinal,
-            )
+        except AdmissionLockBusy as error:
+            raise InstallAdmissionBusy(
+                InstallAdmissionCode.CAPACITY_BUSY,
+                reason=WaitReason.OBSERVATION_UNAVAILABLE,
+            ) from error
         service._agent_jobs.notify_available()
         return service.get(job.id)
 

@@ -522,6 +522,7 @@ def reconcile_schema(connection: Connection, channel: str = "stable") -> None:
     node_facts.move_contact_facts(connection)
     node_facts.move_runtime_facts(connection)
     node_facts.move_resource_facts(connection)
+    node_facts.ensure_node_capacity_rows(connection)
 
     drift[SchemaDriftKind.DEFERRED_CHECK_CONSTRAINT].extend(
         _check_constraint_differences(connection)

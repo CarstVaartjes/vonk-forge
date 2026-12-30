@@ -33,12 +33,8 @@ from vonk_agent_protocol.state_machines import (
 )
 from vonk_control.admission_locking import (
     AdmissionLockBusy,
-    AdmissionRowLock,
-    acquire_admission_keys,
     admission_attempts,
     is_admission_contention,
-    lock_admission_rows,
-    node_admission_key,
 )
 from vonk_control.catalog.revision_contract import published_steady_peaks
 from vonk_control.categorized_errors import InvalidType, InvalidValue, MissingRecord
@@ -61,7 +57,7 @@ from vonk_control.inventory.repository import (
 )
 from vonk_control.legal_admission import stored_model_display, territorial_admission
 from vonk_control.load_swap import swap_capacity
-from vonk_control.machine_states import rank_installed, reservation_live
+from vonk_control.machine_states import rank_installed
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import (
     InstallationNode,
@@ -70,9 +66,9 @@ from vonk_control.models.execution import (
     ResourceReservation,
     RunNode,
 )
-from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.mapping import ClusterMapping, ClusterMappingNode
+from vonk_control.node_capacity import node_capacity_admission
 from vonk_control.offline_stops import deferred_stop_nodes
 from vonk_control.platform_ports import RENDEZVOUS_PORT, service_host_port_candidates
 from vonk_control.recipe_operations.execution_contract import (
@@ -992,28 +988,32 @@ class RunAdmissionService:
     ) -> str:
         try:
             reviewed = plan
-            plan = self.plan_run(
-                plan.installation_id,
-                plan.alias,
-                now=now,
-                _session=session,
-                profile_application_id=profile_application_id,
-            )
-            require_admissible(plan)
-            require_same_execution(reviewed, plan)
-            acquire_admission_keys(
-                session,
-                tuple(node_admission_key(node.node_id) for node in plan.nodes),
-                holder="run-admission",
-            )
-            return self._accept_run_locked_in_session(
-                session,
-                plan,
-                actor=actor,
-                now=now,
-                profile_application_id=profile_application_id,
-                workload_intent_ordinal=workload_intent_ordinal,
-            )
+            reviewed_node_ids = tuple(node.node_id for node in reviewed.nodes)
+            with node_capacity_admission(
+                session, reviewed_node_ids, holder="run-admission"
+            ):
+                plan = self.plan_run(
+                    plan.installation_id,
+                    plan.alias,
+                    now=now,
+                    _session=session,
+                    profile_application_id=profile_application_id,
+                )
+                require_admissible(plan)
+                require_same_execution(reviewed, plan)
+                if {node.node_id for node in plan.nodes} != set(reviewed_node_ids):
+                    raise RunAdmissionBusy(
+                        "run target membership changed during admission",
+                        code=RunAdmissionCode.TARGET_MEMBERSHIP_CHANGED,
+                    )
+                return self._accept_run_locked_in_session(
+                    session,
+                    plan,
+                    actor=actor,
+                    now=now,
+                    profile_application_id=profile_application_id,
+                    workload_intent_ordinal=workload_intent_ordinal,
+                )
         except AdmissionLockBusy as error:
             raise RunAdmissionBusy("run capacity writer is busy") from error
         except OperationalError as error:
@@ -1031,62 +1031,10 @@ class RunAdmissionService:
         profile_application_id: str | None = None,
         workload_intent_ordinal: int | None = None,
     ) -> str:
-        node_ids = tuple(node.node_id for node in plan.nodes)
         try:
             require_alias_not_external(session, (plan.alias,))
         except AliasTaken as taken:
             raise RunPlanInvalid(str(taken)) from taken
-        lock_admission_rows(
-            session,
-            (
-                AdmissionRowLock(
-                    "target-agent-nodes",
-                    AgentNode,
-                    select(AgentNode).where(AgentNode.node_id.in_(node_ids)),
-                ),
-                AdmissionRowLock(
-                    "reviewed-catalog-revision",
-                    CatalogDocumentRevision,
-                    select(CatalogDocumentRevision).where(
-                        CatalogDocumentRevision.id == plan.recipe_revision_id
-                    ),
-                ),
-                AdmissionRowLock(
-                    "reviewed-mapping",
-                    ClusterMapping,
-                    select(ClusterMapping).where(ClusterMapping.id == plan.mapping_id),
-                ),
-                AdmissionRowLock(
-                    "reviewed-installation",
-                    RecipeInstallation,
-                    select(RecipeInstallation).where(
-                        RecipeInstallation.id == plan.installation_id
-                    ),
-                ),
-                AdmissionRowLock(
-                    "reviewed-mapping-nodes",
-                    ClusterMappingNode,
-                    select(ClusterMappingNode).where(
-                        ClusterMappingNode.mapping_id == plan.mapping_id
-                    ),
-                ),
-                AdmissionRowLock(
-                    "reviewed-installation-nodes",
-                    InstallationNode,
-                    select(InstallationNode).where(
-                        InstallationNode.installation_id == plan.installation_id
-                    ),
-                ),
-                AdmissionRowLock(
-                    "node-resource-reservations",
-                    ResourceReservation,
-                    select(ResourceReservation).where(
-                        ResourceReservation.node_id.in_(node_ids),
-                        reservation_live(ResourceReservation.state),
-                    ),
-                ),
-            ),
-        )
         mapping = session.get(ClusterMapping, plan.mapping_id)
         installation = session.get(RecipeInstallation, plan.installation_id)
         revision = _active_recipe_revision(session, plan.recipe_revision_id)
@@ -1097,21 +1045,6 @@ class RunAdmissionService:
                 .order_by(ClusterMappingNode.rank)
             )
         )
-        fresh = self.plan_run(
-            plan.installation_id,
-            plan.alias,
-            now=now,
-            _session=session,
-            profile_application_id=profile_application_id,
-        )
-        require_admissible(fresh)
-        require_same_execution(plan, fresh)
-        if {node.node_id for node in fresh.nodes} != set(node_ids):
-            raise RunAdmissionBusy(
-                "run target membership changed during admission",
-                code=RunAdmissionCode.TARGET_MEMBERSHIP_CHANGED,
-            )
-        plan = fresh
         if mapping is None or mapping.state != ClusterMappingState.READY:
             raise RunAdmissionBusy(
                 "run mapping is waiting to become ready",

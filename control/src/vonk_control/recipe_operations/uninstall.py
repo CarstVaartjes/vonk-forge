@@ -23,18 +23,17 @@ from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.admission_locking import (
     AdmissionLockBusy,
     ConstraintReplay,
-    acquire_admission_keys,
     admission_attempts,
     admission_wait_exhausted,
     admitting,
     is_admission_contention,
-    node_admission_key,
 )
 from vonk_control.agent_operation_facts import aware
 from vonk_control.install_admission.contracts import InstallAdmissionBusy
 from vonk_control.jobs.documents import controller_recipe_document
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.execution import InstallationNode, RecipeInstallation
+from vonk_control.node_capacity import node_capacity_admission
 from vonk_control.recipe_operations.contracts import (
     RecipeInstallationAbandonResult,
     RecipeInstallationDisposal,
@@ -82,73 +81,83 @@ class UninstallMixin:
                     )
                 )
                 try:
-                    acquire_admission_keys(
+                    replay = service._idempotent_in_session(
                         session,
-                        tuple(node_admission_key(node_id) for node_id in target_nodes),
-                        holder="recipe-operation",
+                        request_id,
+                        WireAgentOperation.RECIPE_RECONCILE.value,
+                        None,
+                        owner_kind="installation",
+                        owner_id=installation_id,
                     )
+                    if replay is not None:
+                        return replay
+                    with node_capacity_admission(
+                        session, target_nodes, holder="recipe-operation"
+                    ):
+                        authority = service._reconciliation_authority_in_session(
+                            session, installation_id, lock=True
+                        )
+                        if canonical_message(authority) != canonical_message(
+                            expected_authority
+                        ):
+                            raise RecipeRequestInvalid(
+                                "reconciliation authority changed after preview",
+                                reason=InvalidRequestReason.CONFLICT,
+                            )
+                        existing = service._idempotent_in_session(
+                            session,
+                            request_id,
+                            WireAgentOperation.RECIPE_RECONCILE.value,
+                            None,
+                            owner_kind="installation",
+                            owner_id=installation_id,
+                        )
+                        if existing is not None:
+                            return existing
+                        pending_targets = tuple(
+                            target
+                            for target in authority.targets
+                            if target.state == "pending"
+                        )
+                        if not pending_targets:
+                            raise RecipeRequestInvalid(
+                                "reconciliation has no pending targets but is not complete"
+                            )
+                        payloads = tuple(
+                            (
+                                target.node_id,
+                                serialize_json_value(
+                                    RecipeReconcilePayload(
+                                        installation_id=authority.installation_id,
+                                        plan_digest=authority.original_plan_digest,
+                                    )
+                                ),
+                            )
+                            for target in pending_targets
+                        )
+                        job = service._queue_in_session(
+                            session,
+                            kind=WireAgentOperation.RECIPE_RECONCILE.value,
+                            owner_kind="installation",
+                            owner_id=installation_id,
+                            plan_digest=run_switch_plan_digest,
+                            actor=actor,
+                            request_id=request_id,
+                            node_payloads=payloads,
+                            authority_digest=authority.recipe_content_sha256,
+                            now=now,
+                            workload_intent_ordinal=workload_intent_ordinal,
+                            job_context={
+                                "reconciliation_authority": controller_recipe_document(
+                                    authority
+                                ),
+                            },
+                        )
                 except AdmissionLockBusy as error:
                     raise InstallAdmissionBusy(
                         ReconcileCode.CAPACITY_BUSY,
                         reason=WaitReason.OBSERVATION_UNAVAILABLE,
                     ) from error
-                authority = service._reconciliation_authority_in_session(
-                    session, installation_id, lock=True
-                )
-                if canonical_message(authority) != canonical_message(
-                    expected_authority
-                ):
-                    raise RecipeRequestInvalid(
-                        "reconciliation authority changed after preview",
-                        reason=InvalidRequestReason.CONFLICT,
-                    )
-                existing = service._idempotent_in_session(
-                    session,
-                    request_id,
-                    WireAgentOperation.RECIPE_RECONCILE.value,
-                    None,
-                    owner_kind="installation",
-                    owner_id=installation_id,
-                )
-                if existing is not None:
-                    return existing
-                pending_targets = tuple(
-                    target for target in authority.targets if target.state == "pending"
-                )
-                if not pending_targets:
-                    raise RecipeRequestInvalid(
-                        "reconciliation has no pending targets but is not complete"
-                    )
-                payloads = tuple(
-                    (
-                        target.node_id,
-                        serialize_json_value(
-                            RecipeReconcilePayload(
-                                installation_id=authority.installation_id,
-                                plan_digest=authority.original_plan_digest,
-                            )
-                        ),
-                    )
-                    for target in pending_targets
-                )
-                job = service._queue_in_session(
-                    session,
-                    kind=WireAgentOperation.RECIPE_RECONCILE.value,
-                    owner_kind="installation",
-                    owner_id=installation_id,
-                    plan_digest=run_switch_plan_digest,
-                    actor=actor,
-                    request_id=request_id,
-                    node_payloads=payloads,
-                    authority_digest=authority.recipe_content_sha256,
-                    now=now,
-                    workload_intent_ordinal=workload_intent_ordinal,
-                    job_context={
-                        "reconciliation_authority": controller_recipe_document(
-                            authority
-                        ),
-                    },
-                )
         except AdmissionLockBusy as error:
             raise InstallAdmissionBusy(
                 ReconcileCode.CAPACITY_BUSY, reason=WaitReason.OBSERVATION_UNAVAILABLE

@@ -30,8 +30,6 @@ from vonk_agent_protocol.state_machines import NodeIdentityState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.admission_locking import (
     AdmissionLockBusy,
-    AdmissionRowLock,
-    lock_admission_rows,
     set_admission_timeout,
 )
 from vonk_control.agent_contacts import record_observation_delivery
@@ -182,16 +180,12 @@ def _admit(sessions) -> None:
     """Capacity admission's and image publication's NOWAIT node lock."""
     with sessions.begin() as session:
         set_admission_timeout(session)
-        lock_admission_rows(
-            session,
-            (
-                AdmissionRowLock(
-                    "target-agent-nodes",
-                    AgentNode,
-                    select(AgentNode).where(AgentNode.node_id.in_(NODES)),
-                ),
-            ),
-        )
+        session.scalars(
+            select(AgentNode)
+            .where(AgentNode.node_id.in_(NODES))
+            .order_by(AgentNode.node_id)
+            .with_for_update(nowait=True, key_share=True)
+        ).all()
 
 
 def _job_then_nodes(sessions, job_id: str) -> None:
@@ -364,16 +358,12 @@ def _admit_recipe_nodes(sessions, nodes) -> Callable[[], None]:
     def admit() -> None:
         with sessions.begin() as session:
             set_admission_timeout(session)
-            lock_admission_rows(
-                session,
-                (
-                    AdmissionRowLock(
-                        "target-agent-nodes",
-                        AgentNode,
-                        select(AgentNode).where(AgentNode.node_id.in_(nodes)),
-                    ),
-                ),
-            )
+            session.scalars(
+                select(AgentNode)
+                .where(AgentNode.node_id.in_(nodes))
+                .order_by(AgentNode.node_id)
+                .with_for_update(nowait=True, key_share=True)
+            ).all()
 
     return admit
 

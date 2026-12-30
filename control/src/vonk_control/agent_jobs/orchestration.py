@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from contextlib import nullcontext
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
@@ -15,7 +16,6 @@ from vonk_agent_protocol.contracts import AgentClaim, canonical_payload
 from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason, WaitReason
 from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.state_machines import NodeIdentityState
-from vonk_control.admission_locking import acquire_admission_keys, node_admission_key
 from vonk_control.agent_jobs.contracts import (
     _CONTROL_OPERATIONS,
     _RECIPE_CAPABILITIES,
@@ -30,6 +30,7 @@ from vonk_control.lifecycle.agent_operation import AgentOperationAdapter
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation as StoredOperation
+from vonk_control.node_capacity import node_capacity_admission
 from vonk_control.optimistic import Stale, transition
 from vonk_control.own_cleanup import CLEANUP_KINDS
 
@@ -104,107 +105,106 @@ def enqueue_in_session(
             reason=InvalidRequestReason.CONFLICT,
         )
     uses_workload_admission = protocol_operation.value in _RECIPE_CAPABILITIES
-    # A busy admission lock is an unknown outcome the owner of this
-    # transaction already translates and retries (``AdmissionLockBusy`` is
-    # what every caller catches); it is not translated a second time here.
-    if uses_workload_admission and lock_rows:
-        acquire_admission_keys(
+    # Workload admission serializes overlapping scopes through per-node
+    # ``node_capacity`` CAS; a mismatch raises ``AdmissionLockBusy``.
+    scope_guard = (
+        node_capacity_admission(session, scope, holder="agent-job")
+        if uses_workload_admission and lock_rows
+        else nullcontext()
+    )
+    with scope_guard:
+        scopes_locked = self._lock_target_scopes(
             session,
-            tuple(node_admission_key(target) for target in scope),
-            holder="agent-job",
+            {"enqueue": (parent_job_id, scope)},
+            node_id,
+            nowait=uses_workload_admission,
+            lock_rows=lock_rows,
         )
-    scopes_locked = self._lock_target_scopes(
-        session,
-        {"enqueue": (parent_job_id, scope)},
-        node_id,
-        nowait=uses_workload_admission,
-        lock_rows=lock_rows,
-    )
-    if not scopes_locked:
-        raise InvalidValue(
-            "agent operation parent target scope changed",
-            reason=InvalidRequestReason.SUPERSEDED,
+        if not scopes_locked:
+            raise InvalidValue(
+                "agent operation parent target scope changed",
+                reason=InvalidRequestReason.SUPERSEDED,
+            )
+        node = session.scalar(select(AgentNode).where(AgentNode.node_id == node_id))
+        if node is None:
+            raise MissingRecord(node_id, reason=InvalidRequestReason.NOT_FOUND)
+        if node.state != NodeIdentityState.ACTIVE or node.revoked_at is not None:
+            raise InvalidValue(
+                "agent operation node must be active",
+                reason=InvalidRequestReason.NOT_READY,
+            )
+        parent = session.scalar(select(Job).where(Job.id == parent_job_id))
+        if parent is None:
+            raise MissingRecord(parent_job_id, reason=InvalidRequestReason.NOT_FOUND)
+        if parent.state in _TERMINAL_PARENT_STATES:
+            raise InvalidValue(
+                "cannot enqueue an agent operation beneath a terminal parent",
+                reason=InvalidRequestReason.NOT_READY,
+            )
+        if parent.authority_revision != authority_revision:
+            raise InvalidValue(
+                "agent operation authority revision must match its parent",
+                reason=InvalidRequestReason.SUPERSEDED,
+            )
+        if node_id not in column_value(parent, "targets"):
+            raise InvalidValue(
+                "agent operation node must be a parent target",
+                reason=InvalidRequestReason.CONFLICT,
+            )
+        workload_intent_ordinal = (
+            column_field(parent, "payload", "workload_intent_ordinal")
+            if operation in _WORKLOAD_INTENT_OPERATIONS
+            else None
         )
-    node = session.scalar(select(AgentNode).where(AgentNode.node_id == node_id))
-    if node is None:
-        raise MissingRecord(node_id, reason=InvalidRequestReason.NOT_FOUND)
-    if node.state != NodeIdentityState.ACTIVE or node.revoked_at is not None:
-        raise InvalidValue(
-            "agent operation node must be active",
-            reason=InvalidRequestReason.NOT_READY,
+        if operation in _WORKLOAD_INTENT_OPERATIONS and workload_intent_ordinal is None:
+            raise InvalidValue(
+                "workload operation requires a bound intent",
+                reason=InvalidRequestReason.INCOMPLETE,
+            )
+        if workload_intent_ordinal is not None and (
+            type(workload_intent_ordinal) is not int
+            or workload_intent_ordinal < 1
+            # A cleanup order keeps the intent its parent was admitted under.
+            or (
+                workload_intent_ordinal != node.workload_intent_ordinal
+                and operation not in CLEANUP_KINDS
+            )
+        ):
+            raise InvalidValue(
+                "agent operation workload intent was superseded",
+                reason=InvalidRequestReason.SUPERSEDED,
+            )
+        # The parent's aggregate depends on its orders; bump its version so a
+        # concurrent parent aggregate is fenced and re-plans to include this one.
+        parent.updated_at = now
+        parent.version += 1
+        reserved_fence = str(uuid.uuid4())
+        payload_bytes = canonical_payload(protocol_operation, payload)
+        final_payload = json.loads(payload_bytes)
+        validated = AgentClaim(
+            fence=reserved_fence,
+            operation=protocol_operation,
+            payload=final_payload,
+            deadline=now,
         )
-    parent = session.scalar(select(Job).where(Job.id == parent_job_id))
-    if parent is None:
-        raise MissingRecord(parent_job_id, reason=InvalidRequestReason.NOT_FOUND)
-    if parent.state in _TERMINAL_PARENT_STATES:
-        raise InvalidValue(
-            "cannot enqueue an agent operation beneath a terminal parent",
-            reason=InvalidRequestReason.NOT_READY,
+        stored = AgentOperationAdapter.new_order(
+            id=operation_id,
+            parent_job_id=parent_job_id,
+            node_id=node_id,
+            kind=protocol_operation.value,
+            payload_digest=hashlib.sha256(payload_bytes).hexdigest(),
+            payload=_document(validated.payload),
+            authority_revision=authority_revision,
+            workload_intent_ordinal=workload_intent_ordinal,
+            current_attempt=0,
+            created_at=now,
+            updated_at=now,
         )
-    if parent.authority_revision != authority_revision:
-        raise InvalidValue(
-            "agent operation authority revision must match its parent",
-            reason=InvalidRequestReason.SUPERSEDED,
-        )
-    if node_id not in column_value(parent, "targets"):
-        raise InvalidValue(
-            "agent operation node must be a parent target",
-            reason=InvalidRequestReason.CONFLICT,
-        )
-    workload_intent_ordinal = (
-        column_field(parent, "payload", "workload_intent_ordinal")
-        if operation in _WORKLOAD_INTENT_OPERATIONS
-        else None
-    )
-    if operation in _WORKLOAD_INTENT_OPERATIONS and workload_intent_ordinal is None:
-        raise InvalidValue(
-            "workload operation requires a bound intent",
-            reason=InvalidRequestReason.INCOMPLETE,
-        )
-    if workload_intent_ordinal is not None and (
-        type(workload_intent_ordinal) is not int
-        or workload_intent_ordinal < 1
-        # A cleanup order keeps the intent its parent was admitted under.
-        or (
-            workload_intent_ordinal != node.workload_intent_ordinal
-            and operation not in CLEANUP_KINDS
-        )
-    ):
-        raise InvalidValue(
-            "agent operation workload intent was superseded",
-            reason=InvalidRequestReason.SUPERSEDED,
-        )
-    # The parent's aggregate depends on its orders; bump its version so a
-    # concurrent parent aggregate is fenced and re-plans to include this one.
-    parent.updated_at = now
-    parent.version += 1
-    reserved_fence = str(uuid.uuid4())
-    payload_bytes = canonical_payload(protocol_operation, payload)
-    final_payload = json.loads(payload_bytes)
-    validated = AgentClaim(
-        fence=reserved_fence,
-        operation=protocol_operation,
-        payload=final_payload,
-        deadline=now,
-    )
-    stored = AgentOperationAdapter.new_order(
-        id=operation_id,
-        parent_job_id=parent_job_id,
-        node_id=node_id,
-        kind=protocol_operation.value,
-        payload_digest=hashlib.sha256(payload_bytes).hexdigest(),
-        payload=_document(validated.payload),
-        authority_revision=authority_revision,
-        workload_intent_ordinal=workload_intent_ordinal,
-        current_attempt=0,
-        created_at=now,
-        updated_at=now,
-    )
-    session.add(stored)
+        session.add(stored)
 
-    record_queue_waits(session, [stored], now)
-    session.flush()
-    return stored
+        record_queue_waits(session, [stored], now)
+        session.flush()
+        return stored
 
 
 def notify_available(self: AgentJobService) -> None:

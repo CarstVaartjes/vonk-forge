@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from vonk_control.admission_locking import AdmissionRowLock, lock_admission_rows
 from vonk_control.agent_jobs.stored import column_value
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
@@ -90,51 +89,18 @@ def _lock_target_scopes(
     nodes = sorted(
         {node_id} | {target for _, scope in scopes.values() for target in scope}
     )
-    locked_rows = None
-    if not lock_rows:
-        # Background reconcilers only read the current scope; their own
-        # conditional row guards serialize the decision's queue writes.
-        locked = list(
-            session.scalars(
-                select(AgentNode)
-                .where(AgentNode.node_id.in_(nodes))
-                .order_by(AgentNode.node_id)
-                .execution_options(populate_existing=True)
-            )
+    del nowait, lock_nodes, lock_rows
+    # Node scopes are read plainly; workload admission serializes overlapping
+    # scopes with ``node_capacity`` CAS, and background reconcilers serialize
+    # their own queue writes with conditional UPDATEs.
+    locked = list(
+        session.scalars(
+            select(AgentNode)
+            .where(AgentNode.node_id.in_(nodes))
+            .order_by(AgentNode.node_id)
+            .execution_options(populate_existing=True)
         )
-    elif nowait:
-        locked_rows = lock_admission_rows(
-            session,
-            (
-                AdmissionRowLock(
-                    "target-agent-nodes",
-                    AgentNode,
-                    select(AgentNode).where(AgentNode.node_id.in_(nodes)),
-                ),
-            ),
-        )
-        locked = list(locked_rows.get("target-agent-nodes", ()))
-    elif not lock_nodes:
-        # The operation and attempt row locks below fence the work; the
-        # parent scope is read unlocked and its writes are versioned.
-        locked = list(
-            session.scalars(
-                select(AgentNode)
-                .where(AgentNode.node_id.in_(nodes))
-                .order_by(AgentNode.node_id)
-                .execution_options(populate_existing=True)
-            )
-        )
-    else:
-        locked = list(
-            session.scalars(
-                select(AgentNode)
-                .where(AgentNode.node_id.in_(nodes))
-                .order_by(AgentNode.node_id)
-                .with_for_update(of=AgentNode)
-                .execution_options(populate_existing=True)
-            )
-        )
+    )
     if [node.node_id for node in locked] != nodes:
         return False
     parent_ids = sorted({parent_id for parent_id, _ in scopes.values()})

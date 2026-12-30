@@ -18,12 +18,8 @@ from vonk_agent_protocol.state_machines import (
 )
 from vonk_control.admission_locking import (
     AdmissionLockBusy,
-    AdmissionRowLock,
-    acquire_admission_keys,
     admission_attempts,
     is_admission_contention,
-    lock_admission_rows,
-    node_admission_key,
 )
 from vonk_control.fleet_profiles.capacity import inherited_profile_disk
 from vonk_control.install_admission.contracts import (
@@ -39,10 +35,7 @@ from vonk_control.install_admission.validation import (
     require_admissible,
     require_same_execution,
 )
-from vonk_control.inventory.items_contract import InventorySnapshotKind
-from vonk_control.machine_states import reservation_live
 from vonk_control.models.cache import RecipeBuild
-from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import (
     InstallationNode,
     RecipeInstallation,
@@ -50,7 +43,7 @@ from vonk_control.models.execution import (
 )
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.mapping import ClusterMapping, ClusterMappingNode
-from vonk_control.models.telemetry import NodeSnapshot
+from vonk_control.node_capacity import node_capacity_admission
 from vonk_control.recipe_operations.execution_contract import (
     RecipeExecutionContractError,
     installation_plan_document,
@@ -112,29 +105,33 @@ class InstallAdmissionService(InstallPlanningService):
     ) -> str:
         try:
             reviewed = plan
-            plan = self.plan_install(
-                plan.mapping_id,
-                plan.recipe_build_id,
-                now=now,
-                _session=session,
-                compiled_execution_plans=plan.compiled_plan_by_node,
-                profile_application_id=profile_application_id,
-            )
-            require_admissible(plan)
-            require_same_execution(reviewed, plan)
-            acquire_admission_keys(
-                session,
-                tuple(node_admission_key(node.node_id) for node in plan.nodes),
-                holder="install-admission",
-            )
-            return self._accept_install_in_session(
-                session,
-                plan,
-                actor=actor,
-                now=now,
-                profile_application_id=profile_application_id,
-                workload_intent_ordinal=workload_intent_ordinal,
-            )
+            reviewed_node_ids = tuple(node.node_id for node in reviewed.nodes)
+            with node_capacity_admission(
+                session, reviewed_node_ids, holder="install-admission"
+            ):
+                plan = self.plan_install(
+                    plan.mapping_id,
+                    plan.recipe_build_id,
+                    now=now,
+                    _session=session,
+                    compiled_execution_plans=plan.compiled_plan_by_node,
+                    profile_application_id=profile_application_id,
+                )
+                require_admissible(plan)
+                require_same_execution(reviewed, plan)
+                if {node.node_id for node in plan.nodes} != set(reviewed_node_ids):
+                    raise InstallAdmissionBusy(
+                        "install target membership changed during admission",
+                        reason=WaitReason.SCOPE_CHANGED,
+                    )
+                return self._accept_install_in_session(
+                    session,
+                    plan,
+                    actor=actor,
+                    now=now,
+                    profile_application_id=profile_application_id,
+                    workload_intent_ordinal=workload_intent_ordinal,
+                )
         except AdmissionLockBusy as error:
             raise InstallAdmissionBusy(
                 InstallAdmissionCode.CAPACITY_BUSY,
@@ -159,61 +156,6 @@ class InstallAdmissionService(InstallPlanningService):
         workload_intent_ordinal: int | None = None,
     ) -> str:
         node_ids = tuple(node.node_id for node in plan.nodes)
-        requests = [
-            AdmissionRowLock(
-                "target-agent-nodes",
-                AgentNode,
-                select(AgentNode).where(AgentNode.node_id.in_(node_ids)),
-            ),
-            AdmissionRowLock(
-                "reviewed-catalog-revision",
-                CatalogDocumentRevision,
-                select(CatalogDocumentRevision).where(
-                    CatalogDocumentRevision.id == plan.recipe_revision_id
-                ),
-            ),
-            AdmissionRowLock(
-                "reviewed-mapping",
-                ClusterMapping,
-                select(ClusterMapping).where(ClusterMapping.id == plan.mapping_id),
-            ),
-            AdmissionRowLock(
-                "reviewed-mapping-nodes",
-                ClusterMappingNode,
-                select(ClusterMappingNode).where(
-                    ClusterMappingNode.mapping_id == plan.mapping_id
-                ),
-            ),
-        ]
-        if plan.recipe_build_id is not None:
-            requests.append(
-                AdmissionRowLock(
-                    "reviewed-recipe-build",
-                    RecipeBuild,
-                    select(RecipeBuild).where(RecipeBuild.id == plan.recipe_build_id),
-                )
-            )
-        requests.extend(
-            (
-                AdmissionRowLock(
-                    "node-items-snapshots",
-                    NodeSnapshot,
-                    select(NodeSnapshot).where(
-                        NodeSnapshot.node_id.in_(node_ids),
-                        NodeSnapshot.kind == InventorySnapshotKind.ITEMS,
-                    ),
-                ),
-                AdmissionRowLock(
-                    "node-resource-reservations",
-                    ResourceReservation,
-                    select(ResourceReservation).where(
-                        ResourceReservation.node_id.in_(node_ids),
-                        reservation_live(ResourceReservation.state),
-                    ),
-                ),
-            )
-        )
-        lock_admission_rows(session, requests)
         mapping = session.get(ClusterMapping, plan.mapping_id)
         build = (
             session.get(RecipeBuild, plan.recipe_build_id)
@@ -252,22 +194,6 @@ class InstallAdmissionService(InstallPlanningService):
             if profile_application_id is not None
             else {}
         )
-        fresh = self.plan_install(
-            plan.mapping_id,
-            plan.recipe_build_id,
-            now=now,
-            _session=session,
-            compiled_execution_plans=plan.compiled_plan_by_node,
-            profile_application_id=profile_application_id,
-        )
-        require_admissible(fresh)
-        require_same_execution(plan, fresh)
-        if {node.node_id for node in fresh.nodes} != set(node_ids):
-            raise InstallAdmissionBusy(
-                "install target membership changed during admission",
-                reason=WaitReason.SCOPE_CHANGED,
-            )
-        plan = fresh
         if (
             revision.state != CatalogRevisionState.ACTIVE
             or revision.content_digest != plan.recipe_content_sha256
@@ -319,7 +245,7 @@ class InstallAdmissionService(InstallPlanningService):
             created_at=now,
             updated_at=now,
         )
-        for node in sorted(fresh.nodes, key=lambda item: item.node_id):
+        for node in sorted(plan.nodes, key=lambda item: item.node_id):
             if session.get(AgentNode, node.node_id) is None:
                 raise InstallEvidenceChanged(
                     "installation node disappeared", reason=WaitReason.SCOPE_CHANGED

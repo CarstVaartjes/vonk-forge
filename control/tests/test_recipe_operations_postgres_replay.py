@@ -22,6 +22,7 @@ from vonk_agent_protocol.reason_codes.admission import InstallAdmissionCode
 from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
 from vonk_agent_protocol.reason_codes.runtime import RuntimePreflightCode
 from vonk_agent_protocol.wire_model import canonical_message
+from vonk_control import node_capacity as node_capacity_module
 from vonk_control.agent_operation_facts import SUPERSEDED_CANCELLATION_SECONDS
 from vonk_control.execution_plan.service import ControllerExecutionPlanService
 from vonk_control.install_admission.contracts import (
@@ -58,7 +59,6 @@ from vonk_control.recipe_image_availability.contracts import (
 from vonk_control.recipe_image_availability.service import (
     RecipeImageAvailabilityService,
 )
-from vonk_control.recipe_operations import persistence
 from vonk_control.recipe_operations.errors import (
     RecipeOperationConflict,
 )
@@ -181,13 +181,14 @@ def test_postgres_duplicate_stop_replays_while_dispatch_holds_run(
     role = threading.local()
     dispatch_locked = threading.Event()
     release_dispatch = threading.Event()
-    acquire = persistence.acquire_admission_keys
+    original_bump = node_capacity_module.bump_node_capacity
 
-    def held_dispatch(session, keys, *, holder=None):
-        acquire(session, keys, holder=holder)
+    def held_dispatch(session, expected_versions, *, holder=None):
+        result = original_bump(session, expected_versions, holder=holder)
         if getattr(role, "value", None) == "first":
             dispatch_locked.set()
             assert release_dispatch.wait(timeout=10)
+        return result
 
     def stop(label: str) -> str:
         role.value = label
@@ -198,7 +199,7 @@ def test_postgres_duplicate_stop_replays_while_dispatch_holds_run(
             request_id=request_key,
         ).id
 
-    monkeypatch.setattr(persistence, "acquire_admission_keys", held_dispatch)
+    monkeypatch.setattr(node_capacity_module, "bump_node_capacity", held_dispatch)
     pool = ThreadPoolExecutor(max_workers=2)
     try:
         first = pool.submit(stop, "first")

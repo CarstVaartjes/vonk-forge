@@ -26,7 +26,6 @@ from vonk_agent_protocol.state_machines import (
     DesiredAssignmentState,
     ObservedAssignmentState,
 )
-from vonk_control.admission_locking import AdmissionRowLock, lock_admission_rows
 from vonk_control.categorized_errors import MissingRecord
 from vonk_control.failures.classification import disposition
 from vonk_control.fleet_profile_contract.applications import (
@@ -362,19 +361,13 @@ class FleetProfileService:
                         .with_for_update(nowait=True)
                     )
                 )
-            # Heartbeats write these rows: the canonical lock queues for them
-            # under patient admission and a refusal names who held them.
             scope_nodes = list(
-                lock_admission_rows(
-                    session,
-                    (
-                        AdmissionRowLock(
-                            "scope-nodes",
-                            AgentNode,
-                            select(AgentNode).where(AgentNode.revoked_at.is_(None)),
-                        ),
-                    ),
-                )["scope-nodes"]
+                session.scalars(
+                    select(AgentNode)
+                    .where(AgentNode.revoked_at.is_(None))
+                    .order_by(AgentNode.node_id)
+                    .execution_options(populate_existing=True)
+                )
             )
             frozen_nodes = tuple(node.node_id for node in scope_nodes)
             if frozen_nodes != tuple(preview.scope.node_ids):

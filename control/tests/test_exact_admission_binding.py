@@ -79,11 +79,8 @@ def test_precommit_retry_refuses_changed_execution_effects(
 
 
 @pytest.mark.parametrize("kind", ["install", "run"])
-@pytest.mark.parametrize("changed_at", [1, 2])
-def test_transactional_admission_cannot_replace_effects(
-    kind, changed_at, tmp_path, monkeypatch
-):
-    """Catch both the first refresh and refresh after acquiring admission locks."""
+def test_transactional_admission_cannot_replace_effects(kind, tmp_path, monkeypatch):
+    """Admission plans once inside ``node_capacity`` CAS and refuses drift."""
     sessions, service, _queue, mapping_id, build_id, nodes = setup_services(tmp_path)
     if kind == "install":
         plan = service.preview_install(mapping_id, build_id)
@@ -110,8 +107,6 @@ def test_transactional_admission_cannot_replace_effects(
     def changed(*args, **kwargs):
         calls.append(True)
         current = original(*args, **kwargs)
-        if len(calls) != changed_at:
-            return current
         return (
             replace(current, image_digest="sha256:" + "d" * 64)
             if kind == "install"
@@ -129,7 +124,7 @@ def test_transactional_admission_cannot_replace_effects(
         getattr(admission, accept)(
             session, plan, actor="operator", now=service._clock()
         )
-    assert len(calls) == changed_at
+    assert len(calls) == 1
     with sessions() as session:
         assert list(session.scalars(select(RecipeRun))) == []
         if kind == "install":

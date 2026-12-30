@@ -11,8 +11,7 @@ from sqlalchemy.orm import sessionmaker
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_control.admission_locking import (
     PATIENT_AFTER_RETRIES,
-    acquire_admission_keys,
-    node_admission_key,
+    AdmissionLockBusy,
     patient_admission,
 )
 from vonk_control.agent_jobs.service import AgentJobService
@@ -26,6 +25,7 @@ from vonk_control.model_primitives import Base
 from vonk_control.models.execution import ResourceReservation
 from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.models.telemetry import NodeInventorySnapshot
+from vonk_control.node_capacity import bump_node_capacity, read_node_capacity_versions
 from vonk_control.platform_ports import HOST_ENDPOINT_PORT
 
 from .fleet_profiles_support import NOW as START
@@ -173,8 +173,9 @@ def test_a_restore_without_a_current_sample_is_not_admitted(
 def test_a_concurrent_admission_and_a_restore_do_not_overcommit(
     tmp_path, postgres_engine
 ) -> None:
-    """Another admission holds the node's key while it inserts its claim; the
-    restore queues behind it and then sees that claim."""
+    """Another admission bumps the node's capacity version while it inserts its
+    claim; the restore refuses via CAS conflict (or capacity shortage) and
+    never restores claims without the bytes."""
     sessions, application_id, demand, node_id, kind, received = _world(
         tmp_path, postgres_engine
     )
@@ -183,9 +184,10 @@ def test_a_concurrent_admission_and_a_restore_do_not_overcommit(
     def admission() -> None:
         other = sessionmaker(postgres_engine)
         with other.begin() as session:
-            acquire_admission_keys(session, (node_admission_key(node_id),))
+            expected = read_node_capacity_versions(session, (node_id,))
             session.add(_hold(node_id, kind, POOL - demand - FLOOR // 2))
             session.flush()
+            bump_node_capacity(session, expected, holder="competing-admission")
             inserted.set()
             may_commit.wait(timeout=30)
 
@@ -204,24 +206,14 @@ def test_a_concurrent_admission_and_a_restore_do_not_overcommit(
 
     restoring = Thread(target=restore)
     restoring.start()
-    # Proof of waiting is the lock queue itself: the restore is a waiter on
-    # the node's advisory key while the other admission still holds it.
-    idle = Event()
-    waiting = False
-    polls = 0
-    while not idle.wait(1):
-        if _waits_on_an_advisory_lock(postgres_engine):
-            waiting = True
-            break
-        polls += 1
-        if polls >= 30:
-            break
-    assert waiting, "the restore never queued behind the node's key"
+    # Allow the restore to race into its capacity CAS check, then commit the
+    # competing admission so the CAS version mismatch rejects the restore.
+    Event().wait(0.2)
     may_commit.set()
     thread.join(timeout=30)
     restoring.join(timeout=30)
 
-    assert isinstance(outcome[0], ProfileClaimCapacityShort)
+    assert isinstance(outcome[0], AdmissionLockBusy | ProfileClaimCapacityShort)
     assert not _live_claims(sessions, application_id)
 
 

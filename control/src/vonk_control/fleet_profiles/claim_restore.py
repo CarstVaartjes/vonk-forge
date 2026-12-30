@@ -26,16 +26,13 @@ from vonk_agent_protocol.compiled_execution_plan import MemoryKind
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.state_machines import ReservationState
 from vonk_control.admission_locking import (
-    AdmissionRowLock,
     ConstraintReplan,
-    acquire_admission_keys,
     admitting,
-    lock_admission_rows,
-    node_admission_key,
 )
 from vonk_control.fleet_profiles import states as fleet_profile_states
 from vonk_control.models.execution import ResourceReservation
 from vonk_control.models.fleet import FleetProfileApplication
+from vonk_control.node_capacity import node_capacity_admission
 from vonk_control.reservations.disk import outstanding_disk_charges
 from vonk_control.reservations.memory import (
     MEMORY_RESERVATION_KINDS,
@@ -104,47 +101,41 @@ def restore_released_profile_claims(
             .order_by(ResourceReservation.node_id)
         )
     )
-    acquire_admission_keys(
-        session,
-        tuple(node_admission_key(node_id) for node_id in nodes),
-        holder="profile-claim-restore",
-    )
-    restored: list[ResourceReservation] = []
-    (locked,) = lock_admission_rows(
-        session,
-        (
-            AdmissionRowLock(
-                "claims",
-                ResourceReservation,
-                select(ResourceReservation).where(*conditions),
-            ),
-        ),
-    ).values()
-    for claim in locked:
-        with admitting(), session.begin_nested():
-            claim.state = (
-                ReservationState.ACTIVE
-                if claim.kind == "disk"
-                else ReservationState.PROMISED
-            )
-            claim.released_at = None
-            session.flush()
-        restored.append(claim)
-    inventory = PlanInventory(
-        session, now=now, maximum_age_seconds=inventory_max_age_seconds
-    )
-    for node_id, kind in sorted(
-        {(claim.node_id, claim.kind) for claim in restored if claim.kind != "port"}
-    ):
-        admitted = (
-            _disk_admitted(session, inventory, node_id)
-            if kind == "disk"
-            else _memory_admitted(
-                session, inventory, application, node_id, memory_floor_bytes
+    with node_capacity_admission(session, nodes, holder="profile-claim-restore"):
+        restored: list[ResourceReservation] = []
+        locked = tuple(
+            session.scalars(
+                select(ResourceReservation)
+                .where(*conditions)
+                .order_by(ResourceReservation.id)
+                .execution_options(populate_existing=True)
             )
         )
-        if not admitted:
-            raise ProfileClaimCapacityShort(node_id, kind)
+        for claim in locked:
+            with admitting(), session.begin_nested():
+                claim.state = (
+                    ReservationState.ACTIVE
+                    if claim.kind == "disk"
+                    else ReservationState.PROMISED
+                )
+                claim.released_at = None
+                session.flush()
+            restored.append(claim)
+        inventory = PlanInventory(
+            session, now=now, maximum_age_seconds=inventory_max_age_seconds
+        )
+        for node_id, kind in sorted(
+            {(claim.node_id, claim.kind) for claim in restored if claim.kind != "port"}
+        ):
+            admitted = (
+                _disk_admitted(session, inventory, node_id)
+                if kind == "disk"
+                else _memory_admitted(
+                    session, inventory, application, node_id, memory_floor_bytes
+                )
+            )
+            if not admitted:
+                raise ProfileClaimCapacityShort(node_id, kind)
 
 
 def _fresh(evidence: FreshnessEvidence) -> bool:

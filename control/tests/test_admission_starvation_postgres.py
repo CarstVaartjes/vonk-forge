@@ -1,4 +1,4 @@
-"""A waiting admission eventually wins, and every refusal says why."""
+"""Bounded ``node_capacity`` CAS contention and non-blocking maintenance/contacts."""
 
 from __future__ import annotations
 
@@ -11,17 +11,15 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
-from vonk_control.admission_locking import (
-    AdmissionLockBusy,
-    AdmissionRowLock,
-    acquire_admission_keys,
-    lock_admission_rows,
-    node_admission_key,
-    patient_admission,
-)
+from vonk_control.admission_locking import AdmissionLockBusy
 from vonk_control.model_primitives import Base
-from vonk_control.models.fleet import AgentNode, AgentNodeContact
+from vonk_control.models.fleet import AgentNode, AgentNodeContact, NodeCapacity
 from vonk_control.models.telemetry import NodeTelemetrySample
+from vonk_control.node_capacity import (
+    bump_node_capacity,
+    node_capacity_admission,
+    read_node_capacity_versions,
+)
 from vonk_control.observation.delivery import ObservationDeliveryMiddleware
 from vonk_control.telemetry import maintenance as telemetry_maintenance
 
@@ -44,98 +42,40 @@ def sessions(postgres_engine):
                 contact=AgentNodeContact(protocol_version=3),
             )
         )
+        session.flush()
+        session.add(NodeCapacity(node_id=NODE, version=0))
     return factory
 
 
-def _tick_forever(sessions, stop: threading.Event, started: threading.Event) -> None:
-    """A background writer that takes the node key again as soon as it lets go."""
-
-    deadline = time.monotonic() + 8
-    while not stop.is_set() and time.monotonic() < deadline:
-        try:
-            with sessions.begin() as session:
-                acquire_admission_keys(
-                    session, (node_admission_key(NODE),), holder="order-reconcile"
-                )
-                started.set()
-                stop.wait(0.02)
-        except AdmissionLockBusy:
-            stop.wait(0.02)  # backs off a node that is being served
-
-
-def test_a_patient_admission_wins_against_a_constantly_ticking_writer(
+def test_contended_capacity_bump_returns_and_next_transaction_acquires(
     sessions,
 ) -> None:
-    stop = threading.Event()
-    started = threading.Event()
-    ticker = threading.Thread(target=_tick_forever, args=(sessions, stop, started))
-    ticker.start()
-    try:
-        assert started.wait(timeout=30), "ticker did not acquire admission"
-        with patient_admission(3), sessions.begin() as session:
-            acquire_admission_keys(
-                session, (node_admission_key(NODE),), holder="run-admission"
-            )
-            lock_admission_rows(
-                session,
-                (
-                    AdmissionRowLock(
-                        "nodes",
-                        AgentNode,
-                        select(AgentNode).where(AgentNode.node_id == NODE),
-                    ),
-                ),
-            )
-    finally:
-        stop.set()
-        ticker.join(timeout=30)
-        assert not ticker.is_alive(), "ticker outlived its test"
-    with sessions.begin() as session:
-        acquire_admission_keys(
-            session, (node_admission_key(NODE),), holder="run-admission"
-        )
-
-
-def test_contended_admission_returns_and_a_fresh_owner_acquires(sessions) -> None:
     with sessions.begin() as holder:
-        acquire_admission_keys(
-            holder, (node_admission_key(NODE),), holder="order-reconcile"
-        )
+        expected = read_node_capacity_versions(holder, (NODE,))
+        bump_node_capacity(holder, expected, holder="order-reconcile")
         started = time.monotonic()
-        with pytest.raises(Exception), sessions.begin() as taker:  # noqa: B017 -- effects and subsequent admission witness rejection
-            acquire_admission_keys(taker, (node_admission_key(NODE),))
+        with pytest.raises(AdmissionLockBusy), sessions.begin() as taker:
+            bump_node_capacity(taker, {NODE: 0}, holder="fresh-admission")
         # Bounded by the admission lock budget, not the generic 30 s one.
         assert time.monotonic() - started < 10
     with sessions.begin() as fresh:
-        acquire_admission_keys(
-            fresh, (node_admission_key(NODE),), holder="fresh-admission"
-        )
+        expected = read_node_capacity_versions(fresh, (NODE,))
+        assert bump_node_capacity(fresh, expected, holder="fresh-admission") == {
+            NODE: 2
+        }
 
 
-def test_contended_row_lock_ends_and_next_transaction_acquires(sessions) -> None:
-    statement = AdmissionRowLock(
-        "nodes", AgentNode, select(AgentNode).where(AgentNode.node_id == NODE)
-    )
-    with sessions.begin() as holder:
-        holder.scalars(select(AgentNode).with_for_update()).all()
-        started = time.monotonic()
-        with pytest.raises(Exception), sessions.begin() as taker:  # noqa: B017 -- effects and subsequent admission witness rejection
-            lock_admission_rows(taker, (statement,))
-        # Bounded by the admission lock budget, not the generic 30 s one.
-        assert time.monotonic() - started < 10
-    with sessions.begin() as fresh:
-        lock_admission_rows(fresh, (statement,))
-
-
-def test_admission_rollback_releases_keys_for_the_next_request(sessions) -> None:
+def test_admission_rollback_releases_capacity_for_the_next_request(sessions) -> None:
     def expected_failure(failed):
-        acquire_admission_keys(failed, (node_admission_key(NODE),))
-        raise RuntimeError("injected failure after admission")
+        with node_capacity_admission(failed, (NODE,)):
+            raise RuntimeError("injected failure after admission")
 
     with pytest.raises(RuntimeError), sessions.begin() as failed:
         expected_failure(failed)
-    with sessions.begin() as fresh:
-        acquire_admission_keys(fresh, (node_admission_key(NODE),))
+    with sessions.begin() as fresh, node_capacity_admission(fresh, (NODE,)):
+        pass
+    with sessions.begin() as check:
+        assert read_node_capacity_versions(check, (NODE,)) == {NODE: 1}
 
 
 def test_telemetry_maintenance_neither_waits_for_nor_locks_a_held_node(
@@ -160,7 +100,7 @@ def test_telemetry_maintenance_neither_waits_for_nor_locks_a_held_node(
         started = time.monotonic()
         maintenance.run_once()  # prunes without touching the node row
         assert time.monotonic() - started < 10
-    with sessions.begin() as session:
+    with sessions() as session:
         assert session.get(NodeTelemetrySample, "sample-old") is None
 
 

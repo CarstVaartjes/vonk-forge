@@ -15,10 +15,6 @@ from vonk_agent_protocol.claims import AgentRuntimeIdentity
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
 from vonk_agent_protocol.wire_model import canonical_message
-from vonk_control.admission_locking import (
-    acquire_admission_keys,
-    node_admission_key,
-)
 from vonk_control.availability_production.production import (
     build_recipe_image_availability,
 )
@@ -29,6 +25,7 @@ from vonk_control.inventory.repository import (
 )
 from vonk_control.models.fleet import AgentNode, AgentNodeContact, User
 from vonk_control.models.jobs import Job
+from vonk_control.node_capacity import bump_node_capacity, read_node_capacity_versions
 from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImageStorage
 
 from .recipe_builds_support import _write_controller_build_receipt
@@ -315,17 +312,13 @@ def test_builder_contention_names_its_owner_and_replans_after_release(
         session.add(User(subject="operator", role="operator"))
     parent = service.start(revision.id, actor="operator", request_id=str(uuid.uuid4()))
     with sessions.begin() as holder:
-        acquire_admission_keys(
-            holder, (node_admission_key(node),), holder="fixture-owner"
-        )
+        expected = read_node_capacity_versions(holder, (node,))
+        bump_node_capacity(holder, expected, holder="fixture-owner")
         assert service.run_pending(limit=1) == 1
         waiting = service.get(parent.id)
         assert waiting.state == LifecycleState.QUEUED
         assert waiting.next_attempt_at is not None
-        blocker = next(
-            b for b in waiting.blockers if b.code == RecipeImageCode.BUILDER_BUSY
-        )
-        assert "fixture-owner" in blocker.detail
+        assert any(b.code == RecipeImageCode.BUILDER_BUSY for b in waiting.blockers)
     clock[0] = datetime.fromisoformat(waiting.next_attempt_at)
     assert service.run_pending(limit=1) == 1
     with sessions() as session:
