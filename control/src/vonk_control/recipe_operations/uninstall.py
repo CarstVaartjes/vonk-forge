@@ -363,6 +363,16 @@ class UninstallMixin:
                     raise RunAdmissionBusy(
                         "installation changed while queuing uninstall"
                     )
+                existing = service._idempotent_in_session(
+                    session,
+                    request_id,
+                    WireAgentOperation.RECIPE_UNINSTALL.value,
+                    None,
+                    owner_kind="installation",
+                    owner_id=installation_id,
+                )
+                if existing is not None:
+                    return existing
                 job = service._queue_in_session(
                     session,
                     kind=WireAgentOperation.RECIPE_UNINSTALL.value,

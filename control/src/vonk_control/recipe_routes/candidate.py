@@ -132,7 +132,7 @@ def _candidate_once(
                         RunNode.rank == node.rank,
                         RunNode.state == node.state,
                     )
-                    .values(state=node.state),
+                    .values(rank=node.rank),
                 ):
                     raise StaleDataError("recipe rank changed during route publication")
     model_infos = RouteModelInfoReader(session, candidate_runs, self._note_model_info)

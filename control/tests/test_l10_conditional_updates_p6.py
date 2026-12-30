@@ -490,7 +490,7 @@ def test_uninstall_stale_installation_raises_run_admission_busy() -> None:
         ),
         pytest.raises(RunAdmissionBusy),
     ):
-        service.uninstall(
+        service._uninstall_once(
             installation_id,
             actor="operator",
             request_id=str(uuid4()),
