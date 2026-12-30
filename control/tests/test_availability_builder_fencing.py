@@ -240,15 +240,23 @@ def test_parent_claim_is_held_until_child_admission_commits(
     claim = service.claim_pending(limit=1, owner_id="worker")[0]
     admitted = threading.Event()
     resume = threading.Event()
-    start = operations._start_build_in_session
+    original_build = operations.build
 
-    def paused_start(*args, **kwargs):
-        admitted.set()
-        assert resume.wait(timeout=30)
-        return start(*args, **kwargs)
+    def paused_build(*args, admission_guard=None, **kwargs):
+        def paused_guard(session: Session) -> None:
+            assert admission_guard is not None
+            admission_guard(session)
+            admitted.set()
+            assert resume.wait(timeout=30)
+
+        return original_build(
+            *args,
+            admission_guard=paused_guard if admission_guard is not None else None,
+            **kwargs,
+        )
 
     with monkeypatch.context() as patch:
-        patch.setattr(operations, "_start_build_in_session", paused_start)
+        patch.setattr(operations, "build", paused_build)
         with ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(service.run_claim, claim)
             try:
