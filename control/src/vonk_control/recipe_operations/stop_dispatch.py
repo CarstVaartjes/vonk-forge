@@ -13,6 +13,7 @@ from typing import cast as typing_cast
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.lifecycle_vocabulary import (
@@ -53,6 +54,7 @@ from vonk_control.lifecycle.evidence import (
 from vonk_control.lifecycle.recipe_operation import RecipeOperationAdapter
 from vonk_control.models.execution import RecipeRun, RunNode
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import bounded_lock_wait
 from vonk_control.recipe_operations.contracts import RecipeOperationContext
 from vonk_control.recipe_operations.errors import (
     RecipeOperationConflict,
@@ -128,9 +130,7 @@ class StopDispatchMixin:
                 # its Job lock, so lock the Job (before the run, as the claim
                 # and defer paths do) and re-read it: a Stop ended meanwhile is
                 # replayed, never given children or a different outcome.
-                existing = session.get(
-                    Job, existing.id, with_for_update=True, populate_existing=True
-                )
+                existing = session.get(Job, existing.id, populate_existing=True)
                 if existing is None:
                     raise RecipeRetryLater("accepted Stop disappeared")
                 document = service._service_stop_document(existing)
@@ -141,6 +141,9 @@ class StopDispatchMixin:
                     or existing.state != LifecycleState.RUNNING.value
                 ):
                     return service._view(existing, session=session)
+                existing.version += 1
+                with bounded_lock_wait(session):
+                    session.flush()
                 document, admitted = service._check_service_stop(session, existing)
                 if service._route_publications is not None and (
                     not service._route_publications.withdrawal_complete_in_session(
@@ -186,6 +189,8 @@ class StopDispatchMixin:
                     owner_id=run_id,
                 )
             )
+        except StaleDataError as error:
+            raise RunAdmissionBusy("stop admission is busy") from error
         except OperationalError as error:
             if not is_admission_contention(error):
                 raise

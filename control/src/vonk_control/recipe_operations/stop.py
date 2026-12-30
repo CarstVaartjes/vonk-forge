@@ -12,6 +12,7 @@ from typing import cast as typing_cast
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.agent_words import Disposition
@@ -40,6 +41,7 @@ from vonk_control.logging import redact_text
 from vonk_control.models.execution import RecipeRun
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.optimistic import bounded_lock_wait
 from vonk_control.recipe_operations.constants import _STOP_WITHDRAWAL_ATTEMPTS
 from vonk_control.recipe_operations.errors import (
     RecipeArtifactJobCancellationPending,
@@ -54,6 +56,7 @@ from vonk_control.recipe_operations.interfaces import (
     RecipeOperationView,
     UndispatchedStopView,
 )
+from vonk_control.recipe_operations.optimistic_writes import is_optimistic_conflict
 from vonk_control.recipe_routes.shared import (
     RecipeRouteError,
     route_publication_transaction,
@@ -222,7 +225,7 @@ class StopMixin:
                 # Replay a creation race after its transaction has rolled back;
                 # the replay's own lock wait is bounded and handled below.
                 accepted = duplicate.replay(accept)
-        except (AdmissionLockBusy, OperationalError) as error:
+        except (AdmissionLockBusy, OperationalError, RecipeRetryLater) as error:
             if isinstance(error, OperationalError) and not is_admission_contention(
                 error
             ):
@@ -251,9 +254,20 @@ class StopMixin:
         assert type(workload_intent_ordinal) is int
 
         def claim_withdrawal(session: Session) -> None:
-            parent = session.get(Job, accepted.id, with_for_update=True)
+            parent = session.get(Job, accepted.id)
             if parent is None:
                 raise RecipeRetryLater("accepted Stop disappeared")
+            try:
+                parent.version += 1
+                with bounded_lock_wait(session):
+                    session.flush()
+            except (StaleDataError, OperationalError) as error:
+                if not is_optimistic_conflict(error):
+                    raise
+                raise RecipeRetryLater(
+                    "accepted Stop changed while withdrawing its route",
+                    reason=WaitReason.SCOPE_CHANGED,
+                ) from error
             document, _admitted = service._check_service_stop(session, parent)
             review = document.service_stop_review
             assert review is not None
@@ -324,7 +338,7 @@ class StopMixin:
         try:
             with service._sessions.begin() as session:
                 set_admission_timeout(session)
-                parent = session.get(Job, parent_id, with_for_update=True)
+                parent = session.get(Job, parent_id)
                 if parent is None:
                     raise RecipeRetryLater("accepted Stop disappeared")
                 service._check_service_stop(session, parent)
@@ -339,8 +353,11 @@ class StopMixin:
                     detail=parent.status_reason,
                 )
                 parent.updated_at = now
-                session.flush()
+                with bounded_lock_wait(session):
+                    session.flush()
                 return UndispatchedStopView.of(service._view(parent, session=session))
+        except StaleDataError as contention:
+            raise RunAdmissionBusy("stop admission is busy") from contention
         except OperationalError as contention:
             if not is_admission_contention(contention):
                 raise
@@ -470,7 +487,7 @@ class StopMixin:
         # The accepted Stop stops its own run as the run is now: its current
         # generation, route, plan, reservations and the Controller's derived
         # digests never refuse it. Only its targets and requester decide.
-        run = session.get(RecipeRun, document.owner_id, with_for_update=True)
+        run = session.get(RecipeRun, document.owner_id)
         if run is None:
             raise RecipeRequestInvalid(
                 "accepted Stop run disappeared",

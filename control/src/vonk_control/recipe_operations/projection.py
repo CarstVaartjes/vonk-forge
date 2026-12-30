@@ -120,7 +120,7 @@ class ProjectionMixin:
     ) -> bool:
         service = typing_cast("RecipeOperationService", self)
         cleanup_queued = False
-        locked_job = session.get(Job, job.id, with_for_update=True)
+        locked_job = session.get(Job, job.id)
         if locked_job is None:
             # Nothing owns this result any more: it is recorded as residue and
             # the order that carried it stays settled.
@@ -153,6 +153,13 @@ class ProjectionMixin:
             )
             owner_id = ""
             unproven[node_id] = "the operation payload names no owner"
+        elif job.kind in {
+            WireAgentOperation.RECIPE_START.value,
+            WireAgentOperation.RECIPE_STOP.value,
+        }:
+            run = session.get(RecipeRun, owner_id)
+            if run is not None:
+                run.version += 1
         if unproven:
             pass
         elif job.kind == WireAgentOperation.RECIPE_BUILD_CLEANUP.value:

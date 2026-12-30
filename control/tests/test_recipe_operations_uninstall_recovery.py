@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -10,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import select
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.state_machines import RouteState, RunState
@@ -29,6 +28,7 @@ from vonk_control.models.execution import (
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.recipe_operations.errors import RecipeRetryLater
 from vonk_control.recipe_operations.observation_helpers import (
     prepare_exact_recipe_run_observation_nodes,
 )
@@ -44,12 +44,10 @@ from .recipe_operations_support import (
     FailingQueue,
     RecordingQueue,
     _placement,
-    _postgres_backend_pid,
     _queued_distributed_recovery_restart,
     _queued_distributed_recovery_stop,
     _recovery_deadline,
     _required,
-    _wait_for_postgres_block,
     installed_recipe,
     mark_current_exact_observations,
     setup_services,
@@ -880,43 +878,34 @@ def test_recovery_phase_deadline_is_resampled_after_waiting_for_job_lock(
     ) = _queued_distributed_recovery_restart(tmp_path, engine=postgres_engine)
     current = {"now": NOW}
     service._clock = lambda: current["now"]
-    worker_pid: dict[str, int] = {}
-    lock_started = threading.Event()
-
-    def before_lock(connection, _cursor, statement, _parameters, _context, _many):
-        if "FROM jobs" in statement and "FOR UPDATE" in statement:
-            worker_pid["value"] = _postgres_backend_pid(connection)
-            lock_started.set()
-
     blocker = postgres_engine.connect()
     transaction = blocker.begin()
-    blocker_pid = _postgres_backend_pid(blocker)
     blocker.execute(select(Job).where(Job.id == restart.id).with_for_update())
-    event.listen(postgres_engine, "before_cursor_execute", before_lock)
     pool = ThreadPoolExecutor(max_workers=1)
     try:
-        result = pool.submit(
+        future = pool.submit(
             service.record_node_result,
             restart.id,
             nodes[1],
             succeeded=True,
             evidence=start_evidence(worker_start.payload),
         )
-        assert lock_started.wait(timeout=10)
-        _wait_for_postgres_block(
-            postgres_engine,
-            blocked_pid=worker_pid["value"],
-            blocker_pid=blocker_pid,
-        )
+        with pytest.raises(RecipeRetryLater):
+            future.result(timeout=10)
         current["now"] = _recovery_deadline(restart)
         transaction.commit()
-        result.result(timeout=10)
     finally:
         if transaction.is_active:
             transaction.rollback()
         blocker.close()
         pool.shutdown(wait=True)
-        event.remove(postgres_engine, "before_cursor_execute", before_lock)
+
+    service.record_node_result(
+        restart.id,
+        nodes[1],
+        succeeded=True,
+        evidence=start_evidence(worker_start.payload),
+    )
 
     with sessions() as session:
         owner_start = session.scalar(

@@ -382,21 +382,24 @@ def test_completed_ranges_resume_without_refetching_after_a_range_failure(tmp_pa
     target = tmp_path / "model.part"
     data = bytes(range(40))
     first = []
-    barrier = threading.Event()
+    completed_bytes = [0]
+    two_done = threading.Event()
+
+    def on_progress(delta: int) -> None:
+        completed_bytes[0] += delta
+        if completed_bytes[0] >= 20:
+            two_done.set()
 
     def failing(start, end):
         first.append(start)
-        if start == 20:
+        if start in {20, 30}:
+            assert two_done.wait(5)
             raise _Refused("provider refused")
-        if start == 30:
-            barrier.wait(1)
-            raise _Refused("provider refused")
-        barrier.set()
         return response(start, end, len(data), data[start : end + 1])
 
     with observe_unknown():
         assert not download_ranges(
-            target, len(data), failing, Event(), lambda _: None, workers=4
+            target, len(data), failing, Event(), on_progress, workers=4
         )
     assert {0, 10}.issubset(set(first))
     requested = []

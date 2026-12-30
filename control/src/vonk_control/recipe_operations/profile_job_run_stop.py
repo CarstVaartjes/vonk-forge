@@ -592,7 +592,7 @@ class ProfileJobRunStopMixin:
                 )
                 continue
             order_id = off_link[0].parent_job_id if off_link else artifact.operation_id
-            parent = session.get(Job, order_id, with_for_update=True)
+            parent = session.get(Job, order_id)
             children = off_link or tuple(
                 session.scalars(
                     select(AgentOperation)

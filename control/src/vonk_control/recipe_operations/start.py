@@ -35,6 +35,7 @@ from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.execution import RecipeInstallation, RecipeRun, RunNode
 from vonk_control.models.fleet import AgentNodeContact
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import bounded_lock_wait
 from vonk_control.recipe_operations.errors import (
     RecipeRequestInvalid,
     RecipeRetryLater,
@@ -415,9 +416,12 @@ class StartMixin:
         run on the same Spark never fences it; the run's own Stop cancels it.
         """
         service = typing_cast("RecipeOperationService", self)
-        run = session.get(RecipeRun, run_id, with_for_update=True)
+        run = session.get(RecipeRun, run_id)
         if run is None or run.state != RunState.RUNNING:
             raise RecipeRetryLater("recipe run observation is not accepting jobs")
+        run.version += 1
+        with bounded_lock_wait(session):
+            session.flush()
         if not run_takes_jobs(session, run):
             # An accepted Stop of this run waits on its jobs' cancellation
             # with the run still RUNNING: a job admitted now would escape it.
