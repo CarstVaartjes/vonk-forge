@@ -47,6 +47,56 @@ def _names_agent_node(node: ast.AST) -> bool:
     )
 
 
+def _dynamic_model_target(node: ast.AST) -> bool:
+    """Whether a model argument is a runtime variable rather than a named model."""
+    if isinstance(node, ast.Tuple | ast.List):
+        return any(_dynamic_model_target(elt) for elt in node.elts)
+    return (isinstance(node, ast.Name) and node.id[:1].islower()) or isinstance(
+        node, ast.Subscript
+    )
+
+
+def _enclosing_function(tree: ast.Module) -> dict[ast.AST, str]:
+    functions: dict[ast.AST, str] = {}
+
+    def visit(node: ast.AST, current: str | None) -> None:
+        if current is not None:
+            functions[node] = current
+        next_func = (
+            node.name
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            else current
+        )
+        for child in ast.iter_child_nodes(node):
+            visit(child, next_func)
+
+    visit(tree, None)
+    return functions
+
+
+# Only these exact function names may claim rows with SKIP LOCKED.
+CLAIM_LOCK_FUNCTIONS = frozenset({"claim"})
+
+
+def _skips_locked(node: ast.Call) -> bool:
+    for keyword in node.keywords:
+        if keyword.arg == "skip_locked":
+            return (
+                isinstance(keyword.value, ast.Constant) and keyword.value.value is True
+            )
+        if keyword.arg == "with_for_update" and isinstance(keyword.value, ast.Dict):
+            return any(
+                isinstance(key, ast.Constant)
+                and key.value == "skip_locked"
+                and isinstance(value, ast.Constant)
+                and value.value is True
+                for key, value in zip(
+                    keyword.value.keys, keyword.value.values, strict=True
+                )
+            )
+    return False
+
+
 def _sql_strings(tree: ast.Module) -> list[ast.Constant | ast.JoinedStr]:
     docstrings = {
         id(node.body[0].value)
@@ -72,14 +122,17 @@ def agent_node_locks(source: str) -> list[int]:
             continue
         func = node.func
         if isinstance(func, ast.Attribute) and func.attr == "with_for_update":
-            targets = [k.value for k in node.keywords if k.arg == "of"] or [func.value]
-            if any(_names_agent_node(target) for target in targets):
+            explicit = [k.value for k in node.keywords if k.arg == "of"]
+            targets = explicit or [func.value]
+            if any(_names_agent_node(target) for target in targets) or any(
+                _dynamic_model_target(target) for target in explicit
+            ):
                 found.append(node.lineno)
         elif (
             isinstance(func, ast.Attribute)
             and func.attr == "get"
             and node.args
-            and _names_agent_node(node.args[0])
+            and (_names_agent_node(node.args[0]) or _dynamic_model_target(node.args[0]))
             and any(k.arg == "with_for_update" for k in node.keywords)
         ):
             found.append(node.lineno)
@@ -109,27 +162,51 @@ def _names_model(node: ast.AST, model: str) -> bool:
     )
 
 
-def _optimistic_model_locks(source: str, *, model: str, table: str) -> list[int]:
+def _optimistic_model_locks(
+    source: str,
+    *,
+    model: str,
+    table: str,
+    allow_claim_skip_locked: bool = False,
+) -> list[int]:
     raw_lock = re.compile(
         rf"{table}.*\bFOR\s+(NO\s+KEY\s+)?UPDATE\b|\bLOCK\s+TABLE\s+{table}\b",
         re.IGNORECASE | re.DOTALL,
     )
     tree = ast.parse(source)
+    enclosing = _enclosing_function(tree)
     found = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
         if isinstance(func, ast.Attribute) and func.attr == "with_for_update":
-            targets = [k.value for k in node.keywords if k.arg == "of"] or [func.value]
-            if any(_names_model(target, model) for target in targets):
+            explicit = [k.value for k in node.keywords if k.arg == "of"]
+            targets = explicit or [func.value]
+            dynamic = any(_dynamic_model_target(target) for target in explicit)
+            if (
+                any(_names_model(target, model) for target in targets) or dynamic
+            ) and not (
+                allow_claim_skip_locked
+                and not dynamic
+                and _skips_locked(node)
+                and enclosing.get(node) in CLAIM_LOCK_FUNCTIONS
+            ):
                 found.append(node.lineno)
         elif (
             isinstance(func, ast.Attribute)
             and func.attr == "get"
             and node.args
-            and _names_model(node.args[0], model)
+            and (
+                _names_model(node.args[0], model) or _dynamic_model_target(node.args[0])
+            )
             and any(k.arg == "with_for_update" for k in node.keywords)
+            and not (
+                allow_claim_skip_locked
+                and not _dynamic_model_target(node.args[0])
+                and _skips_locked(node)
+                and enclosing.get(node) in CLAIM_LOCK_FUNCTIONS
+            )
         ) or (
             (
                 (isinstance(func, ast.Name) and func.id == "AdmissionRowLock")
@@ -197,8 +274,13 @@ def test_artifact_jobs_use_optimistic_writes_not_row_locks() -> None:
     )
 
 
-def job_locks(source: str) -> list[int]:
-    return _optimistic_model_locks(source, model="Job", table="jobs")
+def job_locks(source: str, *, allow_claim_skip_locked: bool = False) -> list[int]:
+    return _optimistic_model_locks(
+        source,
+        model="Job",
+        table="jobs",
+        allow_claim_skip_locked=allow_claim_skip_locked,
+    )
 
 
 def test_agent_jobs_use_optimistic_writes_not_row_locks() -> None:
@@ -227,6 +309,124 @@ def test_run_switch_operations_use_optimistic_job_writes_not_row_locks() -> None
     assert job_locks("s.execute(text('SELECT 1 FROM jobs FOR UPDATE'))")
 
 
+def test_dynamic_model_with_for_update_is_flagged() -> None:
+    assert job_locks("s.scalar(select(Job).with_for_update(of=model))")
+    assert job_locks(
+        "s.scalar(select(AgentOperation, model).with_for_update(of=(AgentOperation, model)))"
+    )
+    assert job_locks("s.get(model, row_id, with_for_update=True)")
+    assert agent_node_locks("s.scalar(select(AgentNode).with_for_update(of=model))")
+    assert agent_node_locks("s.get(model, row_id, with_for_update=True)")
+    assert job_locks(
+        "s.scalar(select(Job).with_for_update(of=model, skip_locked=True))",
+        allow_claim_skip_locked=True,
+    )
+    assert (
+        job_locks("s.scalar(select(AgentOperation).with_for_update(of=AgentOperation))")
+        == []
+    )
+    assert (
+        agent_node_locks(
+            "s.scalar(select(AgentOperation).with_for_update(of=AgentOperation))"
+        )
+        == []
+    )
+
+
+def test_skip_locked_is_exempt_only_in_explicit_claim_functions() -> None:
+    claimed = """
+def claim(session):
+    return session.scalar(select(Job).with_for_update(skip_locked=True))
+"""
+    assert job_locks(claimed, allow_claim_skip_locked=True) == []
+    assert job_locks(claimed)
+    assert (
+        job_locks(
+            "def claim(session):\n"
+            "    return session.get(Job, job_id, with_for_update={'skip_locked': True})\n",
+            allow_claim_skip_locked=True,
+        )
+        == []
+    )
+    assert job_locks(
+        "def claim(session):\n"
+        "    def helper():\n"
+        "        return session.scalar(select(Job).with_for_update(skip_locked=True))\n"
+        "    return helper()\n",
+        allow_claim_skip_locked=True,
+    )
+    assert job_locks(
+        "def claim(session):\n"
+        "    return session.scalar(select(Job).with_for_update(of=model))\n",
+        allow_claim_skip_locked=True,
+    )
+    assert job_locks(
+        "def claim_work(session):\n"
+        "    return session.scalar(select(Job).with_for_update(skip_locked=True))\n",
+        allow_claim_skip_locked=True,
+    )
+    assert job_locks(
+        "def sweep(session):\n"
+        "    return session.scalar(select(Job).with_for_update(skip_locked=True))\n",
+        allow_claim_skip_locked=True,
+    )
+    assert job_locks(
+        "def sweep(session):\n"
+        "    return session.get(Job, job_id, with_for_update={'skip_locked': True})\n",
+        allow_claim_skip_locked=True,
+    )
+
+
+def test_job_queue_claim_is_the_only_job_lock_under_the_claim_exemption() -> None:
+    path = SRC / "jobs/queue.py"
+    assert (
+        job_locks(path.read_text(encoding="utf-8"), allow_claim_skip_locked=True) == []
+    )
+    assert (
+        job_locks(
+            "def claim(session):\n"
+            "    return session.scalar(select(Job).with_for_update(skip_locked=True))\n",
+            allow_claim_skip_locked=True,
+        )
+        == []
+    )
+    assert job_locks(
+        "def claim(session):\n"
+        "    return session.scalar(select(Job).with_for_update())\n",
+        allow_claim_skip_locked=True,
+    )
+
+
+def test_artifact_jobs_lifecycle_never_locks_jobs() -> None:
+    path = SRC / "artifact_jobs/lifecycle.py"
+    assert job_locks(path.read_text(encoding="utf-8")) == []
+
+
+def test_run_switch_journal_repair_uses_optimistic_job_writes_not_row_locks() -> None:
+    locks = {
+        path.relative_to(ROOT).as_posix(): lines
+        for path in sorted((SRC / "run_switch_journal_repair").rglob("*.py"))
+        if (lines := job_locks(path.read_text(encoding="utf-8")))
+    }
+    assert locks == {}
+    assert job_locks("s.scalar(select(Job).with_for_update(of=Job))")
+    assert job_locks("s.get(Job, operation_id, with_for_update=True)")
+    assert job_locks("s.scalar(select(Job).with_for_update(skip_locked=True))")
+
+
+def test_agent_upgrades_use_optimistic_job_writes_not_row_locks() -> None:
+    locks = {
+        path.relative_to(ROOT).as_posix(): lines
+        for path in sorted((SRC / "agent_upgrades").rglob("*.py"))
+        if (lines := job_locks(path.read_text(encoding="utf-8")))
+    }
+    assert locks == {}
+    assert job_locks("s.scalar(select(Job).with_for_update(of=Job))")
+    assert job_locks("s.get(Job, job_id, with_for_update=True)")
+    assert job_locks('AdmissionRowLock("prior", Job, select(Job))')
+    assert job_locks("s.execute(text('SELECT 1 FROM jobs FOR UPDATE'))")
+
+
 def recipe_run_locks(source: str) -> list[int]:
     return _optimistic_model_locks(source, model="RecipeRun", table="recipe_runs")
 
@@ -241,6 +441,15 @@ def test_artifact_jobs_never_lock_recipe_runs() -> None:
     assert recipe_run_locks("s.scalar(select(RecipeRun).with_for_update())")
     assert recipe_run_locks("s.get(RecipeRun, run_id, with_for_update=True)")
     assert recipe_run_locks("s.execute(text('SELECT 1 FROM recipe_runs FOR UPDATE'))")
+
+
+def test_prebuilt_images_use_optimistic_job_writes_not_row_locks() -> None:
+    path = SRC / "prebuilt_images.py"
+    assert job_locks(path.read_text(encoding="utf-8")) == []
+    assert job_locks("s.scalar(select(Job).with_for_update(of=Job))")
+    assert job_locks("s.get(Job, job_id, with_for_update=True)")
+    assert job_locks("s.scalar(select(Job).with_for_update(of=model))")
+    assert job_locks("s.execute(text('SELECT 1 FROM jobs FOR UPDATE'))")
 
 
 def route_publication_owner_locks(source: str) -> list[int]:

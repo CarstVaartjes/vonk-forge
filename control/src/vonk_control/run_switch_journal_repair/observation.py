@@ -16,6 +16,7 @@ from vonk_control.agent_operation_facts import attempt_is_live, aware
 from vonk_control.journal_models import RunSwitchJournalRepairPending
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
+from vonk_control.optimistic import Stale, transition
 from vonk_control.run_switch_contract.journal import (
     JournalRepairDisposition,
     JournalRepairPurpose,
@@ -82,12 +83,13 @@ def _observe_zero_transfer_journal(
             or _candidate(snapshot) is None
         ):
             return JournalRepairDisposition.NOT_APPLICABLE
-    with sessions.begin() as session:
-        job = session.scalar(
-            select(Job).where(Job.id == operation_id).with_for_update(skip_locked=True)
-        )
+
+    def observe(
+        session: Session,
+    ) -> tuple[JournalRepairDisposition | None, JournalRepairPurpose, bool]:
+        job = session.get(Job, operation_id)
         if job is None:
-            return JournalRepairDisposition.DEFERRED
+            return JournalRepairDisposition.DEFERRED, purpose, False
         if (
             job.state
             not in {
@@ -97,14 +99,15 @@ def _observe_zero_transfer_journal(
             }
             or _candidate(job) is None
         ):
-            return JournalRepairDisposition.NOT_APPLICABLE
+            return JournalRepairDisposition.NOT_APPLICABLE, purpose, False
         row, state = _pending(session, job, now)
         due = job.next_action_at
         if due is not None and now < aware(due) and now < aware(state.deadline_at):
-            return JournalRepairDisposition.DEFERRED
+            return JournalRepairDisposition.DEFERRED, purpose, False
+        resolved_purpose = purpose
         cancellation = state.cancellation
         if cancellation is not None:
-            purpose = JournalRepairPurpose.CANCELLATION
+            resolved_purpose = JournalRepairPurpose.CANCELLATION
         candidate = _candidate(job)
         child = candidate.child_operation_id if candidate is not None else None
         expired = (
@@ -128,6 +131,16 @@ def _observe_zero_transfer_journal(
             row.deadline_at = stall_deadline(now, None, REPAIR_BUDGET)
             state.deadline_at = row.deadline_at
             row.progress = state
+        if session.is_modified(job, include_collections=False):
+            job.version += 1
+        return None, resolved_purpose, expired
+
+    observation = transition(sessions, observe)
+    if isinstance(observation, Stale):
+        return JournalRepairDisposition.DEFERRED
+    disposition, purpose, expired = observation.value
+    if disposition is not None:
+        return disposition
     if expired:
         try:
             return _end_unproven_journal(sessions, operation_id, now)
@@ -147,10 +160,9 @@ def _observe_zero_transfer_journal(
         result = JournalRepairDisposition.DEFERRED
     except TypeError, ValueError, UnknownOutcomeError:
         result = JournalRepairDisposition.DEFERRED
-    with sessions.begin() as session:
-        job = session.scalar(
-            select(Job).where(Job.id == operation_id).with_for_update(skip_locked=True)
-        )
+
+    def record_result(session: Session) -> JournalRepairDisposition:
+        job = session.get(Job, operation_id)
         # A job that ended meanwhile keeps its recorded outcome and reason.
         if job is None or job.state not in {
             LifecycleState.QUEUED.value,
@@ -181,7 +193,14 @@ def _observe_zero_transfer_journal(
             )
             row.progress = state
             job.status_reason = REPAIR_WAIT
-    return result
+        if session.is_modified(job, include_collections=False):
+            job.version += 1
+        return result
+
+    recorded = transition(sessions, record_result)
+    if isinstance(recorded, Stale):
+        return result
+    return recorded.value
 
 
 def _child_attempt_is_live(session: Session, child_id: str, now: datetime) -> bool:

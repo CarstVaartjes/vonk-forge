@@ -35,6 +35,7 @@ from pathlib import Path
 
 from sqlalchemy import select, true, update
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm.exc import StaleDataError
 from vonk_forge_contracts import (
     CatalogIndex,
     CatalogRecipeEntry,
@@ -58,6 +59,7 @@ from vonk_control.image_store.oci import (
 from vonk_control.lifecycle.image_availability import PrebuiltImageAdapter
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import Applied, transition
 from vonk_control.recipe_builds.cancellation import build_cancellation
 from vonk_control.recipe_builds.common import (
     inspect_package_source_policy,
@@ -369,52 +371,73 @@ class PrebuiltImageImporter:
     def _claim(self, job_id: str | None = None) -> str | None:
 
         now = self._clock()
-        with self._sessions.begin() as session:
-            candidates = session.scalars(
-                select(Job)
-                .where(
-                    Job.kind == PREBUILT_BUILD_KIND,
-                    Job.id == job_id if job_id is not None else true(),
-                    Job.state == LifecycleState.RUNNING,
-                    # Only Controller pulls; Spark builds are never touched.
-                    Job.payload["prebuilt_image"].as_string().is_not(None),
+        with self._sessions() as session:
+            candidates = list(
+                session.scalars(
+                    select(Job.id)
+                    .where(
+                        Job.kind == PREBUILT_BUILD_KIND,
+                        Job.id == job_id if job_id is not None else true(),
+                        Job.state == LifecycleState.RUNNING,
+                        # Only Controller pulls; Spark builds are never touched.
+                        Job.payload["prebuilt_image"].as_string().is_not(None),
+                    )
+                    .order_by(Job.created_at, Job.id)
                 )
-                .order_by(Job.created_at, Job.id)
-                .with_for_update(skip_locked=True)
             )
-            for job in candidates:
-                if (
-                    prebuilt_reference(job) is None
-                    or build_cancellation(job) is not None
-                ):
-                    continue
-                payload = dict(job.payload)
-                claim_until = payload.get("prebuilt_claim_until")
-                if isinstance(claim_until, str) and (
-                    datetime.fromisoformat(claim_until) > now
-                ):
-                    continue
-                job.payload = payload | {
-                    "prebuilt_claim_owner": self._owner,
-                    "prebuilt_claim_until": (now + _CLAIM_LEASE).isoformat(),
-                }
-                job.updated_at = now
-                return job.id
+
+        def claim(session: Session, candidate_id: str) -> str | None:
+            job = session.get(Job, candidate_id)
+            if job is None or job.state != LifecycleState.RUNNING:
+                return None
+            if prebuilt_reference(job) is None or build_cancellation(job) is not None:
+                return None
+            payload = dict(job.payload)
+            claim_until = payload.get("prebuilt_claim_until")
+            if isinstance(claim_until, str) and (
+                datetime.fromisoformat(claim_until) > now
+            ):
+                return None
+            job.payload = payload | {
+                "prebuilt_claim_owner": self._owner,
+                "prebuilt_claim_until": (now + _CLAIM_LEASE).isoformat(),
+            }
+            job.updated_at = now
+            job.version += 1
+            return job.id
+
+        for candidate_id in candidates:
+
+            def claim_candidate(
+                session: Session, candidate_id: str = candidate_id
+            ) -> str | None:
+                return claim(session, candidate_id)
+
+            outcome = transition(self._sessions, claim_candidate)
+            if isinstance(outcome, Applied) and outcome.value is not None:
+                return outcome.value
         return None
 
     def _renew(self, job_id: str, stop: threading.Event) -> None:
         while not stop.wait(_CLAIM_LEASE.total_seconds() / 3):
-            with self._sessions.begin() as session:
-                job = session.get(Job, job_id, with_for_update=True)
+
+            def renew(session: Session) -> bool:
+                job = session.get(Job, job_id)
                 if (
                     job is None
                     or job.state != LifecycleState.RUNNING
                     or job.payload.get("prebuilt_claim_owner") != self._owner
                 ):
-                    return
+                    return False
                 job.payload = dict(job.payload) | {
                     "prebuilt_claim_until": (self._clock() + _CLAIM_LEASE).isoformat()
                 }
+                job.version += 1
+                return True
+
+            outcome = transition(self._sessions, renew)
+            if isinstance(outcome, Applied) and not outcome.value:
+                return
 
     def run(self, job_id: str) -> None:
 
@@ -439,13 +462,20 @@ class PrebuiltImageImporter:
         stop = threading.Event()
         renewer = threading.Thread(target=self._renew, args=(job_id, stop), daemon=True)
         renewer.start()
+
+        def stop_renewer() -> None:
+            stop.set()
+            renewer.join(timeout=5)
+
         try:
             _LOGGER.info("pulling prebuilt runtime image %s", reference)
             image = self._store.import_reference(reference)
         except (OciImageStoreError, OSError) as error:
             # A malformed reference or a local fault: this pull is over.
+            stop_renewer()
             self._fail(job_id, build_id, node_id, reference, error)
         else:
+            stop_renewer()
             if isinstance(image, StoreUnknown):
                 if image.code == STORE_BUSY:
                     self._release(job_id)
@@ -486,16 +516,20 @@ class PrebuiltImageImporter:
     def _release(self, job_id: str) -> None:
         """Give a claimed import back so the next tick retries it."""
 
-        with self._sessions.begin() as session:
-            job = session.get(Job, job_id, with_for_update=True)
+        def release(session: Session) -> bool:
+            job = session.get(Job, job_id)
             if job is None or job.payload.get("prebuilt_claim_owner") != self._owner:
-                return
+                return False
             job.payload = {
                 key: value
                 for key, value in job.payload.items()
                 if key not in {"prebuilt_claim_owner", "prebuilt_claim_until"}
             }
             job.updated_at = self._clock()
+            job.version += 1
+            return True
+
+        transition(self._sessions, release)
 
     def _finish(
         self,
@@ -508,62 +542,78 @@ class PrebuiltImageImporter:
     ) -> None:
 
         now = self._clock()
-        with self._sessions.begin() as session:
-            job = session.get(Job, job_id, with_for_update=True)
-            build = session.get(RecipeBuild, build_id, with_for_update=True)
-            if (
-                job is None
-                or build is None
-                or job.state != LifecycleState.RUNNING
-                or job.payload.get("prebuilt_claim_owner") != self._owner
-            ):
+        for attempt in range(3):
+            try:
+                with self._sessions.begin() as session:
+                    job = session.get(Job, job_id)
+                    build = session.get(RecipeBuild, build_id, with_for_update=True)
+                    if (
+                        job is None
+                        or build is None
+                        or job.state != LifecycleState.RUNNING
+                        or job.payload.get("prebuilt_claim_owner") != self._owner
+                    ):
+                        return
+                    payload = {
+                        key: value
+                        for key, value in job.payload.items()
+                        if key not in {"prebuilt_claim_owner", "prebuilt_claim_until"}
+                    }
+                    effective_evidence = evidence
+                    effective_failure = failure
+                    if effective_evidence is not None and not record_build_evidence(
+                        session,
+                        build,
+                        effective_evidence.model_dump(mode="json"),
+                        now=now,
+                    ):
+                        # The pulled image's evidence does not hold: the import fails
+                        # like a failed pull (it is retried), it is never raised.
+                        effective_evidence = None
+                        effective_failure = (
+                            PrebuiltImageCode.EVIDENCE_INVALID,
+                            "the pulled image evidence does not match the build",
+                        )
+                    if effective_evidence is not None:
+                        document = effective_evidence.model_dump(mode="json")
+                        self._lifecycle.finish(job, ok=True, now=now)
+                        job.result = {
+                            "successful_nodes": [node_id],
+                            "failed_nodes": [],
+                            "node_evidence": {node_id: document},
+                        }
+                    else:
+                        assert effective_failure is not None
+                        code, detail = effective_failure
+                        build.state = RecipeBuildState.FAILED.value
+                        build.error = f"{code}: {detail}"[:512]
+                        build.updated_at = now
+                        self._lifecycle.finish(job, ok=False, now=now)
+                        job.result = {
+                            "successful_nodes": [],
+                            "failed_nodes": [node_id],
+                            "node_evidence": {
+                                node_id: AgentFailureResult(
+                                    error_code=code,
+                                    summary=f"prebuilt image pull failed: {detail}"[
+                                        :1024
+                                    ],
+                                    failure_kind=AgentFailureKind.TEMPORARY_DEPENDENCY,
+                                    retry_after_seconds=5,
+                                    stage="prebuilt-pull",
+                                ).model_dump(mode="json")
+                            },
+                        }
+                    job.payload = payload
+                    job.status_reason = (
+                        None if effective_evidence is not None else build.error
+                    )
+                    job.updated_at = now
+                    job.version += 1
                 return
-            payload = {
-                key: value
-                for key, value in job.payload.items()
-                if key not in {"prebuilt_claim_owner", "prebuilt_claim_until"}
-            }
-            if evidence is not None and not record_build_evidence(
-                session, build, evidence.model_dump(mode="json"), now=now
-            ):
-                # The pulled image's evidence does not hold: the import fails
-                # like a failed pull (it is retried), it is never raised.
-                evidence = None
-                failure = (
-                    PrebuiltImageCode.EVIDENCE_INVALID,
-                    "the pulled image evidence does not match the build",
-                )
-            if evidence is not None:
-                document = evidence.model_dump(mode="json")
-                self._lifecycle.finish(job, ok=True, now=now)
-                job.result = {
-                    "successful_nodes": [node_id],
-                    "failed_nodes": [],
-                    "node_evidence": {node_id: document},
-                }
-            else:
-                assert failure is not None
-                code, detail = failure
-                build.state = RecipeBuildState.FAILED.value
-                build.error = f"{code}: {detail}"[:512]
-                build.updated_at = now
-                self._lifecycle.finish(job, ok=False, now=now)
-                job.result = {
-                    "successful_nodes": [],
-                    "failed_nodes": [node_id],
-                    "node_evidence": {
-                        node_id: AgentFailureResult(
-                            error_code=code,
-                            summary=f"prebuilt image pull failed: {detail}"[:1024],
-                            failure_kind=AgentFailureKind.TEMPORARY_DEPENDENCY,
-                            retry_after_seconds=5,
-                            stage="prebuilt-pull",
-                        ).model_dump(mode="json")
-                    },
-                }
-            job.payload = payload
-            job.status_reason = None if evidence is not None else build.error
-            job.updated_at = now
+            except StaleDataError:
+                if attempt == 2:
+                    return
 
 
 __all__ = [

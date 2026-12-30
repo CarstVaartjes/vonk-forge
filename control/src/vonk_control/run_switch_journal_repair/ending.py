@@ -8,6 +8,7 @@ from datetime import datetime
 from sqlalchemy import CursorResult, Select, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.runs import JournalRepairCode
@@ -258,11 +259,13 @@ def _end_unproven_journal(
                     RecipeOperationAdapter().cancelled(
                         child, now, reason=JournalRepairCode.EXHAUSTED
                     )
+                    child.version += 1
             reason = f"{JournalRepairCode.EXHAUSTED}: bounded journal observation ended; original evidence retained, installation bytes remain reusable"
             if state.cancellation is not None:
                 RunSwitchAdapter().cancelled(job, progress, now, reason=reason)
             else:
                 RunSwitchAdapter().reject(job, reason, now)
+            job.version += 1
             # The immutable history retains cancellation after the transient clock
             # is removed. No missing witness is manufactured into repair evidence.
             original = journal_document(job.result)
@@ -287,6 +290,8 @@ def _end_unproven_journal(
             )
             # Do not replace or bless the damaged measurement at expiry.
             session.delete(row)
+    except StaleDataError:
+        return JournalRepairDisposition.DEFERRED
     except AdmissionLockBusy, _DeferredEnd:
         return JournalRepairDisposition.DEFERRED
     except _NotApplicableEnd:
