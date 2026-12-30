@@ -685,12 +685,13 @@ def test_map_app_job_status_handles_none_failed_and_unknown_states() -> None:
     assert (error.code, error.message) == ("job_failed", "oom")
 
 
-def test_list_for_owner_postgres_isolation_cursor_and_constant_queries(
-    tmp_path: Path, postgres_engine
+def test_list_for_owner_isolation_cursor_and_constant_queries(
+    tmp_path: Path,
 ) -> None:
     sessions, _operations, _queue, service, run_id, _node = running_artifact_service(
-        tmp_path, engine=postgres_engine
+        tmp_path
     )
+    engine = sessions.kw["bind"]
     base_time = datetime(2026, 12, 30, 10, 0, tzinfo=UTC)
     digest = hashlib.sha256(b"glb").hexdigest()
 
@@ -713,7 +714,6 @@ def test_list_for_owner_postgres_isolation_cursor_and_constant_queries(
                     session.add(
                         ArtifactJobBlob(
                             sha256=digest,
-                            media_type="model/gltf-binary",
                             size_bytes=3,
                             storage_key=f"blobs/{digest}",
                             created_at=base_time,
@@ -750,7 +750,7 @@ def test_list_for_owner_postgres_isolation_cursor_and_constant_queries(
         if statement.lstrip().upper().startswith("SELECT"):
             queries.append(statement)
 
-    event.listen(postgres_engine, "before_cursor_execute", count_query)
+    event.listen(engine, "before_cursor_execute", count_query)
     try:
         page_2, has_more_2 = service.list_for_owner(alice, limit=2)
         queries_for_2 = len(queries)
@@ -764,7 +764,7 @@ def test_list_for_owner_postgres_isolation_cursor_and_constant_queries(
             alice, limit=5, after=page_2[-1].id
         )
     finally:
-        event.remove(postgres_engine, "before_cursor_execute", count_query)
+        event.remove(engine, "before_cursor_execute", count_query)
 
     # Constant query count: 1 jobs SELECT + 1 batched output files SELECT.
     assert queries_for_2 == 2
