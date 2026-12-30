@@ -263,7 +263,6 @@ def test_parent_claim_is_held_until_child_admission_commits(
                     concurrent.payload = {
                         **dict(concurrent.payload),
                         "claim_owner": "replacement-worker",
-                        "claim_token": "replacement-token",
                     }
                     concurrent.version += 1
             finally:
