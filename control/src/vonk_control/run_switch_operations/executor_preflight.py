@@ -11,6 +11,7 @@ from typing import cast as typing_cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_words import ProfileChildPhase, ProfileReportedPhase
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
@@ -346,6 +347,21 @@ class ExecutorPreflightMixin:
                     error,
                     reason=WaitReason.STALE_PLAN,
                 ) from error
+
+        def build_admission_guard(session: Session) -> None:
+            parent = _lock_current_build_parent(
+                session,
+                plan=plan,
+                phase_index=phase_index,
+                item_index=item_index,
+                actor=actor,
+                request_key=request_key,
+                ordinal=ordinal,
+            )
+            # Fence child build admission against a concurrent parent Job
+            # change via the version column rather than a FOR UPDATE row lock.
+            parent.version += 1
+
         child_key = str(uuid.uuid5(uuid.UUID(request_key), "container-build"))
         try:
             with _replans_when_superseded():
@@ -354,8 +370,10 @@ class ExecutorPreflightMixin:
                     build_input_sha256=build_input_sha256,
                     actor=actor,
                     request_id=child_key,
-                    admission_guard=admission_guard,
+                    admission_guard=build_admission_guard,
                 )
+        except StaleDataError as error:
+            raise _RunSwitchBuildParentChanged from error
         except (
             RecipeBuildAdmissionBusy,
             _RunSwitchBuildParentChanged,

@@ -214,6 +214,35 @@ def test_agent_jobs_use_optimistic_writes_not_row_locks() -> None:
     assert job_locks("s.execute(text('SELECT 1 FROM jobs FOR UPDATE'))")
 
 
+def test_run_switch_operations_use_optimistic_job_writes_not_row_locks() -> None:
+    locks = {
+        path.relative_to(ROOT).as_posix(): lines
+        for path in sorted((SRC / "run_switch_operations").rglob("*.py"))
+        if (lines := job_locks(path.read_text(encoding="utf-8")))
+    }
+    assert locks == {}
+    assert job_locks("s.scalar(select(Job).with_for_update())")
+    assert job_locks("s.get(Job, operation_id, with_for_update=True)")
+    assert job_locks('AdmissionRowLock("prior", Job, select(Job))')
+    assert job_locks("s.execute(text('SELECT 1 FROM jobs FOR UPDATE'))")
+
+
+def recipe_run_locks(source: str) -> list[int]:
+    return _optimistic_model_locks(source, model="RecipeRun", table="recipe_runs")
+
+
+def test_artifact_jobs_never_lock_recipe_runs() -> None:
+    locks = {
+        path.relative_to(ROOT).as_posix(): lines
+        for path in sorted((SRC / "artifact_jobs").rglob("*.py"))
+        if (lines := recipe_run_locks(path.read_text(encoding="utf-8")))
+    }
+    assert locks == {}
+    assert recipe_run_locks("s.scalar(select(RecipeRun).with_for_update())")
+    assert recipe_run_locks("s.get(RecipeRun, run_id, with_for_update=True)")
+    assert recipe_run_locks("s.execute(text('SELECT 1 FROM recipe_runs FOR UPDATE'))")
+
+
 def route_publication_owner_locks(source: str) -> list[int]:
     return _optimistic_model_locks(
         source,

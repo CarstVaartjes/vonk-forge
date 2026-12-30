@@ -18,6 +18,7 @@ from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.run_switch import RunSwitchAdapter
 from vonk_control.lifecycle.types import State as _LifecycleState
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_operations.errors import RecipeOperationConflict
 from vonk_control.run_switch_contract.operations import (
     RunSwitchAwaitedInventory,
@@ -75,8 +76,9 @@ class RetryHoldsMixin:
         service = typing_cast("RunSwitchOperationService", self)
 
         now = _now(service._clock)
-        with service._sessions.begin() as session:
-            job = session.get(Job, operation_id, with_for_update=True)
+
+        def decide(session: Session) -> bool:
+            job = session.get(Job, operation_id)
             if job is None:
                 return False
             progress = _read_progress(read_row_column(job, "result"))
@@ -117,6 +119,7 @@ class RetryHoldsMixin:
                 )
                 job.result = _persisted_result(progress)
                 job.updated_at = now
+                job.version += 1
                 return True
             progress.observation_deadline_at = deadline
             _ADAPTER.project(
@@ -130,7 +133,11 @@ class RetryHoldsMixin:
             )
             job.result = _persisted_result(progress)
             job.updated_at = now
-        return True
+            job.version += 1
+            return True
+
+        outcome = transition(service._sessions, decide)
+        return False if isinstance(outcome, Stale) else outcome.value
 
     def _hold_issued_observation(
         self,
@@ -144,8 +151,9 @@ class RetryHoldsMixin:
         service = typing_cast("RunSwitchOperationService", self)
 
         now = _now(service._clock)
-        with service._sessions.begin() as session:
-            job = session.get(Job, operation_id, with_for_update=True)
+
+        def decide(session: Session) -> bool:
+            job = session.get(Job, operation_id)
             if job is None:
                 return False
             progress = _read_progress(read_row_column(job, "result"))
@@ -179,7 +187,11 @@ class RetryHoldsMixin:
             )
             job.result = _persisted_result(progress)
             job.updated_at = now
-        return True
+            job.version += 1
+            return True
+
+        outcome = transition(service._sessions, decide)
+        return False if isinstance(outcome, Stale) else outcome.value
 
     def _hold_capacity_writer(
         self,
@@ -209,8 +221,9 @@ class RetryHoldsMixin:
         """
         service = typing_cast("RunSwitchOperationService", self)
         now = _now(service._clock)
-        with service._sessions.begin() as session:
-            job = session.get(Job, operation_id, with_for_update=True)
+
+        def decide(session: Session) -> bool:
+            job = session.get(Job, operation_id)
             if job is None:
                 return False
             progress = _read_progress(read_row_column(job, "result"))
@@ -218,58 +231,61 @@ class RetryHoldsMixin:
                 return False
             if progress.cancellation:
                 _complete_cancellation(job, progress, now)
-            else:
-                attempt = (
-                    require_integer(progress.retry_attempt, "retry attempt")
-                    if progress.retry_reason == reason
-                    and progress.retry_attempt is not None
-                    else 1
-                )
-                progress.awaited_inventory = awaited
+                return True
+            attempt = (
+                require_integer(progress.retry_attempt, "retry attempt")
+                if progress.retry_reason == reason
+                and progress.retry_attempt is not None
+                else 1
+            )
+            progress.awaited_inventory = awaited
 
-                def describe(due: datetime) -> str:
-                    waiting = (
-                        detail
-                        or "Admission is waiting for the Controller capacity writer"
-                    )
-                    if awaited is not None:
-                        return (
-                            f"{waiting}; checked again when Spark {awaited.node_id} "
-                            "reports newer inventory, at the latest at "
-                            f"{due.isoformat()}."
-                        )
-                    seconds = max(int((due - now).total_seconds()), 1)
+            def describe(due: datetime) -> str:
+                waiting = (
+                    detail or "Admission is waiting for the Controller capacity writer"
+                )
+                if awaited is not None:
                     return (
-                        f"{waiting}; admission retry {attempt} in {seconds}s "
-                        f"at {due.isoformat()}."
+                        f"{waiting}; checked again when Spark {awaited.node_id} "
+                        "reports newer inventory, at the latest at "
+                        f"{due.isoformat()}."
                     )
-
-                preparing = preparing_runtime_image(job, progress)
-                if preparing and not contended:
-                    # Each attempt restarts the preparation, so what it waits
-                    # for is bounded like its failures.
-                    service._schedule_checkpoint_retry(
-                        job, progress, reason, now, describe=describe
-                    )
-                    return True
-                _ADAPTER.retry(
-                    job,
-                    progress,
-                    reason,
-                    now,
-                    reset_on_change=True,
-                    retry_after=(
-                        None
-                        if awaited is None
-                        else now + timedelta(seconds=service._inventory_max_age)
-                    ),
-                    describe=describe,
+                seconds = max(int((due - now).total_seconds()), 1)
+                return (
+                    f"{waiting}; admission retry {attempt} in {seconds}s "
+                    f"at {due.isoformat()}."
                 )
-                if not preparing:
-                    progress.observation_deadline_at = job.next_action_at
-                job.result = _persisted_result(progress)
-                job.updated_at = now
-        return True
+
+            preparing = preparing_runtime_image(job, progress)
+            if preparing and not contended:
+                # Each attempt restarts the preparation, so what it waits
+                # for is bounded like its failures.
+                service._schedule_checkpoint_retry(
+                    job, progress, reason, now, describe=describe
+                )
+                return True
+            _ADAPTER.retry(
+                job,
+                progress,
+                reason,
+                now,
+                reset_on_change=True,
+                retry_after=(
+                    None
+                    if awaited is None
+                    else now + timedelta(seconds=service._inventory_max_age)
+                ),
+                describe=describe,
+            )
+            if not preparing:
+                progress.observation_deadline_at = job.next_action_at
+            job.result = _persisted_result(progress)
+            job.updated_at = now
+            job.version += 1
+            return True
+
+        outcome = transition(service._sessions, decide)
+        return False if isinstance(outcome, Stale) else outcome.value
 
     def _hold_for_preflight_refresh(
         self,
@@ -296,8 +312,8 @@ class RetryHoldsMixin:
         """
         service = typing_cast("RunSwitchOperationService", self)
 
-        with service._sessions.begin() as session:
-            job = session.get(Job, operation_id, with_for_update=True)
+        def decide(session: Session) -> bool:
+            job = session.get(Job, operation_id)
             if job is None:
                 return False
             progress = _read_progress(read_row_column(job, "result"))
@@ -345,7 +361,10 @@ class RetryHoldsMixin:
                 attempt,
                 cause or "expired",
             )
-        return True
+            return True
+
+        outcome = transition(service._sessions, decide)
+        return False if isinstance(outcome, Stale) else outcome.value
 
     def _stop_child(self, session: Session, job: Job, now: datetime) -> bool:
         """The adapter's idempotent stop: whether nothing of the child still runs.
