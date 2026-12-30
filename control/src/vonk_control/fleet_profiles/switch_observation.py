@@ -48,10 +48,10 @@ from vonk_control.lifecycle.evidence import (
     Residue,
     retire_as_unknown,
 )
-from vonk_control.lifecycle.fleet_profile import (
-    FleetProfileAdapter,
-    cancellation_state,
-    doc_state,
+from vonk_control.lifecycle.fleet_profile import FleetProfileAdapter, doc_state
+from vonk_control.lifecycle.fleet_profile_state import (
+    CancellationState,
+    transition_application,
 )
 from vonk_control.models.execution import RecipeRun
 from vonk_control.models.fleet import FleetProfileApplication
@@ -556,7 +556,11 @@ class RunSwitchFleetProfileAdapter:
         self._write_state(session, application, state)
         progress = _persisted_profile_progress(application)
         if progress.cancellation is not None:
-            cancellation_state(progress, LifecycleState.CANCELLED)
-            application.progress = progress.model_dump(mode="json")
+            transition_application(
+                application,
+                progress,
+                state=application.state,
+                cancellation=CancellationState.CANCELLED,
+            )
         session.flush()
         return self._view_from_state(application, state)

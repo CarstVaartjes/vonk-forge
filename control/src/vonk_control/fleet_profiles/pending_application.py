@@ -59,6 +59,10 @@ from vonk_control.fleet_profiles.projection_support import (
 )
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.lifecycle.fleet_profile import FleetProfileAdapter
+from vonk_control.lifecycle.fleet_profile_state import (
+    AdmissionState,
+    transition_application,
+)
 from vonk_control.lifecycle.types import State as _LifecycleState
 from vonk_control.models.fleet import FleetProfile, FleetProfileApplication
 from vonk_control.operations.blockers import OperationBlocker, make_blocker
@@ -259,9 +263,9 @@ class FleetProfileService:
                     current_step=0,
                     current_operation_id=None,
                     next_action_at=next_retry,
+                    admission_state=AdmissionState.PENDING,
                     progress=FleetProfileApplicationProgress(
                         operation_kind=operation_kind,
-                        admission_pending=True,
                         admission_attempt=0,
                         intended_profile=intended,
                         completed_steps=0,
@@ -461,7 +465,7 @@ class FleetProfileService:
                         effective_retry_delay = timedelta(0)
                 storage_wait_since = since.isoformat()
                 if exhausted:
-                    row.progress = _progress_with_blockers(
+                    exhausted_progress = _progress_with_blockers(
                         progress,
                         [
                             *exhausted,
@@ -471,10 +475,15 @@ class FleetProfileService:
                                 if item.code not in STORAGE_WAIT_CODES
                             ),
                         ],
-                        admission_pending=False,
                         storage_wait_since=storage_wait_since,
-                    ).model_dump(mode="json")
+                    )
                     schedule_wait(row, None)
+                    transition_application(
+                        row,
+                        exhausted_progress,
+                        state=LifecycleState.QUEUED.value,
+                        admission=AdmissionState.NONE,
+                    )
                     self._lifecycle.fail(row, exhausted[0].detail, now, session=session)
                     return self._application_view(row)
                 if storage_replan:
@@ -498,13 +507,18 @@ class FleetProfileService:
                 else [make_blocker(code, reason)]
             )
             schedule_wait(row, next_retry)
-            row.progress = _progress_with_blockers(
+            waiting_progress = _progress_with_blockers(
                 progress,
                 wait_blockers,
-                admission_pending=True,
                 admission_attempt=attempt,
                 storage_wait_since=storage_wait_since,
-            ).model_dump(mode="json")
+            )
+            transition_application(
+                row,
+                waiting_progress,
+                state=LifecycleState.QUEUED.value,
+                admission=AdmissionState.PENDING,
+            )
             if {(item.code, tuple(item.node_ids)) for item in wait_blockers} != {
                 (item.code, tuple(item.node_ids)) for item in progress.blockers
             }:

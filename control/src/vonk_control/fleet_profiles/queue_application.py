@@ -92,6 +92,10 @@ from vonk_control.lifecycle.evidence import (
     retire_as_unknown,
 )
 from vonk_control.lifecycle.fleet_profile import FleetProfileAdapter
+from vonk_control.lifecycle.fleet_profile_state import (
+    AdmissionState,
+    CancellationState,
+)
 from vonk_control.lifecycle.types import Effect as _LifecycleEffect
 from vonk_control.models.execution import RecipeRun, RunNode
 from vonk_control.models.fleet import (
@@ -724,7 +728,7 @@ class FleetProfileService:
                         effect=_LifecycleEffect.UNKNOWN,
                         session=session,
                     )
-            progress = FleetProfileApplicationProgress(
+            typed_progress = FleetProfileApplicationProgress(
                 operation_kind=operation_kind,
                 attempt=attempt,
                 retry_of_application_id=retry_of_application_id,
@@ -738,7 +742,8 @@ class FleetProfileService:
                 fenced_node_ids=sorted(fenced_node_ids),
                 completed_steps=0,
                 total_steps=len(preview.steps),
-            ).model_dump(mode="json")
+            )
+            progress = typed_progress.model_dump(mode="json")
             # A kept run that answers to another name takes this load's name in
             # the admission transaction: the one writer of a live route name.
             renamed = False
@@ -761,6 +766,7 @@ class FleetProfileService:
                     state=LifecycleState.SUCCEEDED.value
                     if not preview.steps and not preview.effects.adopted
                     else LifecycleState.QUEUED.value,
+                    admission_state=AdmissionState.ADMITTED,
                     plan=preview.model_dump(mode="json"),
                     current_step=0,
                     current_operation_id=None,
@@ -789,11 +795,13 @@ class FleetProfileService:
                     now,
                     steps=bool(preview.steps or preview.effects.adopted),
                     session=session,
+                    progress=typed_progress,
+                    admission_state=AdmissionState.ADMITTED,
+                    cancellation_state=CancellationState.NONE,
                 )
                 row.plan = preview.model_dump(mode="json")
                 row.current_step = 0
                 row.current_operation_id = None
-                row.progress = progress
                 row.result = (
                     FleetProfileApplicationResult(
                         changed=renamed, completed_steps=0

@@ -33,7 +33,7 @@ from vonk_control.db.startup import initialize_database, verify_schema_is_curren
 from vonk_control.distribution.service import DistributionService
 from vonk_control.distribution.sources import MemoryObjectSource
 from vonk_control.model_primitives import Base
-from vonk_control.models.fleet import AgentNode
+from vonk_control.models.fleet import AgentNode, FleetProfileApplication
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import ArtifactDistributionAssignment
 from vonk_control.models.routes import RoutePublicationOwner
@@ -356,6 +356,107 @@ def test_postgres_reconciliation_preserves_unknown_column_data(
             if column["name"] == "operator_note"
         )["nullable"]
         assert nullable is True
+
+
+def test_sqlite_profile_application_substates_backfill_from_progress_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Adding the sub-state columns backfills legacy rows from their progress."""
+
+    url = f"sqlite:///{tmp_path / 'profile-substates.sqlite'}"
+    _upgrade(url)
+    # SQLite cannot ALTER-add CHECK constraints; this test proves the column
+    # addition, backfill and index creation path.
+    monkeypatch.setattr(
+        "vonk_control.db.schema._repair_check_constraints",
+        lambda _connection: None,
+    )
+    engine = create_engine(url)
+    try:
+        with engine.begin() as connection:
+            legacy_ddl = connection.execute(
+                text(
+                    "SELECT sql FROM sqlite_master "
+                    "WHERE type = 'table' AND name = 'fleet_profile_applications'"
+                )
+            ).scalar_one()
+            assert isinstance(legacy_ddl, str)
+            kept_lines = [
+                line
+                for line in legacy_ddl.splitlines()
+                if "admission_state" not in line and "cancellation_state" not in line
+            ]
+            connection.execute(text("PRAGMA foreign_keys = OFF"))
+            connection.execute(text("DROP TABLE fleet_profile_applications"))
+            connection.exec_driver_sql("\n".join(kept_lines))
+            rows = [
+                (
+                    "a",
+                    "request-a",
+                    "profile-a",
+                    "queued",
+                    '{"admission_pending": true}',
+                ),
+                (
+                    "b",
+                    "request-b",
+                    "profile-b",
+                    "queued",
+                    '{"cancellation": {"state": "observing"}}',
+                ),
+                (
+                    "c",
+                    "request-c",
+                    "profile-c",
+                    "cancelled",
+                    '{"cancellation": {"state": "cancelled"}}',
+                ),
+            ]
+            now = "2026-01-01 00:00:00"
+            for identifier, request_key, profile_id, state, progress in rows:
+                connection.execute(
+                    text(
+                        "INSERT INTO fleet_profile_applications "
+                        "(id, request_key, profile_id, profile_digest, plan_digest, "
+                        "state, plan, current_step, progress, actor, created_at, updated_at) "
+                        "VALUES (:id, :request_key, :profile_id, :profile_digest, "
+                        ":plan_digest, :state, '{}', 0, :progress, 'operator', "
+                        ":now, :now)"
+                    ),
+                    {
+                        "id": identifier,
+                        "request_key": request_key,
+                        "profile_id": profile_id,
+                        "profile_digest": "a" * 64,
+                        "plan_digest": identifier * 64,
+                        "state": state,
+                        "progress": progress,
+                        "now": now,
+                    },
+                )
+        with engine.begin() as connection:
+            verify_schema_is_current(connection)
+        with Session(engine) as session:
+            rows = {
+                row.id: (row.admission_state, row.cancellation_state)
+                for row in session.scalars(select(FleetProfileApplication))
+            }
+        assert rows == {
+            "a": ("pending", "none"),
+            "b": ("admitted", "observing"),
+            "c": ("admitted", "cancelled"),
+        }
+        with engine.connect() as connection:
+            indexed = {
+                column
+                for index in inspect(connection).get_indexes(
+                    "fleet_profile_applications"
+                )
+                for column in index["column_names"]
+            }
+            assert {"admission_state", "cancellation_state"} <= indexed
+    finally:
+        engine.dispose()
 
 
 def test_postgres_reconciliation_keeps_undeclared_table_for_one_minor(

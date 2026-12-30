@@ -622,13 +622,14 @@ def _remaining_reviewed_effects(
                 pending.append(effect)
         else:
             application = session.get(FleetProfileApplication, effect.id)
-            if application is not None:
-                progress = _persisted_profile_progress(application)
-                if (
-                    _profile_activity_state(application.state, progress.cancellation)
-                    not in FLEET_PROFILE_ENDED_STATES
-                ):
-                    pending.append(effect)
+            if (
+                application is not None
+                and _profile_activity_state(
+                    application.state, application.cancellation_state
+                )
+                not in FLEET_PROFILE_ENDED_STATES
+            ):
+                pending.append(effect)
     return reviewed.model_copy(update={"superseded": pending})
 
 

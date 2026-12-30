@@ -55,6 +55,10 @@ from vonk_control.fleet_profiles.persistence import (
 )
 from vonk_control.fleet_profiles.projection_support import _aware
 from vonk_control.lifecycle.evidence import Residue
+from vonk_control.lifecycle.fleet_profile_state import (
+    AdmissionState,
+    transition_application,
+)
 from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.operations.blockers import OperationBlocker, make_blocker
 from vonk_control.optimistic import Stale, transition
@@ -479,11 +483,16 @@ class FleetProfileService:
         if exhausted is None:
             return False
         progress = _persisted_profile_progress(row)
-        row.progress = _progress_with_blockers(
+        ended_progress = _progress_with_blockers(
             progress,
             [exhausted, *(item for item in blockers if item is not exhausted)],
-            admission_pending=False,
-        ).model_dump(mode="json")
+        )
+        transition_application(
+            row,
+            ended_progress,
+            state=row.state,
+            admission=AdmissionState.NONE,
+        )
         self._lifecycle.fail(
             row, exhausted.detail, _aware(self._clock()), session=session
         )

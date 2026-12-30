@@ -47,6 +47,10 @@ from vonk_control.fleet_profiles.projection_support import (
 )
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.lifecycle.fleet_profile import FleetProfileAdapter
+from vonk_control.lifecycle.fleet_profile_state import (
+    AdmissionState,
+    transition_application,
+)
 from vonk_control.lifecycle.types import State as _LifecycleState
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.fleet import FleetProfile, FleetProfileApplication
@@ -301,7 +305,7 @@ class FleetProfileService:
             ).model_dump(mode="json")
             schedule_wait(row, _aware(self._clock()))
             row.plan_digest = pending_digest
-            row.progress = _progress_with_blockers(
+            bound_progress = _progress_with_blockers(
                 progress.model_copy(
                     update={
                         "intended_profile": progress.intended_profile.model_copy(
@@ -317,7 +321,13 @@ class FleetProfileService:
                     }
                 ),
                 [],
-            ).model_dump(mode="json")
+            )
+            transition_application(
+                row,
+                bound_progress,
+                state=row.state,
+                admission=AdmissionState.PENDING,
+            )
             row.updated_at = _aware(self._clock())
             return True
 
@@ -448,7 +458,7 @@ class FleetProfileService:
             ).model_dump(mode="json")
             schedule_wait(row, now)
             row.plan_digest = pending_digest
-            row.progress = _progress_with_blockers(
+            followed_progress = _progress_with_blockers(
                 progress.model_copy(
                     update={
                         "intended_profile": followed.model_copy(
@@ -463,9 +473,14 @@ class FleetProfileService:
                     }
                 ),
                 blockers,
-                admission_pending=True,
                 admission_attempt=0,
-            ).model_dump(mode="json")
+            )
+            transition_application(
+                row,
+                followed_progress,
+                state=_LifecycleState.QUEUED.value,
+                admission=AdmissionState.PENDING,
+            )
             self._lifecycle.project(
                 row, now, state=_LifecycleState.QUEUED, reason=reason, session=session
             )
