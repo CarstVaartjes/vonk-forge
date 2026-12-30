@@ -9,7 +9,6 @@ from sqlalchemy import create_engine, event, update
 from sqlalchemy.orm import sessionmaker
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
-from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.wire_model import OperationProgress, canonical_message
 from vonk_control.bounded_json import require_mapping
 from vonk_control.journal_models import RunSwitchJournalRepairPending
@@ -24,6 +23,7 @@ from vonk_control.run_switch_contract.journal import (
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
 from vonk_control.run_switch_journal_repair import observation
 from vonk_control.run_switch_journal_repair.pending import record_repair_cancellation
+from vonk_control.run_switch_operations.errors import RunSwitchRetryLater
 from vonk_control.run_switch_operations.results import _persisted_result
 from vonk_control.stored.json_values import write_guard_mode
 
@@ -40,14 +40,14 @@ def _sessions(tmp_path: Path | None = None):
 
 
 def _bump_job_on_flush(sessions, job_id: str, *, times: int = 1):
-    remaining = [times]
+    bumped: list[int] = []
 
     def listener(session, _flush_context, _instances) -> None:
-        if remaining[0] <= 0:
+        if len(bumped) >= times:
             return
         if not any(isinstance(row, Job) and row.id == job_id for row in session.dirty):
             return
-        remaining[0] -= 1
+        bumped.append(1)
         session.execute(
             update(Job)
             .where(Job.id == job_id)
@@ -55,7 +55,7 @@ def _bump_job_on_flush(sessions, job_id: str, *, times: int = 1):
             .execution_options(synchronize_session=False)
         )
 
-    return listener
+    return listener, bumped
 
 
 def _zero_transfer_progress() -> dict[str, object]:
@@ -130,7 +130,7 @@ def test_observation_yields_when_the_job_version_fence_is_lost(
     job = _job(progress)
     with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(job)
-    listener = _bump_job_on_flush(sessions, job.id, times=1)
+    listener, bumped = _bump_job_on_flush(sessions, job.id, times=10)
     event.listen(sessions.class_, "before_flush", listener)
     try:
         disposition = observation.try_repair_zero_transfer_journal(
@@ -142,6 +142,7 @@ def test_observation_yields_when_the_job_version_fence_is_lost(
     finally:
         event.remove(sessions.class_, "before_flush", listener)
     assert disposition == JournalRepairDisposition.DEFERRED
+    assert len(bumped) >= 2
 
 
 def test_cancellation_raises_retryable_error_when_the_job_version_fence_is_lost(
@@ -151,10 +152,10 @@ def test_cancellation_raises_retryable_error_when_the_job_version_fence_is_lost(
     job = _job(_zero_transfer_progress())
     with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(job)
-    listener = _bump_job_on_flush(sessions, job.id, times=10)
+    listener, bumped = _bump_job_on_flush(sessions, job.id, times=10)
     event.listen(sessions.class_, "before_flush", listener)
     try:
-        with pytest.raises(UnknownOutcomeError) as caught:
+        with pytest.raises(RunSwitchRetryLater) as caught:
             record_repair_cancellation(
                 sessions,
                 job.id,
@@ -168,6 +169,7 @@ def test_cancellation_raises_retryable_error_when_the_job_version_fence_is_lost(
     finally:
         event.remove(sessions.class_, "before_flush", listener)
     assert caught.value.typed_reason == WaitReason.SCOPE_CHANGED
+    assert len(bumped) >= 2
     with sessions() as session:
         stored = session.get(Job, job.id)
         assert stored is not None

@@ -7,7 +7,6 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.orm import Session, sessionmaker
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
-from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.journal_models import RunSwitchJournalRepairPending
 from vonk_control.models.jobs import Job
@@ -16,6 +15,7 @@ from vonk_control.run_switch_contract.identity import RunSwitchCancellation
 from vonk_control.run_switch_contract.journal import RunSwitchJournalRepairPendingState
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
 from vonk_control.run_switch_journal_repair.discovery import REPAIR_WAIT, _candidate
+from vonk_control.run_switch_operations.errors import RunSwitchRetryLater
 from vonk_control.run_switch_operations.results import _persisted_result
 from vonk_control.waits.persisted import schedule_wait
 from vonk_control.waits.stall_window import stall_deadline
@@ -107,7 +107,7 @@ def record_repair_cancellation(
         outcome = transition(sessions, record)
         if not isinstance(outcome, Stale):
             return
-    raise UnknownOutcomeError(
+    raise RunSwitchRetryLater(
         "run-switch cancellation target changed concurrently; retry",
         reason=WaitReason.SCOPE_CHANGED,
     )

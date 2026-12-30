@@ -44,6 +44,7 @@ from vonk_control.agent_upgrades.status import (
 )
 from vonk_control.evidence_repeats import note_repeat, owner_evidence
 from vonk_control.jobs.queue import AttemptFence
+from vonk_control.lifecycle.agent_upgrade import UNSUPPORTED_DISPATCH
 from vonk_control.model_primitives import Base
 from vonk_control.models.fleet import AgentCertificate, AgentNode, AgentNodeContact
 from vonk_control.models.jobs import Job, JobAttempt
@@ -1749,28 +1750,40 @@ def test_apply_retries_a_lost_version_fence_while_superseding(tmp_path):
 
 def test_advance_node_yields_when_a_rollout_version_fence_is_lost(tmp_path) -> None:
     """A lost optimistic fence is a skipped node resume, not a failed poll."""
-    sessions, _operations, upgrades, job = _rollout(tmp_path, "advance-stale")
+    sessions, _operations, upgrades, job = _rollout(
+        tmp_path, "advance-stale", offline=(NODE_A,)
+    )
+    with sessions.begin() as session:
+        contact = session.get(AgentNodeContact, NODE_A)
+        assert contact is not None
+        contact.last_seen_at = datetime(2026, 8, 27, tzinfo=UTC)
     listener, bumped = _bump_job_version_on_flush(job.id, times=1)
     event.listen(sessions.class_, "before_flush", listener)
     try:
         upgrades.advance_node(NODE_A)
     finally:
         event.remove(sessions.class_, "before_flush", listener)
+    assert len(bumped) == 1
     with sessions() as session:
         stored = session.get(Job, job.id)
         assert stored is not None
         assert stored.kind == "agent-upgrade"
-        assert bumped or stored.version >= job.version
 
 
 def test_heal_rollouts_skips_a_lost_version_fence_for_the_next_pass(tmp_path) -> None:
     sessions, _operations, upgrades, job = _rollout(tmp_path, "heal-stale")
-    listener, _bumped = _bump_job_version_on_flush(job.id, times=1)
+    with sessions.begin() as session:
+        stored = session.get(Job, job.id)
+        assert stored is not None
+        stored.state = LifecycleState.FAILED.value
+        stored.status_reason = UNSUPPORTED_DISPATCH
+    listener, bumped = _bump_job_version_on_flush(job.id, times=1)
     event.listen(sessions.class_, "before_flush", listener)
     try:
         assert upgrades.heal_rollouts() is False
     finally:
         event.remove(sessions.class_, "before_flush", listener)
+    assert len(bumped) == 1
 
 
 def test_agent_claim_yields_cleanly_on_concurrent_rollout_version_conflict(
