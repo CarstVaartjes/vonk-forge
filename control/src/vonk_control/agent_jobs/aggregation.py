@@ -89,14 +89,9 @@ def _aggregate_parent_state(
     *,
     lock_parent: bool = True,
 ) -> None:
-    if lock_parent:
-        job = session.scalar(
-            select(Job).where(Job.id == parent_job_id).with_for_update(of=Job)
-        )
-    else:
-        # Background reconcilers update the versioned parent optimistically;
-        # the mapper's version fence rejects a concurrent aggregate.
-        job = session.get(Job, parent_job_id)
+    # The parent Job is updated optimistically; the mapper's version fence
+    # rejects a concurrent aggregate and the caller's transition re-plans.
+    job = session.get(Job, parent_job_id)
     if job is None:
         raise MissingRecord(parent_job_id, reason=InvalidRequestReason.NOT_FOUND)
     if (
@@ -144,6 +139,10 @@ def _aggregate_parent_state(
         cancel_requested=cancel_requested,
     )
     verdict, owned_reason = job_run_verdict(session, job, operations, verdict)
+    # Always fence concurrent child aggregations on Job.version, even when the
+    # partial verdict leaves the parent in-flight (verdict is None): two peers
+    # finishing together must serialize so the second re-plans and sees both.
+    job.version += 1
     if verdict == "queued":
         set_parent_state(job, "queued", retrying[0].status_reason, self._clock())
         return

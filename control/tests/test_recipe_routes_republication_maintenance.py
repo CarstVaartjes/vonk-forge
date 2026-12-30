@@ -12,7 +12,7 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event, select, text
+from sqlalchemy import event, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -57,6 +57,8 @@ from vonk_control.recipe_routes.shared import (
     RecipeRouteOwnerBusy,
     RecipeRouteSuperseded,
     _RecipeRunContended,
+    lock_route_publication_owner_in_session,
+    route_publication_owner_cas_statement,
 )
 from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.stored.states import RouteHold
@@ -283,6 +285,63 @@ def test_postgres_current_publication_withdrawal_and_owner_recovery(
     assert _supervisor(monkeypatch, root)._active_request() is not None
 
 
+def test_postgres_route_owner_cas_rejects_a_stale_generation(
+    postgres_engine, tmp_path: Path
+) -> None:
+    """Catches a read-then-lock owner guard that accepts a changed generation."""
+
+    service, _publisher, _applied, _run = setup(
+        tmp_path / "database", clock=MutableClock(NOW), engine=postgres_engine
+    )
+    with service.publication_transaction():
+        pass
+    with service.sessions() as session:
+        owner = session.get(RoutePublicationOwner, 1)
+        assert owner is not None
+        stale = owner.owner_generation
+        with postgres_engine.begin() as other:
+            other.execute(
+                update(RoutePublicationOwner)
+                .where(RoutePublicationOwner.singleton_id == 1)
+                .values(owner_generation=RoutePublicationOwner.owner_generation + 1)
+            )
+        stale_result = session.execute(route_publication_owner_cas_statement(stale))
+        assert getattr(stale_result, "rowcount", 0) == 0
+        fresh = session.scalar(
+            select(RoutePublicationOwner.owner_generation).where(
+                RoutePublicationOwner.singleton_id == 1
+            )
+        )
+        assert fresh is not None
+        assert fresh == stale + 1
+        fresh_result = session.execute(route_publication_owner_cas_statement(fresh))
+        assert getattr(fresh_result, "rowcount", 0) == 1
+
+    bumped = [False]
+
+    def bump_after_read(_connection, _cursor, statement, _params, _ctx, _many):
+        if (
+            "FROM route_publication_owner" in statement
+            and "FOR UPDATE" not in statement
+            and not bumped[0]
+        ):
+            bumped[0] = True
+            with postgres_engine.begin() as other:
+                other.execute(
+                    update(RoutePublicationOwner)
+                    .where(RoutePublicationOwner.singleton_id == 1)
+                    .values(owner_generation=RoutePublicationOwner.owner_generation + 1)
+                )
+
+    event.listen(postgres_engine, "after_cursor_execute", bump_after_read)
+    try:
+        with service.sessions.begin() as session, pytest.raises(RecipeRouteOwnerBusy):
+            lock_route_publication_owner_in_session(session)
+    finally:
+        event.remove(postgres_engine, "after_cursor_execute", bump_after_read)
+    assert bumped[0]
+
+
 def test_postgres_concurrent_current_publishers_keep_one_owner_receipt(
     tmp_path: Path, postgres_engine
 ) -> None:
@@ -346,7 +405,10 @@ def test_a_busy_route_owner_ends_the_publication_pass_and_retries_after_release(
     tries: list[str] = []
 
     def count_owner_tries(_connection, _cursor, statement, *_rest) -> None:
-        if "route_publication_owner" in statement and "NOWAIT" in statement:
+        if (
+            statement.lstrip().startswith("UPDATE route_publication_owner")
+            and "owner_generation" in statement
+        ):
             tries.append(statement)
 
     def waits() -> int:

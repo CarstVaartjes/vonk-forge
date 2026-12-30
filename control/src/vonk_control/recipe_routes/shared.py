@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from pydantic import TypeAdapter
-from sqlalchemy import select
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -237,23 +237,46 @@ class _Publication:
     contained: bool = False
 
 
-def route_publication_owner_lock_statement():
-    """Return the one database row lock shared by every route publisher."""
+def route_publication_owner_cas_statement(expected_generation: int):
+    """Fence one publication transaction on the owner row's generation.
+
+    The conditional UPDATE is the compare-and-swap: zero matched rows means a
+    concurrent publisher changed the owner generation after this transaction
+    read it.
+    """
 
     return (
-        select(RoutePublicationOwner)
-        .where(RoutePublicationOwner.singleton_id == 1)
-        .with_for_update(of=RoutePublicationOwner, nowait=True)
+        update(RoutePublicationOwner)
+        .where(
+            RoutePublicationOwner.singleton_id == 1,
+            RoutePublicationOwner.owner_generation == expected_generation,
+        )
+        .values(owner_generation=RoutePublicationOwner.owner_generation)
+        .execution_options(synchronize_session=False)
     )
+
+
+def _select_publication_owner(
+    session: Session, *, refresh: bool = False
+) -> RoutePublicationOwner | None:
+    statement = select(RoutePublicationOwner).where(
+        RoutePublicationOwner.singleton_id == 1
+    )
+    if refresh:
+        statement = statement.execution_options(populate_existing=True)
+    return session.scalar(statement)
 
 
 def lock_route_publication_owner_in_session(
     session: Session,
 ) -> RoutePublicationOwner:
-    """Ensure and lock the singleton owner inside the caller's transaction."""
+    """Ensure and CAS-claim the singleton owner inside the caller's transaction.
 
-    statement = route_publication_owner_lock_statement()
-    owner = session.scalar(statement)
+    A busy owner (55P03) propagates as an OperationalError to the caller's
+    bounded contention handler; a lost CAS raises RecipeRouteOwnerBusy.
+    """
+
+    owner = _select_publication_owner(session)
     if owner is None:
         try:
             with admitting(), session.begin_nested():
@@ -265,8 +288,28 @@ def lock_route_publication_owner_in_session(
                 )
                 session.flush()
         except ConstraintReplay:
-            pass  # another publisher created it first: lock theirs below
-        owner = session.scalar(statement)
+            pass  # another publisher created it first: claim theirs below
+        owner = _select_publication_owner(session, refresh=True)
+    if owner is None:
+        raise RecipeRouteNotReady("route publication owner is unavailable")
+    expected_generation = owner.owner_generation
+    previous_timeout: str | None = None
+    postgres = session.get_bind().dialect.name == "postgresql"
+    if postgres:
+        captured = session.scalar(text("SHOW lock_timeout"))
+        previous_timeout = captured if isinstance(captured, str) else None
+        session.execute(text("SELECT set_config('lock_timeout', '1ms', true)"))
+    guarded = session.execute(
+        route_publication_owner_cas_statement(expected_generation)
+    )
+    if getattr(guarded, "rowcount", 0) != 1:
+        raise RecipeRouteOwnerBusy("route publication owner changed; re-read")
+    if previous_timeout is not None:
+        session.execute(
+            text("SELECT set_config('lock_timeout', :timeout, true)"),
+            {"timeout": previous_timeout},
+        )
+    owner = _select_publication_owner(session, refresh=True)
     if owner is None:
         raise RecipeRouteNotReady("route publication owner is unavailable")
     return owner

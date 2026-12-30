@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import suppress
 from datetime import datetime, timedelta
 
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select, text, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.sql.elements import ColumnElement
 
 from vonk_agent_protocol.agent_operations import AgentFailureKind, AgentOperation
@@ -21,6 +24,7 @@ from vonk_agent_protocol.reason_codes.helpers import HelperErrorCode
 from vonk_agent_protocol.state_machines import DistributionAssignmentState
 from vonk_agent_protocol.wire_model import WireModel
 from vonk_control import agent_operation_states
+from vonk_control.admission_locking import is_admission_contention
 from vonk_control.agent_jobs.contracts import (
     _ABANDONABLE_OPERATIONS,
     _ENDED_PARENT_STATES,
@@ -235,16 +239,15 @@ def abandon_idempotent_job_in_session(
     the transfers already left on the Spark (finished objects, partial files)
     stays for the next request to reuse. Returns ``False``, changing nothing,
     when the job holds another kind of operation or one that is still running
-    (that one reports its own outcome), or when another writer holds the job
-    or one of its operations right now (offer it again later).
+    (that one reports its own outcome), or when another writer holds one of
+    its operations right now (offer it again later). The job itself is read
+    unlocked; its cancellation is fenced by the versioned ``Job`` row.
     """
 
-    # Every writer locks the job, then its operations; this never waits for
-    # either. A job or operation another writer holds (a claim, a late
-    # result) is left to it: the caller offers the job again later.
-    job = session.scalar(
-        select(Job).where(Job.id == job_id).with_for_update(of=Job, skip_locked=True)
-    )
+    # Operation row locks serialize this against a claim or a late result; a
+    # locked operation is skipped, never waited for. Job writes are guarded by
+    # the optimistic version fence.
+    job = session.get(Job, job_id)
     if job is None:
         return False
     members = session.scalar(
@@ -270,11 +273,34 @@ def abandon_idempotent_job_in_session(
     ):
         return False
     adapter = AgentOperationAdapter(session)
-    for operation in operations:
-        if operation.state in agent_operation_states.QUEUED_OR_PARKED:
-            adapter.settle(operation, None, job, CancelRequested(reason=reason), now)
-    if job.state not in _ENDED_PARENT_STATES:
-        set_parent_state(job, "cancelled", reason, now)
+    previous_timeout: str | None = None
+    if session.get_bind().dialect.name == "postgresql":
+        with session.no_autoflush:
+            previous_timeout = session.scalar(text("SHOW lock_timeout"))
+            session.execute(text("SELECT set_config('lock_timeout', '1ms', true)"))
+    try:
+        with session.begin_nested():
+            for operation in operations:
+                if operation.state in agent_operation_states.QUEUED_OR_PARKED:
+                    adapter.settle(
+                        operation, None, job, CancelRequested(reason=reason), now
+                    )
+            if job.state not in _ENDED_PARENT_STATES:
+                set_parent_state(job, "cancelled", reason, now)
+            session.flush()
+    except StaleDataError:
+        return False
+    except OperationalError as error:
+        if is_admission_contention(error):
+            return False
+        raise
+    finally:
+        if previous_timeout is not None:
+            with suppress(OperationalError), session.no_autoflush:
+                session.execute(
+                    text("SELECT set_config('lock_timeout', :timeout, true)"),
+                    {"timeout": previous_timeout},
+                )
     return True
 
 

@@ -100,9 +100,7 @@ def _active(
         )
     node, certificate = identity
     self._verify_contact_source(source, node, certificate)
-    parent = session.scalar(
-        select(Job).where(Job.id == parent_job_id).with_for_update(of=Job)
-    )
+    parent = session.get(Job, parent_job_id)
     operation = session.scalar(
         select(StoredOperation)
         .where(StoredOperation.id == operation_id)
@@ -307,16 +305,11 @@ def _lock_identity(
     node_id: str,
     certificate_serial: str,
 ) -> tuple[AgentNode, AgentCertificate] | None:
-    # The identity/intent row is read, never locked: contact traffic must not
-    # hold the row admission and publication lock. The certificate lock is the
-    # revocation fence (revocation locks every certificate of the node).
-    node = session.scalar(
-        select(AgentNode)
-        .where(AgentNode.node_id == node_id)
-        .execution_options(populate_existing=True)
-    )
-    if node is None:
-        return None
+    # Lock the certificate first (the revocation fence) so concurrent contacts
+    # using the same certificate serialize before reading the node and its
+    # selectin-loaded inventory snapshot. The identity/intent node row is read
+    # unlocked: contact traffic must not hold the row admission and publication
+    # lock.
     certificate = session.scalar(
         select(AgentCertificate)
         .where(
@@ -325,7 +318,14 @@ def _lock_identity(
         )
         .with_for_update(of=AgentCertificate)
     )
-    return None if certificate is None else (node, certificate)
+    if certificate is None:
+        return None
+    node = session.scalar(
+        select(AgentNode)
+        .where(AgentNode.node_id == node_id)
+        .execution_options(populate_existing=True)
+    )
+    return None if node is None else (node, certificate)
 
 
 def _identity_is_active(
