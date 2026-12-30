@@ -155,6 +155,7 @@ class ResultConsumptionMixin:
                     now,
                     replaces_report=True,
                 )
+                job.version += 1
                 with bounded_lock_wait(session):
                     session.flush()
                 cleanup_queued = service._project_node_result(
