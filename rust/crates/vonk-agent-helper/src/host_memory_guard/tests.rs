@@ -291,6 +291,7 @@ fn the_kill_summary_is_the_shared_vector_the_agent_reads() {
     let reply = crate::runtime_logs::exited_diagnostic(
         &vector_summary(),
         Some("the container log command failed"),
+        ExitCause::HostMemoryExhausted,
     );
     assert_eq!(reply, vectors["diagnostic"].as_str().unwrap());
     assert!(reply.contains(" observed_at=2026-10-28T12:00:00+00:00 ; "));
@@ -300,7 +301,7 @@ fn the_kill_summary_is_the_shared_vector_the_agent_reads() {
         "x".repeat(600)
     );
     assert_eq!(
-        crate::runtime_logs::exited_diagnostic(&other, None)
+        crate::runtime_logs::exited_diagnostic(&other, None, ExitCause::PythonException,)
             .chars()
             .count(),
         vonk_agent_protocol::failure_evidence::EXIT_SUMMARY_CHARS

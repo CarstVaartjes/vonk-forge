@@ -511,6 +511,22 @@ def test_an_invalid_result_evidence_field_costs_only_itself(
             assert getattr(stored, name) is None, name
 
 
+def test_a_bad_diagnostics_exit_account_costs_only_itself() -> None:
+    """Catches dropping the whole diagnostics document for a bad exit_account."""
+
+    diagnostics = _diagnostics()
+    accepted = AgentResult.model_validate(
+        _failed_result(diagnostics=diagnostics | {"exit_account": {"cause": "bogus"}})
+    )
+    assert accepted.evidence_warnings == (
+        AgentEvidenceCode.FAILURE_EXIT_ACCOUNT_DROPPED,
+    )
+    stored = accepted.stored_result()
+    assert stored.diagnostics is not None
+    assert stored.diagnostics.exit_account is None
+    assert stored.diagnostics.phase == diagnostics["phase"]
+
+
 def test_telemetry_batch_survives_one_samples_invalid_reading() -> None:
     """Catches a 16-sample batch refused for one optional CPU clock."""
 

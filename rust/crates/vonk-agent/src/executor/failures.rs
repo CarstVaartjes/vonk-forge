@@ -329,14 +329,7 @@ pub(super) fn runtime_observation_failure(
         ))
         .exit_summary(error.diagnostic())
         .exit_account(error.exit_account().cloned());
-    let exit_cause = error
-        .exit_account()
-        .map(|account| account.cause)
-        .or_else(|| {
-            diagnostic
-                .as_deref()
-                .and_then(crate::failure_evidence::ExitCause::of_summary)
-        });
+    let exit_cause = error.exit_account().map(|account| account.cause);
     if exit_cause == Some(crate::failure_evidence::ExitCause::HostMemoryExhausted) {
         failure = failure.code(FailureCode::WorkloadHostMemoryExhausted);
     }

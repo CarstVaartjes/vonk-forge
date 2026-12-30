@@ -176,7 +176,11 @@ async fn a_job_the_host_memory_guard_killed_fails_by_that_cause_not_by_what_it_l
         mem_available_bytes=1 memory_full_avg10=99 trigger=sustained_full_psi \
         sustained_ms=3000";
     let outcome = HostRuntimeOutcome {
-        exit_account: None,
+        exit_account: Some(crate::failure_evidence::ExitAccount {
+            cause: ExitCause::HostMemoryExhausted,
+            code: Some(137),
+            signal: Some(9),
+        }),
         exit_code: Some(137),
         stop_uncertain: false,
         diagnostic: Some(guard_kill.to_owned()),
@@ -249,7 +253,11 @@ async fn a_job_that_ended_by_its_own_exception_is_still_judged_by_its_outputs() 
     }
     executor.runtime.persist_job_intent(&request).unwrap();
     let outcome = HostRuntimeOutcome {
-        exit_account: None,
+        exit_account: Some(crate::failure_evidence::ExitAccount {
+            cause: ExitCause::PythonException,
+            code: Some(1),
+            signal: None,
+        }),
         exit_code: Some(1),
         stop_uncertain: false,
         diagnostic: Some(

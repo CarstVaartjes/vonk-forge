@@ -455,13 +455,9 @@ impl HostRuntimeBoundary<'_> {
         // A tail was never volunteered: only a request that asked for it may
         // receive one, and the reason it is missing is typed.
         let safety_stop = !running
-            && (response.exit_account.as_ref().is_some_and(|account| {
+            && response.exit_account.as_ref().is_some_and(|account| {
                 account.cause == crate::failure_evidence::ExitCause::HostMemoryExhausted
-            }) || response
-                .diagnostic
-                .as_deref()
-                .and_then(crate::failure_evidence::ExitCause::of_summary)
-                == Some(crate::failure_evidence::ExitCause::HostMemoryExhausted));
+            });
         if !include_logs
             && (response.process_logs.is_some() || response.diagnostic.is_some() && !safety_stop)
         {
@@ -548,7 +544,6 @@ impl HostRuntimeBoundary<'_> {
     ) -> Result<RuntimeReobservation, HostRuntimeError> {
         let response = match self.inspection_response(target, true, None, None).await {
             Err(HostRuntimeError::HelperRejected {
-                exit_account: None,
                 code: HelperErrorCode::RuntimeRunMissing,
                 ..
             }) => return Ok(RuntimeReobservation::Absent),

@@ -222,24 +222,22 @@ pub fn category(code: &str) -> FailureCategory {
     FailureCategory::Runtime
 }
 
-/// The diagnostics of a stopped run whose inspection answered with the host
-/// memory guard's receipt (its sanitized summary), or `None` for any other.
-pub fn host_memory_receipt(summary: &str) -> Option<FailureDiagnostics> {
-    (ExitCause::of_summary(summary) == Some(ExitCause::HostMemoryExhausted)).then(|| {
-        from_failure(
-            &AgentOperation::RecipeStart,
-            &Failure::new(
-                vonk_agent_protocol::generated::FailureCode::WorkloadHostMemoryExhausted.as_str(),
-            )
-            .diagnostic(summary)
-            .exit_summary(Some(summary))
-            .exit_account(Some(ExitAccount {
-                cause: ExitCause::HostMemoryExhausted,
-                code: None,
-                signal: None,
-            })),
+/// The diagnostics of a stopped run whose inspection reported the host memory
+/// guard's typed exit cause, from its sanitized summary.
+pub fn host_memory_receipt(summary: &str) -> FailureDiagnostics {
+    from_failure(
+        &AgentOperation::RecipeStart,
+        &Failure::new(
+            vonk_agent_protocol::generated::FailureCode::WorkloadHostMemoryExhausted.as_str(),
         )
-    })
+        .diagnostic(summary)
+        .exit_summary(Some(summary))
+        .exit_account(Some(ExitAccount {
+            cause: ExitCause::HostMemoryExhausted,
+            code: None,
+            signal: None,
+        })),
+    )
 }
 
 pub fn from_failure(operation: &AgentOperation, failure: &Failure) -> FailureDiagnostics {
@@ -275,16 +273,7 @@ pub fn from_failure(operation: &AgentOperation, failure: &Failure) -> FailureDia
             value.preflight.push(property);
         }
     }
-    let exit_cause = failure
-        .exit_account
-        .as_ref()
-        .map(|account| account.cause)
-        .or_else(|| {
-            failure
-                .diagnostic
-                .as_deref()
-                .and_then(ExitCause::of_summary)
-        });
+    let exit_cause = failure.exit_account.as_ref().map(|account| account.cause);
     if matches!(
         exit_cause,
         Some(ExitCause::OomKilled | ExitCause::HostMemoryExhausted)

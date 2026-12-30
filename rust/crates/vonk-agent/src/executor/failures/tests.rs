@@ -7,7 +7,11 @@ use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 #[test]
 fn host_memory_safety_stop_is_a_typed_capacity_failure() {
     let error = crate::host_runtime::HostRuntimeError::HelperRejected {
-        exit_account: None,
+        exit_account: Some(crate::failure_evidence::ExitAccount {
+            cause: crate::failure_evidence::ExitCause::HostMemoryExhausted,
+            code: Some(137),
+            signal: Some(9),
+        }),
         code: HelperErrorCode::RuntimeProcessExited,
         diagnostic: Some("observed_at=2026-10-08T00:00:00+00:00 reason=workload.host_memory_exhausted exit_cause=host_memory_exhausted mem_available_bytes=1 memory_full_avg10=99 trigger=sustained_full_psi sustained_ms=3000".into()),
         process_logs: None,
@@ -27,6 +31,29 @@ fn host_memory_safety_stop_is_a_typed_capacity_failure() {
         recipe_install_success(0),
         ExecutionResult::Done(_)
     ));
+}
+
+#[test]
+fn host_memory_exhaustion_is_classified_from_the_typed_exit_account_not_prose() {
+    let error = crate::host_runtime::HostRuntimeError::HelperRejected {
+        exit_account: Some(crate::failure_evidence::ExitAccount {
+            cause: crate::failure_evidence::ExitCause::HostMemoryExhausted,
+            code: Some(137),
+            signal: Some(9),
+        }),
+        code: HelperErrorCode::RuntimeProcessExited,
+        diagnostic: Some("the workload process was stopped by the host memory guard".into()),
+        process_logs: None,
+    };
+    let ExecutionResult::Failed(failure) = runtime_observation_failure(&error) else {
+        panic!("expected failure");
+    };
+    assert_eq!(failure.code, Some(FailureCode::WorkloadHostMemoryExhausted));
+    let diagnostics = crate::failure_evidence::from_failure(&AgentOperation::RecipeStart, &failure);
+    assert_eq!(
+        diagnostics.category,
+        crate::failure_evidence::FailureCategory::Capacity
+    );
 }
 
 #[tokio::test]
@@ -443,10 +470,15 @@ fn an_exited_workload_failure_always_has_logs_or_a_typed_reason_and_the_exit_fac
     // logs nor a diagnostic left the evidence with empty tails and category
     // `unknown`, the exact shape that made a silent crash undiagnosable.
     let cases = [
-        (None, None),
+        (None, None, None),
         (
             Some("exit_code=137 oom_killed=true exit_cause=oom_killed no_output=true"),
             None,
+            Some(crate::failure_evidence::ExitAccount {
+                cause: crate::failure_evidence::ExitCause::OomKilled,
+                code: Some(137),
+                signal: Some(9),
+            }),
         ),
         (
             Some("exit_code=1 exit_cause=bad_arguments"),
@@ -455,11 +487,16 @@ fn an_exited_workload_failure_always_has_logs_or_a_typed_reason_and_the_exit_fac
                 stdout: crate::failure_evidence::sanitize_stream(b""),
                 stderr: crate::failure_evidence::sanitize_stream(b"error: unknown argument\n"),
             }),
+            Some(crate::failure_evidence::ExitAccount {
+                cause: crate::failure_evidence::ExitCause::BadArguments,
+                code: Some(1),
+                signal: None,
+            }),
         ),
     ];
-    for (diagnostic, logs) in cases {
+    for (diagnostic, logs, exit_account) in cases {
         let error = crate::host_runtime::HostRuntimeError::HelperRejected {
-            exit_account: None,
+            exit_account,
             code: HelperErrorCode::RuntimeProcessExited,
             diagnostic: diagnostic.map(str::to_owned),
             process_logs: logs.map(Box::new),
@@ -1663,9 +1700,7 @@ fn a_guard_kill_crosses_the_helper_boundary_with_every_reading_on_both_paths() {
     // Receipt path: a stopped run's inspection answers with the sanitized receipt.
     let receipt =
         crate::failure_evidence::sanitize_exit_summary(vectors["summary"].as_str().unwrap());
-    assert_every_guard_reading(
-        &crate::failure_evidence::host_memory_receipt(&receipt).expect("a guard receipt"),
-    );
+    assert_every_guard_reading(&crate::failure_evidence::host_memory_receipt(&receipt));
 }
 
 #[test]
@@ -1702,7 +1737,7 @@ fn every_guard_trigger_at_worst_case_values_keeps_every_fact_on_every_path() {
             .map(|(name, value)| (name.to_owned(), value.to_owned()))
             .collect();
         assert_eq!(facts, written, "{summary}");
-        let receipt = crate::failure_evidence::host_memory_receipt(&sanitized).unwrap();
+        let receipt = crate::failure_evidence::host_memory_receipt(&sanitized);
         assert_eq!(kept(&receipt.preflight), written, "{summary}");
         // Start and exited paths: the helper's reply through runtime_rejection.
         let response: vonk_agent_protocol::generated::HostHelperResponse =

@@ -240,7 +240,6 @@ impl HostRuntimeError {
         let code = self.preflight_code();
         match self {
             Self::HelperRejected {
-                exit_account: None,
                 diagnostic: Some(detail),
                 ..
             } if !detail.is_empty() => format!("{code} {detail}"),
@@ -286,5 +285,28 @@ impl HostRuntimeError {
             | Self::HelperProtocolBound { .. }
             | Self::StopUncertain => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vonk_agent_protocol::generated::{ExitAccount, ExitCause};
+
+    #[test]
+    fn cause_keeps_the_diagnostic_beside_an_exit_account() {
+        let error = HostRuntimeError::HelperRejected {
+            code: HelperErrorCode::RuntimeProcessExited,
+            diagnostic: Some("exit_code=1 exit_cause=python_exception".to_owned()),
+            exit_account: Some(ExitAccount {
+                cause: ExitCause::PythonException,
+                code: Some(1),
+                signal: None,
+            }),
+            process_logs: None,
+        };
+        let cause = error.cause();
+        assert!(cause.contains("runtime_process_exited"));
+        assert!(cause.contains("exit_code=1 exit_cause=python_exception"));
     }
 }

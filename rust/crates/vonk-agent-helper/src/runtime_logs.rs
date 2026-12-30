@@ -433,11 +433,13 @@ pub fn exit_summary(
 /// typed facts and keeps its own bound; every other summary is cut at
 /// `EXIT_SUMMARY_CHARS`. The reason stays a separate token so the last fact
 /// (`observed_at`) is never glued to it.
-pub fn exited_diagnostic(exit_summary: &str, capture_error: Option<&str>) -> String {
-    use vonk_agent_protocol::failure_evidence::{
-        EXIT_SUMMARY_CHARS, ExitCause as Cause, HOST_MEMORY_SUMMARY_CHARS,
-    };
-    let bound = if Cause::of_summary(exit_summary) == Some(Cause::HostMemoryExhausted) {
+pub fn exited_diagnostic(
+    exit_summary: &str,
+    capture_error: Option<&str>,
+    exit_cause: ExitCause,
+) -> String {
+    use vonk_agent_protocol::failure_evidence::{EXIT_SUMMARY_CHARS, HOST_MEMORY_SUMMARY_CHARS};
+    let bound = if exit_cause == ExitCause::HostMemoryExhausted {
         HOST_MEMORY_SUMMARY_CHARS
     } else {
         EXIT_SUMMARY_CHARS

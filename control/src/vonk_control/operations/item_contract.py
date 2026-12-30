@@ -30,11 +30,13 @@ from pydantic import (
 )
 
 from vonk_agent_protocol.agent_operations import AgentFailureResult, AgentOperation
+from vonk_agent_protocol.agent_words import FailureStage
 from vonk_agent_protocol.contracts import validate_result_for_operation
 from vonk_agent_protocol.failure_evidence import ExitAccount, FailureDiagnostics
 from vonk_agent_protocol.integer_domains import MAX_DATABASE_INTEGER
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.optional_evidence import EvidenceDrop
+from vonk_agent_protocol.reason_codes.helpers import HelperErrorCode
 from vonk_agent_protocol.recipe_jobs import RecipeJobRunResult
 from vonk_agent_protocol.wire_model import OperationProgress
 from vonk_control import agent_operation_states
@@ -91,11 +93,11 @@ class OperationResultFacts(BaseModel):
     summary: Text | None = None
     detail: Text | None = None
     diagnostic: Text | None = None
-    helper_error_code: Text | None = None
+    helper_error_code: HelperErrorCode | None = None
     helper_exit_code: int | None = None
     #: A job process's measured exit code, as its receipt reports it.
     exit_code: int | None = None
-    stage: Text | None = None
+    stage: FailureStage | None = None
     #: The typed exit facts the agent or helper reported beside its prose.
     exit_account: ExitAccount | None = None
     stdout: Text | None = None
@@ -156,14 +158,26 @@ class OperationResultFacts(BaseModel):
             "summary",
             "detail",
             "diagnostic",
-            "helper_error_code",
-            "stage",
             "stdout",
             "stderr",
             "log_excerpt",
         ):
             if document.get(name) is not None and not isinstance(document[name], str):
                 document[name] = str(document[name])
+        for name, vocabulary in (
+            ("helper_error_code", HelperErrorCode),
+            ("stage", FailureStage),
+        ):
+            raw = document.get(name)
+            if isinstance(raw, vocabulary):
+                continue
+            if isinstance(raw, str):
+                try:
+                    document[name] = vocabulary(raw)
+                except ValueError:
+                    document[name] = None
+            else:
+                document[name] = None
         for name in ("retryable", "uncertain"):
             if not isinstance(document.get(name), bool):
                 document[name] = None

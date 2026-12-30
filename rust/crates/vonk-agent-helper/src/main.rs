@@ -174,6 +174,7 @@ impl HelperRejection {
                 Some(vonk_agent_helper::runtime_logs::exited_diagnostic(
                     exit_summary,
                     *capture_error,
+                    exit_account.cause,
                 )),
                 logs.clone(),
                 Some(Box::new(exit_account.clone())),

@@ -1032,6 +1032,11 @@ class AgentResult(OptionalEvidenceModel, _ProtocolEnvelopeModel):
                     _PRELOAD_DIAGNOSTICS,
                 ),
                 (
+                    ("diagnostics", "exit_account"),
+                    AgentEvidenceCode.FAILURE_EXIT_ACCOUNT_DROPPED,
+                    (*_PRELOAD_DIAGNOSTICS, ("result", "result", "diagnostics")),
+                ),
+                (
                     ("diagnostics",),
                     AgentEvidenceCode.FAILURE_DIAGNOSTICS_DROPPED,
                     _PRELOAD_DIAGNOSTICS,
@@ -1059,18 +1064,6 @@ class AgentResult(OptionalEvidenceModel, _ProtocolEnvelopeModel):
                     (),
                 ),
             )
-        ),
-        EvidenceGroup(
-            AgentEvidenceCode.FAILURE_EXIT_ACCOUNT_DROPPED,
-            tuple(
-                (*prefix, "diagnostics", "exit_account")
-                for prefix in (
-                    ("result",),
-                    ("result", "evidence"),
-                    ("result", "receipt"),
-                    ("result", "result"),
-                )
-            ),
         ),
     )
 

@@ -173,16 +173,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
         // The exit is observed; the stop record is bookkeeping, and a
         // failure to retire it is journaled with its cause.
         self.record_job_stop(job.job_scope);
-        let cause = outcome
-            .exit_account
-            .as_ref()
-            .map(|account| account.cause)
-            .or_else(|| {
-                outcome
-                    .diagnostic
-                    .as_deref()
-                    .and_then(ExitCause::of_summary)
-            });
+        let cause = outcome.exit_account.as_ref().map(|account| account.cause);
         let reason = if code.cast_unsigned() == JOB_CANCEL_EXIT_CODE {
             Some("job adapter exited after interruption")
         } else if cause == Some(ExitCause::HostMemoryExhausted) {
@@ -206,10 +197,10 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             diagnostics.stderr = logs.stderr.clone();
         }
         diagnostics.exit_account.clone_from(&outcome.exit_account);
-        // The helper's exit cause travels in the receipt as the same typed
-        // properties the failure evidence reports: every later judgement of
-        // this exit, after a restart too, reads it from there. The cause is
-        // what the agent decides by; the code only takes a free slot.
+        // The typed exit account travels on the receipt; the preflight
+        // properties keep the same facts readable in the failure evidence.
+        // The cause is what the agent decides by; the code only takes a free
+        // slot.
         if let Some(cause) = cause {
             for (name, value) in [
                 (
@@ -356,7 +347,6 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
                     if matches!(
                         &error,
                         crate::host_runtime::HostRuntimeError::HelperRejected {
-                            exit_account: None,
                             code: HelperErrorCode::OperationInvalidArtifact,
                             ..
                         }
@@ -873,15 +863,12 @@ pub fn prepare_job_invocation(
 
 /// The exit cause the helper named for this receipt's process, when it named one.
 pub(super) fn receipt_exit_cause(receipt: &RecipeJobRunResult) -> Option<ExitCause> {
-    let diagnostics = receipt.diagnostics.as_ref()?;
-    if let Some(account) = diagnostics.exit_account.as_ref() {
-        return Some(account.cause);
-    }
-    diagnostics
-        .preflight
-        .iter()
-        .find(|property| property.name == crate::failure_evidence::EXIT_CAUSE_FIELD)
-        .and_then(|property| ExitCause::from_token(&property.value))
+    receipt
+        .diagnostics
+        .as_ref()?
+        .exit_account
+        .as_ref()
+        .map(|account| account.cause)
 }
 
 /// A measured nonzero process exit retains its real output and exit account,
