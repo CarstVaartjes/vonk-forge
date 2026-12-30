@@ -1787,6 +1787,29 @@ def test_heal_rollouts_skips_a_lost_version_fence_for_the_next_pass(tmp_path) ->
     assert len(bumped) == 1
 
 
+def test_advance_node_requeues_a_parked_upgrade_order(tmp_path) -> None:
+    """A parked order's retry is scheduled through the conditional row guard."""
+    sessions, _operations, upgrades, job = _rollout(tmp_path, "advance-parked")
+    with sessions.begin() as session:
+        operation = session.scalar(
+            select(AgentOperation).where(
+                AgentOperation.parent_job_id == job.id,
+                AgentOperation.node_id == NODE_A,
+            )
+        )
+        assert operation is not None
+        operation.state = aos.OBSERVING
+        operation.next_action_at = None
+        operation.observe_count = 0
+        operation.updated_at = datetime(2026, 8, 27, tzinfo=UTC)
+        operation_id = operation.id
+    upgrades.advance_node(NODE_A)
+    with sessions() as session:
+        retried = session.get(AgentOperation, operation_id)
+        assert retried is not None
+        assert retried.next_action_at is not None or retried.state != aos.OBSERVING
+
+
 def test_agent_claim_yields_cleanly_on_concurrent_rollout_version_conflict(
     tmp_path,
 ) -> None:
@@ -1819,3 +1842,63 @@ def test_agent_claim_yields_cleanly_on_concurrent_rollout_version_conflict(
     finally:
         event.remove(sessions.class_, "before_flush", listener)
     assert len(bumped) == 1
+
+
+def test_supersede_older_retries_when_operation_changes_concurrently(
+    tmp_path,
+) -> None:
+    """A concurrent operation transition during supersession retries and cancels it."""
+    sessions, _operations, upgrades, older_job = _rollout(tmp_path, "supersede-race")
+    with sessions.begin() as session:
+        operation = session.scalar(
+            select(AgentOperation).where(
+                AgentOperation.parent_job_id == older_job.id,
+                AgentOperation.node_id == NODE_A,
+            )
+        )
+        assert operation is not None
+        operation.state = aos.OBSERVING
+        operation_id = operation.id
+
+    bind = sessions.kw["bind"]
+    flipped: list[bool] = []
+
+    def _flip_before_guard(conn, _cursor, statement, _parameters, _context, _many):
+        if (
+            not flipped
+            and "UPDATE agent_operations" in statement
+            and "WHERE agent_operations.id" in statement
+        ):
+            flipped.append(True)
+            conn.execute(
+                update(AgentOperation)
+                .where(AgentOperation.id == operation_id)
+                .values(state=aos.QUEUED)
+            )
+
+    newer_package = PACKAGE_MODEL.model_copy(
+        update={
+            "semantic_version": "0.2.1",
+            "build_digest": "sha256:" + "d" * 64,
+            "binary_digest": "sha256:" + "e" * 64,
+            "package_digest": "sha256:" + "f" * 64,
+        }
+    )
+    plan = upgrades.preview(None, newer_package)
+    event.listen(bind, "before_cursor_execute", _flip_before_guard)
+    try:
+        upgrades.apply(
+            None,
+            newer_package,
+            plan_digest=plan.plan_digest,
+            actor="admin",
+            request_id=str(uuid.uuid4()),
+        )
+    finally:
+        event.remove(bind, "before_cursor_execute", _flip_before_guard)
+
+    assert len(flipped) == 1
+    with sessions() as session:
+        superseded_op = session.get(AgentOperation, operation_id)
+        assert superseded_op is not None
+        assert superseded_op.state == "cancelled"

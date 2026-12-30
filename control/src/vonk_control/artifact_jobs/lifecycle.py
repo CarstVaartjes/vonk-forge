@@ -14,7 +14,17 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, cast
 
-from sqlalchemy import BigInteger, String, and_, any_, bindparam, func, or_, select
+from sqlalchemy import (
+    BigInteger,
+    String,
+    and_,
+    any_,
+    bindparam,
+    func,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -29,6 +39,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.evidence import ArtifactLifecycleCode
 from vonk_control.categorized_errors import InvalidValue
+from vonk_control.conditional_update import conditional_update
 from vonk_control.jobs import states as job_states
 from vonk_control.model_cache import states as model_cache_states
 from vonk_control.model_cache.fleet_removal_contract import STORE_RETENTION_MAX_AGE
@@ -182,6 +193,59 @@ class ArtifactReferenceIdentityStale(UnknownOutcomeError, ArtifactLifecycleError
         self.typed_reason = reason
 
 
+def _gate_guard_statement(row: ArtifactLifecycleGate):
+    """Conditionally lock exactly the gate facts the caller read."""
+
+    return (
+        update(ArtifactLifecycleGate)
+        .where(
+            ArtifactLifecycleGate.artifact_kind == row.artifact_kind,
+            ArtifactLifecycleGate.artifact_sha256 == row.artifact_sha256,
+            ArtifactLifecycleGate.removal_owner_kind == row.removal_owner_kind,
+            ArtifactLifecycleGate.removal_owner_id == row.removal_owner_id,
+            ArtifactLifecycleGate.removal_fence == row.removal_fence,
+            ArtifactLifecycleGate.removal_authority_expires_at
+            == row.removal_authority_expires_at,
+            ArtifactLifecycleGate.updated_at == row.updated_at,
+            ArtifactLifecycleGate.next_action_at == row.next_action_at,
+        )
+        .values(updated_at=ArtifactLifecycleGate.updated_at)
+    )
+
+
+def _claim_gate_row(session: Session, row: ArtifactLifecycleGate) -> None:
+    """Lock one gate row with a bounded conditional UPDATE."""
+
+    guarded = _reference_sql(
+        lambda: conditional_update(session, _gate_guard_statement(row))
+    )
+    if not guarded:
+        raise ArtifactReferenceUnsettled(
+            ArtifactLifecycleCode.REFERENCE_BUSY,
+            "artifact reference gate changed concurrently",
+            retryable=True,
+        )
+
+
+def _read_gate_nowait(
+    session: Session, identity: ArtifactIdentity
+) -> ArtifactLifecycleGate | None:
+    """Read one gate and conditionally lock that exact state without waiting."""
+
+    statement = (
+        select(ArtifactLifecycleGate)
+        .where(
+            ArtifactLifecycleGate.artifact_kind == identity.kind,
+            ArtifactLifecycleGate.artifact_sha256 == identity.sha256,
+        )
+        .execution_options(populate_existing=True)
+    )
+    row = _reference_sql(lambda: session.scalar(statement))
+    if row is not None:
+        _claim_gate_row(session, row)
+    return row
+
+
 def lock_reference_gates(
     session: Session,
     identities: Iterable[ArtifactIdentity],
@@ -298,24 +362,9 @@ def lock_reference_gates(
             )
             session.add(row)
             _reference_sql(session.flush)
-        locked = _reference_sql(
-            lambda identity=identity: session.scalar(
-                select(ArtifactLifecycleGate)
-                .where(
-                    ArtifactLifecycleGate.artifact_kind == identity.kind,
-                    ArtifactLifecycleGate.artifact_sha256 == identity.sha256,
-                )
-                .execution_options(populate_existing=True)
-                .with_for_update(nowait=True)
-            )
-        )
-        if locked is None:
-            raise ArtifactReferenceUnsettled(
-                ArtifactLifecycleCode.REFERENCE_UNAVAILABLE,
-                "artifact reference ownership could not be read safely",
-                retryable=True,
-            )
-        rows.append(locked)
+        else:
+            _claim_gate_row(session, row)
+        rows.append(row)
     return tuple(rows)
 
 
@@ -502,21 +551,11 @@ def check_removal_fence_nowait(
 ) -> bool:
     """Recheck the committed fence while one nonblocking object lock is held.
 
-    This uses only a short ``FOR UPDATE NOWAIT`` read. It never waits on the
+    This uses only a bounded conditional UPDATE guard. It never waits on the
     transaction-scoped admission lock while a managed-storage lock is held.
     """
 
-    row = _reference_sql(
-        lambda: session.scalar(
-            select(ArtifactLifecycleGate)
-            .where(
-                ArtifactLifecycleGate.artifact_kind == identity.kind,
-                ArtifactLifecycleGate.artifact_sha256 == identity.sha256,
-            )
-            .execution_options(populate_existing=True)
-            .with_for_update(nowait=True)
-        )
-    )
+    row = _read_gate_nowait(session, identity)
     return bool(
         row is not None
         and row.removal_owner_kind == owner_kind
@@ -533,17 +572,7 @@ def reference_gate_is_open_nowait(session: Session, identity: ArtifactIdentity) 
     reference check for a closed or busy gate.
     """
 
-    row = _reference_sql(
-        lambda: session.scalar(
-            select(ArtifactLifecycleGate)
-            .where(
-                ArtifactLifecycleGate.artifact_kind == identity.kind,
-                ArtifactLifecycleGate.artifact_sha256 == identity.sha256,
-            )
-            .execution_options(populate_existing=True)
-            .with_for_update(nowait=True)
-        )
-    )
+    row = _read_gate_nowait(session, identity)
     return row is None or row.removal_owner_id is None
 
 
@@ -618,17 +647,7 @@ def supersede_removal_nowait(
     transaction. Other deletion gates stay fenced, including any effect already
     executing on another object; each is released under its own storage lock.
     """
-    gate = _reference_sql(
-        lambda: session.scalar(
-            select(ArtifactLifecycleGate)
-            .where(
-                ArtifactLifecycleGate.artifact_kind == identity.kind,
-                ArtifactLifecycleGate.artifact_sha256 == identity.sha256,
-            )
-            .execution_options(populate_existing=True)
-            .with_for_update(nowait=True)
-        )
-    )
+    gate = _read_gate_nowait(session, identity)
     if (
         gate is None
         or gate.removal_owner_kind != owner_kind
@@ -692,17 +711,7 @@ def release_dead_removal_nowait(
     the cleared fence before deleting. Lease expiry alone is never proof of this.
     No availability is invented: normal admission still observes managed bytes.
     """
-    row = _reference_sql(
-        lambda: session.scalar(
-            select(ArtifactLifecycleGate)
-            .where(
-                ArtifactLifecycleGate.artifact_kind == identity.kind,
-                ArtifactLifecycleGate.artifact_sha256 == identity.sha256,
-            )
-            .execution_options(populate_existing=True)
-            .with_for_update(nowait=True)
-        )
-    )
+    row = _read_gate_nowait(session, identity)
     if (
         row is None
         or row.removal_owner_kind != owner_kind
@@ -779,6 +788,7 @@ def open_gate(session: Session, row: ArtifactLifecycleGate, now: datetime) -> No
     creates it again under the same lock), so an open gate kept no fact.
     """
 
+    _claim_gate_row(session, row)
     row.removal_owner_kind = None
     row.removal_owner_id = None
     row.removal_fence = None

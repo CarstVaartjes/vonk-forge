@@ -13,12 +13,14 @@ from vonk_agent_protocol.agent_words import ProgressPhase
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.reason_codes.recipes import RecipeUpdateCode
 from vonk_agent_protocol.wire_model import canonical_message
+from vonk_control.agent_jobs.reconciler_writes import guard_job
 from vonk_control.categorized_errors import InvalidValue
 from vonk_control.lifecycle.recipe_update_batch import CANCEL_BUDGET
 from vonk_control.lifecycle.types import State
 from vonk_control.logging import redact_text
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import Stale, optimistic_lock_timeout, transition
 from vonk_control.owner_liveness import OwnerKind, OwnerRef, owner
 from vonk_control.recipe_image_availability.contracts import (
     RecipeImageAvailabilityError,
@@ -118,13 +120,18 @@ class ExecutionMixin:
         return None
 
     def _owned(
-        self, session: Session, claim: RecipeUpdateClaim
+        self,
+        session: Session,
+        claim: RecipeUpdateClaim,
+        *,
+        guard: bool = True,
+        expected_version: int | None = None,
     ) -> tuple[Job, RecipeUpdateDocument]:
         service = cast("RecipeUpdateBatches", self)
         job = session.scalar(
             select(Job)
             .where(Job.id == claim.operation_id, Job.kind == UPDATE_KIND)
-            .with_for_update(nowait=True)
+            .execution_options(populate_existing=True)
         )
         if job is None:
             raise RecipeUpdateClaimLost(
@@ -139,6 +146,7 @@ class ExecutionMixin:
             or document.claim_owner != claim.owner
             or document.claim_until is None
             or document.claim_until <= _now(service.owner._clock())
+            or (expected_version is not None and job.version != expected_version)
         ):
             raise RecipeUpdateClaimLost(
                 RecipeUpdateCode.CLAIM_LOST,
@@ -146,6 +154,15 @@ class ExecutionMixin:
                 reason=WaitReason.LEASE_LAPSED,
                 retryable=False,
             )
+        if guard:
+            optimistic_lock_timeout(session)
+            if not guard_job(session, job):
+                raise RecipeUpdateClaimLost(
+                    RecipeUpdateCode.CLAIM_LOST,
+                    "recipe update no longer owns its claim",
+                    reason=WaitReason.LEASE_LAPSED,
+                    retryable=False,
+                )
         return job, document
 
     def authorize_child(
@@ -205,10 +222,11 @@ class ExecutionMixin:
         service = cast("RecipeUpdateBatches", self)
 
         now = _now(service.owner._clock())
-        with service.sessions.begin() as session:
-            job, document = service._owned(session, claim)
+        with service.sessions() as session:
+            job, document = service._owned(session, claim, guard=False)
             actor = job.actor
             created_at = job.created_at
+            base_version = job.version
         eligible = [
             index
             for index, child in enumerate(document.children)
@@ -339,8 +357,9 @@ class ExecutionMixin:
                 )
             child.observed_at = now
             document.next_child = (index + 1) % len(document.children)
-        with service.sessions.begin() as session:
-            job, _ = service._owned(session, claim)
+
+        def persist(session: Session) -> bool:
+            job, _ = service._owned(session, claim, expected_version=base_version)
             run_now = _now(service.owner._clock())
             # The claim ends with this pass; the batch then follows its children.
             document.claim_owner = document.claim_until = None
@@ -379,3 +398,8 @@ class ExecutionMixin:
                 read_update_document(serialize_json_value(document))
             )
             job.updated_at = _now(service.owner._clock())
+            return True
+
+        outcome = transition(service.sessions, persist)
+        if isinstance(outcome, Stale):
+            return

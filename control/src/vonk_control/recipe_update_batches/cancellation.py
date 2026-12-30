@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import select, true
@@ -11,13 +12,17 @@ from sqlalchemy.exc import DBAPIError
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
     LifecycleState,
+    WaitReason,
 )
+from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
 from vonk_control.categorized_errors import InvalidValue, MissingRecord
 from vonk_control.jobs import states as job_states
 from vonk_control.logging import redact_text
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_image_availability.contracts import (
     RecipeImageAvailabilityError,
+    RecipeImageAvailabilityUnknown,
 )
 from vonk_control.recipe_image_availability.view_contract import (
     RecipeImageAvailabilityView,
@@ -52,12 +57,12 @@ class CancellationMixin:
         """Stop future batch admissions and durably detach its exact children."""
         service = cast("RecipeUpdateBatches", self)
 
-        with service.sessions.begin() as session:
+        def request_cancel(session):
             service._authorize(session, actor)
             job = session.scalar(
                 select(Job)
                 .where(Job.id == operation_id, Job.kind == UPDATE_KIND)
-                .with_for_update(nowait=True)
+                .execution_options(populate_existing=True)
             )
             if job is None:
                 raise MissingRecord(operation_id)
@@ -68,6 +73,15 @@ class CancellationMixin:
                 request_id=request_id,
                 reason=reason,
                 authorize=False,
+            )
+
+        outcome = transition(service.sessions, request_cancel)
+        if isinstance(outcome, Stale):
+            raise RecipeImageAvailabilityUnknown(
+                RecipeImageCode.CANCEL_BUSY,
+                "recipe cancellation is changing; retry with the same request key",
+                retryable=True,
+                reason=WaitReason.OBSERVATION_UNAVAILABLE,
             )
         return service.get(operation_id)
 
@@ -115,6 +129,8 @@ class CancellationMixin:
                 if service._cancel_unreadable(operation_id):
                     progressed += 1
                 continue
+            cancel_id = cancellation.cancel_request_id
+            cancel_reason = cancellation.reason
             observations: dict[str, RecipeImageAvailabilityView | None] = {}
             for child in document.children:
                 if child.state in _SETTLED:
@@ -146,7 +162,7 @@ class CancellationMixin:
                     child_cancel_id = str(
                         uuid.uuid5(
                             uuid.NAMESPACE_URL,
-                            f"vonk:recipe-update-cancel:{operation_id}:{cancellation.cancel_request_id}:{child.request_key}",
+                            f"vonk:recipe-update-cancel:{operation_id}:{cancel_id}:{child.request_key}",
                         )
                     )
                     child_cancellation = RecipeOperationCancellationResult(
@@ -172,123 +188,126 @@ class CancellationMixin:
             # A child that could not be observed this pass stays as recorded; the
             # core's stop budget (not an endless retry) bounds the cancel.
             now = _now(service.owner._clock())
-            try:
-                with service.sessions.begin() as session:
-                    parent = session.scalar(
-                        select(Job)
-                        .where(Job.id == operation_id, Job.kind == UPDATE_KIND)
-                        .with_for_update(nowait=True)
-                    )
-                    if parent is None or parent.state not in job_states.words(
-                        LifecycleState.OBSERVING
-                    ):
-                        continue
-                    current = service._document(parent)
-                    if (
-                        current.cancellation is None
-                        or current.cancellation.cancel_request_id
-                        != cancellation.cancel_request_id
-                    ):
-                        continue
-                    children = []
-                    for child in current.children:
-                        observed = observations.get(child.request_key)
-                        if (
-                            child.state in _SETTLED
-                            or child.request_key not in observations
-                        ):
-                            children.append(child)
-                        elif observed is None:
-                            children.append(
-                                child.model_copy(
-                                    update={
-                                        "state": "cancelled",
-                                        "failure": None,
-                                        "retry_at": None,
-                                        "observed_at": now,
-                                    }
-                                )
+
+            def record_observation(
+                session,
+                operation_id: str = operation_id,
+                cancel_id: str = cancel_id,
+                cancel_reason: str | None = cancel_reason,
+                observations: dict[
+                    str, RecipeImageAvailabilityView | None
+                ] = observations,
+                now: datetime = now,
+            ) -> bool:
+                parent = session.scalar(
+                    select(Job)
+                    .where(Job.id == operation_id, Job.kind == UPDATE_KIND)
+                    .execution_options(populate_existing=True)
+                )
+                if parent is None or parent.state not in job_states.words(
+                    LifecycleState.OBSERVING
+                ):
+                    return False
+                current = service._document(parent)
+                if (
+                    current.cancellation is None
+                    or current.cancellation.cancel_request_id != cancel_id
+                ):
+                    return False
+                children = []
+                for child in current.children:
+                    observed = observations.get(child.request_key)
+                    if child.state in _SETTLED or child.request_key not in observations:
+                        children.append(child)
+                    elif observed is None:
+                        children.append(
+                            child.model_copy(
+                                update={
+                                    "state": "cancelled",
+                                    "failure": None,
+                                    "retry_at": None,
+                                    "observed_at": now,
+                                }
                             )
-                        else:
-                            state = cast(UpdateState, observed.state)
-                            children.append(
-                                child.model_copy(
-                                    update={
-                                        "operation_id": observed.id,
-                                        "state": state,
-                                        "failure": (
-                                            None
-                                            if observed.failure is None
-                                            else RecipeUpdateFailure(
-                                                code=str(observed.failure["code"]),
-                                                detail=str(
-                                                    redact_text(
-                                                        str(observed.failure["detail"])
-                                                    )
-                                                )[:512],
-                                                retryable=(
-                                                    observed.failure.get("retryable")
-                                                    is True
-                                                ),
-                                            )
-                                        ),
-                                        "retry_at": None,
-                                        "observed_at": now,
-                                    }
-                                )
+                        )
+                    else:
+                        state = cast(UpdateState, observed.state)
+                        children.append(
+                            child.model_copy(
+                                update={
+                                    "operation_id": observed.id,
+                                    "state": state,
+                                    "failure": (
+                                        None
+                                        if observed.failure is None
+                                        else RecipeUpdateFailure(
+                                            code=str(observed.failure["code"]),
+                                            detail=str(
+                                                redact_text(
+                                                    str(observed.failure["detail"])
+                                                )
+                                            )[:512],
+                                            retryable=(
+                                                observed.failure.get("retryable")
+                                                is True
+                                            ),
+                                        )
+                                    ),
+                                    "retry_at": None,
+                                    "observed_at": now,
+                                }
                             )
-                    current = current.model_copy(
-                        update={
-                            "children": children,
-                            "claim_owner": None,
-                            "claim_until": None,
-                        }
-                    )
-                    schedule_wait(
-                        parent,
-                        None
-                        if all(child.state in _SETTLED for child in children)
-                        else now + _OBSERVATION_INTERVAL,
-                    )
-                    parent.payload = serialize_json_value(
-                        read_update_document(serialize_json_value(current))
-                    )
-                    service._lifecycle.cancel_progress(
-                        parent,
-                        current,
-                        now,
-                        settled_children=all(
-                            child.state in _SETTLED for child in children
-                        ),
-                        reason=cancellation.reason,
-                    )
-                    progressed += 1
-            except DBAPIError as error:
-                if getattr(error.orig, "sqlstate", None) == "55P03":
-                    continue
-                raise
+                        )
+                current = current.model_copy(
+                    update={
+                        "children": children,
+                        "claim_owner": None,
+                        "claim_until": None,
+                    }
+                )
+                schedule_wait(
+                    parent,
+                    None
+                    if all(child.state in _SETTLED for child in children)
+                    else now + _OBSERVATION_INTERVAL,
+                )
+                parent.payload = serialize_json_value(
+                    read_update_document(serialize_json_value(current))
+                )
+                service._lifecycle.cancel_progress(
+                    parent,
+                    current,
+                    now,
+                    settled_children=all(child.state in _SETTLED for child in children),
+                    reason=cancel_reason,
+                )
+                return True
+
+            outcome = transition(service.sessions, record_observation)
+            if isinstance(outcome, Stale):
+                continue
+            if outcome.value:
+                progressed += 1
         return progressed
 
     def _cancel_unreadable(self, operation_id: str) -> bool:
         """End a cancel whose stored document cannot be read (the effect is unknown)."""
         service = cast("RecipeUpdateBatches", self)
 
-        try:
-            with service.sessions.begin() as session:
-                parent = session.scalar(
-                    select(Job)
-                    .where(Job.id == operation_id, Job.kind == UPDATE_KIND)
-                    .with_for_update(nowait=True)
-                )
-                if parent is None or parent.state not in job_states.words(
-                    LifecycleState.OBSERVING
-                ):
-                    return False
-                service._lifecycle.cancel_unreadable(
-                    parent, _now(service.owner._clock())
-                )
-                return True
-        except DBAPIError as error:
-            if getattr(error.orig, "sqlstate", None) == "55P03":
+        def record_unreadable(session) -> bool:
+            parent = session.scalar(
+                select(Job)
+                .where(Job.id == operation_id, Job.kind == UPDATE_KIND)
+                .execution_options(populate_existing=True)
+            )
+            if parent is None or parent.state not in job_states.words(
+                LifecycleState.OBSERVING
+            ):
                 return False
-            raise
+            service._lifecycle.cancel_unreadable(parent, _now(service.owner._clock()))
+            return True
+
+        outcome = transition(service.sessions, record_unreadable)
+        if isinstance(outcome, Stale):
+            return False
+        return outcome.value

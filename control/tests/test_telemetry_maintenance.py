@@ -339,6 +339,34 @@ def test_latest_raw_pruning_appends_authoritative_missing_sample_reset(
     assert captured.nodes[0].telemetry is None
 
 
+def test_replayed_raw_pruning_emits_the_latest_reset_once(sessions) -> None:
+    sample_id = "latest-replayed"
+    with sessions.begin() as session:
+        session.add(
+            _raw(
+                sample_id,
+                NOW - timedelta(hours=24, microseconds=1),
+                sequence=1,
+            )
+        )
+        session.add(NodeTelemetryLatest(node_id=NODE_A, sample_id=sample_id))
+
+    maintenance = telemetry_maintenance.TelemetryMaintenance(
+        sessions, clock=lambda: NOW
+    )
+    maintenance.run_once(delete_limit=1)
+    maintenance.run_once(delete_limit=1)
+
+    with sessions() as session:
+        assert session.get(NodeTelemetryLatest, NODE_A) is None
+        assert session.get(NodeTelemetrySample, sample_id) is None
+        assert list(session.scalars(select(FleetStreamEvent))) != []
+        assert len(list(session.scalars(select(FleetStreamEvent)))) == 1
+        cursor = session.get(FleetEventCursor, 1)
+        assert cursor is not None
+        assert cursor.last_id == 1
+
+
 def test_inventory_history_keeps_a_day_and_always_each_nodes_newest_row(
     sessions,
 ) -> None:

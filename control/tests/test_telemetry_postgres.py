@@ -26,7 +26,9 @@ from vonk_control.inventory.items_contract import InventorySnapshotKind
 from vonk_control.model_primitives import Base
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.telemetry import (
+    FleetStreamEvent,
     NodeInventoryResourceSnapshot,
+    NodeTelemetryLatest,
     NodeTelemetrySample,
 )
 from vonk_control.telemetry.maintenance import TelemetryMaintenance, _polite
@@ -217,6 +219,70 @@ def test_gpu_clock_nullable_column_is_added_in_place_without_rewriting_old_sampl
     assert restored.id == original.id
     assert restored.gpu_clock is None
     assert restored.observed_at == original.observed_at
+
+
+def test_postgres_raw_pruning_skips_a_latest_pointer_replaced_concurrently(
+    postgres_engine: Engine,
+) -> None:
+    repository, sessions = _repository(postgres_engine)
+    old_id = str(uuid.uuid4())
+    new_id = str(uuid.uuid4())
+    with sessions.begin() as session:
+        session.execute(
+            insert(NodeTelemetrySample),
+            [
+                {
+                    "id": old_id,
+                    "node_id": NODE_A,
+                    "boot_id": str(BOOT_A),
+                    "observed_at": NOW - timedelta(hours=25),
+                    "received_at": NOW - timedelta(hours=25),
+                    "gpu_utilization_percent": None,
+                    "gpu_memory_total_bytes": None,
+                    "gpu_memory_free_bytes": None,
+                },
+                {
+                    "id": new_id,
+                    "node_id": NODE_A,
+                    "boot_id": str(BOOT_B),
+                    "observed_at": NOW - timedelta(hours=1),
+                    "received_at": NOW - timedelta(hours=1),
+                    "gpu_utilization_percent": None,
+                    "gpu_memory_total_bytes": None,
+                    "gpu_memory_free_bytes": None,
+                },
+            ],
+        )
+        session.add(NodeTelemetryLatest(node_id=NODE_A, sample_id=old_id))
+
+    replaced = False
+
+    def replace_pointer(_connection, _cursor, statement, *_args) -> None:
+        nonlocal replaced
+        if not replaced and statement.lstrip().startswith(
+            "DELETE FROM node_telemetry_latest"
+        ):
+            replaced = True
+            with sessions.begin() as winner:
+                pointer = winner.get(NodeTelemetryLatest, NODE_A)
+                assert pointer is not None
+                pointer.sample_id = new_id
+
+    event.listen(postgres_engine, "before_cursor_execute", replace_pointer)
+    try:
+        TelemetryMaintenance(sessions, clock=lambda: NOW).run_once(delete_limit=1)
+    finally:
+        event.remove(postgres_engine, "before_cursor_execute", replace_pointer)
+
+    assert replaced
+    with sessions() as session:
+        pointer = session.get(NodeTelemetryLatest, NODE_A)
+        assert pointer is not None
+        assert pointer.sample_id == new_id
+        assert session.get(NodeTelemetrySample, old_id) is None
+        assert session.get(NodeTelemetrySample, new_id) is not None
+        assert list(session.scalars(select(FleetStreamEvent))) == []
+    assert repository.latest((NODE_A,))[NODE_A].id == new_id
 
 
 def test_postgres_measurement_drain_is_bounded_per_pass_and_skips_locked_rows(
