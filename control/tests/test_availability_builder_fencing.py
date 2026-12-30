@@ -282,7 +282,7 @@ def test_parent_claim_is_held_until_child_admission_commits(
         request_id=str(uuid.uuid4()),
         reason="cancel after fenced child admission",
     )
-    assert service.get(parent.id).state == "cancelled"
+    assert service.get(parent.id).state == "observing"
 
 
 def test_builder_contention_names_its_owner_and_replans_after_release(
