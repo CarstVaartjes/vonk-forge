@@ -13,15 +13,18 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Literal, overload
 from typing import cast as typing_cast
 
+from sqlalchemy import update
+
 from vonk_agent_protocol.state_machines import (
     RouteState,
     RunState,
     adopt_machine_state,
 )
+from vonk_control.conditional_update import conditional_update
 from vonk_control.runs.route_transitions import advance_route, withdraw_route
 
 if TYPE_CHECKING:
-    from sqlalchemy.orm import QueryableAttribute
+    from sqlalchemy.orm import QueryableAttribute, Session
     from sqlalchemy.sql.elements import ColumnElement
 
     from vonk_control.models.execution import RecipeRun, RunNode
@@ -366,6 +369,46 @@ def transition_rank(
         rank.updated_at = now
 
 
+def transition_rank_conditionally(
+    session: Session,
+    rank: RunNode,
+    state: RunState,
+    *,
+    expected_state: str | RunState | None = None,
+    now: datetime | None = None,
+    require_same_observation: bool = False,
+) -> bool:
+    """Move ``rank`` to ``state`` with a conditional UPDATE (no row lock)."""
+
+    read_state = rank.state if expected_state is None else expected_state
+    source = _state_word(read_state)
+    target = _state_word(state)
+    if target is not source and target not in RANK_EDGES[source]:
+        raise ValueError(
+            f"rank transition {source.value} -> {target.value} is not allowed"
+        )
+    table = type(rank)
+    where = [table.id == rank.id, table.state == read_state]
+    if require_same_observation:
+        where.extend(
+            (
+                table.observed_run_generation.is_not_distinct_from(
+                    rank.observed_run_generation
+                ),
+                table.observation_observed_at.is_not_distinct_from(
+                    rank.observation_observed_at
+                ),
+            )
+        )
+    values: dict[str, object] = {"state": target}
+    if now is not None:
+        values["updated_at"] = now
+    updated = conditional_update(session, update(table).where(*where).values(**values))
+    if updated:
+        session.expire(rank)
+    return updated
+
+
 __all__ = [
     "ACTIVE_RUN_STATES",
     "ACTIVE_RUN_STATE_TYPES",
@@ -396,5 +439,6 @@ __all__ = [
     "may_have_process",
     "stop_accepts",
     "transition_rank",
+    "transition_rank_conditionally",
     "transition_run",
 ]

@@ -7,6 +7,7 @@ from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.lifecycle_vocabulary import (
     TERMINAL_LIFECYCLE_STATES,
@@ -40,7 +41,7 @@ from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
 from vonk_control.offline_stops import deferred_stop_nodes
 from vonk_control.recipe_operations.progress import _parent_execution_mode
 from vonk_control.recipe_operations.rank_authority import _profile_jobrun_parent
-from vonk_control.runs.states import transition_rank
+from vonk_control.runs.states import transition_rank_conditionally
 from vonk_control.stored.rows import read_row_column
 
 
@@ -196,12 +197,13 @@ class JobRunCompletionMixin:
                     reason=reason,
                 )
         for node in session.scalars(
-            select(RunNode)
-            .where(
+            select(RunNode).where(
                 RunNode.run_id == authorization.run_id,
                 RunNode.node_id.in_(completed_nodes),
             )
-            .with_for_update(of=RunNode)
         ):
-            transition_rank(node, RunState.STOPPED, now=now)
+            if not transition_rank_conditionally(
+                session, node, RunState.STOPPED, now=now
+            ):
+                raise StaleDataError("run node changed while completing JobRun Stop")
         return None

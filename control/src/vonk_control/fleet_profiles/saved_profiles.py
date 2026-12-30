@@ -6,7 +6,8 @@ import uuid
 from typing import TYPE_CHECKING
 from typing import cast as _typing_cast
 
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import (
@@ -21,6 +22,7 @@ from vonk_control.admission_locking import (
     label_transaction,
 )
 from vonk_control.categorized_errors import MissingRecord
+from vonk_control.conditional_update import conditional_update
 from vonk_control.fleet_profile_contract.definitions import (
     FleetNodeView,
     FleetProfileDefinition,
@@ -346,7 +348,7 @@ class FleetProfileService:
         )  # Updates retain the original creator and are audited at the API boundary.
         now = _aware(self._clock())
         with self._sessions.begin() as session:
-            row = session.get(FleetProfile, profile_id, with_for_update=True)
+            row = session.get(FleetProfile, profile_id)
             if row is None:
                 raise MissingRecord(profile_id, reason=InvalidRequestReason.NOT_FOUND)
             requested = FleetProfileDefinition.model_validate(
@@ -369,23 +371,58 @@ class FleetProfileService:
                 )
             label_transaction(session, f"profile-save:{row.number}")
             assignments, notes = self._validated_assignments(session, value.assignments)
-            row.name = value.name
-            row.description = value.description
-            row.installation_policy = value.installation_policy
-            row.labels = dict(value.labels)
-            row.favorite = value.favorite
-            row.revision += 1
-            row.assignments = [item.model_dump(mode="json") for item in assignments]
-            row.updated_at = now
             try:
                 with admitting():
-                    session.flush()
+                    updated = conditional_update(
+                        session,
+                        update(FleetProfile)
+                        .where(
+                            FleetProfile.id == profile_id,
+                            FleetProfile.revision == value.expected_revision,
+                        )
+                        .values(
+                            name=value.name,
+                            description=value.description,
+                            installation_policy=value.installation_policy,
+                            labels=dict(value.labels),
+                            favorite=value.favorite,
+                            revision=value.expected_revision + 1,
+                            assignments=[
+                                item.model_dump(mode="json") for item in assignments
+                            ],
+                            updated_at=now,
+                        ),
+                    )
             except ConstraintReplay as duplicate:
                 # The profile that holds this name answers: it exists.
                 raise FleetProfileInvalid(
                     "a Fleet profile with this name already exists",
                     reason=InvalidRequestReason.DUPLICATE,
                 ) from duplicate
+            except OperationalError as error:
+                if getattr(error.orig, "sqlstate", None) != "55P03":
+                    raise
+                raise FleetProfileRevisionConflict(
+                    "profile revision conflict: profile is being updated",
+                    reason=InvalidRequestReason.CONFLICT,
+                ) from error
+            if not updated:
+                current = session.get(FleetProfile, profile_id, populate_existing=True)
+                if current is None:
+                    raise MissingRecord(
+                        profile_id, reason=InvalidRequestReason.NOT_FOUND
+                    )
+                try:
+                    current_definition = _definition(current)
+                except TypeError, ValueError:
+                    current_definition = None
+                if current_definition == requested:
+                    return self._view(session, current, observe=False)
+                raise FleetProfileRevisionConflict(
+                    f"profile revision conflict: expected {value.expected_revision}, current {current.revision}",
+                    reason=InvalidRequestReason.CONFLICT,
+                )
+            session.expire(row)
             result = self._view(session, row, observe=False)
         return _with_save_notes(result, notes)
 

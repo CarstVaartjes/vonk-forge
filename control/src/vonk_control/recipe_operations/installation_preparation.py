@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
@@ -27,6 +27,7 @@ from vonk_agent_protocol.outcome import (
 from vonk_agent_protocol.reason_codes.admission import InstallAdmissionCode
 from vonk_agent_protocol.state_machines import InstallationNodeState, InstallationState
 from vonk_control.admission_locking import admission_attempts, admission_wait_exhausted
+from vonk_control.conditional_update import conditional_update
 from vonk_control.failures.classification import error_detail
 from vonk_control.install_admission.contracts import InstallPlan
 from vonk_control.install_admission.validation import (
@@ -275,18 +276,30 @@ class InstallationPreparationMixin:
                 )
                 is True
             ):
-                locked = session.scalar(
-                    select(RecipeInstallation)
-                    .where(
-                        RecipeInstallation.id == existing.id,
-                        RecipeInstallation.state == existing.state,
+                if existing.state == InstallationState.PLANNED:
+                    updated = conditional_update(
+                        session,
+                        update(RecipeInstallation)
+                        .where(
+                            RecipeInstallation.id == existing.id,
+                            RecipeInstallation.state == existing.state,
+                        )
+                        .values(updated_at=adopt_at),
                     )
-                    .with_for_update(of=RecipeInstallation)
-                )
-                if locked is None:
+                else:
+                    updated = (
+                        session.scalar(
+                            select(RecipeInstallation.id).where(
+                                RecipeInstallation.id == existing.id,
+                                RecipeInstallation.state == existing.state,
+                            )
+                        )
+                        is not None
+                    )
+                if not updated:
                     continue  # released or advanced meanwhile: not this preparation
-                if locked.state == InstallationState.PLANNED:
-                    locked.updated_at = adopt_at
+                if existing.state == InstallationState.PLANNED:
+                    session.expire(existing)
                 return existing.id
         return None
 
@@ -364,11 +377,11 @@ class InstallationPreparationMixin:
 
         now = service._clock()
         with service._sessions.begin() as session:
-            installation = session.get(
-                RecipeInstallation, installation_id, with_for_update=True
-            )
+            installation = session.get(RecipeInstallation, installation_id)
             if installation is None:
                 raise RecipeRetryLater("recipe installation is unavailable")
+            read_installation_state = installation.state
+            read_installation_updated_at = installation.updated_at
             existing = service._idempotent_in_session(
                 session,
                 request_id,
@@ -452,11 +465,38 @@ class InstallationPreparationMixin:
             revision = _active_recipe_revision(session, installation.recipe_revision_id)
             if revision is None:
                 raise RecipeRetryLater("recipe revision is unavailable")
-            installation.state = InstallationState.INSTALLING
-            installation.updated_at = now
+            updated_installation = conditional_update(
+                session,
+                update(RecipeInstallation)
+                .where(
+                    RecipeInstallation.id == installation_id,
+                    RecipeInstallation.state == read_installation_state,
+                    RecipeInstallation.updated_at == read_installation_updated_at,
+                )
+                .values(state=InstallationState.INSTALLING, updated_at=now),
+            )
+            if not updated_installation:
+                raise RecipeRetryLater(
+                    "recipe installation changed while starting",
+                    reason=WaitReason.SCOPE_CHANGED,
+                )
+            session.expire(installation)
             for node in nodes:
-                node.state = InstallationNodeState.PLANNED
-                node.updated_at = now
+                updated_node = conditional_update(
+                    session,
+                    update(InstallationNode)
+                    .where(
+                        InstallationNode.id == node.id,
+                        InstallationNode.state == node.state,
+                    )
+                    .values(state=InstallationNodeState.PLANNED, updated_at=now),
+                )
+                if not updated_node:
+                    raise RecipeRetryLater(
+                        "installation node changed while starting",
+                        reason=WaitReason.SCOPE_CHANGED,
+                    )
+                session.expire(node)
             job = service._queue_in_session(
                 session,
                 kind=WireAgentOperation.RECIPE_INSTALL.value,

@@ -15,13 +15,14 @@ taken.
 from collections.abc import Iterable
 from datetime import datetime
 
-from sqlalchemy import or_, select, tuple_
+from sqlalchemy import or_, select, tuple_, update
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.state_machines import ReservationState
 from vonk_control.admission_locking import ConstraintReplan
+from vonk_control.conditional_update import conditional_update
 from vonk_control.fleet_profiles import states as fleet_profile_states
 from vonk_control.models.execution import ResourceReservation
 from vonk_control.models.fleet import FleetProfileApplication
@@ -81,22 +82,40 @@ def clear_port_promises(
         seen.add(pair)
     if not pairs:
         return
-    held = session.scalars(
-        select(ResourceReservation)
-        .where(
-            ResourceReservation.kind == "port",
-            ResourceReservation.state == ReservationState.PROMISED,
-            ResourceReservation.owner_id != application_id,
-            tuple_(ResourceReservation.node_id, ResourceReservation.resource_key).in_(
-                [(node_id, str(port)) for node_id, port in pairs]
-            ),
+    held = tuple(
+        session.scalars(
+            select(ResourceReservation)
+            .where(
+                ResourceReservation.kind == "port",
+                ResourceReservation.state == ReservationState.PROMISED,
+                ResourceReservation.owner_id != application_id,
+                tuple_(
+                    ResourceReservation.node_id, ResourceReservation.resource_key
+                ).in_([(node_id, str(port)) for node_id, port in pairs]),
+            )
+            .order_by(ResourceReservation.node_id, ResourceReservation.resource_key)
         )
-        .order_by(ResourceReservation.node_id, ResourceReservation.resource_key)
-        .with_for_update(nowait=True)
     )
     for claim in held:
         if profile_claim_consumable(session, claim):
             raise PortPromiseTaken(claim.node_id, int(claim.resource_key))
-        claim.state = ReservationState.RELEASED
-        claim.released_at = now
+        released = conditional_update(
+            session,
+            update(ResourceReservation)
+            .where(
+                ResourceReservation.id == claim.id,
+                ResourceReservation.state == ReservationState.PROMISED,
+            )
+            .values(state=ReservationState.RELEASED, released_at=now),
+        )
+        if released:
+            session.expire(claim)
+            continue
+        current = session.get(ResourceReservation, claim.id, populate_existing=True)
+        if (
+            current is not None
+            and current.state == ReservationState.PROMISED
+            and profile_claim_consumable(session, current)
+        ):
+            raise PortPromiseTaken(current.node_id, int(current.resource_key))
     session.flush()

@@ -5,8 +5,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from pydantic import TypeAdapter
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.agent_operations import RecipeStartResult
@@ -26,6 +27,7 @@ from vonk_agent_protocol.recipe_operations import (
 )
 from vonk_agent_protocol.state_machines import InstallationState, RunState
 from vonk_agent_protocol.wire_model import canonical_message
+from vonk_control.conditional_update import conditional_update
 from vonk_control.fleet_profiles.stop_contract import ProfileJobRunStopJob
 from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import (
@@ -235,10 +237,12 @@ def record_build_evidence(
     """
 
     # A retried build may already be present in this transaction's identity map
-    # with the previous attempt's upload fields. Refresh under the row lock so
+    # with the previous attempt's upload fields. Refresh before reading so
     # terminal evidence is compared with the upload transaction that just
-    # completed, not with stale in-memory values.
-    session.refresh(build, with_for_update=True)
+    # completed, and commit with a conditional UPDATE instead of a row lock.
+    session.refresh(build)
+    read_state = build.state
+    read_updated_at = build.updated_at
     try:
         result = RecipeBuildEvidence.model_validate_json(canonical_message(evidence))
     except TypeError, ValueError:
@@ -258,12 +262,26 @@ def record_build_evidence(
         )
     # The authenticated current attempt and verified ingress own these bytes.
     # Stored success/size observations are derived bookkeeping, not a veto.
-    build.state = RecipeBuildState.SUCCEEDED.value
-    build.image_digest = image_digest
-    build.oci_layout_sha256 = layout_digest
-    build.image_bytes = image_bytes
-    build.error = None
-    build.updated_at = now
+    updated = conditional_update(
+        session,
+        update(RecipeBuild)
+        .where(
+            RecipeBuild.id == build.id,
+            RecipeBuild.state == read_state,
+            RecipeBuild.updated_at == read_updated_at,
+        )
+        .values(
+            state=RecipeBuildState.SUCCEEDED.value,
+            image_digest=image_digest,
+            oci_layout_sha256=layout_digest,
+            image_bytes=image_bytes,
+            error=None,
+            updated_at=now,
+        ),
+    )
+    if not updated:
+        raise StaleDataError("recipe build changed while recording image evidence")
+    session.expire(build)
     return True
 
 

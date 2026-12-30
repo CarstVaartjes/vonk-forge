@@ -34,6 +34,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import select, true, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
 from vonk_forge_contracts import (
@@ -49,6 +50,7 @@ from vonk_agent_protocol.build_import import RecipeBuildEvidence
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.images import PrebuiltImageCode
+from vonk_control.conditional_update import conditional_update
 from vonk_control.image_store.collection import GRACE
 from vonk_control.image_store.oci import (
     IMAGE_CACHE_DIRECTORY,
@@ -547,7 +549,7 @@ class PrebuiltImageImporter:
             try:
                 with self._sessions.begin() as session:
                     job = session.get(Job, job_id)
-                    build = session.get(RecipeBuild, build_id, with_for_update=True)
+                    build = session.get(RecipeBuild, build_id)
                     if (
                         job is None
                         or build is None
@@ -555,6 +557,8 @@ class PrebuiltImageImporter:
                         or job.payload.get("prebuilt_claim_owner") != self._owner
                     ):
                         return
+                    read_build_state = build.state
+                    read_build_updated_at = build.updated_at
                     payload = {
                         key: value
                         for key, value in job.payload.items()
@@ -583,12 +587,30 @@ class PrebuiltImageImporter:
                             "failed_nodes": [],
                             "node_evidence": {node_id: document},
                         }
+                        error_text: str | None = None
                     else:
                         assert effective_failure is not None
                         code, detail = effective_failure
-                        build.state = RecipeBuildState.FAILED.value
-                        build.error = f"{code}: {detail}"[:512]
-                        build.updated_at = now
+                        error_text = f"{code}: {detail}"[:512]
+                        updated_build = conditional_update(
+                            session,
+                            update(RecipeBuild)
+                            .where(
+                                RecipeBuild.id == build.id,
+                                RecipeBuild.state == read_build_state,
+                                RecipeBuild.updated_at == read_build_updated_at,
+                            )
+                            .values(
+                                state=RecipeBuildState.FAILED.value,
+                                error=error_text,
+                                updated_at=now,
+                            ),
+                        )
+                        if not updated_build:
+                            raise StaleDataError(
+                                "recipe build changed while recording failure"
+                            )
+                        session.expire(build)
                         self._lifecycle.finish(job, ok=False, now=now)
                         job.result = {
                             "successful_nodes": [],
@@ -606,12 +628,15 @@ class PrebuiltImageImporter:
                             },
                         }
                     job.payload = payload
-                    job.status_reason = (
-                        None if effective_evidence is not None else build.error
-                    )
+                    job.status_reason = error_text
                     job.updated_at = now
                     job.version += 1
                 return
+            except OperationalError as error:
+                if getattr(error.orig, "sqlstate", None) != "55P03":
+                    raise
+                if attempt == 2:
+                    raise
             except StaleDataError:
                 if attempt == 2:
                     return
