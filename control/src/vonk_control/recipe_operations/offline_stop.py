@@ -95,14 +95,16 @@ class OfflineStopMixin:
         for candidate in candidates:
             # Advance this due clock before external work, in a short claim,
             # so malformed/unavailable owners cannot monopolize the first page.
-            with service._sessions.begin() as session:
-                claimed = session.get(Job, candidate.id, with_for_update=True)
+            def claim_due(
+                session: Session, candidate: Job = candidate, now: datetime = now
+            ) -> bool:
+                claimed = session.get(Job, candidate.id)
                 if (
                     claimed is None
                     or claimed.state != LifecycleState.RUNNING.value
                     or claimed.updated_at != candidate.updated_at
                 ):
-                    continue
+                    return False
                 # An accepted Stop is cleanup: a newer workload intent on its
                 # Sparks and the time it takes never end it (own_cleanup).
                 schedule_wait(
@@ -112,6 +114,11 @@ class OfflineStopMixin:
                     reason=WaitReason.CLEANUP_UNCONFIRMED,
                 )
                 claimed.updated_at = now
+                return True
+
+            claim = transition(service._sessions, claim_due)
+            if not isinstance(claim, Applied) or not claim.value:
+                continue
             try:
                 document = service._service_stop_document(candidate)
                 review = document.service_stop_review
@@ -137,25 +144,33 @@ class OfflineStopMixin:
                 # never arrives here (own_cleanup): a newer workload intent,
                 # run generation, route state, plan or digest leaves the
                 # accepted Stop to stop its run as it is now.
-                with service._sessions.begin() as session:
-                    retained = session.get(Job, candidate.id, with_for_update=True)
-                    if (
-                        retained is not None
-                        and retained.state == LifecycleState.RUNNING
-                    ):
-                        reason = redact_text(str(error))[:1024]
-                        RecipeOperationAdapter().finish(
-                            retained, now, failed=True, reason=reason
+                reason = redact_text(str(error))[:1024]
+
+                def fail_due(
+                    session: Session,
+                    candidate: Job = candidate,
+                    now: datetime = now,
+                    reason: str = reason,
+                ) -> bool:
+                    retained = session.get(Job, candidate.id)
+                    if retained is None or retained.state != LifecycleState.RUNNING:
+                        return False
+                    RecipeOperationAdapter().finish(
+                        retained, now, failed=True, reason=reason
+                    )
+                    retained.result = serialize_json_value(
+                        RecipeOperationResult(
+                            successful_nodes=[],
+                            failed_nodes=[],
+                            node_evidence={},
+                            recovery_error=reason,
                         )
-                        retained.result = serialize_json_value(
-                            RecipeOperationResult(
-                                successful_nodes=[],
-                                failed_nodes=[],
-                                node_evidence={},
-                                recovery_error=reason,
-                            )
-                        )
-                        progressed = True
+                    )
+                    return True
+
+                failed = transition(service._sessions, fail_due)
+                if isinstance(failed, Applied) and failed.value:
+                    progressed = True
             except (
                 UnknownOutcomeError,
                 OSError,
@@ -163,23 +178,34 @@ class OfflineStopMixin:
                 TypeError,
                 ValueError,
             ) as error:
-                with service._sessions.begin() as session:
-                    retained = session.get(Job, candidate.id, with_for_update=True)
+                detail = redact_text(str(error))
+
+                def defer_due(
+                    session: Session,
+                    candidate: Job = candidate,
+                    now: datetime = now,
+                    detail: str = detail,
+                ) -> bool:
+                    retained = session.get(Job, candidate.id)
                     if (
-                        retained is not None
-                        and retained.state == LifecycleState.RUNNING.value
+                        retained is None
+                        or retained.state != LifecycleState.RUNNING.value
                     ):
-                        retained.status_reason = (
-                            f"accepted exact Stop deferred: {redact_text(str(error))}; next reconciliation at {(now + timedelta(seconds=5)).isoformat()}"
-                        )[:1024]
-                        schedule_wait(
-                            retained,
-                            now + timedelta(seconds=5),
-                            now=now,
-                            reason=WaitReason.CLEANUP_UNCONFIRMED,
-                            detail=retained.status_reason,
-                        )
-                        retained.updated_at = now
+                        return False
+                    retained.status_reason = (
+                        f"accepted exact Stop deferred: {detail}; next reconciliation at {(now + timedelta(seconds=5)).isoformat()}"
+                    )[:1024]
+                    schedule_wait(
+                        retained,
+                        now + timedelta(seconds=5),
+                        now=now,
+                        reason=WaitReason.CLEANUP_UNCONFIRMED,
+                        detail=retained.status_reason,
+                    )
+                    retained.updated_at = now
+                    return True
+
+                transition(service._sessions, defer_due)
         return progressed or offline_progressed
 
     def reconcile_offline_stops(self, job_id: str | None = None) -> bool:

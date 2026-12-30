@@ -50,6 +50,7 @@ from vonk_control.models.execution import (
 )
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import bounded_lock_wait
 from vonk_control.recipe_operations.errors import (
     RecipeArtifactJobCancellationPending,
     RecipeRequestInvalid,
@@ -196,7 +197,7 @@ class JobRunStopMixin:
                         # A completed or dispatched Stop is an immediate replay.
                         return service._view(pending_job, session=session)
                     workload_intent_ordinal = bound
-                run = session.get(RecipeRun, run_id, with_for_update=True)
+                run = session.get(RecipeRun, run_id)
                 # The run passed this check before the lock: the reviewed Stop names
                 # a run whose records moved on, which the owner re-plans.
                 if run is None or not _run_is_one_shot(session, run):
@@ -397,7 +398,8 @@ class JobRunStopMixin:
                     pending_job.updated_at = now
                 else:
                     job = service._insert_job(session, job)
-                session.flush()
+                with bounded_lock_wait(session):
+                    session.flush()
                 return service._view(job)
         except StaleDataError as error:
             raise RecipeRetryLater(

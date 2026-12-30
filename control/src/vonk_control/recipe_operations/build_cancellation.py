@@ -10,6 +10,7 @@ from typing import cast as typing_cast
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.build_import import RecipeBuildCleanupRequest
@@ -26,6 +27,7 @@ from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.optimistic import optimistic_lock_timeout
 from vonk_control.owner_liveness import OwnerKind, issued_for
 from vonk_control.prebuilt_images import prebuilt_reference
 from vonk_control.recipe_builds.cancellation import (
@@ -100,6 +102,11 @@ class BuildCancellationMixin:
                 reason=reason,
                 only_if_unneeded=only_if_unneeded,
             )
+        except StaleDataError as error:
+            raise RecipeBuildOwnershipBusy(
+                f"{RecipeBuildCode.CONSUMER_BUSY}: build ownership is changing; retry cancellation",
+                reason=WaitReason.OBSERVATION_UNAVAILABLE,
+            ) from error
         except DBAPIError as error:
             if getattr(error.orig, "sqlstate", None) not in {
                 "55P03",
@@ -130,7 +137,8 @@ class BuildCancellationMixin:
         service = typing_cast("RecipeOperationService", self)
         now = service._clock()
         with service._sessions.begin() as session:
-            job = session.get(Job, job_id, with_for_update={"nowait": True})
+            optimistic_lock_timeout(session)
+            job = session.get(Job, job_id)
             if job is None or job.state == LifecycleState.CANCELLED.value:
                 return False
             if job.state not in job_states.LIVE:
@@ -236,8 +244,9 @@ class BuildCancellationMixin:
             node_id = hinted.targets[0]
         now = service._clock()
         with service._sessions.begin() as session:
+            optimistic_lock_timeout(session)
             node = session.get(AgentNode, node_id, with_for_update={"nowait": True})
-            job = session.get(Job, job_id, with_for_update={"nowait": True})
+            job = session.get(Job, job_id)
             if node is None or job is None or job.targets != [node_id]:
                 retire_as_unknown(
                     "recipe.build-cancel",

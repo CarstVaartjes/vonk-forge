@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason
 from vonk_agent_protocol.reason_codes.runs import SupersedeCode
@@ -18,6 +19,7 @@ from vonk_control.lifecycle.recipe_operation import RecipeOperationAdapter
 from vonk_control.lifecycle.types import CancelRequested
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
+from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_operations.errors import RecipeRequestInvalid
 from vonk_control.recipe_operations.intent import (
     _active_owned_workload_jobs,
@@ -181,8 +183,9 @@ class SupersessionMixin:
         if type(workload_intent_ordinal) is not int or workload_intent_ordinal < 1:
             raise RecipeRequestInvalid("workload intent ordinal is invalid")
         now = service._clock()
-        retired = False
-        with service._sessions.begin() as session:
+
+        def decide(session: Session) -> bool:
+            retired = False
             scope = _workload_owner_scope(session, kind, owner_id)
             intent_scope = _profile_effect_scope(scope, profile_target_node_ids)
             nodes = tuple(
@@ -202,7 +205,7 @@ class SupersessionMixin:
                     "workload intent was superseded",
                     reason=InvalidRequestReason.SUPERSEDED,
                 )
-            for job in _active_owned_workload_jobs(session, kind, owner_id, lock=True):
+            for job in _active_owned_workload_jobs(session, kind, owner_id):
                 previous_ordinal = _parent_intent(job)
                 if tuple(sorted(job.targets)) != scope:
                     # The job's Sparks and the owner's rows disagree: the job is
@@ -239,4 +242,9 @@ class SupersessionMixin:
                         now,
                     )
                 retired = True
-        return retired
+            return retired
+
+        outcome = transition(service._sessions, decide)
+        if isinstance(outcome, Stale):
+            return False
+        return outcome.value

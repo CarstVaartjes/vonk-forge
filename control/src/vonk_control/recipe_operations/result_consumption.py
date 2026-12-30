@@ -8,7 +8,9 @@ from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.build_import import (
@@ -48,6 +50,7 @@ from vonk_control.models.execution import (
 )
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.optimistic import bounded_lock_wait
 from vonk_control.recipe_builds.cancellation import build_cancellation
 from vonk_control.recipe_operations.constants import _WORKLOAD_INTENT_KINDS
 from vonk_control.recipe_operations.errors import RecipeRequestInvalid, RecipeRetryLater
@@ -61,6 +64,7 @@ from vonk_control.recipe_operations.interfaces import (
     RecipeOperationView,
 )
 from vonk_control.recipe_operations.lifecycle_contract import LifecycleNodeResult
+from vonk_control.recipe_operations.optimistic_writes import is_optimistic_conflict
 from vonk_control.recipe_operations.orphan_cleanup import consume_orphan_cleanup
 from vonk_control.recipe_operations.progress import (
     _parent_identity,
@@ -112,50 +116,62 @@ class ResultConsumptionMixin:
         evidence: object,
     ) -> RecipeOperationView:
         service = typing_cast("RecipeOperationService", self)
-        with service._sessions.begin() as session:
-            # Evidence settlement may flush its child; acquire the parent first.
-            job = session.scalar(
-                select(Job).where(Job.id == operation_id).with_for_update(of=Job)
-            )
-            now = service._clock()
-            if job is None or not job.kind.startswith("recipe."):
-                raise RecipeRetryLater("recipe result owner observation is unavailable")
-            operations = tuple(
-                session.scalars(
-                    select(AgentOperation).where(
-                        AgentOperation.parent_job_id == job.id,
-                        AgentOperation.node_id == node_id,
+        try:
+            with service._sessions.begin() as session:
+                # Evidence settlement may flush its child; acquire the parent first.
+                job = session.get(Job, operation_id)
+                now = service._clock()
+                if job is None or not job.kind.startswith("recipe."):
+                    raise RecipeRetryLater(
+                        "recipe result owner observation is unavailable"
+                    )
+                operations = tuple(
+                    session.scalars(
+                        select(AgentOperation).where(
+                            AgentOperation.parent_job_id == job.id,
+                            AgentOperation.node_id == node_id,
+                        )
                     )
                 )
-            )
-            active_operations = tuple(
-                item for item in operations if item.state not in _TERMINAL_JOB_STATES
-            )
-            operation = (
-                active_operations[0]
-                if len(active_operations) == 1
-                else operations[0]
-                if len(operations) == 1
-                else None
-            )
-            if operation is None:
-                raise RecipeRequestInvalid("node is not part of operation group")
-            AgentOperationAdapter(session).record_outcome(
-                operation,
-                None,
-                job,
-                Outcome.DONE if succeeded else Outcome.FAILED,
-                now,
-                replaces_report=True,
-            )
-            cleanup_queued = service._project_node_result(
-                session,
-                job,
-                operation,
-                succeeded=succeeded,
-                evidence=evidence,
-                now=now,
-            )
+                active_operations = tuple(
+                    item
+                    for item in operations
+                    if item.state not in _TERMINAL_JOB_STATES
+                )
+                operation = (
+                    active_operations[0]
+                    if len(active_operations) == 1
+                    else operations[0]
+                    if len(operations) == 1
+                    else None
+                )
+                if operation is None:
+                    raise RecipeRequestInvalid("node is not part of operation group")
+                AgentOperationAdapter(session).record_outcome(
+                    operation,
+                    None,
+                    job,
+                    Outcome.DONE if succeeded else Outcome.FAILED,
+                    now,
+                    replaces_report=True,
+                )
+                cleanup_queued = service._project_node_result(
+                    session,
+                    job,
+                    operation,
+                    succeeded=succeeded,
+                    evidence=evidence,
+                    now=now,
+                )
+                with bounded_lock_wait(session):
+                    session.flush()
+        except (StaleDataError, OperationalError) as error:
+            if not is_optimistic_conflict(error):
+                raise
+            raise RecipeRetryLater(
+                "recipe operation result is contended; retry later",
+                reason=WaitReason.SCOPE_CHANGED,
+            ) from error
         if cleanup_queued:
             service._agent_jobs.notify_available()
         return service.get(operation_id)
@@ -479,9 +495,7 @@ class ResultConsumptionMixin:
             AgentOperation, expected.operation_id, with_for_update=True
         )
         original_job = (
-            None
-            if original is None
-            else session.get(Job, original.parent_job_id, with_for_update=True)
+            None if original is None else session.get(Job, original.parent_job_id)
         )
         build = session.get(RecipeBuild, owner_id, with_for_update=True)
         if (
