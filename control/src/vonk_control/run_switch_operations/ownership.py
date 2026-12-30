@@ -42,21 +42,18 @@ from vonk_control.stored.rows import read_row_column
 def _lock_phase_owner(
     session: Session, request_key: str, phase_index: int, item_index: int
 ) -> Job | None:
-    """Lock the RunSwitch whose phase ``request_key`` names, or return None.
+    """Read the RunSwitch whose phase ``request_key`` names, or return None.
 
     A phase runs under its operation's own request key or, after a retry or
     re-plan, under the current generation's ``_phase_request_key``. Both name
-    the same owner; a key from an earlier generation names none. Only the
-    matched row is locked (``NOWAIT``; the caller maps a busy lock and checks
-    the owner's state and checkpoint itself).
+    the same owner; a key from an earlier generation names none. The caller
+    writes with an optimistic version fence and checks the owner's state and
+    checkpoint itself.
     """
 
-    def locked(condition: ColumnElement[bool]) -> Job | None:
+    def found(condition: ColumnElement[bool]) -> Job | None:
         return session.scalar(
-            select(Job)
-            .where(condition)
-            .with_for_update(nowait=True)
-            .execution_options(populate_existing=True)
+            select(Job).where(condition).execution_options(populate_existing=True)
         )
 
     def current_key(job: Job) -> bool:
@@ -70,7 +67,7 @@ def _lock_phase_owner(
             == _phase_request_key(job.request_id, phase_index, item_index, generation)
         )
 
-    job = locked(Job.request_id == request_key)
+    job = found(Job.request_id == request_key)
     if job is not None:
         return job
     # A derived key cannot be inverted; only an active operation can own it.
@@ -93,7 +90,7 @@ def _lock_phase_owner(
         ),
         None,
     )
-    job = locked(Job.id == owner.id) if owner is not None else None
+    job = found(Job.id == owner.id) if owner is not None else None
     return job if job is not None and current_key(job) else None
 
 
@@ -109,6 +106,7 @@ def _complete_cancellation(
     _ADAPTER.cancelled(job, progress, now, reason=None)
     job.result = _persisted_result(progress)
     job.updated_at = now
+    job.version += 1
 
 
 def _fenced_job_update(
@@ -119,11 +117,12 @@ def _fenced_job_update(
     node_ids: tuple[str, ...] | None = None,
     ordinal: int | None = None,
 ) -> bool:
-    """Update a locked RunSwitch Job only if its exact identity still matches.
+    """Update a RunSwitch Job only if its exact identity still matches.
 
     The conditions mirror what the caller just validated. A concurrent state,
     attempt, version or target-node change makes the statement update zero rows
     and the caller reports contention instead of overwriting newer ownership.
+    Kept for the runtime-image publication node fence.
     """
 
     conditions: list[ColumnElement[bool]] = [
@@ -170,10 +169,10 @@ def _lock_current_build_parent(
 ) -> Job:
     """Fence build admission/observations with the same current parent intent.
 
-    Read the target node snapshot, then lock only the parent row NOWAIT before
-    the lifecycle service locks the build. Capacity admission updates node
-    facts without conflicting with this transaction; the caller retains the
-    parent lock through its SQL commit.
+    Read the target node snapshot, then read the parent row without a Job row
+    lock before the lifecycle service locks the build. Capacity admission
+    updates node facts without conflicting with this transaction; the parent
+    write is fenced by its optimistic version.
     """
 
     if not 0 <= phase_index < len(plan.phases) or (

@@ -9,7 +9,6 @@ from typing import (
 from typing import cast as typing_cast
 
 from sqlalchemy import select
-from sqlalchemy.exc import DBAPIError
 
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
@@ -32,6 +31,7 @@ from vonk_control.jobs.documents import RecipeStartParent, RecipeStopParent
 from vonk_control.lifecycle.run_switch import LIVE_STATES as _LIVE_STATES
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_builds.cancellation import (
     BuildConsumerError,
     lock_run_switch_build_dependency,
@@ -79,6 +79,9 @@ from vonk_control.workload_intent import take_workload_intent
 
 if TYPE_CHECKING:
     from vonk_control.run_switch_operations.service import RunSwitchOperationService
+
+
+_MISSING_OPERATION = object()
 
 
 class CancellationRetryMixin:
@@ -139,8 +142,9 @@ class CancellationRetryMixin:
                 service._sessions, operation_id, _now(service._clock)
             )
             return service.get(operation_id)
-        with service._sessions.begin() as session:
-            job = session.get(Job, operation_id, with_for_update=True)
+
+        def record_intent(session) -> RunSwitchOperation | None:
+            job = session.get(Job, operation_id)
             if job is None or job.kind not in _OPERATION_KINDS:
                 raise RunSwitchRetryLater(
                     "run-switch cancellation owner observation is unavailable"
@@ -152,14 +156,29 @@ class CancellationRetryMixin:
                 progress.cancellation = cancellation
                 job.result = _persisted_result(progress)
                 job.updated_at = cancellation.requested_at
+                job.version += 1
+            return None
+
+        intent = transition(service._sessions, record_intent)
+        if isinstance(intent, Stale):
+            raise RunSwitchRetryLater(
+                "run-switch cancellation owner changed",
+                reason=WaitReason.OBSERVATION_UNAVAILABLE,
+            )
+        if intent.value is not None:
+            return intent.value
+
         # The intent above is committed before a build lock, child observation
         # or Stop admission can fail. Repeated cancels retain that first intent.
-        with service._sessions.begin() as session:
+        def finish_cancellation(session) -> RunSwitchOperation | object | None:
+            nonlocal cancellation, stop_run_id, profile_application_id
+            stop_run_id = None
+            profile_application_id = None
             # Read identities first, then acquire the build before its parent.
             # Detachment and last-consumer cleanup must share this NOWAIT fence.
             snapshot = session.get(Job, operation_id)
             if snapshot is None:
-                return service.get(operation_id)
+                return _MISSING_OPERATION
             snapshot_plan = _stored_job_plan(snapshot)
             snapshot_index = _read_progress(
                 read_row_column(snapshot, "result")
@@ -177,22 +196,9 @@ class CancellationRetryMixin:
                         f"{error.code}: {error}",
                         reason=WaitReason.OBSERVATION_UNAVAILABLE,
                     ) from error
-            try:
-                job = session.scalar(
-                    select(Job)
-                    .where(Job.id == operation_id)
-                    .with_for_update(nowait=True)
-                    .execution_options(populate_existing=True)
-                )
-            except DBAPIError as error:
-                if getattr(error.orig, "sqlstate", None) != "55P03":
-                    raise
-                raise RunSwitchRetryLater(
-                    "run-switch cancellation owner is busy",
-                    reason=WaitReason.OBSERVATION_UNAVAILABLE,
-                ) from error
+            job = session.get(Job, operation_id, populate_existing=True)
             if job is None:
-                return service.get(operation_id)
+                return _MISSING_OPERATION
             if job.state not in _LIVE_STATES:
                 return service._operation_view(job)
             progress = _read_progress(read_row_column(job, "result"))
@@ -262,6 +268,19 @@ class CancellationRetryMixin:
                     )
                     job.result = _persisted_result(progress)
                     job.updated_at = cancellation.requested_at
+                    job.version += 1
+            return None
+
+        finished = transition(service._sessions, finish_cancellation)
+        if isinstance(finished, Stale):
+            raise RunSwitchRetryLater(
+                "run-switch cancellation owner changed",
+                reason=WaitReason.OBSERVATION_UNAVAILABLE,
+            )
+        if finished.value is _MISSING_OPERATION:
+            return service.get(operation_id)
+        if isinstance(finished.value, RunSwitchOperation):
+            return finished.value
         if stop_run_id is not None:
             stop = service.apply_stop(
                 RunSwitchStopApplyRequest(
@@ -270,22 +289,33 @@ class CancellationRetryMixin:
                 actor=actor,
                 profile_application_id=profile_application_id,
             )
-            with service._sessions.begin() as session:
-                job = session.get(Job, operation_id, with_for_update=True)
-                if job is not None and job.state in _LIVE_STATES:
-                    progress = _read_progress(read_row_column(job, "result"))
-                    progress.cancellation = cancellation
-                    _ADAPTER.cancelled(
-                        job,
-                        progress,
-                        cancellation.requested_at,
-                        reason=(
-                            "Cancellation translated into Run/Switch Stop "
-                            f"operation {stop.operation_id}"
-                        ),
-                    )
-                    job.result = _persisted_result(progress)
-                    job.updated_at = cancellation.requested_at
+
+            def record_stop(session) -> bool:
+                job = session.get(Job, operation_id)
+                if job is None or job.state not in _LIVE_STATES:
+                    return False
+                progress = _read_progress(read_row_column(job, "result"))
+                progress.cancellation = cancellation
+                _ADAPTER.cancelled(
+                    job,
+                    progress,
+                    cancellation.requested_at,
+                    reason=(
+                        "Cancellation translated into Run/Switch Stop "
+                        f"operation {stop.operation_id}"
+                    ),
+                )
+                job.result = _persisted_result(progress)
+                job.updated_at = cancellation.requested_at
+                job.version += 1
+                return True
+
+            recorded = transition(service._sessions, record_stop)
+            if isinstance(recorded, Stale):
+                raise RunSwitchRetryLater(
+                    "run-switch cancellation owner changed",
+                    reason=WaitReason.OBSERVATION_UNAVAILABLE,
+                )
             return stop
         return service.get(operation_id)
 
@@ -326,7 +356,7 @@ class CancellationRetryMixin:
                 "run-switch retry request key is invalid"
             ) from error
         with service._sessions.begin() as session:
-            previous = session.get(Job, operation_id, with_for_update=True)
+            previous = session.get(Job, operation_id)
             if previous is None or previous.kind not in _OPERATION_KINDS:
                 raise RunSwitchRetryLater(
                     "run-switch operation observation is unavailable"

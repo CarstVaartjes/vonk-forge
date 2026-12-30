@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import (
     TYPE_CHECKING,
@@ -45,10 +46,16 @@ from vonk_control.lifecycle_preflight import end_unclaimed_probes
 from vonk_control.logging import log_event
 from vonk_control.models.jobs import Job
 from vonk_control.operations.blockers import make_blocker
+from vonk_control.optimistic import Stale, transition
 from vonk_control.preparation_contract import RuntimeImageIdentity
 from vonk_control.recipe_builds.common import RecipeBuildAdmissionBusy
-from vonk_control.run_switch_contract.operations import RunSwitchAwaitedInventory
+from vonk_control.run_switch_contract.evidence import RunSwitchPhase
+from vonk_control.run_switch_contract.operations import (
+    RunSwitchAwaitedInventory,
+    RunSwitchOperationResult,
+)
 from vonk_control.run_switch_contract.phase_results import RunSwitchFinalVerifyResult
+from vonk_control.run_switch_contract.plans import RunSwitchPlan
 from vonk_control.run_switch_contract.progress_view import (
     RECOVERY_STALL_WINDOW,
     _complete_phase_progress,
@@ -122,6 +129,17 @@ if TYPE_CHECKING:
     from vonk_control.run_switch_operations.service import RunSwitchOperationService
 
 
+@dataclass(frozen=True)
+class _CheckpointDispatch:
+    plan: RunSwitchPlan
+    progress: RunSwitchOperationResult
+    phase: RunSwitchPhase
+    phase_index: int
+    item_index: int
+    actor: str
+    request_key: str
+
+
 class PhaseDispatchMixin:
     def _execute_checkpoint(
         self,
@@ -133,7 +151,10 @@ class PhaseDispatchMixin:
     ) -> bool:
         service = typing_cast("RunSwitchOperationService", self)
         expiry_event: FinalVerificationExpiry | None = None
-        with service._sessions.begin() as session:
+
+        def prepare_dispatch(
+            session: Session,
+        ) -> bool | _CheckpointDispatch:
             job = checkpoint_job(session)
             if job is None or job.state not in {
                 LifecycleState.QUEUED.value,
@@ -151,6 +172,7 @@ class PhaseDispatchMixin:
                 )
                 return True
             _ADAPTER.project(job, None, now, state=_LifecycleState.RUNNING)
+            job.version += 1
             phase_index = require_integer(progress.phase_index, "phase index")
             item_index = require_integer(progress.item_index, "item index")
             if phase_index >= len(plan.phases):
@@ -178,6 +200,29 @@ class PhaseDispatchMixin:
                 if retry_generation
                 else job.request_id
             )
+            return _CheckpointDispatch(
+                plan=plan,
+                progress=progress,
+                phase=phase,
+                phase_index=phase_index,
+                item_index=item_index,
+                actor=actor,
+                request_key=request_key,
+            )
+
+        prepared = transition(service._sessions, prepare_dispatch)
+        if isinstance(prepared, Stale):
+            return False
+        if not isinstance(prepared.value, _CheckpointDispatch):
+            return prepared.value
+        dispatch = prepared.value
+        plan = dispatch.plan
+        progress = dispatch.progress
+        phase = dispatch.phase
+        phase_index = dispatch.phase_index
+        item_index = dispatch.item_index
+        actor = dispatch.actor
+        request_key = dispatch.request_key
         gate = getattr(service._phase_executor, "preflight", None)
         if isinstance(gate, _PhasePreflightGate):
             try:
@@ -198,10 +243,11 @@ class PhaseDispatchMixin:
                 )
                 return True
             if checkpoint is not None:
-                with service._sessions.begin() as session:
+
+                def store_preflight(session: Session) -> str:
                     job = checkpoint_job(session)
                     if job is None:
-                        return False
+                        return "abort"
                     current = _read_progress(read_row_column(job, "result"))
                     if not _checkpoint_matches(
                         job, current, phase_index, item_index, None
@@ -210,7 +256,7 @@ class PhaseDispatchMixin:
                             # The owner ended while this round issued its
                             # probes; its terminal write never saw them.
                             end_unclaimed_probes(session, checkpoint, now)
-                        return False
+                        return "abort"
                     current.preflight = checkpoint
                     schedule_wait(
                         job,
@@ -229,7 +275,7 @@ class PhaseDispatchMixin:
                             and current.phase != "start"
                         )
                         service._schedule_checkpoint_retry(job, current, blocked, now)
-                        return True
+                        return "done"
                     if checkpoint.pending_jobs:
                         current.operation = _observe_progress(
                             current.operation,
@@ -254,6 +300,16 @@ class PhaseDispatchMixin:
                     )
                     job.result = _persisted_result(current)
                     job.updated_at = now
+                    job.version += 1
+                    return "continue"
+
+                stored = transition(service._sessions, store_preflight)
+                if isinstance(stored, Stale):
+                    return False
+                if stored.value == "abort":
+                    return False
+                if stored.value == "done":
+                    return True
                 if checkpoint.pending_jobs or checkpoint.next_check_at is not None:
                     return True
         if phase.state in {"skipped", "retained"}:
@@ -462,7 +518,10 @@ class PhaseDispatchMixin:
                     definite=error.definite,
                 )
                 return True
-        with service._sessions.begin() as session:
+
+        def complete_dispatch(session: Session) -> bool:
+            nonlocal expiry_event
+            expiry_event = None
             job = checkpoint_job(session)
             if job is None:
                 return False
@@ -755,8 +814,16 @@ class PhaseDispatchMixin:
                 )
             job.result = _persisted_result(progress)
             job.updated_at = now
+            job.version += 1
             if progress.cancellation and not progress.child_operation_id:
                 _complete_cancellation(job, progress, now)
+            return True
+
+        completed = transition(service._sessions, complete_dispatch)
+        if isinstance(completed, Stale):
+            return False
+        if not completed.value:
+            return False
         if expiry_event is not None:
             log_event(
                 _LOGGER,

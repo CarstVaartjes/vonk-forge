@@ -42,6 +42,7 @@ from vonk_control.lifecycle.evidence import Residue
 from vonk_control.lifecycle.types import State as _LifecycleState
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_builds.cancellation import (
     BuildConsumerError,
     lock_run_switch_build_dependency,
@@ -365,15 +366,20 @@ class ReservationMixin:
             return True
         except (KeyError, TypeError, ValueError, RuntimeError) as error:
             if is_security_failure(error_code(error)) or is_definite(error):
-                with service._sessions.begin() as session:
-                    current = session.get(Job, operation_id, with_for_update=True)
+                detail = error_detail(error)
+
+                def fail_invalid(session: Session) -> bool:
+                    current = session.get(Job, operation_id)
                     if current is not None:
-                        service._mark_failed(current, error_detail(error), now=now)
+                        service._mark_failed(current, detail, now=now)
+                    return True
+
+                transition(service._sessions, fail_invalid)
                 return True
             refreshed = None
 
-        with service._sessions.begin() as session:
-            current = session.get(Job, operation_id, with_for_update=True)
+        def apply_refresh(session: Session) -> bool:
+            current = session.get(Job, operation_id)
             if current is None or current.state not in job_states.words(
                 LifecycleState.QUEUED, LifecycleState.RUNNING, LifecycleState.OBSERVING
             ):
@@ -485,6 +491,7 @@ class ReservationMixin:
                         f"{reasons}; next re-plan at {due.isoformat()}"
                     ),
                 )
+            current.version += 1
             current.result = _persisted_result(progress)
             current_parent = _run_switch_payload(current)
             if current_parent is None:
@@ -494,7 +501,12 @@ class ReservationMixin:
             )
             current.payload_digest = _digest(current.payload)
             current.updated_at = now
-        return True
+            return True
+
+        applied = transition(service._sessions, apply_refresh)
+        if isinstance(applied, Stale):
+            return False
+        return applied.value
 
 
 def _unreadable_revision(session: Session, revision_id: str) -> str | None:

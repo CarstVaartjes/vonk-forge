@@ -33,6 +33,7 @@ from vonk_control.lifecycle.evidence import Residue
 from vonk_control.model_cache import states as model_cache_states
 from vonk_control.models.cache import ModelCacheOperation
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import transition
 from vonk_control.recipe_operations.lifecycle_contract import START_CHILD_KINDS
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
 from vonk_control.run_switch_operations.awaited_children import (
@@ -175,40 +176,48 @@ def _wake_owners(
 ) -> None:
     """Make each live run-switch in ``owner_ids`` due now.
 
-    Never blocks: a parent locked by its own advance is skipped (that advance
-    or the next turn sees what ended). A parent already due is left alone. A
-    parent with a typed wait keeps it; one without names the ended child's
-    receipt, which its next advance reads, instead of a generic fallback.
-    Any failure is logged, never raised into the caller, whose own effect is
-    already durable; the parent then waits for its ordinary turn.
+    Never blocks: an owner whose optimistic update loses its version or row
+    lock fence is skipped (that advance or the next turn sees what ended). A
+    parent already due is left alone. A parent with a typed wait keeps it; one
+    without names the ended child's receipt, which its next advance reads,
+    instead of a generic fallback. Any failure is logged, never raised into the
+    caller, whose own effect is already durable; the parent then waits for its
+    ordinary turn.
     """
     if not owner_ids:
         return
-    try:
-        with sessions.begin() as session:
-            for job in session.scalars(
-                select(Job)
-                .where(
-                    Job.id.in_(sorted(owner_ids)),
-                    Job.kind.in_(_OPERATION_KINDS),
-                    Job.state.in_(job_states.LIVE),
-                )
-                .order_by(Job.id)
-                .with_for_update(skip_locked=True)
-            ):
-                due = job.next_action_at
-                if due is not None and _aware(due) <= now:
-                    continue
-                if read_wait(job) is not None:
-                    schedule_wait(job, now)
-                else:
-                    schedule_wait(
-                        job,
-                        now,
-                        reason=WaitReason.RECEIPT_MISSING,
-                        detail="a child ended; its receipt is read next",
-                    )
-    except Exception:
-        _LOGGER.warning(
-            "run-switch wake deferred to the next worker turn", exc_info=True
-        )
+
+    def wake_owner(session: Session, owner_id: str) -> None:
+        job = session.get(Job, owner_id)
+        if (
+            job is None
+            or job.kind not in _OPERATION_KINDS
+            or job.state not in job_states.LIVE
+        ):
+            return
+        due = job.next_action_at
+        if due is not None and _aware(due) <= now:
+            return
+        if read_wait(job) is not None:
+            schedule_wait(job, now)
+        else:
+            schedule_wait(
+                job,
+                now,
+                reason=WaitReason.RECEIPT_MISSING,
+                detail="a child ended; its receipt is read next",
+            )
+        job.version += 1
+
+    for owner_id in sorted(owner_ids):
+
+        def decide(session: Session, current_id: str = owner_id) -> None:
+            wake_owner(session, current_id)
+
+        try:
+            transition(sessions, decide)
+        except Exception:
+            _LOGGER.warning(
+                "run-switch wake deferred to the next worker turn", exc_info=True
+            )
+            return

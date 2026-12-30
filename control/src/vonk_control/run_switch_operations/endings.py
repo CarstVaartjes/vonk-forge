@@ -26,6 +26,7 @@ from vonk_control.lifecycle.run_switch import end_unclaimed_children
 from vonk_control.models.execution import RecipeRun
 from vonk_control.models.jobs import Job
 from vonk_control.operations.blockers import OperationBlocker, bound_blockers
+from vonk_control.optimistic import Stale, transition
 from vonk_control.owner_liveness import Owner
 from vonk_control.recipe_operations.errors import RecipeRequestInvalid
 from vonk_control.recipe_operations.interfaces import RecipeOperationView
@@ -82,8 +83,8 @@ class EndingsMixin:
         """
         service = typing_cast("RunSwitchOperationService", self)
 
-        with service._sessions.begin() as session:
-            job = session.get(Job, operation_id, with_for_update=True)
+        def decide(session: Session) -> bool:
+            job = session.get(Job, operation_id)
             if job is None or job.state not in {
                 LifecycleState.QUEUED,
                 LifecycleState.RUNNING,
@@ -115,6 +116,7 @@ class EndingsMixin:
                     _aware(deadline), stall_deadline(now, None, RECOVERY_STALL_WINDOW)
                 )
                 job.result = _persisted_result(progress)
+                job.version += 1
                 return False
             expire = getattr(service._phase_executor, "expire", None)
             if callable(expire):
@@ -133,6 +135,9 @@ class EndingsMixin:
             )
             release_owned_reservations_in_session(session, "job", job.id, now)
             return True
+
+        outcome = transition(service._sessions, decide)
+        return False if isinstance(outcome, Stale) else outcome.value
 
     def _settle_stop_observation(
         self,
@@ -250,23 +255,25 @@ class EndingsMixin:
             )
         if start_id is None:
             now = _now(service._clock)
-            with service._sessions.begin() as session:
-                retained = session.get(
-                    Job, operation_id, with_for_update={"skip_locked": True}
+
+            def reoffer(session: Session) -> bool:
+                retained = session.get(Job, operation_id)
+                if retained is None or retained.state != state:
+                    return False
+                # Work a writer held at the end is offered again until
+                # nothing the ended owner issued is left queued.
+                stored = read_row_column(retained, "result")
+                remaining = end_unclaimed_children(session, _read_progress(stored), now)
+                schedule_wait(
+                    retained,
+                    now + _REOFFER_INTERVAL if remaining else None,
+                    now=now,
+                    reason=WaitReason.CLEANUP_UNCONFIRMED,
                 )
-                if retained is not None and retained.state == state:
-                    # Work a writer held at the end is offered again until
-                    # nothing the ended owner issued is left queued.
-                    stored = read_row_column(retained, "result")
-                    remaining = end_unclaimed_children(
-                        session, _read_progress(stored), now
-                    )
-                    schedule_wait(
-                        retained,
-                        now + _REOFFER_INTERVAL if remaining else None,
-                        now=now,
-                        reason=WaitReason.CLEANUP_UNCONFIRMED,
-                    )
+                retained.version += 1
+                return True
+
+            transition(service._sessions, reoffer)
             return
         try:
             service._lifecycle.cancel(
@@ -318,11 +325,13 @@ class EndingsMixin:
         """
         service = typing_cast("RunSwitchOperationService", self)
 
-        with service._sessions.begin() as session:
+        now = _now(service._clock)
+
+        def decide(session: Session) -> None:
             job = (
                 checkpoint_guard(session)
                 if checkpoint_guard is not None
-                else session.get(Job, operation_id, with_for_update=True)
+                else session.get(Job, operation_id)
             )
             if job is None or job.state not in {
                 LifecycleState.QUEUED.value,
@@ -335,7 +344,6 @@ class EndingsMixin:
                 job, progress, *checkpoint
             ):
                 return
-            now = _now(service._clock)
             if child_evidence is not None and checkpoint is not None:
                 plan = _stored_job_plan(job)
                 if plan is not None and checkpoint[0] < len(plan.phases):
@@ -353,6 +361,7 @@ class EndingsMixin:
                     service._cancel_with_session(session, job, progress, now, tick=True)
                     job.result = _persisted_result(progress)
                     job.updated_at = now
+                    job.version += 1
                 return
             if (
                 not definite
@@ -388,6 +397,8 @@ class EndingsMixin:
                 progress=progress,
                 retryable=retryable,
             )
+
+        transition(service._sessions, decide)
 
     @staticmethod
     def _settle_invalid_receipt(
@@ -435,6 +446,7 @@ class EndingsMixin:
             _ADAPTER.retry(job, progress, reason, now)
             job.result = _persisted_result(progress)
             job.updated_at = now
+            job.version += 1
             return
         owners = observation_owners(job, progress)
         deadline = checkpoint_deadline(job, progress, now, owners)
@@ -477,6 +489,7 @@ class EndingsMixin:
             schedule_wait(job, min(job.next_action_at, deadline))
         job.result = _persisted_result(progress)
         job.updated_at = now
+        job.version += 1
 
     @staticmethod
     def _mark_failed(
@@ -488,7 +501,7 @@ class EndingsMixin:
         failure_code: str | None = None,
         progress: RunSwitchOperationResult | None = None,
     ) -> None:
-        """Record failure using the caller's transaction and existing row lock."""
+        """Record failure using the caller's optimistic transaction."""
 
         if progress is None:
             progress = _read_progress(read_row_column(job, "result"))
@@ -502,6 +515,7 @@ class EndingsMixin:
         )
         job.result = _persisted_result(progress)
         job.updated_at = now
+        job.version += 1
 
 
 def _refusal_evidence(cause: BaseException | None) -> list[OperationBlocker]:

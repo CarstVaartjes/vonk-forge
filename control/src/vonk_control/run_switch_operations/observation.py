@@ -20,7 +20,8 @@ from vonk_control.lifecycle.evidence import BookkeepingReason, retire_as_unknown
 from vonk_control.logging import log_event, redact_text
 from vonk_control.model_cache.service import ModelCacheService
 from vonk_control.models.jobs import Job
-from vonk_control.operations.blockers import bound_blockers
+from vonk_control.operations.blockers import OperationBlocker, bound_blockers
+from vonk_control.optimistic import Applied, transition
 from vonk_control.run_switch_journal_repair.discovery import (
     is_zero_transfer_journal_fault,
 )
@@ -230,50 +231,55 @@ class ObservationMixin:
         service = typing_cast("RunSwitchOperationService", self)
 
         now = _now(service._clock)
-        try:
-            with service._sessions.begin() as session:
-                job = session.get(Job, operation_id, with_for_update=True)
-                if job is None or job.state not in job_states.words(
-                    LifecycleState.QUEUED,
-                    LifecycleState.RUNNING,
-                    LifecycleState.OBSERVING,
-                ):
-                    return
-                if _progress_damaged(read_row_column(job, "result")):
-                    # An unexpected observer error cannot replace evidence of
-                    # an issued child with the empty projection fallback.
-                    return
-                progress = _read_progress(read_row_column(job, "result"))
-                code = error_code(error) or RunSwitchCode.ADVANCE_FAILED
-                if definite and not progress.cancellation:
-                    service._mark_failed(
-                        job,
-                        f"{code}: {redact_text(error_detail(error))}",
-                        now=now,
-                        failure_code=code,
-                        progress=progress,
-                    )
-                    return
-                attempt = (
-                    require_integer(progress.retry_attempt, "retry attempt")
-                    if progress.retry_reason == code
-                    and progress.retry_attempt is not None
-                    else 1
-                )
-                _ADAPTER.retry(
+
+        def decide(session) -> bool:
+            job = session.get(Job, operation_id)
+            if job is None or job.state not in job_states.words(
+                LifecycleState.QUEUED,
+                LifecycleState.RUNNING,
+                LifecycleState.OBSERVING,
+            ):
+                return False
+            if _progress_damaged(read_row_column(job, "result")):
+                # An unexpected observer error cannot replace evidence of
+                # an issued child with the empty projection fallback.
+                return False
+            progress = _read_progress(read_row_column(job, "result"))
+            code = error_code(error) or RunSwitchCode.ADVANCE_FAILED
+            if definite and not progress.cancellation:
+                service._mark_failed(
                     job,
-                    progress,
-                    code,
-                    now,
-                    reset_on_change=True,
-                    describe=lambda due: (
-                        f"{code}: {type(error).__name__}: {redact_text(error)}"[:400]
-                        + f"; retry {attempt} at {due.isoformat()}"
-                    ),
+                    f"{code}: {redact_text(error_detail(error))}",
+                    now=now,
+                    failure_code=code,
+                    progress=progress,
                 )
-                job.result = _persisted_result(progress)
-                job.updated_at = now
-            service._record_wait(operation_id)
+                return True
+            attempt = (
+                require_integer(progress.retry_attempt, "retry attempt")
+                if progress.retry_reason == code and progress.retry_attempt is not None
+                else 1
+            )
+            _ADAPTER.retry(
+                job,
+                progress,
+                code,
+                now,
+                reset_on_change=True,
+                describe=lambda due: (
+                    f"{code}: {type(error).__name__}: {redact_text(error)}"[:400]
+                    + f"; retry {attempt} at {due.isoformat()}"
+                ),
+            )
+            job.result = _persisted_result(progress)
+            job.updated_at = now
+            job.version += 1
+            return True
+
+        try:
+            outcome = transition(service._sessions, decide)
+            if isinstance(outcome, Applied) and outcome.value:
+                service._record_wait(operation_id)
         except Exception:  # noqa: BLE001 - the log above still names the failure
             return
 
@@ -292,27 +298,37 @@ class ObservationMixin:
                 # The bounded repair already owns this unknown observation. Do
                 # not turn its NOWAIT refusal into an unbounded wait here.
                 return
-        with service._sessions.begin() as session:
-            job = session.get(Job, operation_id, with_for_update=True)
+        announced: list[tuple[OperationBlocker, ...]] = []
+
+        def decide(session) -> bool:
+            announced.clear()
+            job = session.get(Job, operation_id)
             if job is None or job.kind not in _OPERATION_KINDS:
-                return
+                return False
             if _progress_damaged(read_row_column(job, "result")):
-                return
+                return False
             progress = _read_progress(read_row_column(job, "result"))
             wanted = bound_blockers(_wait_blockers(job))
             stored = wanted
             if stored == (progress.blockers or []):
-                return
+                return False
             before = {(item.code, tuple(item.node_ids)) for item in progress.blockers}
             if stored:
                 progress.blockers = stored
             else:
                 progress.blockers = []
             job.result = _persisted_result(progress)
-            after = {(item.code, tuple(item.node_ids)) for item in wanted}
+            job.version += 1
+            after = {(item.code, tuple(item.node_ids)) for item in progress.blockers}
             if wanted and before != after:
-                _LOGGER.info(
-                    "run/switch %s is waiting: %s",
-                    operation_id,
-                    "; ".join(f"{item.code}: {item.detail}" for item in wanted[:4]),
-                )
+                announced.append(tuple(wanted))
+            return True
+
+        outcome = transition(service._sessions, decide)
+        if isinstance(outcome, Applied) and outcome.value and announced:
+            wanted = announced[0]
+            _LOGGER.info(
+                "run/switch %s is waiting: %s",
+                operation_id,
+                "; ".join(f"{item.code}: {item.detail}" for item in wanted[:4]),
+            )
