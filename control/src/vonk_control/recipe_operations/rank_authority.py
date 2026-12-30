@@ -115,16 +115,14 @@ class _UninstallRecipe:
 
 
 def _uninstall_recipe(
-    session: Session, installation: RecipeInstallation, *, lock: bool
+    session: Session, installation: RecipeInstallation
 ) -> _UninstallRecipe | None:
     """The recipe of an installation, from its active revision or else from the
     evidence the installation itself carries (its revision row in any state and
     the digest its accepted plan recorded); ``None`` only when no exact digest
     can be proven, which an uninstall cannot do without."""
 
-    revision = _active_recipe_revision(
-        session, installation.recipe_revision_id, for_update=lock
-    )
+    revision = _active_recipe_revision(session, installation.recipe_revision_id)
     if revision is not None:
         return _UninstallRecipe(
             revision.id,

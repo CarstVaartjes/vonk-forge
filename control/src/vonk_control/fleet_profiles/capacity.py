@@ -349,7 +349,6 @@ def profile_build_memory_claims(
             Job,
             candidate.id,
             populate_existing=True,
-            with_for_update={"nowait": True} if lock else None,
         )
         if job is None:
             continue
@@ -454,13 +453,6 @@ def _profile_build_memory_claim(
         raise UnknownOutcomeError(
             "profile build memory pool changed after review",
             reason=WaitReason.SCOPE_CHANGED,
-        )
-    if lock:
-        session.get(
-            ResourceReservation,
-            _memory_claim_id(application.id, assignment.id, build.builder_node_id),
-            populate_existing=True,
-            with_for_update={"nowait": True},
         )
     claim = _memory_claim(session, application, assignment.id, requirement, repair=lock)
     if claim is None:

@@ -534,13 +534,11 @@ class ResultConsumptionMixin:
                 "cleanup names another build",
             )
             return "recipe build cleanup does not match its authority"
-        original = session.get(
-            AgentOperation, expected.operation_id, with_for_update=True
-        )
+        original = session.get(AgentOperation, expected.operation_id)
         original_job = (
             None if original is None else session.get(Job, original.parent_job_id)
         )
-        build = session.get(RecipeBuild, owner_id, with_for_update=True)
+        build = session.get(RecipeBuild, owner_id)
         if (
             original is None
             or original.node_id != operation.node_id
@@ -572,6 +570,21 @@ class ResultConsumptionMixin:
                 "the build's cancellation no longer matches the cleanup",
             )
             return "recipe build cleanup authority changed"
+        if (
+            original.state not in agent_operation_states.FINISHED
+            and not conditional_update(
+                session,
+                update(AgentOperation)
+                .where(
+                    AgentOperation.id == original.id,
+                    AgentOperation.state == original.state,
+                    AgentOperation.current_attempt == original.current_attempt,
+                    AgentOperation.updated_at == original.updated_at,
+                )
+                .values(updated_at=original.updated_at),
+            )
+        ):
+            raise StaleDataError("build operation changed while applying cleanup")
         AgentOperationAdapter(session).record_outcome(
             original, None, original_job, Outcome.CANCELLED, now
         )

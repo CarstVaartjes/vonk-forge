@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -18,6 +18,7 @@ from vonk_agent_protocol.recipe_operations import RecipeStopPayload
 from vonk_agent_protocol.state_machines import RunState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control import agent_operation_states as aos
+from vonk_control.conditional_update import conditional_update
 from vonk_control.fleet_profiles.stop_authority import issued_order_link
 from vonk_control.fleet_profiles.stop_contract import (
     JobRunStopScope,
@@ -138,9 +139,7 @@ class JobRunCompletionMixin:
                 )
             artifact = session.get(ArtifactJob, target.artifact_job_id)
             source_job = session.get(Job, target.source_job_id)
-            source_operation = session.get(
-                AgentOperation, target.source_operation_id, with_for_update=True
-            )
+            source_operation = session.get(AgentOperation, target.source_operation_id)
             if (
                 artifact is None
                 or source_job is None
@@ -188,6 +187,21 @@ class JobRunCompletionMixin:
                         source_job, now, reason=reason, keep=False
                     )
             if source_operation.state in aos.LIVE:
+                if not conditional_update(
+                    session,
+                    update(AgentOperation)
+                    .where(
+                        AgentOperation.id == source_operation.id,
+                        AgentOperation.state == source_operation.state,
+                        AgentOperation.current_attempt
+                        == source_operation.current_attempt,
+                        AgentOperation.updated_at == source_operation.updated_at,
+                    )
+                    .values(updated_at=source_operation.updated_at),
+                ):
+                    raise StaleDataError(
+                        "source agent operation changed while completing JobRun Stop"
+                    )
                 AgentOperationAdapter(session).record_outcome(
                     source_operation,
                     None,

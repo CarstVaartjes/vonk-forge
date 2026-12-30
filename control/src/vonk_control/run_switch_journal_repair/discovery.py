@@ -194,36 +194,29 @@ def _busy_scope(error: OperationalError, what: str) -> AdmissionLockBusy:
 
 
 def _lock_child_native_scope(session: Session, child_id: str | None) -> None:
+    """Refresh a child's native orders and attempts without row locks."""
     if child_id is None:
         return
-    try:
-        operations = tuple(
-            session.scalars(
-                select(AgentOperation)
-                .where(AgentOperation.parent_job_id == child_id)
-                .order_by(AgentOperation.id)
-                .with_for_update(of=AgentOperation, nowait=True)
-                .execution_options(populate_existing=True)
-            )
+    operations = tuple(
+        session.scalars(
+            select(AgentOperation)
+            .where(AgentOperation.parent_job_id == child_id)
+            .order_by(AgentOperation.id)
+            .execution_options(populate_existing=True)
         )
-    except OperationalError as error:
-        raise _busy_scope(error, "order") from error
+    )
     if not operations:
         return
-    try:
-        session.scalars(
-            select(AgentOperationAttempt)
-            .where(
-                AgentOperationAttempt.operation_id.in_(
-                    tuple(operation.id for operation in operations)
-                )
+    session.scalars(
+        select(AgentOperationAttempt)
+        .where(
+            AgentOperationAttempt.operation_id.in_(
+                tuple(operation.id for operation in operations)
             )
-            .order_by(AgentOperationAttempt.id)
-            .with_for_update(of=AgentOperationAttempt, nowait=True)
-            .execution_options(populate_existing=True)
-        ).all()
-    except OperationalError as error:
-        raise _busy_scope(error, "attempt") from error
+        )
+        .order_by(AgentOperationAttempt.id)
+        .execution_options(populate_existing=True)
+    ).all()
 
 
 def _conditional_job_update(

@@ -540,12 +540,7 @@ class StopMixin:
             now=service._clock(),
             accepted=True,
         )
-        if (
-            service._absent_stop_nodes(
-                session, run, admitted, service._clock(), lock=True
-            )
-            is None
-        ):
+        if service._absent_stop_nodes(session, run, admitted, service._clock()) is None:
             # The Stop is derivable from the run's own ranks before its route
             # is withdrawn. Dispatch derives it again for the run as it is
             # then; the role order is the one accepted with the Stop.

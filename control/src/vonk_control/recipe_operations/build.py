@@ -10,7 +10,9 @@ from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.lifecycle_vocabulary import (
@@ -54,6 +56,7 @@ from vonk_control.recipe_operations.interfaces import (
 from vonk_control.recipe_operations.lifecycle_contract import (
     RecipeOperationCancellationResult,
 )
+from vonk_control.recipe_operations.optimistic_writes import is_optimistic_conflict
 from vonk_control.recipe_operations.results import (
     _recorded_result,
     _recorded_result_document,
@@ -199,7 +202,11 @@ class BuildMixin:
                     intent=intent,
                     admission_guard=admission_guard,
                 )
-        except AdmissionLockBusy as error:
+        except (AdmissionLockBusy, StaleDataError) as error:
+            raise RecipeBuildAdmissionBusy from error
+        except OperationalError as error:
+            if not is_optimistic_conflict(error):
+                raise
             raise RecipeBuildAdmissionBusy from error
         service._agent_jobs.notify_available()
         return service.get(job.id)

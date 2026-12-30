@@ -203,8 +203,6 @@ class StopDispatchMixin:
         run: RecipeRun,
         admitted: StopPlan,
         now: datetime,
-        *,
-        lock: bool,
     ) -> tuple[RunNode, ...] | None:
         """The run's ranks when every one is already reported not running."""
 
@@ -215,8 +213,6 @@ class StopDispatchMixin:
             .where(RunNode.run_id == run.id)
             .order_by(RunNode.rank, RunNode.node_id)
         )
-        if lock:
-            statement = statement.with_for_update(of=RunNode)
         nodes = tuple(session.scalars(statement))
         if not nodes or not all(
             run_node_reports_absent(run, node, now) for node in nodes
@@ -244,13 +240,14 @@ class StopDispatchMixin:
         """
         service = typing_cast("RecipeOperationService", self)
 
-        nodes = service._absent_stop_nodes(session, run, admitted, now, lock=True)
+        nodes = service._absent_stop_nodes(session, run, admitted, now)
         if nodes is None:
             return None
+        target_node_ids = sorted(node.node_id for node in nodes)
         ordinal = service._admit_workload_intent(
             session,
             kind=WireAgentOperation.RECIPE_STOP.value,
-            targets=sorted(node.node_id for node in nodes),
+            targets=target_node_ids,
             workload_intent_ordinal=workload_intent_ordinal,
             now=now,
             accepted=accepted_parent is not None,
@@ -278,7 +275,7 @@ class StopDispatchMixin:
             state=LifecycleState.SUCCEEDED.value,
             actor=actor,
             authority_revision=admitted.authority_digest.removeprefix("sha256:"),
-            targets=sorted(node.node_id for node in nodes),
+            targets=target_node_ids,
             payload_digest=hashlib.sha256(canonical_message(payload)).hexdigest(),
             payload=controller_recipe_document(payload),
             result=serialize_json_value(

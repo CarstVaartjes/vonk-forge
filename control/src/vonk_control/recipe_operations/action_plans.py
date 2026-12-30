@@ -78,9 +78,9 @@ class ActionPlansMixin:
         profile_target_node_ids: Sequence[str] | None = None,
         reviewed_route_state: str | None = None,
     ) -> StopPlan:
-        # Stop fences the run row through its optimistic version, then locks
-        # the installation: the old run lock was a blocker for concurrent run
-        # writers. Every Stop path (service acceptance, the one-shot JobRun
+        # Stop fences the run row through its optimistic version; installation,
+        # run-node, reservation and node reads are read-only snapshots under
+        # that fence. Every Stop path (service acceptance, the one-shot JobRun
         # Stop, the dispatch after acceptance) and uninstall convert admission
         # contention into RunAdmissionBusy; each caller retries or defers it.
         # The recovery Stop runs inside transition() and re-plans on its own.
@@ -103,10 +103,6 @@ class ActionPlansMixin:
         installation_statement = select(RecipeInstallation).where(
             RecipeInstallation.id == run.installation_id
         )
-        if lock:
-            installation_statement = installation_statement.with_for_update(
-                of=RecipeInstallation
-            )
         installation = session.scalar(installation_statement)
         if installation is None:
             raise RecipeRequestInvalid("recipe installation does not exist")
@@ -123,8 +119,6 @@ class ActionPlansMixin:
             .order_by(RunNode.rank, RunNode.node_id)
             .limit(_MAX_ACTION_NODES + 1)
         )
-        if lock:
-            node_statement = node_statement.with_for_update(of=RunNode)
         all_nodes = tuple(session.scalars(node_statement))
         nodes = all_nodes[:_MAX_ACTION_NODES]
 
@@ -143,10 +137,6 @@ class ActionPlansMixin:
                 ResourceReservation.id,
             )
         )
-        if lock:
-            reservation_statement = reservation_statement.with_for_update(
-                of=ResourceReservation
-            )
         reservations = tuple(session.scalars(reservation_statement))
         active_by_node = {node.node_id: 0 for node in nodes}
         for reservation in reservations:
@@ -171,14 +161,6 @@ class ActionPlansMixin:
             target_rows = tuple(
                 session.scalars(
                     select(AgentNode)
-                    .where(
-                        AgentNode.node_id.in_(target_node_ids),
-                        AgentNode.revoked_at.is_(None),
-                    )
-                    .order_by(AgentNode.node_id)
-                    .with_for_update(of=AgentNode)
-                    if lock
-                    else select(AgentNode)
                     .where(
                         AgentNode.node_id.in_(target_node_ids),
                         AgentNode.revoked_at.is_(None),
@@ -255,7 +237,6 @@ class ActionPlansMixin:
         session: Session,
         installation_id: str,
         *,
-        lock: bool,
         also_removing: Collection[str] = (),
         preserve_model_files: bool = False,
     ) -> UninstallPlan:
@@ -263,15 +244,11 @@ class ActionPlansMixin:
         installation_statement = select(RecipeInstallation).where(
             RecipeInstallation.id == installation_id
         )
-        if lock:
-            installation_statement = installation_statement.with_for_update(
-                of=RecipeInstallation
-            )
         installation = session.scalar(installation_statement)
         if installation is None:
             raise RecipeRequestInvalid("recipe installation does not exist")
 
-        revision = _uninstall_recipe(session, installation, lock=lock)
+        revision = _uninstall_recipe(session, installation)
         if revision is None:
             raise RecipeRetryLater(
                 "recipe revision authority is unavailable",
@@ -283,8 +260,6 @@ class ActionPlansMixin:
             .order_by(InstallationNode.rank, InstallationNode.node_id)
             .limit(_MAX_ACTION_NODES + 1)
         )
-        if lock:
-            node_statement = node_statement.with_for_update(of=InstallationNode)
         all_nodes = tuple(session.scalars(node_statement))
         nodes = all_nodes[:_MAX_ACTION_NODES]
 
@@ -387,7 +362,6 @@ class ActionPlansMixin:
                 installation.model_artifact_set_sha256,
                 node_ids,
                 exclude_installation_ids={installation.id, *also_removing},
-                lock=lock,
             )
         else:
             # No provable model identity: every node keeps its model.
@@ -455,7 +429,6 @@ class ActionPlansMixin:
         node_ids: set[str],
         *,
         exclude_installation_ids: Collection[str],
-        lock: bool,
     ) -> dict[str, tuple[str, ...]]:
         """Recipes on ``node_ids`` that still need the model, by node.
 
@@ -493,8 +466,6 @@ class ActionPlansMixin:
             statement = statement.where(
                 RecipeInstallation.id.not_in(tuple(exclude_installation_ids))
             )
-        if lock:
-            statement = statement.with_for_update(of=RecipeInstallation)
         memberships: dict[str, set[str]] = {}
         candidates: dict[str, tuple[str, str | None, str | None]] = {}
         for installation_id, revision_id, model, model_set, node_id in session.execute(

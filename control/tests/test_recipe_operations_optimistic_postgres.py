@@ -11,10 +11,8 @@ from pathlib import Path
 import pytest
 from sqlalchemy import event, select
 
-from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.recipe_operations import RecipeStopPayload
-from vonk_control.failures.classification import disposition
 from vonk_control.fleet_profiles.stop_contract import (
     JobRunStopScope,
     ProfileJobRunStopTarget,
@@ -32,7 +30,6 @@ from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_operations.errors import (
     RecipeRetryLater,
 )
-from vonk_control.runs.admission import RunAdmissionBusy
 from vonk_control.stored.json_values import write_guard_mode
 
 from .recipe_operations_support import (
@@ -548,11 +545,10 @@ def test_jobrun_completion_retries_after_concurrent_source_job_write(
         assert artifact.state == LifecycleState.CANCELLED.value
 
 
-def test_profile_jobrun_stop_prerequisite_maps_a_held_order_lock_to_a_wait(
+def test_profile_jobrun_stop_prerequisite_does_not_block_on_held_order_lock(
     tmp_path: Path, postgres_engine
 ) -> None:
-    """A held AgentOperation row yields a typed WAIT/SCOPE_CHANGED, never a raw
-    database error and never an unbounded row-lock wait."""
+    """A held AgentOperation row never blocks the read-only Stop prerequisite."""
     sessions, service, _queue, mapping_id, build_id, nodes = setup_services(
         tmp_path, engine=postgres_engine
     )
@@ -628,15 +624,8 @@ def test_profile_jobrun_stop_prerequisite_maps_a_held_order_lock_to_a_wait(
                 updated_at=NOW,
             )
         )
-    stop_plan = service.preview_stop(run.owner_id)
     with sessions.begin() as blocker:
         held = blocker.get(AgentOperation, source_operation_id, with_for_update=True)
         assert held is not None
-        with pytest.raises(RunAdmissionBusy) as caught:
-            service.stop(
-                run.owner_id,
-                plan_digest=stop_plan.plan_digest,
-                actor="test",
-                request_id=str(uuid.uuid4()),
-            )
-    assert disposition(caught.value) is Disposition.WAIT
+        with sessions() as check:
+            assert service._one_shot_stop_prerequisite(check, run.owner_id, NOW) is None
