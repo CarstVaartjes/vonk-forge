@@ -330,9 +330,8 @@ def profile_build_memory_claims(
     claims: dict[str, ResourceReservation] = {}
     query = select(Job).where(
         Job.kind == ProfileChildJobKind.RUN_SWITCH.value,
+        Job.state.in_(job_states.words(LifecycleState.QUEUED, LifecycleState.RUNNING)),
     )
-    if request_id is None:
-        query = query.where(Job.state.in_(job_states.IN_FLIGHT))
     candidates = tuple(session.scalars(query.order_by(Job.id)))
     for candidate in candidates:
         if request_id is not None and request_id != str(
@@ -340,10 +339,10 @@ def profile_build_memory_claims(
         ):
             continue
         payload = read_row_column(candidate, "payload")
-        if not (
-            isinstance(payload, RunSwitchJobPayload)
-            and payload.plan.build.build_input_sha256 == build.build_input_sha256
-        ):
+        if isinstance(payload, RunSwitchJobPayload):
+            if payload.plan.build.build_input_sha256 != build.build_input_sha256:
+                continue
+        elif request_id is None:
             continue
         job = session.get(
             Job,

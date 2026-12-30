@@ -181,7 +181,8 @@ def _superseded_parent_ids(
             and column_field(parent, "payload", "workload_intent_ordinal") is None
         ):
             included.add(parent_id)
-    return tuple(sorted(included)), parents
+    ordered = tuple(sorted(included))
+    return ordered, {pid: parents[pid] for pid in ordered if pid in parents}
 
 
 def request_superseded_workload_cancellation_in_session(
@@ -204,7 +205,7 @@ def request_superseded_workload_cancellation_in_session(
         )
     parent_ids, parents = _superseded_parent_ids(session, scope, ordinal)
     abandon_superseded_idempotent_operations_in_session(session, scope, ordinal, now)
-    children_by_parent = _claim_children_by_parent(session, tuple(parents))
+    children_by_parent = _claim_children_by_parent(session, parent_ids)
     adapter = AgentOperationAdapter(session)
     for parent_id in parent_ids:
         parent = parents.get(parent_id)
@@ -407,7 +408,7 @@ def request_run_job_cancellation_in_session(
     if not parent_ids:
         return
     parents = _claim_parents(session, parent_ids)
-    children_by_parent = _claim_children_by_parent(session, tuple(parents))
+    children_by_parent = _claim_children_by_parent(session, parent_ids)
     adapter = AgentOperationAdapter(session)
     for parent_id in parent_ids:
         parent = parents.get(parent_id)
