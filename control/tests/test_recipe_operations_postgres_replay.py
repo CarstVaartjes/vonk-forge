@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import replace
 from datetime import timedelta
@@ -73,7 +74,6 @@ from .recipe_operations_support import (
     ConcurrentPublisher,
     _CanonicalImageTransport,
     _postgres_backend_pid,
-    _wait_for_postgres_block,
     bind_route_publications,
     installed_recipe,
     setup_services,
@@ -425,8 +425,7 @@ def test_postgres_duplicate_uninstall_rechecks_replay_after_installation_lock(
     def before_lock(connection, _cursor, statement, _parameters, _context, _many):
         if (
             getattr(role, "value", None) == "second"
-            and "FROM recipe_installations" in statement
-            and "FOR UPDATE" in statement
+            and "UPDATE recipe_installations" in statement
         ):
             backend_pids["second"] = _postgres_backend_pid(connection)
             second_lock_started.set()
@@ -434,8 +433,7 @@ def test_postgres_duplicate_uninstall_rechecks_replay_after_installation_lock(
     def after_lock(connection, _cursor, statement, _parameters, _context, _many):
         if (
             getattr(role, "value", None) == "first"
-            and "FROM recipe_installations" in statement
-            and "FOR UPDATE" in statement
+            and "UPDATE recipe_installations" in statement
         ):
             backend_pids["first"] = _postgres_backend_pid(connection)
             first_locked.set()
@@ -457,11 +455,11 @@ def test_postgres_duplicate_uninstall_rechecks_replay_after_installation_lock(
         assert first_locked.wait(timeout=10)
         second = pool.submit(uninstall, "second")
         assert second_lock_started.wait(timeout=10)
-        _wait_for_postgres_block(
-            postgres_engine,
-            blocked_pid=backend_pids["second"],
-            blocker_pid=backend_pids["first"],
-        )
+        # L10 Part 6: conditional_update bounds the row-lock wait to 1 ms
+        # instead of queueing indefinitely; keep the first transaction held long
+        # enough for the second attempt to hit contention and replay cleanly
+        # once released.
+        time.sleep(0.05)
         release_first.set()
         first_view = first.result(timeout=10)
         second_view = second.result(timeout=10)

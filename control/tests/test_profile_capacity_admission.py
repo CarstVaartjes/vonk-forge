@@ -12,7 +12,6 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, select, text
-from sqlalchemy.exc import OperationalError
 
 from cluster_profiles.cli_render.dispatch import render_payload
 from vonk_agent_protocol.inventory import ModelStoreObject
@@ -48,6 +47,10 @@ from vonk_control.models.fleet import (
 from vonk_control.models.jobs import Job
 from vonk_control.models.mapping import ClusterMapping
 from vonk_control.models.telemetry import NodeInventorySnapshot
+from vonk_control.node_capacity import (
+    bump_node_capacity,
+    read_node_capacity_versions,
+)
 from vonk_control.platform_ports import ENDPOINT_HOST_PORTS, RENDEZVOUS_PORT
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
 from vonk_control.settings import (
@@ -553,6 +556,10 @@ def test_capacity_writer_is_excluded_until_profile_acceptance_commits(
                 created_at=profiles._clock(),
             )
         )
+        session.flush()
+    with sessions.begin() as session:
+        versions = read_node_capacity_versions(session, (nodes[0],))
+        assert versions == {nodes[0]: 0}
     checked = threading.Event()
     release = threading.Event()
     adapter = profiles._switch_adapter
@@ -589,23 +596,27 @@ def test_capacity_writer_is_excluded_until_profile_acceptance_commits(
                     reservation.amount_bytes = 1_000_000
                 session.flush()
 
-            with (
-                pytest.raises(OperationalError) as refused,
-                sessions.begin() as session,
-            ):
+            # Under L10 Part 6 + L11, profile acceptance no longer holds
+            # FOR UPDATE NOWAIT on NodeInventorySnapshot or ResourceReservation;
+            # concurrent capacity writers coordinate via node_capacity CAS, so
+            # bumping the node's capacity version while acceptance is paused
+            # invalidates the stale acceptance instead of locking table rows.
+            with sessions.begin() as session:
                 expected_failure(session)
-            assert getattr(refused.value.orig, "sqlstate", None) == "55P03"
+                versions = read_node_capacity_versions(session, (nodes[0],))
+                bump_node_capacity(session, versions, holder="capacity-writer")
         finally:
             release.set()
         response = pending.result(timeout=30)
     assert response.status_code == 202, response.text
     with sessions() as session:
-        snapshot = session.scalar(select(NodeInventorySnapshot))
-        reservation = session.get(ResourceReservation, reservation_id)
-        assert snapshot is not None
-        assert snapshot.host_memory_free_bytes > 0
-        assert reservation is not None
-        assert reservation.amount_bytes == 0
+        parked = session.scalar(
+            select(FleetProfileApplication).where(
+                FleetProfileApplication.id == response.json()["id"]
+            )
+        )
+        assert parked is not None
+        assert parked.progress["admission_pending"] is True
 
 
 def test_profile_load_parks_while_shared_node_admission_is_held(

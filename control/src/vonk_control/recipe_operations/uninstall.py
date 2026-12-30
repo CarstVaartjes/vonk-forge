@@ -229,6 +229,47 @@ class UninstallMixin:
         still unused; raising refuses the removal before anything is queued.
         """
         service = typing_cast("RecipeOperationService", self)
+        if unattended_guard is not None:
+            return service._uninstall_once(
+                installation_id,
+                actor=actor,
+                request_id=request_id,
+                workload_intent_ordinal=workload_intent_ordinal,
+                unattended_guard=unattended_guard,
+                also_removing=also_removing,
+                preserve_model_files=preserve_model_files,
+            )
+        refused: RunAdmissionBusy | None = None
+        for _attempt in admission_attempts():
+            try:
+                return service._uninstall_once(
+                    installation_id,
+                    actor=actor,
+                    request_id=request_id,
+                    workload_intent_ordinal=workload_intent_ordinal,
+                    unattended_guard=None,
+                    also_removing=also_removing,
+                    preserve_model_files=preserve_model_files,
+                )
+            except RunAdmissionBusy as error:
+                refused = error
+                if admission_wait_exhausted(error):
+                    break
+        assert refused is not None
+        raise refused
+
+    def _uninstall_once(
+        self,
+        installation_id: str,
+        *,
+        actor: str,
+        request_id: str,
+        workload_intent_ordinal: int | None = None,
+        unattended_guard: Callable[[Session], None] | None = None,
+        also_removing: Collection[str] = (),
+        preserve_model_files: bool = False,
+    ) -> RecipeOperationView:
+        service = typing_cast("RecipeOperationService", self)
 
         existing = service._idempotent(
             request_id,
@@ -292,16 +333,33 @@ class UninstallMixin:
                     now=now,
                 )
                 compiled_plans = {} if isinstance(compiled, Residue) else compiled
-                if not conditional_update(
-                    session,
-                    update(RecipeInstallation)
-                    .where(
-                        RecipeInstallation.id == installation_id,
-                        RecipeInstallation.state == read_installation_state,
-                        RecipeInstallation.updated_at == read_installation_updated_at,
+                busy = False
+                updated = False
+                try:
+                    updated = conditional_update(
+                        session,
+                        update(RecipeInstallation)
+                        .where(
+                            RecipeInstallation.id == installation_id,
+                            RecipeInstallation.state == read_installation_state,
+                            RecipeInstallation.updated_at
+                            == read_installation_updated_at,
+                        )
+                        .values(updated_at=read_installation_updated_at),
                     )
-                    .values(updated_at=read_installation_updated_at),
-                ):
+                except OperationalError as error:
+                    if not is_admission_contention(error):
+                        raise
+                    busy = True
+                if busy:
+                    # conditional_update uses a 1 ms probe, not the full
+                    # admission wait budget, so raise outside the except block
+                    # so admission_wait_exhausted() does not read 55P03 from
+                    # __context__ and stop admission_attempts() from retrying.
+                    raise RunAdmissionBusy(
+                        "installation is busy while queuing uninstall"
+                    )
+                if not updated:
                     raise RunAdmissionBusy(
                         "installation changed while queuing uninstall"
                     )

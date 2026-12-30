@@ -1064,6 +1064,7 @@ def test_superseded_child_contention_is_parked_without_holding_admission(
 
     def before_lock(connection, _cursor, statement, parameters, _context, _many):
         is_job_write = locked_model is Job and statement.startswith("UPDATE jobs ")
+        is_operation_write = statement.startswith("UPDATE agent_operations ")
         is_row_lock = (
             statement.startswith(prefix)
             and "FOR UPDATE" in statement
@@ -1072,7 +1073,9 @@ def test_superseded_child_contention_is_parked_without_holding_admission(
                 or f"{locked_model.__tablename__}.parent_job_id IN" in statement
             )
         )
-        if (is_job_write or is_row_lock) and names_locked_owner(parameters):
+        if (is_job_write or is_operation_write or is_row_lock) and names_locked_owner(
+            parameters
+        ):
             # Capture parameterless SQL and the exact requesting backend. A
             # failure must identify the wait rather than guess from its owner.
             lock_statements.append(statement[:512])

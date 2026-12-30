@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import Text, cast, select, update
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentFailureResult
@@ -16,6 +16,7 @@ from vonk_agent_protocol.contracts import AgentUpgradePayload
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.outcome import OutcomeUnknown
 from vonk_control import agent_operation_states
+from vonk_control.admission_locking import is_admission_contention
 from vonk_control.agent_contacts import (
     read_contact_evidence,
     replace_contact_evidence,
@@ -183,49 +184,53 @@ def note_repeat(
     """Retain an observation on its owner, with database-ordered command history."""
     session.flush()
     try:
-        for _attempt in range(2):
-            with session.begin_nested():
-                loaded = _owner(session, subject, node_id, operation)
-                if loaded is None:
-                    return
-                row, expected_raw = loaded
-                evidence = owner_evidence(row)
-                if evidence is None:
-                    return
-                at = _utc(now)
-                event = RepeatedEvidence(
-                    node_id=node_id,
-                    subject=subject,
-                    code=str(code),
-                    repeats=1,
-                    first_at=at,
-                    last_at=at,
-                    detail=None if detail is None else detail[:256],
-                )
-                if isinstance(row, AgentOperation):
-                    event.observation_sequence = next_sequence(session)
-                    evidence = [*evidence, event]
-                else:
-                    previous = next(
-                        (
+        for _attempt in range(16):
+            try:
+                with session.begin_nested():
+                    loaded = _owner(session, subject, node_id, operation)
+                    if loaded is None:
+                        return
+                    row, expected_raw = loaded
+                    evidence = owner_evidence(row)
+                    if evidence is None:
+                        return
+                    at = _utc(now)
+                    event = RepeatedEvidence(
+                        node_id=node_id,
+                        subject=subject,
+                        code=str(code),
+                        repeats=1,
+                        first_at=at,
+                        last_at=at,
+                        detail=None if detail is None else detail[:256],
+                    )
+                    if isinstance(row, AgentOperation):
+                        event.observation_sequence = next_sequence(session)
+                        evidence = [*evidence, event]
+                    else:
+                        previous = next(
+                            (
+                                item
+                                for item in evidence
+                                if (item.node_id, item.subject, item.code)
+                                == (node_id, subject, code)
+                            ),
+                            None,
+                        )
+                        if previous is not None:
+                            event.repeats = previous.repeats + 1
+                            event.first_at = previous.first_at
+                        evidence = [
                             item
                             for item in evidence
                             if (item.node_id, item.subject, item.code)
-                            == (node_id, subject, code)
-                        ),
-                        None,
-                    )
-                    if previous is not None:
-                        event.repeats = previous.repeats + 1
-                        event.first_at = previous.first_at
-                    evidence = [
-                        item
-                        for item in evidence
-                        if (item.node_id, item.subject, item.code)
-                        != (node_id, subject, code)
-                    ] + [event]
-                if _write(session, row, expected_raw, evidence):
-                    return
+                            != (node_id, subject, code)
+                        ] + [event]
+                    if _write(session, row, expected_raw, evidence):
+                        return
+            except OperationalError as error:
+                if not is_admission_contention(error):
+                    raise
         _LOGGER.warning("repeated evidence was not recorded: concurrent update")
     except SQLAlchemyError as error:
         _LOGGER.warning("repeated evidence was not recorded: %s", type(error).__name__)
@@ -241,43 +246,47 @@ def note_success(
 ) -> None:
     session.flush()
     try:
-        for _attempt in range(2):
-            with session.begin_nested():
-                loaded = _owner(session, subject, node_id, operation)
-                if loaded is None:
-                    return
-                row, expected_raw = loaded
-                evidence = owner_evidence(row)
-                if evidence is None:
-                    return
-                if isinstance(row, AgentOperation):
-                    if evidence and evidence[-1].code is None:
+        for _attempt in range(16):
+            try:
+                with session.begin_nested():
+                    loaded = _owner(session, subject, node_id, operation)
+                    if loaded is None:
                         return
-                    if not _uncleared_failures(session, node_id, subject):
-                        # Nothing to clear: no second write of the settled order,
-                        # which would re-check its foreign key (KEY SHARE on the
-                        # node row) inside the agent's result transaction.
+                    row, expected_raw = loaded
+                    evidence = owner_evidence(row)
+                    if evidence is None:
                         return
-                    at = _utc(row.updated_at if now is None else now)
-                    evidence = [
-                        *evidence,
-                        RepeatedEvidence(
-                            node_id=node_id,
-                            subject=subject,
-                            repeats=0,
-                            first_at=at,
-                            last_at=at,
-                            observation_sequence=next_sequence(session),
-                        ),
-                    ]
-                else:
-                    evidence = [
-                        item
-                        for item in evidence
-                        if (item.node_id, item.subject) != (node_id, subject)
-                    ]
-                if _write(session, row, expected_raw, evidence):
-                    return
+                    if isinstance(row, AgentOperation):
+                        if evidence and evidence[-1].code is None:
+                            return
+                        if not _uncleared_failures(session, node_id, subject):
+                            # Nothing to clear: no second write of the settled order,
+                            # which would re-check its foreign key (KEY SHARE on the
+                            # node row) inside the agent's result transaction.
+                            return
+                        at = _utc(row.updated_at if now is None else now)
+                        evidence = [
+                            *evidence,
+                            RepeatedEvidence(
+                                node_id=node_id,
+                                subject=subject,
+                                repeats=0,
+                                first_at=at,
+                                last_at=at,
+                                observation_sequence=next_sequence(session),
+                            ),
+                        ]
+                    else:
+                        evidence = [
+                            item
+                            for item in evidence
+                            if (item.node_id, item.subject) != (node_id, subject)
+                        ]
+                    if _write(session, row, expected_raw, evidence):
+                        return
+            except OperationalError as error:
+                if not is_admission_contention(error):
+                    raise
         _LOGGER.warning("repeated evidence was not cleared: concurrent update")
     except SQLAlchemyError as error:
         _LOGGER.warning("repeated evidence was not cleared: %s", type(error).__name__)

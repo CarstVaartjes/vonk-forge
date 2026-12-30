@@ -117,9 +117,10 @@ def read_contact_evidence(
     ``replace_contact_evidence`` predicated on the observed raw snapshot.
     An unknown Spark has no contact row.
     """
-    if session.get(AgentNode, node_id) is None:
-        return None
-    ensure_contact(session, node_id)
+    if session.get(AgentNodeContact, node_id) is None:
+        if session.get(AgentNode, node_id) is None:
+            return None
+        ensure_contact(session, node_id)
     row = session.execute(
         select(
             AgentNodeContact,
