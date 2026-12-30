@@ -12,13 +12,15 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from pydantic import ValidationError
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 from vonk_forge_contracts import ENDPOINT_ALIAS_PATTERN, read_recipe
 
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.state_machines import RouteState as RunRouteState
 from vonk_agent_protocol.state_machines import RunState
+from vonk_control.conditional_update import conditional_update
 from vonk_control.gateway.alias_namespace import switching_aliases
 from vonk_control.gateway.litellm import LiteLlmPolicy, RouteState, ServedModelInfo
 from vonk_control.gateway.route_bundle_contract import (
@@ -116,12 +118,23 @@ def _candidate_once(
         .where(RunNode.run_id.in_([run.id for run in candidate_runs]))
         .order_by(RunNode.run_id, RunNode.rank, RunNode.node_id)
     )
-    if lock:
-        node_statement = node_statement.with_for_update(of=RunNode)
     nodes_by_run: dict[str, list[RunNode]] = {run.id: [] for run in candidate_runs}
     if candidate_runs:
         for node in session.scalars(node_statement):
             nodes_by_run[node.run_id].append(node)
+        if lock:
+            for node in (item for group in nodes_by_run.values() for item in group):
+                if not conditional_update(
+                    session,
+                    update(RunNode)
+                    .where(
+                        RunNode.run_id == node.run_id,
+                        RunNode.rank == node.rank,
+                        RunNode.state == node.state,
+                    )
+                    .values(rank=node.rank),
+                ):
+                    raise StaleDataError("recipe rank changed during route publication")
     model_infos = RouteModelInfoReader(session, candidate_runs, self._note_model_info)
     for run in candidate_runs:
         nodes = tuple(nodes_by_run[run.id])

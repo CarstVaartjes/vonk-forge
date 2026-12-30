@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 from vonk_agent_protocol.agent_words import (
     Disposition,
     ProfileAction,
-    ProfileChildPhase,
     ProfileOperationKind,
     ProfileReasonSeverity,
 )
@@ -26,7 +25,6 @@ from vonk_agent_protocol.state_machines import (
     DesiredAssignmentState,
     ObservedAssignmentState,
 )
-from vonk_control.admission_locking import AdmissionRowLock, lock_admission_rows
 from vonk_control.categorized_errors import MissingRecord
 from vonk_control.failures.classification import disposition
 from vonk_control.fleet_profile_contract.applications import (
@@ -98,7 +96,7 @@ from vonk_control.lifecycle.fleet_profile_state import (
     CancellationState,
 )
 from vonk_control.lifecycle.types import Effect as _LifecycleEffect
-from vonk_control.models.execution import RecipeRun, RunNode
+from vonk_control.models.execution import RecipeRun
 from vonk_control.models.fleet import (
     AgentNode,
     FleetProfile,
@@ -190,9 +188,7 @@ class FleetProfileService:
             # Only the maintenance callers may bypass current actor authority.
             platform_maintenance=platform_maintenance,
         ) as session:
-            profile = session.get(
-                FleetProfile, preview.profile_id, with_for_update={"nowait": True}
-            )
+            profile = session.get(FleetProfile, preview.profile_id)
             if profile is None:
                 raise MissingRecord(
                     preview.profile_id, reason=InvalidRequestReason.NOT_FOUND
@@ -333,48 +329,13 @@ class FleetProfileService:
                     assignments=frozen_assignments,
                 )
             self._reserve_preview_assets(session, preview, now=now)
-            stop_ids = tuple(
-                sorted(
-                    {
-                        effect.run_id
-                        for effect in preview.effects.runs
-                        if effect.action == ProfileChildPhase.STOP.value
-                    }
-                )
-            )
-            if stop_ids:
-                # A reviewed replacement owns the exact runs and run-node rows
-                # it is about to stop. Lock them before the roster snapshot so
-                # another owner cannot change a reviewed effect mid-admission.
-                tuple(
-                    session.scalars(
-                        select(RecipeRun)
-                        .where(RecipeRun.id.in_(stop_ids))
-                        .order_by(RecipeRun.id)
-                        .with_for_update(nowait=True)
-                    )
-                )
-                tuple(
-                    session.scalars(
-                        select(RunNode)
-                        .where(RunNode.run_id.in_(stop_ids))
-                        .order_by(RunNode.run_id, RunNode.rank)
-                        .with_for_update(nowait=True)
-                    )
-                )
-            # Heartbeats write these rows: the canonical lock queues for them
-            # under patient admission and a refusal names who held them.
             scope_nodes = list(
-                lock_admission_rows(
-                    session,
-                    (
-                        AdmissionRowLock(
-                            "scope-nodes",
-                            AgentNode,
-                            select(AgentNode).where(AgentNode.revoked_at.is_(None)),
-                        ),
-                    ),
-                )["scope-nodes"]
+                session.scalars(
+                    select(AgentNode)
+                    .where(AgentNode.revoked_at.is_(None))
+                    .order_by(AgentNode.node_id)
+                    .execution_options(populate_existing=True)
+                )
             )
             frozen_nodes = tuple(node.node_id for node in scope_nodes)
             if frozen_nodes != tuple(preview.scope.node_ids):

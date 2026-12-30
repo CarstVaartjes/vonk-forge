@@ -15,7 +15,6 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, func, select, text
-from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 from vonk_forge_contracts import RecipeDefinition, document_sha256
 
@@ -26,7 +25,6 @@ from cluster_profiles.controller_cli.profile_load import (
 )
 from vonk_agent_protocol.claims import AgentRuntimeIdentity
 from vonk_agent_protocol.wire_model import canonical_message
-from vonk_control.admission_locking import acquire_admission_keys, node_admission_key
 from vonk_control.auth import Actor
 from vonk_control.fleet_profile_contract.definitions import FleetProfileInput
 from vonk_control.fleet_profile_contract.review import FleetProfileApplicationView
@@ -53,6 +51,7 @@ from vonk_control.models.fleet import (
 )
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.node_capacity import bump_node_capacity, read_node_capacity_versions
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
 
 from .consumer_outcomes import not_adopted
@@ -557,10 +556,10 @@ def test_admission_serializes_insertion_of_a_previously_unknown_spark(postgres_e
     def after_roster_read(
         _connection, _cursor, statement, _parameters, _context, _many
     ):
-        # Admission locks node rows FOR NO KEY UPDATE.
+        # L11: admission reads active node rows plainly (no row lock).
         if (
             statement.startswith("SELECT agent_nodes.")
-            and "FOR NO KEY UPDATE" in statement
+            and "WHERE agent_nodes.revoked_at IS NULL" in statement
         ):
             snapshot_locked.set()
             assert release.wait(timeout=30)
@@ -852,10 +851,10 @@ def test_admission_serializes_run_replacement_until_acceptance_commits(
     def after_roster_read(
         _connection, _cursor, statement, _parameters, _context, _many
     ):
-        # Admission locks node rows FOR NO KEY UPDATE.
+        # L10/L11: admission reads active node rows plainly without locking RecipeRun.
         if (
             statement.startswith("SELECT agent_nodes.")
-            and "FOR NO KEY UPDATE" in statement
+            and "WHERE agent_nodes.revoked_at IS NULL" in statement
         ):
             snapshot_locked.set()
             assert release.wait(timeout=30)
@@ -880,14 +879,12 @@ def test_admission_serializes_run_replacement_until_acceptance_commits(
             )
             try:
                 assert snapshot_locked.wait(timeout=30)
-                with pytest.raises(OperationalError) as failure:
-                    change_run()
-                assert getattr(failure.value.orig, "sqlstate", None) == "55P03"
+                # Under L10, admission does not hold a row lock on RecipeRun.
+                change_run()
             finally:
                 release.set()
             response = future.result(timeout=30)
         assert response.status_code == 202, response.text
-        change_run()
     finally:
         release.set()
         event.remove(postgres_engine, "after_cursor_execute", after_roster_read)
@@ -1067,6 +1064,7 @@ def test_superseded_child_contention_is_parked_without_holding_admission(
 
     def before_lock(connection, _cursor, statement, parameters, _context, _many):
         is_job_write = locked_model is Job and statement.startswith("UPDATE jobs ")
+        is_operation_write = statement.startswith("UPDATE agent_operations ")
         is_row_lock = (
             statement.startswith(prefix)
             and "FOR UPDATE" in statement
@@ -1075,7 +1073,9 @@ def test_superseded_child_contention_is_parked_without_holding_admission(
                 or f"{locked_model.__tablename__}.parent_job_id IN" in statement
             )
         )
-        if (is_job_write or is_row_lock) and names_locked_owner(parameters):
+        if (is_job_write or is_operation_write or is_row_lock) and names_locked_owner(
+            parameters
+        ):
             # Capture parameterless SQL and the exact requesting backend. A
             # failure must identify the wait rather than guess from its owner.
             lock_statements.append(statement[:512])
@@ -1142,13 +1142,13 @@ def test_superseded_child_contention_is_parked_without_holding_admission(
                 assert replay.json()["request_key"] == request_body["request_key"]
                 with sessions.begin() as admission:
                     scope = tuple(admission.scalars(select(AgentNode.node_id)))
-                    # This independent SQL transaction can take every node
-                    # gate before the locker rolls back: the HTTP request
-                    # retained its receipt, not its admission transaction.
-                    acquire_admission_keys(
-                        admission,
-                        tuple(node_admission_key(node_id) for node_id in scope),
-                        holder="profile-contention-proof",
+                    # This independent SQL transaction can bump every node's
+                    # capacity version before the locker rolls back: the HTTP
+                    # request retained its receipt, not its admission
+                    # transaction.
+                    expected = read_node_capacity_versions(admission, scope)
+                    bump_node_capacity(
+                        admission, expected, holder="profile-contention-proof"
                     )
                 with sessions() as session:
                     assert (

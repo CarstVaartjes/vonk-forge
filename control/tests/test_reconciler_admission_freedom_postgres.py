@@ -12,12 +12,6 @@ import pytest
 from sqlalchemy import event, select
 
 from vonk_agent_protocol.wire_model import canonical_message
-from vonk_control.admission_locking import (
-    AdmissionRowLock,
-    acquire_admission_keys,
-    lock_admission_rows,
-    node_admission_key,
-)
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.jobs.documents import RecipeStopParent
 from vonk_control.model_cache.errors import ModelCacheConflictUnknown
@@ -25,6 +19,7 @@ from vonk_control.models.cache import ModelCacheOperation, ModelCacheSet
 from vonk_control.models.execution import ResourceReservation
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
+from vonk_control.node_capacity import node_capacity_admission
 
 from .fleet_profiles_support import _uuid
 from .node_contacts import contact_row
@@ -39,32 +34,19 @@ from .test_model_removal_reference_lifecycle import _removal_service
 
 
 def _admit_capacity(sessions, node_id: str) -> None:
-    """Run the NOWAIT node-key and row admission for a fresh workload."""
+    """Run the ``node_capacity`` CAS admission for a fresh workload."""
 
-    with sessions.begin() as session:
-        acquire_admission_keys(
-            session,
-            (node_admission_key(node_id),),
-            holder="run-admission",
-        )
-        lock_admission_rows(
-            session,
-            (
-                AdmissionRowLock(
-                    "target-agent-nodes",
-                    AgentNode,
-                    select(AgentNode).where(AgentNode.node_id == node_id),
-                ),
-                AdmissionRowLock(
-                    "target-reservations",
-                    ResourceReservation,
-                    select(ResourceReservation).where(
-                        ResourceReservation.node_id == node_id,
-                        ResourceReservation.state.in_(["active", "promised"]),
-                    ),
-                ),
-            ),
-        )
+    with (
+        sessions.begin() as session,
+        node_capacity_admission(session, (node_id,), holder="run-admission"),
+    ):
+        session.scalars(select(AgentNode).where(AgentNode.node_id == node_id)).all()
+        session.scalars(
+            select(ResourceReservation).where(
+                ResourceReservation.node_id == node_id,
+                ResourceReservation.state.in_(["active", "promised"]),
+            )
+        ).all()
 
 
 def _run_held_at_commit(

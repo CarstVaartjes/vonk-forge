@@ -5,8 +5,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from pydantic import TypeAdapter
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.agent_operations import RecipeStartResult
@@ -26,6 +27,7 @@ from vonk_agent_protocol.recipe_operations import (
 )
 from vonk_agent_protocol.state_machines import InstallationState, RunState
 from vonk_agent_protocol.wire_model import canonical_message
+from vonk_control.conditional_update import conditional_update
 from vonk_control.fleet_profiles.stop_contract import ProfileJobRunStopJob
 from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import (
@@ -157,8 +159,6 @@ def reinstall_in_flight(session: Session, installation_id: str) -> str | None:
 def _active_recipe_revision(
     session: Session,
     revision_id: str | None,
-    *,
-    for_update: bool = False,
 ) -> CatalogDocumentRevision | None:
     """Load only an active canonical Recipe revision by stable id."""
 
@@ -169,8 +169,6 @@ def _active_recipe_revision(
         CatalogDocumentRevision.kind == "recipe",
         CatalogDocumentRevision.state == CatalogRevisionState.ACTIVE,
     )
-    if for_update:
-        statement = statement.with_for_update(of=CatalogDocumentRevision)
     return session.scalar(statement)
 
 
@@ -235,10 +233,12 @@ def record_build_evidence(
     """
 
     # A retried build may already be present in this transaction's identity map
-    # with the previous attempt's upload fields. Refresh under the row lock so
+    # with the previous attempt's upload fields. Refresh before reading so
     # terminal evidence is compared with the upload transaction that just
-    # completed, not with stale in-memory values.
-    session.refresh(build, with_for_update=True)
+    # completed, and commit with a conditional UPDATE instead of a row lock.
+    session.refresh(build)
+    read_state = build.state
+    read_updated_at = build.updated_at
     try:
         result = RecipeBuildEvidence.model_validate_json(canonical_message(evidence))
     except TypeError, ValueError:
@@ -258,12 +258,26 @@ def record_build_evidence(
         )
     # The authenticated current attempt and verified ingress own these bytes.
     # Stored success/size observations are derived bookkeeping, not a veto.
-    build.state = RecipeBuildState.SUCCEEDED.value
-    build.image_digest = image_digest
-    build.oci_layout_sha256 = layout_digest
-    build.image_bytes = image_bytes
-    build.error = None
-    build.updated_at = now
+    updated = conditional_update(
+        session,
+        update(RecipeBuild)
+        .where(
+            RecipeBuild.id == build.id,
+            RecipeBuild.state == read_state,
+            RecipeBuild.updated_at == read_updated_at,
+        )
+        .values(
+            state=RecipeBuildState.SUCCEEDED.value,
+            image_digest=image_digest,
+            oci_layout_sha256=layout_digest,
+            image_bytes=image_bytes,
+            error=None,
+            updated_at=now,
+        ),
+    )
+    if not updated:
+        raise StaleDataError("recipe build changed while recording image evidence")
+    session.expire(build)
     return True
 
 
@@ -321,7 +335,7 @@ def prepare_exact_recipe_run_observation_nodes(
     *,
     now: datetime,
 ) -> tuple[RunNode, ...]:
-    """Lock this node's stoppable ranks; an empty report fails running ones.
+    """Observe this node's stoppable ranks; an empty report fails running ones.
 
     A complete empty report is also the Spark's word that no local run exists.
     For a stoppable run that is not running and owned by no live operation (a
@@ -340,7 +354,6 @@ def prepare_exact_recipe_run_observation_nodes(
                 RecipeRun.state.in_(STOPPABLE_RUN_STATES),
             )
             .order_by(RunNode.run_id)
-            .with_for_update(of=RunNode)
         )
     )
     if included_run_ids - {node.run_id for node, _ in assigned}:
@@ -353,7 +366,9 @@ def prepare_exact_recipe_run_observation_nodes(
     received_at = _aware(now)
     if not included_run_ids:
         for node, run in assigned:
-            if _aware(node.updated_at) >= received_at or (
+            read_state = node.state
+            read_updated_at = node.updated_at
+            if _aware(read_updated_at) >= received_at or (
                 node.observed_run_generation == run.run_generation
                 and node.observation_observed_at is not None
                 and _aware(node.observation_observed_at) >= observed_at
@@ -362,6 +377,17 @@ def prepare_exact_recipe_run_observation_nodes(
             if run.state not in STOPPABLE_NOT_RUNNING_RUN_STATES:
                 if _run_is_one_shot(session, run):
                     continue
+                if not conditional_update(
+                    session,
+                    update(RunNode)
+                    .where(
+                        RunNode.id == node.id,
+                        RunNode.state == read_state,
+                        RunNode.updated_at == read_updated_at,
+                    )
+                    .values(updated_at=read_updated_at),
+                ):
+                    raise StaleDataError("run node changed during empty observation")
                 transition_rank(node, RunState.FAILED, now=received_at)
                 node.observed_run_generation = None
                 node.observation_process_running = None
@@ -372,6 +398,17 @@ def prepare_exact_recipe_run_observation_nodes(
             elif _aware(run.updated_at) < received_at and not run_has_live_operation(
                 session, run.id
             ):
+                if not conditional_update(
+                    session,
+                    update(RunNode)
+                    .where(
+                        RunNode.id == node.id,
+                        RunNode.state == read_state,
+                        RunNode.updated_at == read_updated_at,
+                    )
+                    .values(updated_at=read_updated_at),
+                ):
+                    raise StaleDataError("run node changed during empty observation")
                 node.observed_run_generation = run.run_generation
                 node.observation_process_running = False
                 node.observation_observed_at = observed_at

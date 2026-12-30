@@ -6,7 +6,8 @@ import re
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.contracts import AgentClaim
@@ -30,6 +31,7 @@ from vonk_control.agent_jobs.predicates import (
     _held_claim_conditions,
     _refusal_reason,
 )
+from vonk_control.agent_jobs.reconciler_writes import is_reconciler_conflict
 from vonk_control.agent_jobs.stored import (
     column_field,
     column_is_document,
@@ -37,6 +39,7 @@ from vonk_control.agent_jobs.stored import (
 )
 from vonk_control.auth import AgentSource
 from vonk_control.categorized_errors import InvalidValue
+from vonk_control.conditional_update import conditional_update
 from vonk_control.gpu.health import GPU_HEALTH_CODES
 from vonk_control.jobs.agent_contract import ClaimFacts
 from vonk_control.logging import redact_text
@@ -293,27 +296,60 @@ def record_boundary_refusal(
         raise InvalidValue(
             "agent boundary is invalid", reason=InvalidRequestReason.MALFORMED
         )
-    with self._sessions.begin() as session:
-        current = session.scalar(
-            select(AgentOperationAttempt).where(AgentOperationAttempt.fence == fence)
-        )
-        if current is None:
+    try:
+        with self._sessions.begin() as session:
+            current = session.scalar(
+                select(AgentOperationAttempt).where(
+                    AgentOperationAttempt.fence == fence
+                )
+            )
+            if current is None:
+                return False
+            operation = session.scalar(
+                select(StoredOperation)
+                .where(StoredOperation.id == current.operation_id)
+                .execution_options(populate_existing=True)
+            )
+            if operation is None or operation.current_attempt != current.attempt:
+                return False
+            reason = _refusal_reason(prefix, check, attempt=current.attempt, **facts)
+            if (
+                operation.state not in _CONCLUDED_OUTCOMES
+                and operation.status_reason != reason
+                and _is_refusal_reason(operation.status_reason)
+            ):
+                updated = conditional_update(
+                    session,
+                    update(StoredOperation)
+                    .where(
+                        StoredOperation.id == current.operation_id,
+                        StoredOperation.current_attempt == current.attempt,
+                        StoredOperation.state == operation.state,
+                        StoredOperation.status_reason.is_(None)
+                        if operation.status_reason is None
+                        else StoredOperation.status_reason == operation.status_reason,
+                    )
+                    .values(status_reason=reason),
+                )
+                if not updated:
+                    return False
+                operation = session.get(
+                    StoredOperation, current.operation_id, populate_existing=True
+                )
+                if operation is None:
+                    return False
+            if operation.state not in _CONCLUDED_OUTCOMES:
+                self._write_refusal_note(
+                    session,
+                    operation=None,
+                    job_id=operation.parent_job_id,
+                    reason=reason,
+                )
+            return True
+    except OperationalError as error:
+        if is_reconciler_conflict(error):
             return False
-        operation = session.scalar(
-            select(StoredOperation)
-            .where(StoredOperation.id == current.operation_id)
-            .with_for_update(of=StoredOperation)
-        )
-        if operation is None or operation.current_attempt != current.attempt:
-            return False
-        reason = _refusal_reason(prefix, check, attempt=current.attempt, **facts)
-        self._write_refusal_note(
-            session,
-            operation=operation,
-            job_id=operation.parent_job_id,
-            reason=reason,
-        )
-        return True
+        raise
 
 
 def _excluded_work_refusal(

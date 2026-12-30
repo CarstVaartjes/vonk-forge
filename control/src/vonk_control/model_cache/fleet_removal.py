@@ -413,7 +413,6 @@ class FleetRemovalMixin:
                         lifecycle._uninstall_plan_in_session,
                         session,
                         installation.id,
-                        lock=False,
                         preserve_model_files=True,
                     ),
                 )

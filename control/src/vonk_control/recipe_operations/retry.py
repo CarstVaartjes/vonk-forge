@@ -7,18 +7,22 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
+from vonk_control.conditional_update import conditional_update
 from vonk_control.jobs.documents import RecipeBuildIntent
 from vonk_control.lifecycle.evidence import Damaged, Residue, read_or_rebuild
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
 from vonk_control.recipe_builds.cancellation import build_cancellation
-from vonk_control.recipe_builds.common import RecipeBuildPlan
+from vonk_control.recipe_builds.common import (
+    RecipeBuildAdmissionBusy,
+    RecipeBuildPlan,
+)
 from vonk_control.recipe_operations.errors import RecipeRequestInvalid, RecipeRetryLater
 from vonk_control.recipe_operations.execution_contract import (
     build_plan_document,
@@ -50,17 +54,15 @@ class RetryMixin:
         if service._builds is None:
             raise RecipeRetryLater("recipe build service is unavailable")
         owner_id = _parent_identity(previous, "owner_id")
-        build = (
-            session.get(RecipeBuild, owner_id, with_for_update=True)
-            if owner_id is not None
-            else None
-        )
+        build = session.get(RecipeBuild, owner_id) if owner_id is not None else None
         if (
             owner_id is None
             or build is None
             or build.state != LifecycleState.FAILED.value
         ):
             raise RecipeRequestInvalid("recipe build is not retryable")
+        read_build_state = build.state
+        read_build_updated_at = build.updated_at
         active = next(
             (
                 job
@@ -127,6 +129,17 @@ class RetryMixin:
                 "build request re-plans it"
             )
         plan = loaded
+        if not conditional_update(
+            session,
+            update(RecipeBuild)
+            .where(
+                RecipeBuild.id == build.id,
+                RecipeBuild.state == read_build_state,
+                RecipeBuild.updated_at == read_build_updated_at,
+            )
+            .values(updated_at=read_build_updated_at),
+        ):
+            raise RecipeBuildAdmissionBusy
         service._release(session, "recipe-build", owner_id, now)
         return service._start_build_in_session(
             session,

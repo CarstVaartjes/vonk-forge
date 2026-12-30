@@ -25,6 +25,7 @@ from vonk_control.agent_jobs.evidence import (
     _reconciled_dead_attempt_reason,
 )
 from vonk_control.agent_jobs.predicates import _claim_predicate
+from vonk_control.agent_jobs.reconciler_writes import guard_attempt
 from vonk_control.agent_jobs.retry import superseded_cancellation_deadline
 from vonk_control.agent_jobs.stored import (
     column_field,
@@ -324,13 +325,27 @@ def _fail_spent_start_budgets(
                 AgentOperationAttempt.operation_id == operation.id,
                 AgentOperationAttempt.attempt == operation.current_attempt,
             )
-            .with_for_update(of=AgentOperationAttempt)
+            .execution_options(populate_existing=True)
         )
         # Reported progress extends the budget: only a stalled start is spent.
         deadline = _start_deadline(operation, attempt, now)
         if deadline is None or _aware(now) < deadline:
             continue
         if attempt is None or (
+            operation.state == LifecycleState.RUNNING
+            and attempt.state == LifecycleState.RUNNING
+            and _aware(attempt.lease_deadline) > _aware(now)
+        ):
+            continue
+        if not guard_attempt(session, attempt):
+            continue
+        attempt = session.get(AgentOperationAttempt, attempt.id, populate_existing=True)
+        if attempt is None:
+            continue
+        deadline = _start_deadline(operation, attempt, now)
+        if deadline is None or _aware(now) < deadline:
+            continue
+        if (
             operation.state == LifecycleState.RUNNING
             and attempt.state == LifecycleState.RUNNING
             and _aware(attempt.lease_deadline) > _aware(now)

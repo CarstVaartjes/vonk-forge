@@ -7,8 +7,9 @@ import uuid
 from datetime import UTC
 from typing import TYPE_CHECKING, cast
 
-from sqlalchemy import inspect, select
+from sqlalchemy import inspect, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.claims import AGENT_PROTOCOL_VERSION
 from vonk_agent_protocol.contracts import AgentResult, AgentUpgradePayload
@@ -25,6 +26,7 @@ from vonk_control.agent_upgrades.contract import (
     AgentUpgradeRolloutResult,
 )
 from vonk_control.agent_upgrades.package_activation import matches_receipt
+from vonk_control.conditional_update import conditional_update
 from vonk_control.inventory.items import runtime_value
 from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.agent_operation import AgentOperationAdapter
@@ -207,16 +209,7 @@ class DispatchMixin:
             waiting = never_attempted.get(node_id)
             if node_id in skipped or (node_id in materialized and waiting is None):
                 continue
-            # Only a Spark about to be queued is locked; a waiting order's
-            # Spark is merely checked for drift.
-            if waiting is not None or not lock_rows:
-                node = session.get(AgentNode, node_id)
-            else:
-                node = session.scalar(
-                    select(AgentNode)
-                    .where(AgentNode.node_id == node_id)
-                    .with_for_update(of=AgentNode)
-                )
+            node = session.get(AgentNode, node_id)
             if node is None:
                 skipped[node_id] = "does not exist"
             elif service._at_target(node, package):
@@ -241,6 +234,23 @@ class DispatchMixin:
             if service._ineligible_reason(node, package, now) is not None:
                 deferred.append(node_id)
                 continue
+            if lock_rows:
+                unchanged = conditional_update(
+                    session,
+                    update(AgentNode)
+                    .where(
+                        AgentNode.node_id == node_id,
+                        AgentNode.state == node.state,
+                        AgentNode.revoked_at.is_(None)
+                        if node.revoked_at is None
+                        else AgentNode.revoked_at == node.revoked_at,
+                        AgentNode.workload_intent_ordinal
+                        == node.workload_intent_ordinal,
+                    )
+                    .values(state=AgentNode.state),
+                )
+                if not unchanged:
+                    raise StaleDataError(f"agent node {node_id} changed concurrently")
             not_queued = service._enqueue_node(
                 session, parent, node_id, lock_rows=lock_rows
             )

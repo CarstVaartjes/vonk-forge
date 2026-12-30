@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import copy
+from contextlib import nullcontext
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import CursorResult, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -14,19 +15,14 @@ from vonk_agent_protocol.identifiers import is_digest, is_prefixed_digest
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.reason_codes.recipes import RecipeBuildCode
 from vonk_agent_protocol.state_machines import ReservationState
-from vonk_control.admission_locking import (
-    AdmissionLockBusy,
-    AdmissionRowLock,
-    acquire_admission_keys,
-    lock_admission_rows,
-    node_admission_key,
-)
+from vonk_control.admission_locking import AdmissionLockBusy
 from vonk_control.gpu.health import gpu_health_reason
 from vonk_control.inventory.items import runtime_value
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import ResourceReservation
 from vonk_control.models.fleet import AgentNode
+from vonk_control.node_capacity import node_capacity_admission
 from vonk_control.recipe_builds.common import (
     _BUILD_OBSERVATION_DELAYS,
     BUILD_ARTIFACT_FORMAT,
@@ -45,6 +41,7 @@ from vonk_control.recipe_builds.common import (
 from vonk_control.recipe_builds.receipts import CompletedRecipeBuild
 from vonk_control.recipe_operations.execution_contract import (
     RecipeExecutionContractError,
+    StoredBuildPolicyReport,
     build_plan_document,
     parse_stored_build_plan,
     parse_stored_build_policy,
@@ -80,28 +77,40 @@ def persist_plan_in_session(
             "prepared source build policy is invalid" + error.detail,
             reason=WaitReason.STALE_PLAN,
         ) from error
+    guard = (
+        node_capacity_admission(session, (plan.builder_node_id,), holder="recipe-build")
+        if policy.prebuilt_image is None
+        else nullcontext()
+    )
+    try:
+        with guard:
+            return _persist_plan_checked(
+                self,
+                session,
+                plan,
+                policy=policy,
+                policy_document=policy_document,
+                now=now,
+            )
+    except AdmissionLockBusy as error:
+        raise RecipeBuildAdmissionBusy from error
+
+
+def _persist_plan_checked(
+    self: RecipeBuildService,
+    session: Session,
+    plan: RecipeBuildPlan,
+    *,
+    policy: StoredBuildPolicyReport,
+    policy_document: dict[str, object],
+    now: datetime,
+) -> RecipeBuildPlan:
     if policy.prebuilt_image is None:
-        try:
-            acquire_admission_keys(
-                session,
-                (node_admission_key(plan.builder_node_id),),
-                holder="recipe-build",
-            )
-            locked = lock_admission_rows(
-                session,
-                (
-                    AdmissionRowLock(
-                        "build-builder-node",
-                        AgentNode,
-                        select(AgentNode).where(
-                            AgentNode.node_id == plan.builder_node_id
-                        ),
-                    ),
-                ),
-            )
-            node = next(iter(locked["build-builder-node"]), None)
-        except AdmissionLockBusy as error:
-            raise RecipeBuildAdmissionBusy from error
+        node = session.scalar(
+            select(AgentNode)
+            .where(AgentNode.node_id == plan.builder_node_id)
+            .execution_options(populate_existing=True)
+        )
         if node is None:
             raise RecipeBuildUnknown(
                 RecipeBuildCode.NODE_UNKNOWN,
@@ -118,22 +127,12 @@ def persist_plan_in_session(
                 reason=WaitReason.SCOPE_CHANGED,
             )
     authority_id = plan.recipe_revision_id
-    # A publication can replace source while keeping the recipe JSON unchanged.
-    # Bind acceptance to the reviewed context, under the same revision lock the
-    # importer uses; a conflict re-plans before any build row or effect is made.
-    locked = lock_admission_rows(
-        session,
-        (
-            AdmissionRowLock(
-                "build-recipe-revision",
-                CatalogDocumentRevision,
-                select(CatalogDocumentRevision).where(
-                    CatalogDocumentRevision.id == authority_id
-                ),
-            ),
-        ),
+    # Bind acceptance to the reviewed context read plainly inside the CAS scope.
+    revision = session.scalar(
+        select(CatalogDocumentRevision)
+        .where(CatalogDocumentRevision.id == authority_id)
+        .execution_options(populate_existing=True)
     )
-    revision = next(iter(locked["build-recipe-revision"]), None)
     if (
         revision is None
         or revision.content_digest != plan.recipe_content_sha256
@@ -295,26 +294,36 @@ def _record_success_once(
             RecipeBuildCode.EVIDENCE_INVALID, "build result evidence is invalid"
         )
     with self._sessions.begin() as session:
-        build = session.get(RecipeBuild, build_id, with_for_update=True)
-        if build is None:
-            # The derived index is disposable. Verified ingress completion still
-            # describes these bytes; the request-led planner reindexes storage.
-            return CompletedRecipeBuild(
-                build_id, image_digest, oci_layout_sha256, image_bytes
+        # The current accepted input binds the completion. An old failed or
+        # succeeded label is not an independent content-verification authority.
+        updated = session.execute(
+            update(RecipeBuild)
+            .where(
+                RecipeBuild.id == build_id,
+                RecipeBuild.build_input_sha256 == build_input_sha256,
             )
-        if build.build_input_sha256 != build_input_sha256:
+            .values(
+                state=RecipeBuildState.SUCCEEDED.value,
+                image_digest=image_digest,
+                oci_layout_sha256=oci_layout_sha256,
+                image_bytes=image_bytes,
+                error=None,
+                updated_at=now,
+            )
+        )
+        if not (isinstance(updated, CursorResult) and updated.rowcount == 1):
+            build = session.get(RecipeBuild, build_id)
+            if build is None:
+                # The derived index is disposable. Verified ingress completion
+                # still describes these bytes; the request-led planner reindexes
+                # storage.
+                return CompletedRecipeBuild(
+                    build_id, image_digest, oci_layout_sha256, image_bytes
+                )
             raise RecipeBuildUnknown(
                 RecipeBuildCode.INPUT_MISMATCH,
                 "build result does not match its inputs",
             )
-        # The current accepted input binds the completion. An old failed or
-        # succeeded label is not an independent content-verification authority.
-        build.state = RecipeBuildState.SUCCEEDED.value
-        build.image_digest = image_digest
-        build.oci_layout_sha256 = oci_layout_sha256
-        build.image_bytes = image_bytes
-        build.error = None
-        build.updated_at = now
     return CompletedRecipeBuild(build_id, image_digest, oci_layout_sha256, image_bytes)
 
 
@@ -327,12 +336,10 @@ def reserve_in_session(
     request_id: str | None = None,
 ) -> None:
     try:
-        acquire_admission_keys(
-            session,
-            (node_admission_key(plan.builder_node_id),),
-            holder="recipe-build",
-        )
-        self._reserve_in_session(session, plan, now=now, request_id=request_id)
+        with node_capacity_admission(
+            session, (plan.builder_node_id,), holder="recipe-build"
+        ):
+            self._reserve_in_session(session, plan, now=now, request_id=request_id)
     except AdmissionLockBusy as error:
         raise RecipeBuildAdmissionBusy from error
     except RecipeBuildUnknown:
@@ -364,31 +371,21 @@ def _reserve_in_session(
     now: datetime,
     request_id: str | None,
 ) -> None:
-    locked = lock_admission_rows(
-        session,
-        (
-            AdmissionRowLock(
-                "build-builder-node",
-                AgentNode,
-                select(AgentNode).where(AgentNode.node_id == plan.builder_node_id),
-            ),
-            AdmissionRowLock(
-                "build-recipe-revision",
-                CatalogDocumentRevision,
-                select(CatalogDocumentRevision).where(
-                    CatalogDocumentRevision.id == plan.recipe_revision_id
-                ),
-            ),
-            AdmissionRowLock(
-                "build-recipe-build",
-                RecipeBuild,
-                select(RecipeBuild).where(RecipeBuild.id == plan.build_id),
-            ),
-        ),
+    node = session.scalar(
+        select(AgentNode)
+        .where(AgentNode.node_id == plan.builder_node_id)
+        .execution_options(populate_existing=True)
     )
-    node = next(iter(locked["build-builder-node"]), None)
-    revision = next(iter(locked["build-recipe-revision"]), None)
-    build = next(iter(locked["build-recipe-build"]), None)
+    revision = session.scalar(
+        select(CatalogDocumentRevision)
+        .where(CatalogDocumentRevision.id == plan.recipe_revision_id)
+        .execution_options(populate_existing=True)
+    )
+    build = session.scalar(
+        select(RecipeBuild)
+        .where(RecipeBuild.id == plan.build_id)
+        .execution_options(populate_existing=True)
+    )
     if (
         revision is None
         or revision.kind != "recipe"

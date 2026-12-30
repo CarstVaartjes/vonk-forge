@@ -17,6 +17,7 @@ from vonk_agent_protocol.state_machines import (
     InstallationState,
     ReservationState,
 )
+from vonk_control import node_capacity as node_capacity_module
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.installations.installed_bytes import reconcile_missing_installations
 from vonk_control.models.execution import (
@@ -27,9 +28,6 @@ from vonk_control.models.execution import (
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
-from vonk_control.recipe_operations import (
-    reconciliation_authority as recipe_operations_module,
-)
 from vonk_control.run_switch_contract.requests import (
     RunSwitchCleanupApplyRequest,
     RunSwitchCleanupPreviewRequest,
@@ -111,23 +109,20 @@ def test_postgres_reconcile_lock_excludes_concurrent_group_start(
         (item.node_id, item.blockers) for item in start_plan.nodes
     ]
 
-    original_lock_rows = recipe_operations_module.lock_admission_rows
+    original_bump = node_capacity_module.bump_node_capacity
     cleanup_has_rows = threading.Event()
     release_cleanup = threading.Event()
 
-    def hold_cleanup_rows(session, requests):
-        locked = original_lock_rows(session, requests)
-        names = {request.name for request in requests}
-        if "reconcile-installation" in names:
+    def hold_cleanup_bump(session, expected_versions, *, holder=None):
+        result = original_bump(session, expected_versions, holder=holder)
+        if holder == "recipe-operation":
             cleanup_has_rows.set()
             assert release_cleanup.wait(timeout=10), (
                 "the test did not release the reconciliation transaction"
             )
-        return locked
+        return result
 
-    monkeypatch.setattr(
-        recipe_operations_module, "lock_admission_rows", hold_cleanup_rows
-    )
+    monkeypatch.setattr(node_capacity_module, "bump_node_capacity", hold_cleanup_bump)
     cleanup_request_id = str(uuid.uuid4())
     with ThreadPoolExecutor(max_workers=1) as workers:
         cleanup = workers.submit(

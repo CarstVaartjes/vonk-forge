@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -23,28 +23,28 @@ from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.admission_locking import (
     AdmissionLockBusy,
     ConstraintReplay,
-    acquire_admission_keys,
     admission_attempts,
     admission_wait_exhausted,
     admitting,
     is_admission_contention,
-    node_admission_key,
 )
 from vonk_control.agent_operation_facts import aware
+from vonk_control.conditional_update import conditional_update
 from vonk_control.install_admission.contracts import InstallAdmissionBusy
 from vonk_control.jobs.documents import controller_recipe_document
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.execution import InstallationNode, RecipeInstallation
+from vonk_control.node_capacity import node_capacity_admission
 from vonk_control.recipe_operations.contracts import (
     RecipeInstallationAbandonResult,
     RecipeInstallationDisposal,
 )
-from vonk_control.recipe_operations.errors import RecipeRequestInvalid
+from vonk_control.recipe_operations.errors import RecipeRequestInvalid, RecipeRetryLater
 from vonk_control.recipe_operations.interfaces import RecipeOperationView
+from vonk_control.recipe_operations.optimistic_writes import is_optimistic_conflict
 from vonk_control.run_switch_contract.requests import RunSwitchReconciliationAuthority
 from vonk_control.runs.admission import RunAdmissionBusy
 from vonk_control.strict_json import serialize_json_value
-from vonk_control.waits.persisted import schedule_wait
 
 if TYPE_CHECKING:
     from vonk_control.recipe_operations.service import RecipeOperationService
@@ -82,73 +82,83 @@ class UninstallMixin:
                     )
                 )
                 try:
-                    acquire_admission_keys(
+                    replay = service._idempotent_in_session(
                         session,
-                        tuple(node_admission_key(node_id) for node_id in target_nodes),
-                        holder="recipe-operation",
+                        request_id,
+                        WireAgentOperation.RECIPE_RECONCILE.value,
+                        None,
+                        owner_kind="installation",
+                        owner_id=installation_id,
                     )
+                    if replay is not None:
+                        return replay
+                    with node_capacity_admission(
+                        session, target_nodes, holder="recipe-operation"
+                    ):
+                        authority = service._reconciliation_authority_in_session(
+                            session, installation_id, lock=True
+                        )
+                        if canonical_message(authority) != canonical_message(
+                            expected_authority
+                        ):
+                            raise RecipeRequestInvalid(
+                                "reconciliation authority changed after preview",
+                                reason=InvalidRequestReason.CONFLICT,
+                            )
+                        existing = service._idempotent_in_session(
+                            session,
+                            request_id,
+                            WireAgentOperation.RECIPE_RECONCILE.value,
+                            None,
+                            owner_kind="installation",
+                            owner_id=installation_id,
+                        )
+                        if existing is not None:
+                            return existing
+                        pending_targets = tuple(
+                            target
+                            for target in authority.targets
+                            if target.state == "pending"
+                        )
+                        if not pending_targets:
+                            raise RecipeRequestInvalid(
+                                "reconciliation has no pending targets but is not complete"
+                            )
+                        payloads = tuple(
+                            (
+                                target.node_id,
+                                serialize_json_value(
+                                    RecipeReconcilePayload(
+                                        installation_id=authority.installation_id,
+                                        plan_digest=authority.original_plan_digest,
+                                    )
+                                ),
+                            )
+                            for target in pending_targets
+                        )
+                        job = service._queue_in_session(
+                            session,
+                            kind=WireAgentOperation.RECIPE_RECONCILE.value,
+                            owner_kind="installation",
+                            owner_id=installation_id,
+                            plan_digest=run_switch_plan_digest,
+                            actor=actor,
+                            request_id=request_id,
+                            node_payloads=payloads,
+                            authority_digest=authority.recipe_content_sha256,
+                            now=now,
+                            workload_intent_ordinal=workload_intent_ordinal,
+                            job_context={
+                                "reconciliation_authority": controller_recipe_document(
+                                    authority
+                                ),
+                            },
+                        )
                 except AdmissionLockBusy as error:
                     raise InstallAdmissionBusy(
                         ReconcileCode.CAPACITY_BUSY,
                         reason=WaitReason.OBSERVATION_UNAVAILABLE,
                     ) from error
-                authority = service._reconciliation_authority_in_session(
-                    session, installation_id, lock=True
-                )
-                if canonical_message(authority) != canonical_message(
-                    expected_authority
-                ):
-                    raise RecipeRequestInvalid(
-                        "reconciliation authority changed after preview",
-                        reason=InvalidRequestReason.CONFLICT,
-                    )
-                existing = service._idempotent_in_session(
-                    session,
-                    request_id,
-                    WireAgentOperation.RECIPE_RECONCILE.value,
-                    None,
-                    owner_kind="installation",
-                    owner_id=installation_id,
-                )
-                if existing is not None:
-                    return existing
-                pending_targets = tuple(
-                    target for target in authority.targets if target.state == "pending"
-                )
-                if not pending_targets:
-                    raise RecipeRequestInvalid(
-                        "reconciliation has no pending targets but is not complete"
-                    )
-                payloads = tuple(
-                    (
-                        target.node_id,
-                        serialize_json_value(
-                            RecipeReconcilePayload(
-                                installation_id=authority.installation_id,
-                                plan_digest=authority.original_plan_digest,
-                            )
-                        ),
-                    )
-                    for target in pending_targets
-                )
-                job = service._queue_in_session(
-                    session,
-                    kind=WireAgentOperation.RECIPE_RECONCILE.value,
-                    owner_kind="installation",
-                    owner_id=installation_id,
-                    plan_digest=run_switch_plan_digest,
-                    actor=actor,
-                    request_id=request_id,
-                    node_payloads=payloads,
-                    authority_digest=authority.recipe_content_sha256,
-                    now=now,
-                    workload_intent_ordinal=workload_intent_ordinal,
-                    job_context={
-                        "reconciliation_authority": controller_recipe_document(
-                            authority
-                        ),
-                    },
-                )
         except AdmissionLockBusy as error:
             raise InstallAdmissionBusy(
                 ReconcileCode.CAPACITY_BUSY, reason=WaitReason.OBSERVATION_UNAVAILABLE
@@ -219,6 +229,47 @@ class UninstallMixin:
         still unused; raising refuses the removal before anything is queued.
         """
         service = typing_cast("RecipeOperationService", self)
+        if unattended_guard is not None:
+            return service._uninstall_once(
+                installation_id,
+                actor=actor,
+                request_id=request_id,
+                workload_intent_ordinal=workload_intent_ordinal,
+                unattended_guard=unattended_guard,
+                also_removing=also_removing,
+                preserve_model_files=preserve_model_files,
+            )
+        refused: RunAdmissionBusy | None = None
+        for _attempt in admission_attempts():
+            try:
+                return service._uninstall_once(
+                    installation_id,
+                    actor=actor,
+                    request_id=request_id,
+                    workload_intent_ordinal=workload_intent_ordinal,
+                    unattended_guard=None,
+                    also_removing=also_removing,
+                    preserve_model_files=preserve_model_files,
+                )
+            except RunAdmissionBusy as error:
+                refused = error
+                if admission_wait_exhausted(error):
+                    break
+        assert refused is not None
+        raise refused
+
+    def _uninstall_once(
+        self,
+        installation_id: str,
+        *,
+        actor: str,
+        request_id: str,
+        workload_intent_ordinal: int | None = None,
+        unattended_guard: Callable[[Session], None] | None = None,
+        also_removing: Collection[str] = (),
+        preserve_model_files: bool = False,
+    ) -> RecipeOperationView:
+        service = typing_cast("RecipeOperationService", self)
 
         existing = service._idempotent(
             request_id,
@@ -233,12 +284,14 @@ class UninstallMixin:
         try:
             with admitting(), service._sessions.begin() as session:
                 installation_fence = session.scalar(
-                    select(RecipeInstallation)
-                    .where(RecipeInstallation.id == installation_id)
-                    .with_for_update(of=RecipeInstallation)
+                    select(RecipeInstallation).where(
+                        RecipeInstallation.id == installation_id
+                    )
                 )
                 if installation_fence is None:
                     raise RecipeRequestInvalid("recipe installation does not exist")
+                read_installation_state = installation_fence.state
+                read_installation_updated_at = installation_fence.updated_at
                 existing = service._idempotent_in_session(
                     session,
                     request_id,
@@ -252,7 +305,6 @@ class UninstallMixin:
                 plan = service._uninstall_plan_in_session(
                     session,
                     installation_id,
-                    lock=True,
                     also_removing=also_removing,
                     preserve_model_files=preserve_model_files,
                 )
@@ -281,6 +333,46 @@ class UninstallMixin:
                     now=now,
                 )
                 compiled_plans = {} if isinstance(compiled, Residue) else compiled
+                busy = False
+                updated = False
+                try:
+                    updated = conditional_update(
+                        session,
+                        update(RecipeInstallation)
+                        .where(
+                            RecipeInstallation.id == installation_id,
+                            RecipeInstallation.state == read_installation_state,
+                            RecipeInstallation.updated_at
+                            == read_installation_updated_at,
+                        )
+                        .values(updated_at=read_installation_updated_at),
+                    )
+                except OperationalError as error:
+                    if not is_admission_contention(error):
+                        raise
+                    busy = True
+                if busy:
+                    # conditional_update uses a 1 ms probe, not the full
+                    # admission wait budget, so raise outside the except block
+                    # so admission_wait_exhausted() does not read 55P03 from
+                    # __context__ and stop admission_attempts() from retrying.
+                    raise RunAdmissionBusy(
+                        "installation is busy while queuing uninstall"
+                    )
+                if not updated:
+                    raise RunAdmissionBusy(
+                        "installation changed while queuing uninstall"
+                    )
+                existing = service._idempotent_in_session(
+                    session,
+                    request_id,
+                    WireAgentOperation.RECIPE_UNINSTALL.value,
+                    None,
+                    owner_kind="installation",
+                    owner_id=installation_id,
+                )
+                if existing is not None:
+                    return existing
                 job = service._queue_in_session(
                     session,
                     kind=WireAgentOperation.RECIPE_UNINSTALL.value,
@@ -353,51 +445,93 @@ class UninstallMixin:
         service = typing_cast("RecipeOperationService", self)
 
         now = service._clock()
-        with service._sessions.begin() as session:
-            installation = session.scalar(
-                select(RecipeInstallation)
-                .where(RecipeInstallation.id == installation_id)
-                .with_for_update(of=RecipeInstallation)
-            )
-            if installation is None:
-                raise RecipeRequestInvalid("recipe installation does not exist")
-            if installation.state == InstallationState.UNINSTALLED:
-                # A restarted cleanup phase replays the disposal.  The row is
-                # already resolved, so the replay succeeds instead of failing
-                # the operation after the effect has landed.
-                return RecipeInstallationAbandonResult(
-                    installation_id=installation_id,
-                    disposition=RecipeInstallationDisposal.ABANDONED,
+        try:
+            with service._sessions.begin() as session:
+                installation = session.scalar(
+                    select(RecipeInstallation).where(
+                        RecipeInstallation.id == installation_id
+                    )
                 )
-            if untouched_since is not None and aware(installation.updated_at) > aware(
-                untouched_since
-            ):
-                raise RecipeRequestInvalid(
-                    "installation was adopted meanwhile; it cannot be abandoned",
-                    reason=InvalidRequestReason.UNSUPPORTED,
+                if installation is None:
+                    raise RecipeRequestInvalid("recipe installation does not exist")
+                if installation.state == InstallationState.UNINSTALLED:
+                    # A restarted cleanup phase replays the disposal.  The row is
+                    # already resolved, so the replay succeeds instead of failing
+                    # the operation after the effect has landed.
+                    return RecipeInstallationAbandonResult(
+                        installation_id=installation_id,
+                        disposition=RecipeInstallationDisposal.ABANDONED,
+                    )
+                read_installation_state = installation.state
+                read_installation_updated_at = installation.updated_at
+                if untouched_since is not None and aware(
+                    installation.updated_at
+                ) > aware(untouched_since):
+                    raise RecipeRequestInvalid(
+                        "installation was adopted meanwhile; it cannot be abandoned",
+                        reason=InvalidRequestReason.UNSUPPORTED,
+                    )
+                plan = service._uninstall_plan_in_session(session, installation_id)
+                if not plan.allowed or plan.disposition != "abandon":
+                    raise RecipeRequestInvalid(
+                        "installation is not a never-installed plan; it cannot be abandoned",
+                        reason=InvalidRequestReason.UNSUPPORTED,
+                    )
+                nodes = tuple(
+                    session.scalars(
+                        select(InstallationNode).where(
+                            InstallationNode.installation_id == installation_id
+                        )
+                    )
                 )
-            plan = service._uninstall_plan_in_session(
-                session, installation_id, lock=True
-            )
-            if not plan.allowed or plan.disposition != "abandon":
-                raise RecipeRequestInvalid(
-                    "installation is not a never-installed plan; it cannot be abandoned",
-                    reason=InvalidRequestReason.UNSUPPORTED,
+                for node in nodes:
+                    updated_node = conditional_update(
+                        session,
+                        update(InstallationNode)
+                        .where(
+                            InstallationNode.id == node.id,
+                            InstallationNode.state == node.state,
+                        )
+                        .values(
+                            state=InstallationNodeState.UNINSTALLED,
+                            updated_at=now,
+                        ),
+                    )
+                    if not updated_node:
+                        raise RecipeRetryLater(
+                            "installation node changed while abandoning",
+                            reason=WaitReason.SCOPE_CHANGED,
+                        )
+                    session.expire(node)
+                updated_installation = conditional_update(
+                    session,
+                    update(RecipeInstallation)
+                    .where(
+                        RecipeInstallation.id == installation.id,
+                        RecipeInstallation.state == read_installation_state,
+                        RecipeInstallation.updated_at == read_installation_updated_at,
+                    )
+                    .values(
+                        state=InstallationState.UNINSTALLED,
+                        wait_evidence=None,
+                        next_action_at=None,
+                        updated_at=now,
+                    ),
                 )
-            nodes = tuple(
-                session.scalars(
-                    select(InstallationNode)
-                    .where(InstallationNode.installation_id == installation_id)
-                    .with_for_update(of=InstallationNode)
-                )
-            )
-            for node in nodes:
-                node.state = InstallationNodeState.UNINSTALLED
-                node.updated_at = now
-            installation.state = InstallationState.UNINSTALLED
-            schedule_wait(installation, None)
-            installation.updated_at = now
-            service._release(session, "installation", installation_id, now)
+                if not updated_installation:
+                    raise RecipeRetryLater(
+                        "installation changed while abandoning",
+                        reason=WaitReason.SCOPE_CHANGED,
+                    )
+                session.expire(installation)
+                service._release(session, "installation", installation_id, now)
+        except OperationalError as error:
+            if not is_optimistic_conflict(error):
+                raise
+            raise RecipeRetryLater(
+                "installation changed while abandoning",
+                reason=WaitReason.SCOPE_CHANGED,
+            ) from error
         return RecipeInstallationAbandonResult(
             installation_id=installation_id,
             disposition=RecipeInstallationDisposal.ABANDONED,

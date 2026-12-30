@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import (
+    CursorResult,
     DateTime,
     and_,
     cast,
@@ -309,65 +310,56 @@ class TelemetryMaintenance:
         candidates: Sequence[Row[str, str, datetime]],
     ) -> None:
         sample_ids = [sample_id for sample_id, _node_id, _observed_at in candidates]
-
-        locked_rows = []
-        for chunk in TelemetryMaintenance._chunks(sample_ids):
-            locked_rows.extend(
-                session.execute(
-                    select(
-                        NodeTelemetrySample.id,
-                        NodeTelemetrySample.node_id,
-                        NodeTelemetrySample.observed_at,
-                    )
-                    .where(NodeTelemetrySample.id.in_(chunk))
-                    .order_by(
-                        NodeTelemetrySample.observed_at,
-                        NodeTelemetrySample.node_id,
-                        NodeTelemetrySample.id,
-                    )
-                    .with_for_update(of=NodeTelemetrySample)
-                ).all()
-            )
-        locked_ids = [row.id for row in locked_rows]
         rows = session.execute(
             _raw_candidate_statement(
                 cutoff=cutoff,
                 limit=limit,
-                sample_ids=locked_ids,
+                sample_ids=sample_ids,
             )
         ).all()
         sample_ids = [sample_id for sample_id, _node_id, _observed_at in rows]
 
-        pointers: list[NodeTelemetryLatest] = []
+        pointers: list[tuple[str, str]] = []
         for chunk in TelemetryMaintenance._chunks(sample_ids):
             pointers.extend(
-                session.scalars(
-                    select(NodeTelemetryLatest)
+                session.execute(
+                    select(
+                        NodeTelemetryLatest.node_id,
+                        NodeTelemetryLatest.sample_id,
+                    )
                     .where(NodeTelemetryLatest.sample_id.in_(chunk))
                     .order_by(NodeTelemetryLatest.node_id)
-                    .with_for_update(of=NodeTelemetryLatest)
                 ).all()
             )
-        pointers.sort(key=lambda pointer: pointer.node_id)
-        for pointer in pointers:
+        pointers.sort(key=lambda pointer: pointer[0])
+        for node_id, sample_id in pointers:
+            deleted = session.execute(
+                delete(NodeTelemetryLatest)
+                .where(
+                    NodeTelemetryLatest.node_id == node_id,
+                    NodeTelemetryLatest.sample_id == sample_id,
+                )
+                .execution_options(synchronize_session=False)
+            )
+            if not isinstance(deleted, CursorResult) or deleted.rowcount != 1:
+                continue
             events.append_in_session(
                 session,
                 FleetEventDraft(
                     event_type="node-telemetry",
-                    node_id=pointer.node_id,
+                    node_id=node_id,
                     entity_kind="node-telemetry-latest",
-                    entity_id=pointer.node_id,
-                    payload=NodeTelemetryPayload(
-                        node_id=pointer.node_id, sample_id=pointer.sample_id
-                    ),
+                    entity_id=node_id,
+                    payload=NodeTelemetryPayload(node_id=node_id, sample_id=sample_id),
                 ),
             )
-            session.delete(pointer)
-        session.flush()
         for chunk in TelemetryMaintenance._chunks(sample_ids):
             session.execute(
                 delete(NodeTelemetrySample)
-                .where(NodeTelemetrySample.id.in_(chunk))
+                .where(
+                    NodeTelemetrySample.id.in_(chunk),
+                    NodeTelemetrySample.observed_at < cutoff,
+                )
                 .execution_options(synchronize_session=False)
             )
 

@@ -450,7 +450,6 @@ class RecipeOperationWorker:
                         select(RunNode)
                         .where(RunNode.run_id == run.id)
                         .order_by(RunNode.rank)
-                        .with_for_update(of=RunNode)
                     )
                 )
                 missing = tuple(

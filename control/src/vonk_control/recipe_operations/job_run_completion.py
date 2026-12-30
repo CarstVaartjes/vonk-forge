@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.lifecycle_vocabulary import (
     TERMINAL_LIFECYCLE_STATES,
@@ -17,6 +18,7 @@ from vonk_agent_protocol.recipe_operations import RecipeStopPayload
 from vonk_agent_protocol.state_machines import RunState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control import agent_operation_states as aos
+from vonk_control.conditional_update import conditional_update
 from vonk_control.fleet_profiles.stop_authority import issued_order_link
 from vonk_control.fleet_profiles.stop_contract import (
     JobRunStopScope,
@@ -40,7 +42,7 @@ from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
 from vonk_control.offline_stops import deferred_stop_nodes
 from vonk_control.recipe_operations.progress import _parent_execution_mode
 from vonk_control.recipe_operations.rank_authority import _profile_jobrun_parent
-from vonk_control.runs.states import transition_rank
+from vonk_control.runs.states import transition_rank_conditionally
 from vonk_control.stored.rows import read_row_column
 
 
@@ -137,9 +139,7 @@ class JobRunCompletionMixin:
                 )
             artifact = session.get(ArtifactJob, target.artifact_job_id)
             source_job = session.get(Job, target.source_job_id)
-            source_operation = session.get(
-                AgentOperation, target.source_operation_id, with_for_update=True
-            )
+            source_operation = session.get(AgentOperation, target.source_operation_id)
             if (
                 artifact is None
                 or source_job is None
@@ -187,6 +187,21 @@ class JobRunCompletionMixin:
                         source_job, now, reason=reason, keep=False
                     )
             if source_operation.state in aos.LIVE:
+                if not conditional_update(
+                    session,
+                    update(AgentOperation)
+                    .where(
+                        AgentOperation.id == source_operation.id,
+                        AgentOperation.state == source_operation.state,
+                        AgentOperation.current_attempt
+                        == source_operation.current_attempt,
+                        AgentOperation.updated_at == source_operation.updated_at,
+                    )
+                    .values(updated_at=source_operation.updated_at),
+                ):
+                    raise StaleDataError(
+                        "source agent operation changed while completing JobRun Stop"
+                    )
                 AgentOperationAdapter(session).record_outcome(
                     source_operation,
                     None,
@@ -196,12 +211,13 @@ class JobRunCompletionMixin:
                     reason=reason,
                 )
         for node in session.scalars(
-            select(RunNode)
-            .where(
+            select(RunNode).where(
                 RunNode.run_id == authorization.run_id,
                 RunNode.node_id.in_(completed_nodes),
             )
-            .with_for_update(of=RunNode)
         ):
-            transition_rank(node, RunState.STOPPED, now=now)
+            if not transition_rank_conditionally(
+                session, node, RunState.STOPPED, now=now
+            ):
+                raise StaleDataError("run node changed while completing JobRun Stop")
         return None

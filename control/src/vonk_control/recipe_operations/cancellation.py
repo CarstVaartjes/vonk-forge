@@ -8,7 +8,7 @@ import uuid
 from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
-from sqlalchemy import or_, select, true
+from sqlalchemy import or_, select, true, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -22,6 +22,7 @@ from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control import agent_operation_states
 from vonk_control.agent_jobs.predicates import _JsonFlagIsTrue
 from vonk_control.categorized_errors import InvalidValue, MissingRecord
+from vonk_control.conditional_update import conditional_update
 from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.agent_operation import AgentOperationAdapter
 from vonk_control.lifecycle.recipe_operation import RecipeOperationAdapter
@@ -189,9 +190,9 @@ class CancellationMixin:
                     )
                 children = tuple(
                     session.scalars(
-                        select(AgentOperation)
-                        .where(AgentOperation.parent_job_id == job.id)
-                        .with_for_update(of=AgentOperation)
+                        select(AgentOperation).where(
+                            AgentOperation.parent_job_id == job.id
+                        )
                     )
                 )
                 for child in children:
@@ -199,6 +200,20 @@ class CancellationMixin:
                         child.state == LifecycleState.QUEUED.value
                         and child.current_attempt == 0
                     ):
+                        if not conditional_update(
+                            session,
+                            update(AgentOperation)
+                            .where(
+                                AgentOperation.id == child.id,
+                                AgentOperation.state == LifecycleState.QUEUED.value,
+                                AgentOperation.current_attempt == 0,
+                                AgentOperation.updated_at == child.updated_at,
+                            )
+                            .values(updated_at=child.updated_at),
+                        ):
+                            raise StaleDataError(
+                                "agent operation changed while cancelling"
+                            )
                         AgentOperationAdapter(session).record_outcome(
                             child, None, job, Outcome.CANCELLED, now
                         )

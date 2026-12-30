@@ -234,6 +234,18 @@ def move_runtime_facts(connection: Connection) -> None:
     connection.execute(text("ALTER TABLE agent_node_profiles DROP COLUMN hostname"))
 
 
+def ensure_node_capacity_rows(connection: Connection) -> None:
+    """Give every enrolled Spark its ``node_capacity`` CAS row idempotently."""
+
+    connection.execute(
+        text(
+            "INSERT INTO node_capacity (node_id, version) "
+            "SELECT node_id, 0 FROM agent_nodes WHERE true "
+            "ON CONFLICT (node_id) DO NOTHING"
+        )
+    )
+
+
 def move_resource_facts(connection: Connection) -> None:
     """Adopt each sample's measurements into inventory before retiring columns.
 

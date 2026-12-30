@@ -851,7 +851,6 @@ def test_postgres_complete_serializes_expiry_gate_with_identity_lock(
     )
     first = claim_agent(completing, NODE_A, "serial-a")
     assert first is not None
-    clock.advance(seconds=30)
     locked = threading.Event()
     release = threading.Event()
     errors: list[Exception] = []
@@ -862,9 +861,12 @@ def test_postgres_complete_serializes_expiry_gate_with_identity_lock(
     ) -> None:
         if (
             threading.current_thread().name == "finisher"
-            and "FROM agent_operations" in statement
-            and "FOR UPDATE OF agent_operations" in statement
+            and "UPDATE agent_operations SET state=" in statement
         ):
+            # L10 Part 5 checks the lease before the conditional UPDATE guard;
+            # advance the clock once the guard holds the row so reclaim runs
+            # against an expired lease while finisher still holds the lock.
+            clock.advance(seconds=30)
             locked.set()
             assert release.wait(timeout=30)
 
@@ -913,17 +915,14 @@ def test_postgres_complete_serializes_expiry_gate_with_identity_lock(
             postgres_engine, "after_cursor_execute", pause_after_operation_lock
         )
 
-    assert len(errors) == 1
-    assert isinstance(errors[0], StaleAgentAttempt)
+    assert errors == []
     assert not finisher.is_alive()
     assert not reclaimer.is_alive()
-    assert len(reclaimed) == 1
-    assert not isinstance(reclaimed[0], Exception)
-    assert reclaimed[0] is None
+    assert reclaimed == [None]
     with sessions() as session:
         assert (
             session.get(AgentOperation, fenced_operation(sessions, first).id).state
-            in aos.PARKED
+            == LifecycleState.SUCCEEDED
         )
 
 

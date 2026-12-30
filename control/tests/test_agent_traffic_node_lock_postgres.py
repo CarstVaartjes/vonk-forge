@@ -23,8 +23,6 @@ from sqlalchemy.orm import sessionmaker
 from vonk_agent_protocol.telemetry import TelemetrySample
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.admission_locking import (
-    AdmissionRowLock,
-    lock_admission_rows,
     set_admission_timeout,
 )
 from vonk_control.agent_contacts import record_contact, record_observation_delivery
@@ -72,16 +70,11 @@ def _admit(sessions) -> None:
     """Capacity admission's NOWAIT node lock."""
     with sessions.begin() as session:
         set_admission_timeout(session)
-        lock_admission_rows(
-            session,
-            (
-                AdmissionRowLock(
-                    "target-agent-nodes",
-                    AgentNode,
-                    select(AgentNode).where(AgentNode.node_id == NODE),
-                ),
-            ),
-        )
+        session.scalars(
+            select(AgentNode)
+            .where(AgentNode.node_id == NODE)
+            .with_for_update(nowait=True, key_share=True)
+        ).all()
 
 
 def _child_insert(sessions) -> float:

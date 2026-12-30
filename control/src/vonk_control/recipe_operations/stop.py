@@ -341,7 +341,7 @@ class StopMixin:
                 parent = session.get(Job, parent_id)
                 if parent is None:
                     raise RecipeRetryLater("accepted Stop disappeared")
-                service._check_service_stop(session, parent)
+                service._check_service_stop(session, parent, lock=False)
                 parent.status_reason = (
                     f"accepted exact Stop deferred: {redact_text(str(error))}; next reconciliation at {(now + timedelta(seconds=5)).isoformat()}"
                 )[:1024]
@@ -460,6 +460,8 @@ class StopMixin:
         self,
         session: Session,
         job: Job,
+        *,
+        lock: bool = True,
     ) -> tuple[RecipeStopParent, StopPlan]:
         service = typing_cast("RecipeOperationService", self)
         document = service._service_stop_document(job)
@@ -496,7 +498,7 @@ class StopMixin:
         admitted = service._stop_plan_in_session(
             session,
             run.id,
-            lock=True,
+            lock=lock,
             profile_target_node_ids=review.profile_target_node_ids,
             reviewed_route_state=review.route_state.value,
         )
@@ -540,12 +542,7 @@ class StopMixin:
             now=service._clock(),
             accepted=True,
         )
-        if (
-            service._absent_stop_nodes(
-                session, run, admitted, service._clock(), lock=True
-            )
-            is None
-        ):
+        if service._absent_stop_nodes(session, run, admitted, service._clock()) is None:
             # The Stop is derivable from the run's own ranks before its route
             # is withdrawn. Dispatch derives it again for the run as it is
             # then; the role order is the one accepted with the Stop.

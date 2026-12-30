@@ -114,7 +114,7 @@ class _Service(StopMixin):
         return self._accept(*args, **kwargs)
 
     # Never reached on these paths; a review here would fail the test.
-    def _check_service_stop(self, session, job):  # pyright: ignore[reportIncompatibleMethodOverride]
+    def _check_service_stop(self, session, job, *, lock: bool = True):  # pyright: ignore[reportIncompatibleMethodOverride]
         return None
 
     def _dispatch_stop_after_withdrawal(self, *_args, **_kwargs):

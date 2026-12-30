@@ -3,11 +3,13 @@
 from uuid import UUID, uuid5
 
 from pydantic import BaseModel
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.state_machines import ReservationState
+from vonk_control.conditional_update import conditional_update
 from vonk_control.fleet_profile_contract.assessment import (
     FleetProfileResourceRequirement,
 )
@@ -53,6 +55,7 @@ def memory_claim(
     claim = session.get(
         ResourceReservation,
         memory_claim_id(application.id, assignment_id, requirement.node_id),
+        populate_existing=repair,
     )
     if not repair:
         return claim
@@ -80,11 +83,29 @@ def memory_claim(
         )
         session.add(claim)
     elif claim.owner_kind == "fleet-profile" and claim.owner_id == application.id:
-        claim.node_id = requirement.node_id
-        claim.kind = memory_reservation_kind(requirement.memory_kind)
-        claim.resource_key = assignment_id
-        claim.amount_bytes = requirement.memory_required_bytes
-        claim.state = ReservationState.PROMISED
-        claim.plan_digest = application.plan_digest
-        claim.released_at = None
+        if not conditional_update(
+            session,
+            update(ResourceReservation)
+            .where(
+                ResourceReservation.id == claim.id,
+                ResourceReservation.owner_kind == "fleet-profile",
+                ResourceReservation.owner_id == application.id,
+                ResourceReservation.state == claim.state,
+                ResourceReservation.released_at.is_not_distinct_from(claim.released_at),
+            )
+            .values(
+                node_id=requirement.node_id,
+                kind=memory_reservation_kind(requirement.memory_kind),
+                resource_key=assignment_id,
+                amount_bytes=requirement.memory_required_bytes,
+                state=ReservationState.PROMISED,
+                plan_digest=application.plan_digest,
+                released_at=None,
+            ),
+        ):
+            raise UnknownOutcomeError(
+                "profile memory claim changed while repairing",
+                reason=WaitReason.SCOPE_CHANGED,
+            )
+        session.refresh(claim)
     return claim

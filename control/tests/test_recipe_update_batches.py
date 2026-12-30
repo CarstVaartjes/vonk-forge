@@ -27,7 +27,7 @@ from vonk_forge_contracts import RecipeDefinition, document_sha256
 from cluster_profiles.cli import main
 from cluster_profiles.control_client.transfers import ControlClient
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
-from vonk_agent_protocol.reason_codes.recipes import RecipeUpdateCode
+from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode, RecipeUpdateCode
 from vonk_control.auth import Actor
 from vonk_control.availability_production.scheduler import (
     RecipeImageAvailabilityScheduler,
@@ -857,6 +857,65 @@ def test_postgres_update_cancel_after_first_child_prevents_later_admission_after
     assert child_jobs[0].state == "cancelled"
     assert stored_parent is not None
     assert stored_parent.state == "cancelled"
+
+
+def test_postgres_update_cancel_yields_cancel_busy_while_parent_row_is_held(
+    postgres_update_env,
+):
+    sessions, revision, _, _, fresh = postgres_update_env
+    service = fresh()
+    parent = _start(service, [revision])
+    key = str(uuid.uuid4())
+    with sessions.begin() as holder:
+        held = holder.get(Job, parent.id, with_for_update=True)
+        assert held is not None
+        holder.flush()
+        with (
+            ThreadPoolExecutor(max_workers=1) as pool,
+            pytest.raises(RecipeImageAvailabilityUnknown) as caught,
+        ):
+            pool.submit(
+                service.cancel,
+                parent.id,
+                actor="operator",
+                request_id=key,
+                reason="stop the update",
+            ).result(timeout=30)
+        assert caught.value.code == RecipeImageCode.CANCEL_BUSY
+        holder.rollback()
+    cancelled = service.cancel(
+        parent.id,
+        actor="operator",
+        request_id=key,
+        reason="stop the update",
+    )
+    assert cancelled.state == LifecycleState.OBSERVING
+    assert cancelled.cancellation is not None
+    assert cancelled.cancellation.cancel_request_id == key
+
+
+def test_postgres_update_claim_runs_no_effect_while_parent_row_is_held(
+    postgres_update_env,
+):
+    sessions, revision, _, _, fresh = postgres_update_env
+    service = fresh()
+    parent = _start(service, [revision])
+    claim = service.claim_update(owner="held-parent-worker")
+    assert claim is not None
+    with sessions.begin() as holder:
+        held = holder.get(Job, parent.id, with_for_update=True)
+        assert held is not None
+        holder.flush()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(service.run_update_claim, claim).result(timeout=30)
+        holder.rollback()
+    with sessions() as session:
+        assert len(list(session.scalars(select(Job)))) == 1
+    service.run_update_claim(claim)
+    observed = service.get_operator_operation(parent.id)
+    assert observed.children[0].operation_id is not None
+    with sessions() as session:
+        assert len(list(session.scalars(select(Job)))) == 2
 
 
 def test_postgres_update_cancel_preserves_shared_model_child_for_unrelated_consumer(

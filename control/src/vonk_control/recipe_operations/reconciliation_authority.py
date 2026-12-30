@@ -22,15 +22,11 @@ from vonk_agent_protocol.state_machines import (
 )
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.admission_locking import (
-    AdmissionLockBusy,
-    AdmissionRowLock,
     admission_attempts,
-    lock_admission_rows,
 )
 from vonk_control.categorized_errors import MissingRecord
 from vonk_control.install_admission.contracts import InstallAdmissionBusy
 from vonk_control.jobs import states as job_states
-from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.execution import (
     InstallationNode,
     RecipeInstallation,
@@ -92,7 +88,6 @@ class ReconciliationAuthorityMixin:
             return service._uninstall_plan_in_session(
                 session,
                 installation_id,
-                lock=False,
                 also_removing=also_removing,
                 preserve_model_files=preserve_model_files,
             )
@@ -170,7 +165,6 @@ class ReconciliationAuthorityMixin:
                 .order_by(InstallationNode.rank, InstallationNode.node_id)
             )
         )
-        node_ids = tuple(node.node_id for node in node_rows)
         mapping_nodes = tuple(
             session.scalars(
                 select(ClusterMappingNode)
@@ -266,61 +260,23 @@ class ReconciliationAuthorityMixin:
                 }
             )
         )
-        requests = (
-            AdmissionRowLock(
-                "reconcile-agent-nodes",
-                AgentNode,
-                select(AgentNode).where(AgentNode.node_id.in_(node_ids)),
-            ),
-            AdmissionRowLock(
-                "reconcile-recipe-revision",
-                CatalogDocumentRevision,
-                select(CatalogDocumentRevision).where(
-                    CatalogDocumentRevision.id == installation.recipe_revision_id
-                ),
-            ),
-            AdmissionRowLock(
-                "reconcile-mapping",
-                ClusterMapping,
-                select(ClusterMapping).where(
-                    ClusterMapping.id == installation.mapping_id
-                ),
-            ),
-            AdmissionRowLock(
-                "reconcile-installation",
-                RecipeInstallation,
-                select(RecipeInstallation).where(
-                    RecipeInstallation.id == installation.id
-                ),
-            ),
-            AdmissionRowLock(
-                "reconcile-mapping-nodes",
-                ClusterMappingNode,
-                select(ClusterMappingNode).where(
-                    ClusterMappingNode.mapping_id == installation.mapping_id
-                ),
-            ),
-            AdmissionRowLock(
-                "reconcile-installation-nodes",
-                InstallationNode,
-                select(InstallationNode).where(
-                    InstallationNode.installation_id == installation.id
-                ),
-            ),
-            AdmissionRowLock(
-                "reconcile-agent-operations",
-                AgentOperation,
-                select(AgentOperation).where(AgentOperation.parent_job_id.in_(job_ids)),
-            ),
+        del job_ids
+        locked_nodes = tuple(
+            session.scalars(
+                select(InstallationNode)
+                .where(InstallationNode.installation_id == installation.id)
+                .order_by(InstallationNode.installation_id, InstallationNode.node_id)
+                .execution_options(populate_existing=True)
+            )
         )
-        try:
-            locked = lock_admission_rows(session, requests)
-        except AdmissionLockBusy as error:
-            raise InstallAdmissionBusy(
-                ReconcileCode.CAPACITY_BUSY, reason=WaitReason.OBSERVATION_UNAVAILABLE
-            ) from error
-        locked_nodes = locked["reconcile-installation-nodes"]
-        locked_mapping_nodes = locked["reconcile-mapping-nodes"]
+        locked_mapping_nodes = tuple(
+            session.scalars(
+                select(ClusterMappingNode)
+                .where(ClusterMappingNode.mapping_id == installation.mapping_id)
+                .order_by(ClusterMappingNode.mapping_id, ClusterMappingNode.rank)
+                .execution_options(populate_existing=True)
+            )
+        )
         if tuple(
             sorted((node.node_id, node.rank, node.role) for node in locked_nodes)
         ) != tuple(
@@ -366,7 +322,7 @@ class ReconciliationAuthorityMixin:
         # The revision row is provenance: retention may remove it while the
         # installation's bytes remain, so their cleanup names the digest the
         # installation's accepted plan recorded.
-        revision = _uninstall_recipe(session, installation, lock=False)
+        revision = _uninstall_recipe(session, installation)
         if revision is None:
             blocked(
                 ReconcileCode.RECIPE_REVISION_UNAVAILABLE,

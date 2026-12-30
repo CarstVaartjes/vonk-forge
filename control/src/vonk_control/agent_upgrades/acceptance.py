@@ -7,11 +7,13 @@ from typing import TYPE_CHECKING, cast
 
 import httpx2
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason, WaitReason
 from vonk_agent_protocol.package_source import AgentPackageSource
 from vonk_control.admission_locking import ConstraintReplay, admitting
+from vonk_control.agent_jobs.reconciler_writes import is_reconciler_conflict
 from vonk_control.agent_upgrades.contract import (
     AgentUpgradePackage,
     AgentUpgradeRequestIntent,
@@ -238,7 +240,11 @@ class AcceptanceMixin:
                         request_id, actor=actor, request_intent=intent
                     )
                 )
-            except StaleDataError as error:
+            except (StaleDataError, OperationalError) as error:
+                if not (
+                    isinstance(error, StaleDataError) or is_reconciler_conflict(error)
+                ):
+                    raise
                 if attempt == 2:
                     raise AgentUpgradeRetryLater(
                         "agent upgrade rollout changed concurrently; retry",

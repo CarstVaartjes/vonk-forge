@@ -7,12 +7,12 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.exc import DBAPIError
 
 from vonk_control.models.execution import RecipeInstallation
-from vonk_control.models.fleet import AgentNode
+from vonk_control.models.fleet import AgentNode, NodeCapacity
 from vonk_control.models.jobs import Job
 from vonk_control.models.telemetry import NodeInventorySnapshot
+from vonk_control.node_capacity import ensure_node_capacity_row
 from vonk_control.run_switch_contract.requests import (
     RunSwitchApplyRequest,
     RunSwitchCleanupApplyRequest,
@@ -179,6 +179,7 @@ def test_build_admission_holds_parent_and_scope_until_child_commit(
     original = lifecycle._start_build_in_session
     reached = threading.Event()
     resume = threading.Event()
+    seen_build_versions: list[int] = []
 
     def paused_admission(*args, **kwargs):
         reached.set()
@@ -186,22 +187,39 @@ def test_build_admission_holds_parent_and_scope_until_child_commit(
         return original(*args, **kwargs)
 
     monkeypatch.setattr(lifecycle, "_start_build_in_session", paused_admission)
+    with sessions.begin() as seed:
+        ensure_node_capacity_row(seed, selected.builder_node_id)
+        cap = seed.get(NodeCapacity, selected.builder_node_id)
+        assert cap is not None
+        version_before = cap.version
     with ThreadPoolExecutor(max_workers=1) as pool:
         advancing = pool.submit(planner._advance, parent.operation_id)
         try:
             assert reached.wait(10), "build admission did not reach the barrier"
             with sessions.begin() as session:
-                with pytest.raises(DBAPIError) as caught:
+                # L11: build admission does not lock AgentNode rows, so
+                # heartbeats stay unblocked while a concurrent capacity bump
+                # invalidates the paused attempt's CAS scope.
+                assert (
                     session.get(
                         AgentNode,
                         selected.builder_node_id,
                         with_for_update={"nowait": True},
                     )
-                assert getattr(caught.value.orig, "sqlstate", None) == "55P03"
+                    is not None
+                )
+                row = session.get(NodeCapacity, selected.builder_node_id)
+                assert row is not None
+                seen_build_versions.append(row.version)
+                row.version += 1
         finally:
             resume.set()
         assert advancing.result(timeout=10)
+    assert seen_build_versions == [version_before]
     with sessions() as session:
+        cap = session.get(NodeCapacity, selected.builder_node_id)
+        assert cap is not None
+        assert cap.version >= version_before + 2
         assert (
             len(
                 tuple(

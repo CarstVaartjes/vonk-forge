@@ -8,10 +8,11 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select, text, update
+from sqlalchemy import text, update
 
 from vonk_agent_protocol.identifiers import is_digest
 from vonk_control import build_identity
+from vonk_control.conditional_update import conditional_update
 from vonk_control.identity_insert import insert_identity
 from vonk_control.logging import log_event
 from vonk_control.models.jobs import ControlProcessHeartbeat
@@ -244,21 +245,22 @@ class WorkerHeartbeatRecorder:
         if completed_at.tzinfo is None or completed_at.utcoffset() is None:
             raise ValueError("worker heartbeat clock must be timezone-aware")
         with self._sessions.begin() as session:
-            heartbeat = session.scalar(
-                select(ControlProcessHeartbeat)
+            updated = conditional_update(
+                session,
+                update(ControlProcessHeartbeat)
                 .where(ControlProcessHeartbeat.process_kind == "worker")
                 .where(
                     ControlProcessHeartbeat.process_instance_id
                     == self._process_instance_id
                 )
-                .with_for_update()
+                .values(
+                    loop_sequence=ControlProcessHeartbeat.loop_sequence + 1,
+                    completed_at=completed_at.astimezone(UTC),
+                    running_step=None,
+                    step_started_at=None,
+                ),
             )
-            missing = heartbeat is None
-            if heartbeat is not None:
-                heartbeat.loop_sequence += 1
-                heartbeat.completed_at = completed_at.astimezone(UTC)
-                heartbeat.running_step = None
-                heartbeat.step_started_at = None
+            missing = not updated
         if missing:
             # A lost readiness projection is repaired after releasing SQL.
             # The next completed loop supplies fresh observation evidence.

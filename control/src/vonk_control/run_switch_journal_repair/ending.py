@@ -15,6 +15,7 @@ from vonk_agent_protocol.reason_codes.runs import JournalRepairCode
 from vonk_agent_protocol.state_machines import ReservationState
 from vonk_control import agent_operation_states
 from vonk_control.admission_locking import AdmissionLockBusy, is_admission_contention
+from vonk_control.conditional_update import conditional_update
 from vonk_control.jobs.documents import RecipeInstallParent
 from vonk_control.journal_models import RunSwitchJournalRepair
 from vonk_control.lifecycle.agent_operation import AgentOperationAdapter
@@ -227,6 +228,28 @@ def _end_unproven_journal(
                     )
                 ):
                     if operation.state in agent_operation_states.LIVE:
+                        try:
+                            fenced = conditional_update(
+                                session,
+                                update(AgentOperation)
+                                .where(
+                                    AgentOperation.id == operation.id,
+                                    AgentOperation.state == operation.state,
+                                    AgentOperation.current_attempt
+                                    == operation.current_attempt,
+                                    AgentOperation.updated_at == operation.updated_at,
+                                )
+                                .values(updated_at=operation.updated_at),
+                            )
+                        except OperationalError as error:
+                            if is_admission_contention(error):
+                                raise AdmissionLockBusy(
+                                    "journal repair order is busy",
+                                    sqlstate=_busy_sqlstate(error),
+                                ) from error
+                            raise
+                        if not fenced:
+                            raise _DeferredEnd
                         attempt = session.scalar(
                             select(AgentOperationAttempt).where(
                                 AgentOperationAttempt.operation_id == operation.id,
@@ -248,9 +271,42 @@ def _end_unproven_journal(
                             AgentOperationAttempt.operation_id == operation.id
                         )
                     ):
-                        AgentOperationAdapter.end_unobserved_attempt(
-                            retained_attempt, now
-                        )
+                        if (
+                            retained_attempt.state == LifecycleState.RUNNING.value
+                            or agent_operation_states.attempt_is_observing(
+                                retained_attempt
+                            )
+                        ):
+                            try:
+                                fenced_attempt = conditional_update(
+                                    session,
+                                    update(AgentOperationAttempt)
+                                    .where(
+                                        AgentOperationAttempt.id == retained_attempt.id,
+                                        AgentOperationAttempt.state
+                                        == retained_attempt.state,
+                                        AgentOperationAttempt.observation_cause.is_not_distinct_from(
+                                            retained_attempt.observation_cause
+                                        ),
+                                        AgentOperationAttempt.lease_deadline
+                                        == retained_attempt.lease_deadline,
+                                    )
+                                    .values(
+                                        lease_deadline=retained_attempt.lease_deadline
+                                    ),
+                                )
+                            except OperationalError as error:
+                                if is_admission_contention(error):
+                                    raise AdmissionLockBusy(
+                                        "journal repair attempt is busy",
+                                        sqlstate=_busy_sqlstate(error),
+                                    ) from error
+                                raise
+                            if not fenced_attempt:
+                                raise _DeferredEnd
+                            AgentOperationAdapter.end_unobserved_attempt(
+                                retained_attempt, now
+                            )
                 if child.state not in {
                     LifecycleState.SUCCEEDED.value,
                     LifecycleState.FAILED.value,

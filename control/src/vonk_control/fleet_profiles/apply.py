@@ -21,12 +21,8 @@ from vonk_agent_protocol.reason_codes.runs import SupersedeCode
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.admission_locking import (
     AdmissionLockBusy,
-    AdmissionRowLock,
-    acquire_admission_keys,
     busy_detail,
     is_admission_contention,
-    lock_admission_rows,
-    node_admission_key,
 )
 from vonk_control.categorized_errors import MissingRecord
 from vonk_control.fleet_profile_contract.applications import (
@@ -69,6 +65,7 @@ from vonk_control.fleet_profiles.persistence import (
 from vonk_control.fleet_profiles.projection_support import _aware
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.fleet import AgentNode, FleetProfile, FleetProfileApplication
+from vonk_control.node_capacity import node_capacity_admission
 from vonk_control.optimistic import Stale, transition
 from vonk_control.strict_json import read_stored_model
 from vonk_control.workload_intent import allocate_workload_intent
@@ -136,114 +133,112 @@ class FleetProfileService:
                     profile_revision=plan.profile_revision,
                     assignments=tuple(plan.resolved_assignments),
                 )
-            acquire_admission_keys(
-                session,
-                tuple(node_admission_key(node_id) for node_id in fence_nodes),
-                holder="profile-workload-fence",
-            )
-            # Canonical row locks: they queue under patient admission and a
-            # refusal names the table and the open transactions.
-            nodes = lock_admission_rows(
-                session,
-                (
-                    AdmissionRowLock(
-                        "nodes",
-                        AgentNode,
-                        select(AgentNode).where(AgentNode.node_id.in_(fence_nodes)),
-                    ),
-                ),
-            )["nodes"]
-            if tuple(node.node_id for node in nodes) != fence_nodes:
-                raise FleetProfileStalePlanConflict(
-                    "Pending profile workload scope changed before fencing"
-                )
-            row_order = _application_order_key(session, row)
-            if _newer_profile_intent_overlaps(session, row_order, set(fence_nodes)):
-                raise _FleetProfileSupersededIntentConflict(
-                    "Pending profile intent was superseded by a later accepted request"
-                )
-            ordinal = progress.workload_intent_ordinal
-            # A Spark an earlier pass stamped still carries a kept ordinal.
-            fenced_node_ids = {*fence_nodes, *progress.fenced_node_ids}
-            if ordinal is not None:
-                ordinal = _kept_fence_ordinal(nodes, ordinal, progress.fenced_node_ids)
-            if ordinal is None:
-                ordinal = allocate_workload_intent(
-                    session, tuple(node.node_id for node in nodes)
-                )
-                fenced_node_ids = set(fence_nodes)
-            adapter.request_superseded_workload_cancellation_in_session(
-                session, fence_nodes, ordinal, now
-            )
-            # Retire older parked profile applications while the newer
-            # intent owns the node fence. Waiting applications have no
-            # issued effects; leaving them eligible lets their retry loop
-            # contend with the newer intent and starve admission.
-            # The owner of a lane this load continues is not retired: the
-            # plan adopts its effects, and retiring it would make this
-            # load's own plan stale (admission hands those lanes over).
-            adopted_owners = {effect.application_id for effect in plan.effects.adopted}
-            for prior in session.scalars(
-                select(FleetProfileApplication)
-                .where(
-                    FleetProfileApplication.id != application_id,
-                    FleetProfileApplication.state.in_(fleet_profile_states.LIVE),
-                )
-                .order_by(FleetProfileApplication.id)
+            with node_capacity_admission(
+                session, fence_nodes, holder="profile-workload-fence"
             ):
-                if prior.id in adopted_owners:
-                    continue
-                prior_progress = _persisted_profile_progress(prior)
-                prior_plan = _persisted_profile_plan(prior)
-                if isinstance(prior_plan, Residue):
-                    continue
-                if not _intent_scope(prior_plan, prior_progress) & set(fence_nodes):
-                    continue
-                # "Older" is the acceptance order, never a workload
-                # ordinal: a load fences only its own Sparks, so another
-                # load can hold the very same ordinal on other Sparks.
-                try:
-                    prior_order = _application_order_key(session, prior)
-                except FleetProfileConflict:
-                    # A broken retry lineage orders the receipt by its own
-                    # acceptance: its root was never accepted later.
-                    prior_order = (_aware(prior.created_at), prior.id)
-                if (
-                    _owns_pending_admission(prior, prior_progress)
-                    and prior_progress.intended_profile is not None
-                ):
-                    # Pending receipts can be inserted without taking the
-                    # node fence, so check ordering again after locking the
-                    # row. Retire older unbound receipts even when they
-                    # never received an ordinal. A newer load still
-                    # waiting owns nothing yet: it stays parked, and
-                    # retires this one when admitted.
-                    if prior_order > row_order:
-                        continue
-                elif (
-                    prior_progress.workload_intent_ordinal is None
-                    or prior_order >= row_order
-                ):
-                    continue
-                self._lifecycle.supersede(
-                    prior,
-                    "Profile order was replaced before admission by a later "
-                    "scoped intent",
-                    now,
-                    code=SupersedeCode.SUPERSEDED_BY_INTENT,
-                    by=application_id,
-                    session=session,
+                nodes = tuple(
+                    session.scalars(
+                        select(AgentNode)
+                        .where(AgentNode.node_id.in_(fence_nodes))
+                        .order_by(AgentNode.node_id)
+                        .execution_options(populate_existing=True)
+                    )
                 )
-            progress_data = progress.model_dump(mode="json")
-            progress_data["workload_intent_ordinal"] = ordinal
-            progress_data["fenced_node_ids"] = sorted(fenced_node_ids)
-            row.progress = read_stored_model(
-                FleetProfileApplicationProgress,
-                canonical_message(progress_data),
-                strict=True,
-                from_json=True,
-            ).model_dump(mode="json")
-            row.updated_at = now
+                if tuple(node.node_id for node in nodes) != fence_nodes:
+                    raise FleetProfileStalePlanConflict(
+                        "Pending profile workload scope changed before fencing"
+                    )
+                row_order = _application_order_key(session, row)
+                if _newer_profile_intent_overlaps(session, row_order, set(fence_nodes)):
+                    raise _FleetProfileSupersededIntentConflict(
+                        "Pending profile intent was superseded by a later accepted request"
+                    )
+                ordinal = progress.workload_intent_ordinal
+                # A Spark an earlier pass stamped still carries a kept ordinal.
+                fenced_node_ids = {*fence_nodes, *progress.fenced_node_ids}
+                if ordinal is not None:
+                    ordinal = _kept_fence_ordinal(
+                        nodes, ordinal, progress.fenced_node_ids
+                    )
+                if ordinal is None:
+                    ordinal = allocate_workload_intent(
+                        session, tuple(node.node_id for node in nodes)
+                    )
+                    fenced_node_ids = set(fence_nodes)
+                adapter.request_superseded_workload_cancellation_in_session(
+                    session, fence_nodes, ordinal, now
+                )
+                # Retire older parked profile applications while the newer
+                # intent owns the node fence. Waiting applications have no
+                # issued effects; leaving them eligible lets their retry loop
+                # contend with the newer intent and starve admission.
+                # The owner of a lane this load continues is not retired: the
+                # plan adopts its effects, and retiring it would make this
+                # load's own plan stale (admission hands those lanes over).
+                adopted_owners = {
+                    effect.application_id for effect in plan.effects.adopted
+                }
+                for prior in session.scalars(
+                    select(FleetProfileApplication)
+                    .where(
+                        FleetProfileApplication.id != application_id,
+                        FleetProfileApplication.state.in_(fleet_profile_states.LIVE),
+                    )
+                    .order_by(FleetProfileApplication.id)
+                ):
+                    if prior.id in adopted_owners:
+                        continue
+                    prior_progress = _persisted_profile_progress(prior)
+                    prior_plan = _persisted_profile_plan(prior)
+                    if isinstance(prior_plan, Residue):
+                        continue
+                    if not _intent_scope(prior_plan, prior_progress) & set(fence_nodes):
+                        continue
+                    # "Older" is the acceptance order, never a workload
+                    # ordinal: a load fences only its own Sparks, so another
+                    # load can hold the very same ordinal on other Sparks.
+                    try:
+                        prior_order = _application_order_key(session, prior)
+                    except FleetProfileConflict:
+                        # A broken retry lineage orders the receipt by its own
+                        # acceptance: its root was never accepted later.
+                        prior_order = (_aware(prior.created_at), prior.id)
+                    if (
+                        _owns_pending_admission(prior, prior_progress)
+                        and prior_progress.intended_profile is not None
+                    ):
+                        # Pending receipts can be inserted without taking the
+                        # node fence, so check ordering again after locking the
+                        # row. Retire older unbound receipts even when they
+                        # never received an ordinal. A newer load still
+                        # waiting owns nothing yet: it stays parked, and
+                        # retires this one when admitted.
+                        if prior_order > row_order:
+                            continue
+                    elif (
+                        prior_progress.workload_intent_ordinal is None
+                        or prior_order >= row_order
+                    ):
+                        continue
+                    self._lifecycle.supersede(
+                        prior,
+                        "Profile order was replaced before admission by a later "
+                        "scoped intent",
+                        now,
+                        code=SupersedeCode.SUPERSEDED_BY_INTENT,
+                        by=application_id,
+                        session=session,
+                    )
+                progress_data = progress.model_dump(mode="json")
+                progress_data["workload_intent_ordinal"] = ordinal
+                progress_data["fenced_node_ids"] = sorted(fenced_node_ids)
+                row.progress = read_stored_model(
+                    FleetProfileApplicationProgress,
+                    canonical_message(progress_data),
+                    strict=True,
+                    from_json=True,
+                ).model_dump(mode="json")
+                row.updated_at = now
 
         try:
             fenced = transition(self._sessions, fence)

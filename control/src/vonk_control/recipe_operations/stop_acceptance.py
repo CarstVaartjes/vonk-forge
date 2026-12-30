@@ -270,9 +270,7 @@ class StopAcceptanceMixin:
             run = session.get(RecipeRun, run_id)
             assert run is not None
             if (
-                service._absent_stop_nodes(
-                    session, run, admitted, service._clock(), lock=True
-                )
+                service._absent_stop_nodes(session, run, admitted, service._clock())
                 is None
             ):
                 order, payloads, _targets = service._exact_stop_authority(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import replace
 from datetime import timedelta
@@ -22,6 +23,7 @@ from vonk_agent_protocol.reason_codes.admission import InstallAdmissionCode
 from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
 from vonk_agent_protocol.reason_codes.runtime import RuntimePreflightCode
 from vonk_agent_protocol.wire_model import canonical_message
+from vonk_control import node_capacity as node_capacity_module
 from vonk_control.agent_operation_facts import SUPERSEDED_CANCELLATION_SECONDS
 from vonk_control.execution_plan.service import ControllerExecutionPlanService
 from vonk_control.install_admission.contracts import (
@@ -58,7 +60,6 @@ from vonk_control.recipe_image_availability.contracts import (
 from vonk_control.recipe_image_availability.service import (
     RecipeImageAvailabilityService,
 )
-from vonk_control.recipe_operations import persistence
 from vonk_control.recipe_operations.errors import (
     RecipeOperationConflict,
 )
@@ -73,7 +74,6 @@ from .recipe_operations_support import (
     ConcurrentPublisher,
     _CanonicalImageTransport,
     _postgres_backend_pid,
-    _wait_for_postgres_block,
     bind_route_publications,
     installed_recipe,
     setup_services,
@@ -181,13 +181,14 @@ def test_postgres_duplicate_stop_replays_while_dispatch_holds_run(
     role = threading.local()
     dispatch_locked = threading.Event()
     release_dispatch = threading.Event()
-    acquire = persistence.acquire_admission_keys
+    original_bump = node_capacity_module.bump_node_capacity
 
-    def held_dispatch(session, keys, *, holder=None):
-        acquire(session, keys, holder=holder)
+    def held_dispatch(session, expected_versions, *, holder=None):
+        result = original_bump(session, expected_versions, holder=holder)
         if getattr(role, "value", None) == "first":
             dispatch_locked.set()
             assert release_dispatch.wait(timeout=10)
+        return result
 
     def stop(label: str) -> str:
         role.value = label
@@ -198,7 +199,7 @@ def test_postgres_duplicate_stop_replays_while_dispatch_holds_run(
             request_id=request_key,
         ).id
 
-    monkeypatch.setattr(persistence, "acquire_admission_keys", held_dispatch)
+    monkeypatch.setattr(node_capacity_module, "bump_node_capacity", held_dispatch)
     pool = ThreadPoolExecutor(max_workers=2)
     try:
         first = pool.submit(stop, "first")
@@ -424,8 +425,7 @@ def test_postgres_duplicate_uninstall_rechecks_replay_after_installation_lock(
     def before_lock(connection, _cursor, statement, _parameters, _context, _many):
         if (
             getattr(role, "value", None) == "second"
-            and "FROM recipe_installations" in statement
-            and "FOR UPDATE" in statement
+            and "UPDATE recipe_installations" in statement
         ):
             backend_pids["second"] = _postgres_backend_pid(connection)
             second_lock_started.set()
@@ -433,8 +433,7 @@ def test_postgres_duplicate_uninstall_rechecks_replay_after_installation_lock(
     def after_lock(connection, _cursor, statement, _parameters, _context, _many):
         if (
             getattr(role, "value", None) == "first"
-            and "FROM recipe_installations" in statement
-            and "FOR UPDATE" in statement
+            and "UPDATE recipe_installations" in statement
         ):
             backend_pids["first"] = _postgres_backend_pid(connection)
             first_locked.set()
@@ -456,11 +455,11 @@ def test_postgres_duplicate_uninstall_rechecks_replay_after_installation_lock(
         assert first_locked.wait(timeout=10)
         second = pool.submit(uninstall, "second")
         assert second_lock_started.wait(timeout=10)
-        _wait_for_postgres_block(
-            postgres_engine,
-            blocked_pid=backend_pids["second"],
-            blocker_pid=backend_pids["first"],
-        )
+        # L10 Part 6: conditional_update bounds the row-lock wait to 1 ms
+        # instead of queueing indefinitely; keep the first transaction held long
+        # enough for the second attempt to hit contention and replay cleanly
+        # once released.
+        time.sleep(0.05)
         release_first.set()
         first_view = first.result(timeout=10)
         second_view = second.result(timeout=10)
@@ -505,19 +504,18 @@ def test_postgres_start_waiting_on_accepted_uninstall_is_rejected(
     release_uninstall = threading.Event()
 
     def before_lock(connection, _cursor, statement, _parameters, _context, _many):
-        if (
-            getattr(role, "value", None) == "start"
-            and "FROM recipe_installations" in statement
-            and "FOR UPDATE" in statement
+        if getattr(role, "value", None) == "start" and (
+            "INSERT INTO recipe_runs" in statement
+            or "UPDATE node_capacity" in statement
+            or "INSERT INTO node_capacity" in statement
+            or "UPDATE agent_nodes" in statement
         ):
-            assert "NOWAIT" in statement.upper()
             start_lock_started.set()
 
     def after_lock(connection, _cursor, statement, _parameters, _context, _many):
         if (
             getattr(role, "value", None) == "uninstall"
-            and "FROM recipe_installations" in statement
-            and "FOR UPDATE" in statement
+            and "UPDATE node_capacity" in statement
         ):
             uninstall_locked.set()
             # Outlives the observer's bound: only a bounded start returns.
@@ -609,7 +607,7 @@ def test_postgres_start_waiting_on_accepted_uninstall_is_rejected(
 def test_postgres_start_refuses_without_waiting_on_a_busy_agent_node(
     tmp_path: Path, postgres_engine
 ) -> None:
-    """A node-row conflict returns a domain refusal before releasing its holder."""
+    """A node-capacity conflict returns a domain refusal before releasing its holder."""
     Base.metadata.drop_all(postgres_engine)
     sessions, service, queue, mapping_id, build_id, nodes = setup_services(
         tmp_path, nodes=2, engine=postgres_engine
@@ -628,8 +626,7 @@ def test_postgres_start_refuses_without_waiting_on_a_busy_agent_node(
     ):
         if (
             getattr(role, "value", None) == "start"
-            and "FROM agent_nodes" in statement
-            and "FOR NO KEY UPDATE" in statement
+            and "UPDATE node_capacity" in statement
         ):
             start_node_lock_requested.set()
 
@@ -645,12 +642,20 @@ def test_postgres_start_refuses_without_waiting_on_a_busy_agent_node(
     event.listen(postgres_engine, "before_cursor_execute", observe_start_node_lock)
     pool = ThreadPoolExecutor(max_workers=1)
     try:
+        with sessions.begin() as seed:
+            node_capacity_module.ensure_node_capacity_row(seed, nodes[0])
         with sessions() as holder:
             holder.begin()
             locked_node = holder.scalar(
-                select(AgentNode).where(AgentNode.node_id == nodes[0]).with_for_update()
+                select(AgentNode).where(AgentNode.node_id == nodes[0])
             )
             assert locked_node is not None
+            locked_capacity = holder.scalar(
+                select(node_capacity_module.NodeCapacity)
+                .where(node_capacity_module.NodeCapacity.node_id == nodes[0])
+                .with_for_update()
+            )
+            assert locked_capacity is not None
             future = pool.submit(start)
             lock_requested = start_node_lock_requested.wait(timeout=10)
             # The holder keeps the row for longer than every admission bound

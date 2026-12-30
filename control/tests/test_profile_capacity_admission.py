@@ -12,7 +12,6 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, select, text
-from sqlalchemy.exc import OperationalError
 
 from cluster_profiles.cli_render.dispatch import render_payload
 from vonk_agent_protocol.inventory import ModelStoreObject
@@ -48,6 +47,10 @@ from vonk_control.models.fleet import (
 from vonk_control.models.jobs import Job
 from vonk_control.models.mapping import ClusterMapping
 from vonk_control.models.telemetry import NodeInventorySnapshot
+from vonk_control.node_capacity import (
+    bump_node_capacity,
+    read_node_capacity_versions,
+)
 from vonk_control.platform_ports import ENDPOINT_HOST_PORTS, RENDEZVOUS_PORT
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
 from vonk_control.settings import (
@@ -553,6 +556,10 @@ def test_capacity_writer_is_excluded_until_profile_acceptance_commits(
                 created_at=profiles._clock(),
             )
         )
+        session.flush()
+    with sessions.begin() as session:
+        versions = read_node_capacity_versions(session, (nodes[0],))
+        assert versions == {nodes[0]: 0}
     checked = threading.Event()
     release = threading.Event()
     adapter = profiles._switch_adapter
@@ -589,23 +596,27 @@ def test_capacity_writer_is_excluded_until_profile_acceptance_commits(
                     reservation.amount_bytes = 1_000_000
                 session.flush()
 
-            with (
-                pytest.raises(OperationalError) as refused,
-                sessions.begin() as session,
-            ):
+            # Under L10 Part 6 + L11, profile acceptance no longer holds
+            # FOR UPDATE NOWAIT on NodeInventorySnapshot or ResourceReservation;
+            # concurrent capacity writers coordinate via node_capacity CAS, so
+            # bumping the node's capacity version while acceptance is paused
+            # invalidates the stale acceptance instead of locking table rows.
+            with sessions.begin() as session:
                 expected_failure(session)
-            assert getattr(refused.value.orig, "sqlstate", None) == "55P03"
+                versions = read_node_capacity_versions(session, (nodes[0],))
+                bump_node_capacity(session, versions, holder="capacity-writer")
         finally:
             release.set()
         response = pending.result(timeout=30)
     assert response.status_code == 202, response.text
     with sessions() as session:
-        snapshot = session.scalar(select(NodeInventorySnapshot))
-        reservation = session.get(ResourceReservation, reservation_id)
-        assert snapshot is not None
-        assert snapshot.host_memory_free_bytes > 0
-        assert reservation is not None
-        assert reservation.amount_bytes == 0
+        parked = session.scalar(
+            select(FleetProfileApplication).where(
+                FleetProfileApplication.id == response.json()["id"]
+            )
+        )
+        assert parked is not None
+        assert parked.progress["admission_pending"] is True
 
 
 def test_profile_load_parks_while_shared_node_admission_is_held(
@@ -637,22 +648,36 @@ def test_profile_load_parks_while_shared_node_admission_is_held(
             )
         )
 
-    expected_key = f"vonk-admission:node:{nodes[0]}"
     run_thread_ids: list[int] = []
     run_key_acquired = threading.Event()
     release_run = threading.Event()
-    observed_keys: list[tuple[int, str | None]] = []
+    observed_keys: list[tuple[int, str]] = []
+
+    def record_capacity_attempt(
+        _connection, _cursor, statement, parameters, _context, _many
+    ):
+        if (
+            "UPDATE node_capacity" not in statement
+            and "INSERT INTO node_capacity" not in statement
+            and "UPDATE agent_nodes" not in statement
+        ):
+            return
+        values = parameters if isinstance(parameters, dict) else {}
+        if nodes[0] in values.values():
+            observed_keys.append((threading.get_ident(), nodes[0]))
 
     def hold_after_run_admission_key(
         _connection, _cursor, statement, parameters, _context, _many
     ):
-        if "pg_try_advisory_xact_lock" not in statement:
+        if "UPDATE node_capacity" not in statement:
             return
         values = parameters if isinstance(parameters, dict) else {}
         thread_id = threading.get_ident()
-        key = values.get("key")
-        observed_keys.append((thread_id, key))
-        if key == expected_key and run_thread_ids and thread_id == run_thread_ids[0]:
+        if (
+            nodes[0] in values.values()
+            and run_thread_ids
+            and thread_id == run_thread_ids[0]
+        ):
             run_key_acquired.set()
             assert release_run.wait(timeout=10), (
                 "test did not release the run admission"
@@ -667,6 +692,7 @@ def test_profile_load_parks_while_shared_node_admission_is_held(
             request_id=str(uuid4()),
         )
 
+    event.listen(postgres_engine, "before_cursor_execute", record_capacity_attempt)
     event.listen(postgres_engine, "after_cursor_execute", hold_after_run_admission_key)
     try:
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -680,9 +706,9 @@ def test_profile_load_parks_while_shared_node_admission_is_held(
                         "request_key": request_key,
                     },
                 )
-                assert sum(key == expected_key for _, key in observed_keys) >= 2
+                assert sum(key == nodes[0] for _, key in observed_keys) >= 2
                 assert any(
-                    thread_id != run_thread_ids[0] and key == expected_key
+                    thread_id != run_thread_ids[0] and key == nodes[0]
                     for thread_id, key in observed_keys
                 )
                 assert response.status_code == 202, response.text
@@ -710,6 +736,7 @@ def test_profile_load_parks_while_shared_node_admission_is_held(
             started = future.result(timeout=10)
     finally:
         release_run.set()
+        event.remove(postgres_engine, "before_cursor_execute", record_capacity_attempt)
         event.remove(
             postgres_engine, "after_cursor_execute", hold_after_run_admission_key
         )

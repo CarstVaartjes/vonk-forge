@@ -7,14 +7,15 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, update
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
+from vonk_control.artifact_jobs.lifecycle import ArtifactIdentity
 from vonk_control.db.startup import verify_schema_is_current
 from vonk_control.model_cache.errors import ModelCacheContendedUnknown
-from vonk_control.models.cache import ModelCacheOperation
+from vonk_control.models.cache import ArtifactLifecycleGate, ModelCacheOperation
 from vonk_control.optimistic import Applied, Stale, transition
 
 from .test_model_cache_parallel_space_postgres import _admit, _service
@@ -194,5 +195,80 @@ def test_startup_adds_operation_version_without_changing_running_operation(
             assert stored is not None
             assert stored.version == 1
             assert stored.state == LifecycleState.QUEUED
+    finally:
+        service.close()
+
+
+def test_reconcile_exact_scope_owners_skips_changed_gate_without_for_update(
+    postgres_engine, tmp_path, monkeypatch
+) -> None:
+    """Catches FOR UPDATE on artifact_lifecycle_gates or clearing a new owner."""
+    service, sessions = _service(postgres_engine, tmp_path, monkeypatch, FREE)
+    try:
+        sha = "a" * 64
+        old_owner_id = str(uuid.uuid4())
+        old_fence = str(uuid.uuid4())
+        new_owner_id = str(uuid.uuid4())
+        new_fence = str(uuid.uuid4())
+        requester_id = _admit(service, tmp_path / "source", "6" * 64, b"z" * 64)
+        now = datetime.now(UTC)
+        with sessions.begin() as session:
+            session.add(
+                ArtifactLifecycleGate(
+                    artifact_kind="model-object",
+                    artifact_sha256=sha,
+                    removal_owner_kind="model-cache-operation",
+                    removal_owner_id=old_owner_id,
+                    removal_fence=old_fence,
+                    removal_authority_expires_at=None,
+                    updated_at=now,
+                )
+            )
+
+        statements: list[str] = []
+        swapped = False
+
+        def intercept(_conn, _cursor, statement: str, *_args) -> None:
+            nonlocal swapped
+            upper = " ".join(statement.upper().split())
+            statements.append(upper)
+            if (
+                not swapped
+                and "ARTIFACT_LIFECYCLE_GATES" in upper
+                and upper.startswith(("DELETE FROM ", "UPDATE "))
+            ):
+                swapped = True
+                with sessions.begin() as other:
+                    other.execute(
+                        update(ArtifactLifecycleGate)
+                        .where(
+                            ArtifactLifecycleGate.artifact_kind == "model-object",
+                            ArtifactLifecycleGate.artifact_sha256 == sha,
+                        )
+                        .values(
+                            removal_owner_id=new_owner_id,
+                            removal_fence=new_fence,
+                        )
+                    )
+
+        event.listen(postgres_engine, "before_cursor_execute", intercept)
+        try:
+            service._reconcile_exact_scope_owners(
+                requester_id,
+                (ArtifactIdentity("model-object", sha),),
+            )
+        finally:
+            event.remove(postgres_engine, "before_cursor_execute", intercept)
+
+        assert swapped
+        assert not any(
+            "FOR UPDATE" in stmt and "FROM ARTIFACT_LIFECYCLE_GATES" in stmt
+            for stmt in statements
+        )
+        with sessions() as session:
+            gate = session.get(ArtifactLifecycleGate, ("model-object", sha))
+            assert gate is not None
+            assert gate.removal_owner_id == new_owner_id
+            assert gate.removal_fence == new_fence
     finally:
         service.close()
