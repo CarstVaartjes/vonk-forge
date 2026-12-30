@@ -29,6 +29,11 @@ from vonk_control.fleet_profile_contract.alias_suggestion import (
     default_alias_for_roles,
 )
 from vonk_control.gateway.alias_namespace import external_aliases
+from vonk_control.gateway.client_voices import (
+    ClientVoiceService,
+    StoredVoice,
+    VoiceUnavailable,
+)
 from vonk_control.gateway.keys import (
     LITELLM_KEY_ADMIN_URL,
     GatewayKeyError,
@@ -392,17 +397,29 @@ def _speech_voices(listing: object) -> dict[str, list[str]]:
     return voices
 
 
-def _voices_answer(listing: object, model: str | None) -> tuple[int, dict[str, object]]:
+def _voices_answer(
+    listing: object,
+    model: str | None,
+    stored: tuple[StoredVoice, ...] = (),
+) -> tuple[int, dict[str, object]]:
     voices = _speech_voices(listing)
+    stored_names = [voice.name for voice in stored]
     if model is not None:
         if model not in voices:
             return 404, {"error": {"message": f"model {model!r} has no voices"}}
-        return 200, {"object": "list", "voices": voices[model]}
+        merged = list(voices[model])
+        for name in stored_names:
+            if name not in merged:
+                merged.append(name)
+        return 200, {"object": "list", "voices": merged}
     unique: list[str] = []
     for alias in sorted(voices):
         for name in voices[alias]:
             if name not in unique:
                 unique.append(name)
+    for name in stored_names:
+        if name not in unique:
+            unique.append(name)
     return 200, {"object": "list", "voices": unique}
 
 
@@ -412,9 +429,12 @@ def install_app_model_list_routes(
     sessions: sessionmaker[Session] | None,
     gateway_keys: GatewayKeyService | None,
     transport: httpx.BaseTransport | None = None,
+    client_voices: ClientVoiceService | None = None,
+    voices: ClientVoiceService | None = None,
 ) -> None:
     if sessions is None and transport is None:
         return
+    voice_service = client_voices or voices
 
     @app.get(_MODELS, tags=["app-models"])
     @app.get(_MODEL_INFO, tags=["app-models"])
@@ -482,5 +502,22 @@ def install_app_model_list_routes(
                 status_code=502,
                 headers=response_headers,
             )
-        status, answer = _voices_answer(listing, request.query_params.get("model"))
+        stored: tuple[StoredVoice, ...] = ()
+        if voice_service is not None and sessions is not None:
+            key = _job_key(request, gateway_keys)
+            if key is not None:
+                try:
+                    stored = voice_service.list_for(key)
+                except VoiceUnavailable:
+                    _LOGGER.warning(
+                        "Cloned voices unavailable; returning only published voices"
+                    )
+        status, answer = _voices_answer(
+            listing, request.query_params.get("model"), stored
+        )
+        if status == 200 and stored:
+            answer = {
+                **answer,
+                "data": [voice.public() for voice in stored],
+            }
         return JSONResponse(answer, status_code=status, headers=response_headers)

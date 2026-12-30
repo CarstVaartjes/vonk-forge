@@ -45,6 +45,13 @@
 	path /v1/videos /v1/images/generations /v1/images/edits
 }
 
+# Controller-owned cloned-voice upload/delete and speech dispatch routes. The
+# Controller stores voices by client key and provisions the live speech route.
+(app_voice_paths) {
+	method POST DELETE
+	path /v1/audio/voices /v1/audio/voices/* /v1/audio/speech
+}
+
 (browser_edge_guards) {
 	# Two large browser bodies. Artifact-job inputs: the API streams, hashes,
 	# and enforces this same 512 MiB bound. Inference POSTs that LiteLLM serves
@@ -68,6 +75,10 @@
 		import litellm_inference_post_paths
 		import app_job_post_paths
 	}
+	@voice_upload {
+		method POST
+		path /v1/audio/voices
+	}
 	@ordinary_browser_request {
 		not {
 			method PUT
@@ -78,6 +89,10 @@
 			import litellm_inference_post_paths
 			import app_job_post_paths
 		}
+		not {
+			method POST
+			path /v1/audio/voices
+		}
 	}
 	request_body @ordinary_browser_request {
 		max_size 1MiB
@@ -87,6 +102,9 @@
 	}
 	request_body @inference_request {
 		max_size 268435456
+	}
+	request_body @voice_upload {
+		max_size 16777216
 	}
 	import edge_headers
 }
@@ -299,7 +317,7 @@
 			not {
 				import app_model_list_paths
 			}
-			not path /v1/images/* /v1/videos /v1/videos/*
+			not path /v1/images/* /v1/videos /v1/videos/* /v1/audio/speech /v1/audio/voices /v1/audio/voices/*
 			expression {err.status_code} in [502, 503, 504]
 		}
 		handle @litellm_inference_unavailable {
@@ -451,6 +469,12 @@ http://:8087 {
 		handle @app_video_routes {
 			import browser_control_proxy
 		}
+		@app_voice_routes {
+			import app_voice_paths
+		}
+		handle @app_voice_routes {
+			import browser_control_proxy
+		}
 		# Only the exact model discovery reads are served by the Controller.
 		@app_model_list {
 			method GET
@@ -517,6 +541,12 @@ https://{$VONK_CONTROL_HOSTNAME}:{$VONK_BACKEND_PORT:8443}, https://{$VONK_LITEL
 	}
 	@internal_app_video_routes path /v1/videos /v1/videos/*
 	handle @internal_app_video_routes {
+		import browser_control_proxy
+	}
+	@app_voice_routes {
+		import app_voice_paths
+	}
+	handle @app_voice_routes {
 		import browser_control_proxy
 	}
 	handle /v1/* {

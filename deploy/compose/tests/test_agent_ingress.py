@@ -35,6 +35,7 @@ from vonk_control.artifact_jobs.api import (
     MAX_ARTIFACT_OUTPUT_UPLOAD_BYTES,
 )
 from vonk_control.control_limits import MAX_CONTROL_DOCUMENT_BYTES
+from vonk_control.gateway.client_voices import MAX_VOICE_REQUEST_BYTES
 from vonk_control.gateway.route_grants import NATIVE_INFERENCE_ROUTES
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -232,10 +233,10 @@ def _proxies_with_preceding_handlers(
 def _assert_browser_sanitizer_precedes_each_upstream(value: object) -> None:
     expected_deletes = ["Forwarded", "X-Forwarded-*", "X-Vonk-Agent-*"]
     # LiteLLM: /v1/*, the large-body key check inside it, and /litellm/*.
-    # Controller: /v1/models + /v1/model/info, /v1/images/*, /v1/videos*, and fallback.
+    # Controller: /v1/models + /v1/model/info, /v1/images/*, /v1/videos*, voices, and fallback.
     expected_upstreams = {
         "litellm:4000": 3,
-        "control-api:8000": 4,
+        "control-api:8000": 5,
     }
     assert isinstance(value, list)
     proxies = _proxies_with_preceding_handlers(value, [])
@@ -757,6 +758,7 @@ _CONTROLLER_BODY_BOUNDS = {
             MAX_ARTIFACT_INPUT_UPLOAD_BYTES,
         ),
         ("POST", "/api/fleet-profiles", MAX_CONTROL_DOCUMENT_BYTES),
+        ("POST", "/v1/audio/voices", MAX_VOICE_REQUEST_BYTES),
         *(("POST", path, _INFERENCE_BODY_BYTES) for path in _INFERENCE_POSTS),
     ),
 }
@@ -828,6 +830,10 @@ def test_every_edge_admits_each_body_the_controller_accepts_and_no_more() -> Non
             assert (
                 _edge_body_bound(browser, "POST", "/v1/audio/transcriptions")
                 == MAX_AUDIO_FILE_BYTES
+            )
+            assert (
+                _edge_body_bound(browser, "POST", "/v1/audio/voices")
+                == MAX_VOICE_REQUEST_BYTES
             )
             for method, path in (
                 # Speech takes JSON text and the model list takes none: both
@@ -1659,6 +1665,7 @@ def test_only_the_controller_pages_carry_the_controller_page_policy(tmp_path):
         "edge_guards",
         "litellm_inference_post_paths",
         "app_job_post_paths",
+        "app_voice_paths",
         "app_model_list_paths",
         "browser_edge_guards",
         "litellm_large_body_gate",

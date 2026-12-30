@@ -10,8 +10,11 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Index,
     Integer,
     String,
+    Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from vonk_forge_contracts.endpoint_alias import ENDPOINT_ALIAS_MAX_LENGTH
@@ -119,3 +122,40 @@ class GatewayCredentialBinding(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
+
+
+class GatewayVoice(Base):
+    """One cloned speech voice owned by a gateway client key.
+
+    The audio bytes live in the Controller's state-backed content-addressed
+    voice blob store; this row is the durable metadata and ownership record.
+    """
+
+    __tablename__ = "gateway_voices"
+    __table_args__ = (
+        CheckConstraint(
+            "audio_bytes > 0", name="ck_gateway_voices_audio_bytes_positive"
+        ),
+        CheckConstraint(
+            "length(audio_sha256) = 64", name="ck_gateway_voices_sha256_length"
+        ),
+        UniqueConstraint(
+            "client_key_id", "name", name="uq_gateway_voices_client_key_name"
+        ),
+        Index("ix_gateway_voices_client_key_id", "client_key_id"),
+        Index("ix_gateway_voices_audio_sha256", "audio_sha256"),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    client_key_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    transcript: Mapped[str] = mapped_column(Text, nullable=False)
+    audio_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    audio_content_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    audio_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+
+# The ownership shape is the same fact from either side of the API.
+ClientVoice = GatewayVoice

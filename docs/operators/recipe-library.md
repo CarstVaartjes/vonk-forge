@@ -135,11 +135,22 @@ A recipe whose API block has `mode: audio_speech` publishes
 `/v1/audio/speech` and `/v1/audio/voices`, and the custom `vonk_audio_speech`
 key, whose `voices` is the typed list of voice names the recipe serves. A
 recipe with `mode: audio_transcription` publishes `/v1/audio/transcriptions`.
-`GET /v1/audio/voices` is served by the Controller from those published facts
-(optionally narrowed with `?model=<alias>`), never by passing through to an
-engine, and uses the caller's `/v1/model/info` (`model_info_routes`) grant and
-model scope. The voice list is therefore the recipe's accepted API fact, not an
-engine-specific upload or discovery surface.
+`GET /v1/audio/voices` merges those published facts with the caller key's
+cloned voices (optionally narrowed with `?model=<alias>`), never by passing
+through to an engine, and uses the caller's `/v1/model/info` (`model_info_routes`)
+grant and model scope. Each client API key may list, use and delete only its own
+cloned voices. `POST /v1/audio/voices` accepts OpenAI-shaped JSON or multipart
+(`name`, optional `transcript`/`text`, and a base64 or file WAV
+`audio`/`audio_sample`, at most 10 MiB) and stores the content-addressed WAV in
+the Controller's durable state volume with its SQL metadata.
+`DELETE /v1/audio/voices/{voice_id}` accepts the voice id or name, removes its
+database row and unreferenced blob, and cleans up the live speech route.
+`POST /v1/audio/speech` resolves a caller-owned stored voice, provisions it into
+the active speech route before forwarding (falling back to an inline reference
+when the engine does not expose voice upload), and never exposes another key's
+voice: a cross-key reference is a 404. Both internal and browser edges route
+voice writes and speech through the Controller; the browser edge admits voice
+uploads to 16 MiB while speech stays at the 1 MiB document bound.
 
 ## Realtime routes
 A recipe whose API block has `mode: realtime` (a live voice or streaming

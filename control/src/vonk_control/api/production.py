@@ -48,6 +48,7 @@ from vonk_control.fleet_events.outbox import FleetEventRepository
 from vonk_control.fleet_events.stream import FleetStream
 from vonk_control.fleet_profiles.factory import build_production_fleet_profile_service
 from vonk_control.fleet_projection.service import FleetProjection
+from vonk_control.gateway.client_voices import ClientVoiceService
 from vonk_control.gateway.download_links import ArtifactDownloadLinkCodec
 from vonk_control.gateway.keys import (
     GatewayKeyError,
@@ -98,6 +99,7 @@ from vonk_control.settings import (
     ARTIFACT_JOB_STORAGE_MAX_BYTES,
     DISTRIBUTED_START_TIMEOUT_SECONDS,
     FREE_SPACE_FOR_COLOCATED_SERVICES_FRACTION,
+    GATEWAY_VOICE_STORAGE_MAX_BYTES,
     MODEL_CACHE_MAX_DOWNLOAD_STREAMS,
     MODEL_CACHE_PARALLEL_DOWNLOADS,
     RECIPE_IMAGE_PARALLEL_PREPARATIONS,
@@ -409,6 +411,13 @@ def production_app(settings: Settings | None = None) -> FastAPI:
         check=lambda service: service.check_health(),
     )
 
+    client_voices = ClientVoiceService(
+        sessions,
+        ArtifactBlobStore(
+            settings.state_path / "gateway-voices" / "blobs",
+            max_stored_bytes=GATEWAY_VOICE_STORAGE_MAX_BYTES,
+        ),
+    )
     recipe_routes = capabilities.guard(
         ControllerCapability.RECIPE_ROUTES,
         RecipeRouteService,
@@ -733,6 +742,8 @@ def production_app(settings: Settings | None = None) -> FastAPI:
         model_cache=model_cache,
         recipe_image_availability=recipe_image_production.service,
         gateway_keys=gateway_keys,
+        client_voices=client_voices,
+        route_bundle_root=Path("/routes"),
         sessions=sessions,
         download_links=ArtifactDownloadLinkCodec.from_signing_key(
             settings.token_signing_key

@@ -96,7 +96,10 @@ PREFERRED_VOICE_VENDOR=openai
 - **Voiceover:** select the `openai` voice provider with `modelId: "tts-1"`,
   `voiceId: "default"`, and `outputFormat: "wav"` when running
   `drama-3-exlr8-kindlingai-tessera-single` as `tts-1` (OpenChatCut reuses
-  `IMAGE_BASE_URL` as the OpenAI TTS base URL).
+  `IMAGE_BASE_URL` as the OpenAI TTS base URL). To use a cloned voice, upload a
+  WAV sample with `POST /v1/audio/voices` using the same client key, then set
+  `voiceId` to the returned voice id; the Controller persists it under that key
+  and provisions it into the live drama-3 route for speech.
 
 ---
 
