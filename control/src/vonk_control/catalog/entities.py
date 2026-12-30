@@ -12,7 +12,7 @@ from datetime import datetime
 from types import MappingProxyType
 from typing import TypedDict
 
-from sqlalchemy import select, update
+from sqlalchemy import CursorResult, select, update
 from sqlalchemy.orm import Session, sessionmaker
 from vonk_forge_contracts import (
     ModelDefinition,
@@ -35,7 +35,7 @@ from vonk_forge_contracts.qualification_status import (
 from vonk_forge_contracts.resolver import validate_recipe_models
 
 from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason
-from vonk_agent_protocol.outcome import InvalidRequestError
+from vonk_agent_protocol.outcome import InvalidRequestError, UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.catalog import CatalogCode, CatalogSyncCode
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.admission_locking import ConstraintReplay, admitting
@@ -435,11 +435,7 @@ class CatalogEntityService:
             content_digest = document_sha256(clean)
         now, actor = self._clock(), _actor(actor)
         with self._write() as session:
-            root = session.scalar(
-                select(CatalogDocument)
-                .where(CatalogDocument.id == document_id)
-                .with_for_update()
-            )
+            root = session.get(CatalogDocument, document_id)
             if root is None:
                 raise KeyError(document_id)
             if (root.kind, root.publisher, root.slug) != (kind, publisher, slug):
@@ -478,15 +474,41 @@ class CatalogEntityService:
                 now,
                 content_digest=content_digest,
             )
-            revision, created = insert_identity(
-                session,
-                revision,
-                key=("kind", "publisher", "slug", "content_digest"),
-            )
+            try:
+                revision, created = insert_identity(
+                    session,
+                    revision,
+                    key=("kind", "publisher", "slug", "content_digest"),
+                )
+            except UnknownOutcomeError as error:
+                raise CatalogConflict(
+                    CatalogCode.STALE_REVISION, "document revision changed"
+                ) from error
             if not created:
                 return revision
-            head.candidate_revision_id, root.updated_at = revision.id, now
-            session.flush()
+            head_updated = session.execute(
+                update(CatalogDocumentHead)
+                .where(
+                    CatalogDocumentHead.id == head.id,
+                    CatalogDocumentHead.candidate_revision_id
+                    == head.candidate_revision_id,
+                    CatalogDocumentHead.generation == head.generation,
+                )
+                .values(candidate_revision_id=revision.id)
+            )
+            if not (
+                isinstance(head_updated, CursorResult) and head_updated.rowcount == 1
+            ):
+                raise CatalogConflict(
+                    CatalogCode.STALE_REVISION, "document head changed"
+                )
+            session.expire(head, ["candidate_revision_id"])
+            session.execute(
+                update(CatalogDocument)
+                .where(CatalogDocument.id == root.id)
+                .values(updated_at=now)
+            )
+            session.expire(root, ["updated_at"])
             return revision
 
     def resolve(
@@ -500,11 +522,9 @@ class CatalogEntityService:
         with self._write() as session:
             revision = session.get(CatalogDocumentRevision, entity_or_revision_id)
             root = (
-                session.get(CatalogDocument, revision.document_id, with_for_update=True)
+                session.get(CatalogDocument, revision.document_id)
                 if revision
-                else session.get(
-                    CatalogDocument, entity_or_revision_id, with_for_update=True
-                )
+                else session.get(CatalogDocument, entity_or_revision_id)
             )
             if root is None:
                 raise KeyError(entity_or_revision_id)
@@ -524,9 +544,27 @@ class CatalogEntityService:
                 ):
                     # The caller named this exact activation; history did not
                     # select it. Existing selections and candidates still win.
-                    head.active_revision_id = revision.id
-                    head.generation += 1
-                    session.flush()
+                    head_updated = session.execute(
+                        update(CatalogDocumentHead)
+                        .where(
+                            CatalogDocumentHead.id == head.id,
+                            CatalogDocumentHead.active_revision_id.is_(None),
+                            CatalogDocumentHead.candidate_revision_id.is_(None),
+                            CatalogDocumentHead.generation == head.generation,
+                        )
+                        .values(
+                            active_revision_id=revision.id,
+                            generation=CatalogDocumentHead.generation + 1,
+                        )
+                    )
+                    if not (
+                        isinstance(head_updated, CursorResult)
+                        and head_updated.rowcount == 1
+                    ):
+                        raise CatalogConflict(
+                            CatalogCode.STALE_REVISION, "document head changed"
+                        )
+                    session.expire(head, ["active_revision_id", "generation"])
                 return revision
             if revision.id != head.candidate_revision_id:
                 raise CatalogConflict(
@@ -542,18 +580,50 @@ class CatalogEntityService:
                 )
             if revision.kind == "recipe":
                 self._bind_recipe_models(session, revision)
-            revision.state, head.active_revision_id, head.candidate_revision_id = (
-                CatalogRevisionState.ACTIVE,
-                revision.id,
-                None,
+            head_updated = session.execute(
+                update(CatalogDocumentHead)
+                .where(
+                    CatalogDocumentHead.id == head.id,
+                    CatalogDocumentHead.candidate_revision_id == revision.id,
+                    CatalogDocumentHead.active_revision_id == head.active_revision_id,
+                    CatalogDocumentHead.generation == head.generation,
+                )
+                .values(
+                    active_revision_id=revision.id,
+                    candidate_revision_id=None,
+                    generation=CatalogDocumentHead.generation + 1,
+                )
             )
-            head.generation += 1
-            session.flush()
+            if not (
+                isinstance(head_updated, CursorResult) and head_updated.rowcount == 1
+            ):
+                raise CatalogConflict(
+                    CatalogCode.STALE_REVISION, "document head changed"
+                )
+            revision_updated = session.execute(
+                update(CatalogDocumentRevision)
+                .where(
+                    CatalogDocumentRevision.id == revision.id,
+                    CatalogDocumentRevision.state == revision.state,
+                )
+                .values(state=CatalogRevisionState.ACTIVE.value)
+            )
+            if not (
+                isinstance(revision_updated, CursorResult)
+                and revision_updated.rowcount == 1
+            ):
+                raise CatalogConflict(
+                    CatalogCode.STALE_REVISION, "document revision changed"
+                )
+            session.expire(
+                head, ["active_revision_id", "candidate_revision_id", "generation"]
+            )
+            session.expire(revision, ["state"])
             return revision
 
     def fail_candidate(self, document_id: str, *, reason: str | None = None) -> None:
         with self._write() as session:
-            root = session.get(CatalogDocument, document_id, with_for_update=True)
+            root = session.get(CatalogDocument, document_id)
             if root is None:
                 # The candidate/head identities are sufficient to retire the
                 # gate even when its disposable lookup root is unavailable.
@@ -579,16 +649,31 @@ class CatalogEntityService:
                 head = _head(session, root)
             if head is None or head.candidate_revision_id is None:
                 return
-            candidate = session.get(CatalogDocumentRevision, head.candidate_revision_id)
-            if candidate is not None:
-                candidate.state = CatalogRevisionState.FAILED
+            candidate_id = head.candidate_revision_id
+            head_updated = session.execute(
+                update(CatalogDocumentHead)
+                .where(
+                    CatalogDocumentHead.id == head.id,
+                    CatalogDocumentHead.candidate_revision_id == candidate_id,
+                    CatalogDocumentHead.generation == head.generation,
+                )
+                .values(candidate_revision_id=None)
+            )
+            if not (
+                isinstance(head_updated, CursorResult) and head_updated.rowcount == 1
+            ):
+                return
+            session.expire(head, ["candidate_revision_id"])
+            candidate = session.get(CatalogDocumentRevision, candidate_id)
+            if candidate is not None and candidate.state != CatalogRevisionState.ACTIVE:
+                values: dict[str, object] = {"state": CatalogRevisionState.FAILED.value}
                 if reason:
                     try:
                         projected = read_catalog_projection(candidate).model_dump(
                             mode="json", exclude_none=False
                         )
                         projected["failure_reason"] = reason[:240]
-                        candidate.projected = write_catalog_projection(
+                        values["projected"] = write_catalog_projection(
                             projected, kind=candidate.kind
                         )
                     except Exception as error:  # noqa: BLE001 - history cannot retain ownership
@@ -597,7 +682,19 @@ class CatalogEntityService:
                             candidate.id,
                             error,
                         )
-            head.candidate_revision_id = None
+                updated_candidate = session.execute(
+                    update(CatalogDocumentRevision)
+                    .where(
+                        CatalogDocumentRevision.id == candidate.id,
+                        CatalogDocumentRevision.state == candidate.state,
+                    )
+                    .values(**values)
+                )
+                if (
+                    isinstance(updated_candidate, CursorResult)
+                    and updated_candidate.rowcount == 1
+                ):
+                    session.expire(candidate, list(values))
 
     def get_entity(self, entity_id: str) -> CatalogDocumentRevision:
         with self._read() as session:

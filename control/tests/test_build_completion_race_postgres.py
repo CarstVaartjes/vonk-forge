@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from typing import Any, cast
+
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from vonk_agent_protocol.agent_operations import AgentOperation
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
+from vonk_agent_protocol.reason_codes.recipes import RecipeBuildCode
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.telemetry import NodeInventorySnapshot
-from vonk_control.recipe_builds.common import RecipeBuildPlan
+from vonk_control.recipe_builds.common import RecipeBuildPlan, RecipeBuildUnknown
+from vonk_control.recipe_builds.service import RecipeBuildService
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
 
 from .recipe_operations_support import setup_services
@@ -91,3 +96,65 @@ def test_build_completed_during_lookup_is_available(
     assert plan.allowed, plan.blockers
     assert plan.build.build_id == build_id
     assert plan.image_digest is not None
+
+
+def test_record_success_uses_conditional_update_without_for_update(
+    tmp_path, postgres_engine
+) -> None:
+    """Catches FOR UPDATE on recipe_builds or clobbering a mismatched input row."""
+    sessions, _lifecycle, _, _, build_id, _nodes = setup_services(
+        tmp_path, engine=postgres_engine
+    )
+    with sessions.begin() as session:
+        build = session.get(RecipeBuild, build_id)
+        assert build is not None
+        build.state = LifecycleState.FAILED
+        expected_input = build.build_input_sha256
+
+    statements: list[str] = []
+
+    def record(_conn, _cursor, statement: str, *_args) -> None:
+        statements.append(" ".join(statement.upper().split()))
+
+    builds = RecipeBuildService(
+        sessions,
+        bundles=cast("Any", None),
+        sleep=lambda _delay: None,
+    )
+    event.listen(postgres_engine, "before_cursor_execute", record)
+    try:
+        with pytest.raises(RecipeBuildUnknown) as mismatch:
+            builds.record_success(
+                build_id,
+                build_input_sha256="f" * 64,
+                image_digest="sha256:" + "1" * 64,
+                oci_layout_sha256="2" * 64,
+                image_bytes=1024,
+                now=datetime.now(UTC),
+            )
+        assert mismatch.value.code == RecipeBuildCode.INPUT_MISMATCH
+        with sessions() as session:
+            unchanged = session.get(RecipeBuild, build_id)
+            assert unchanged is not None
+            assert unchanged.state == LifecycleState.FAILED
+
+        completed = builds.record_success(
+            build_id,
+            build_input_sha256=expected_input,
+            image_digest="sha256:" + "3" * 64,
+            oci_layout_sha256="4" * 64,
+            image_bytes=2048,
+            now=datetime.now(UTC),
+        )
+    finally:
+        event.remove(postgres_engine, "before_cursor_execute", record)
+
+    assert completed.image_bytes == 2048
+    assert not any(
+        "FOR UPDATE" in stmt and "FROM RECIPE_BUILDS" in stmt for stmt in statements
+    )
+    with sessions() as session:
+        stored = session.get(RecipeBuild, build_id)
+        assert stored is not None
+        assert stored.state == LifecycleState.SUCCEEDED
+        assert stored.image_digest == "sha256:" + "3" * 64

@@ -8,7 +8,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from vonk_forge_contracts import RecipeDefinition
@@ -36,7 +36,7 @@ from vonk_control.jobs.documents import (
     AvailabilityRuntime,
 )
 from vonk_control.lifecycle.evidence import Residue
-from vonk_control.models.catalog import CatalogDocument, CatalogDocumentRevision
+from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.jobs import Job
 from vonk_control.operations.blockers import (
     IdentityConflict,
@@ -534,11 +534,16 @@ def _start_request_once(
                 "selected recipe revision is unavailable or inactive",
                 reason=WaitReason.OBSERVATION_UNAVAILABLE,
             )
-        # Serialize request ordering at the logical recipe owner. The
-        # durable timestamp orders requests, including same-revision force.
-        session.get(
-            CatalogDocument, revision.document_id, with_for_update={"nowait": True}
-        )
+        # Serialize request ordering at the logical recipe owner without taking
+        # a CatalogDocument row lock. The durable timestamp orders requests,
+        # including same-revision force.
+        if not _try_lock_recipe_request_order(session, revision.document_id):
+            raise RecipeImageAvailabilityUnknown(
+                RecipeImageCode.DATABASE_BUSY,
+                "Request ownership evidence is unavailable",
+                retryable=True,
+                reason=WaitReason.OBSERVATION_UNAVAILABLE,
+            )
         if current_execution_key is None:
             current_execution_key = revision.execution_key
         elif current_execution_key != revision.execution_key:
@@ -697,6 +702,18 @@ def _start_request_once(
             reason=WaitReason.OBSERVATION_UNAVAILABLE,
         )
     return outcome.value
+
+
+def _try_lock_recipe_request_order(session: Session, document_id: str) -> bool:
+    """Serialize request timestamp ordering for one recipe document without a row lock."""
+    if session.get_bind().dialect.name != "postgresql":
+        return True
+    return bool(
+        session.scalar(
+            text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"vonk-recipe-availability-order:{document_id}"},
+        )
+    )
 
 
 def _lock_build_consumer(session: Session, payload: AvailabilityJobPayload) -> None:

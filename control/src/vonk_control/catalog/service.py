@@ -10,7 +10,7 @@ from datetime import date, datetime
 from types import MappingProxyType
 from typing import IO, TYPE_CHECKING, Literal
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import CursorResult, and_, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 from vonk_forge_contracts import (
     ModelDefinition,
@@ -320,29 +320,41 @@ class CatalogService:
         retracted: list[RecipeCatalogLocalRevision] = []
         with self._sessions.begin() as session:
             heads = session.scalars(
-                select(CatalogDocumentHead)
-                .where(
+                select(CatalogDocumentHead).where(
                     CatalogDocumentHead.kind.in_(kinds),
                     CatalogDocumentHead.active_revision_id.is_not(None),
                 )
-                .with_for_update()
             ).all()
             for head in heads:
                 identity = (head.kind, head.publisher, head.slug)
                 if identity in keep:
                     continue
-                revision = session.get(CatalogDocumentRevision, head.active_revision_id)
-                head.active_revision_id = None
-                head.generation += 1
-                root = session.scalar(
-                    select(CatalogDocument).where(
+                active_revision_id = head.active_revision_id
+                revision = session.get(CatalogDocumentRevision, active_revision_id)
+                updated = session.execute(
+                    update(CatalogDocumentHead)
+                    .where(
+                        CatalogDocumentHead.id == head.id,
+                        CatalogDocumentHead.active_revision_id == active_revision_id,
+                        CatalogDocumentHead.generation == head.generation,
+                    )
+                    .values(
+                        active_revision_id=None,
+                        generation=CatalogDocumentHead.generation + 1,
+                    )
+                )
+                if not (isinstance(updated, CursorResult) and updated.rowcount == 1):
+                    continue
+                session.expire(head, ["active_revision_id", "generation"])
+                session.execute(
+                    update(CatalogDocument)
+                    .where(
                         CatalogDocument.kind == head.kind,
                         CatalogDocument.publisher == head.publisher,
                         CatalogDocument.slug == head.slug,
                     )
+                    .values(updated_at=self._clock())
                 )
-                if root is not None:
-                    root.updated_at = self._clock()
                 if (
                     revision is not None
                     and revision.kind == RunSwitchReasonScopeName.RECIPE

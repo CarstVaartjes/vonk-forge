@@ -6,7 +6,7 @@ import copy
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import CursorResult, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -295,26 +295,36 @@ def _record_success_once(
             RecipeBuildCode.EVIDENCE_INVALID, "build result evidence is invalid"
         )
     with self._sessions.begin() as session:
-        build = session.get(RecipeBuild, build_id, with_for_update=True)
-        if build is None:
-            # The derived index is disposable. Verified ingress completion still
-            # describes these bytes; the request-led planner reindexes storage.
-            return CompletedRecipeBuild(
-                build_id, image_digest, oci_layout_sha256, image_bytes
+        # The current accepted input binds the completion. An old failed or
+        # succeeded label is not an independent content-verification authority.
+        updated = session.execute(
+            update(RecipeBuild)
+            .where(
+                RecipeBuild.id == build_id,
+                RecipeBuild.build_input_sha256 == build_input_sha256,
             )
-        if build.build_input_sha256 != build_input_sha256:
+            .values(
+                state=RecipeBuildState.SUCCEEDED.value,
+                image_digest=image_digest,
+                oci_layout_sha256=oci_layout_sha256,
+                image_bytes=image_bytes,
+                error=None,
+                updated_at=now,
+            )
+        )
+        if not (isinstance(updated, CursorResult) and updated.rowcount == 1):
+            build = session.get(RecipeBuild, build_id)
+            if build is None:
+                # The derived index is disposable. Verified ingress completion
+                # still describes these bytes; the request-led planner reindexes
+                # storage.
+                return CompletedRecipeBuild(
+                    build_id, image_digest, oci_layout_sha256, image_bytes
+                )
             raise RecipeBuildUnknown(
                 RecipeBuildCode.INPUT_MISMATCH,
                 "build result does not match its inputs",
             )
-        # The current accepted input binds the completion. An old failed or
-        # succeeded label is not an independent content-verification authority.
-        build.state = RecipeBuildState.SUCCEEDED.value
-        build.image_digest = image_digest
-        build.oci_layout_sha256 = oci_layout_sha256
-        build.image_bytes = image_bytes
-        build.error = None
-        build.updated_at = now
     return CompletedRecipeBuild(build_id, image_digest, oci_layout_sha256, image_bytes)
 
 

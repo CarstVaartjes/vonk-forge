@@ -9,15 +9,18 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Table, inspect, select
+from sqlalchemy import Table, event, inspect, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from vonk_forge_contracts import document_sha256
 
+from vonk_agent_protocol.reason_codes.catalog import CatalogCode
+from vonk_control.auth import CursorCodec
 from vonk_control.catalog.entities import (
     CatalogConflict,
     CatalogEntityService,
 )
+from vonk_control.catalog.service import CatalogService
 from vonk_control.model_primitives import Base
 from vonk_control.models.catalog import (
     CatalogDocument,
@@ -325,3 +328,113 @@ def test_recipe_reuse_keys_follow_effective_execution_and_model_artifacts(
 
     assert first_recipe.artifact_key == successor.artifact_key
     assert first_recipe.execution_key == successor.execution_key
+
+
+def test_catalog_mutations_use_conditional_updates_without_for_update(
+    catalog, postgres_engine
+) -> None:
+    """Catches FOR UPDATE on catalog_documents/heads or clobbering a racing head."""
+    statements: list[str] = []
+
+    def record(_conn, _cursor, statement: str, *_args) -> None:
+        statements.append(" ".join(statement.upper().split()))
+
+    event.listen(postgres_engine, "before_cursor_execute", record)
+    try:
+        original = _model()
+        first = create_draft(catalog, original, actor="operator")
+        catalog.resolve(first.id, actor="operator")
+
+        changed = copy.deepcopy(original)
+        reword(changed, "first concurrent candidate")
+        candidate = catalog.revise(first.document_id, changed, actor="operator")
+        catalog.fail_candidate(first.document_id, reason="superseded")
+        assert candidate.id
+
+        # retract_absent_from must skip a head whose generation moved concurrently.
+        interleaved = False
+
+        def bump_head(_conn, _cursor, statement: str, *_args) -> None:
+            nonlocal interleaved
+            if not interleaved and "UPDATE CATALOG_DOCUMENT_HEADS" in statement.upper():
+                interleaved = True
+                with catalog._sessions.begin() as other:
+                    other.execute(
+                        update(CatalogDocumentHead)
+                        .where(
+                            CatalogDocumentHead.kind == first.kind,
+                            CatalogDocumentHead.publisher == first.publisher,
+                            CatalogDocumentHead.slug == first.slug,
+                        )
+                        .values(generation=CatalogDocumentHead.generation + 1)
+                    )
+
+        event.listen(postgres_engine, "before_cursor_execute", bump_head)
+        try:
+            service = CatalogService(
+                catalog._sessions,
+                clock=lambda: NOW,
+                cursors=CursorCodec(b"c" * 32),
+            )
+            retracted = service.retract_absent_from(
+                [("model", "vonk-forge", "other-model")]
+            )
+        finally:
+            event.remove(postgres_engine, "before_cursor_execute", bump_head)
+    finally:
+        event.remove(postgres_engine, "before_cursor_execute", record)
+
+    assert interleaved
+    assert retracted == []
+    with catalog._sessions() as session:
+        head = session.scalar(
+            select(CatalogDocumentHead).where(
+                CatalogDocumentHead.kind == first.kind,
+                CatalogDocumentHead.publisher == first.publisher,
+                CatalogDocumentHead.slug == first.slug,
+            )
+        )
+        assert head is not None
+        assert head.active_revision_id == first.id
+
+    assert not any(
+        "FOR UPDATE" in stmt
+        and ("FROM CATALOG_DOCUMENTS" in stmt or "FROM CATALOG_DOCUMENT_HEADS" in stmt)
+        for stmt in statements
+    )
+
+
+def test_revise_rejects_head_moved_before_conditional_update(
+    catalog, postgres_engine
+) -> None:
+    """Catches revise silently overwriting a head updated by another writer."""
+    original = _model()
+    first = create_draft(catalog, original, actor="operator")
+    catalog.resolve(first.id, actor="operator")
+    racing_doc = copy.deepcopy(original)
+    reword(racing_doc, "racing update")
+    bumped = False
+
+    def move_head(_conn, _cursor, statement: str, *_args) -> None:
+        nonlocal bumped
+        if not bumped and "UPDATE CATALOG_DOCUMENT_HEADS" in statement.upper():
+            bumped = True
+            with catalog._sessions.begin() as other:
+                other.execute(
+                    update(CatalogDocumentHead)
+                    .where(
+                        CatalogDocumentHead.kind == first.kind,
+                        CatalogDocumentHead.publisher == first.publisher,
+                        CatalogDocumentHead.slug == first.slug,
+                    )
+                    .values(generation=CatalogDocumentHead.generation + 1)
+                )
+
+    event.listen(postgres_engine, "before_cursor_execute", move_head)
+    try:
+        with pytest.raises(CatalogConflict) as conflict:
+            catalog.revise(first.document_id, racing_doc, actor="operator")
+    finally:
+        event.remove(postgres_engine, "before_cursor_execute", move_head)
+    assert bumped
+    assert conflict.value.code == CatalogCode.STALE_REVISION
