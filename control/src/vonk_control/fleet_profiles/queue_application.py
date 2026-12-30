@@ -219,6 +219,14 @@ class FleetProfileService:
                 _next_profile_acceptance_time(session, now) if existing is None else now
             )
             if existing is not None:
+                if (
+                    pending_application_id == existing.id
+                    and existing.state in fleet_profile_states.CANCELLED_OR_SUPERSEDED
+                ):
+                    raise FleetProfileInvalid(
+                        "Profile application was superseded by a later intent",
+                        reason=InvalidRequestReason.SUPERSEDED,
+                    )
                 pending = (
                     pending_application_id == existing.id
                     and existing_progress is not None
@@ -227,14 +235,6 @@ class FleetProfileService:
                 if pending and existing_progress is not None:
                     pending_ordinal = existing_progress.workload_intent_ordinal
                     pending_fence = existing_progress.fenced_node_ids
-                if (
-                    pending
-                    and existing.state in fleet_profile_states.CANCELLED_OR_SUPERSEDED
-                ):
-                    raise FleetProfileInvalid(
-                        "Profile application was superseded by a later intent",
-                        reason=InvalidRequestReason.SUPERSEDED,
-                    )
                 if not pending:
                     return self._matching_application(
                         existing,
