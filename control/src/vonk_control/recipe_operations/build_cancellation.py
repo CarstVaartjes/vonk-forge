@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -17,6 +17,7 @@ from vonk_agent_protocol.build_import import RecipeBuildCleanupRequest
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.reason_codes.recipes import RecipeBuildCode
 from vonk_control.admission_locking import admission_attempts, admission_wait_exhausted
+from vonk_control.conditional_update import conditional_update
 from vonk_control.jobs import states as job_states
 from vonk_control.jobs.documents import controller_recipe_document
 from vonk_control.lifecycle.agent_operation import AgentOperationAdapter
@@ -334,6 +335,8 @@ class BuildCancellationMixin:
                     "the build row is missing or names another builder",
                 )
                 return False
+            read_build_state = build.state
+            read_build_updated_at = build.updated_at
             previous = build_cancellation(job)
             if previous is None:
                 if only_if_unneeded and read_build_intent(job).kind == "independent":
@@ -362,14 +365,34 @@ class BuildCancellationMixin:
                 cancellation = previous
             # As with a failed replacement, cancellation keeps the last verified
             # image. Explicit cache removal independently invalidates its bytes.
-            if build.state == RecipeBuildState.BUILDING.value:
-                build.state = (
+            next_build_state = (
+                (
                     RecipeBuildState.SUCCEEDED.value
                     if _parent_force_rebuild(job) is True
                     else RecipeBuildState.FAILED.value
                 )
-            build.error = cancellation.reason
-            build.updated_at = now
+                if read_build_state == RecipeBuildState.BUILDING.value
+                else read_build_state
+            )
+            updated_build = conditional_update(
+                session,
+                update(RecipeBuild)
+                .where(
+                    RecipeBuild.id == build.id,
+                    RecipeBuild.state == read_build_state,
+                    RecipeBuild.updated_at == read_build_updated_at,
+                )
+                .values(
+                    state=next_build_state,
+                    error=cancellation.reason,
+                    updated_at=now,
+                ),
+            )
+            if not updated_build:
+                raise RecipeBuildOwnershipBusy(
+                    "recipe build changed while recording cancellation"
+                )
+            session.expire(build)
             # An unissued order left nothing on the Spark, and a retired Spark
             # can never run a cleanup: either way the build ends here.
             if child.current_attempt == 0 or node.revoked_at is not None:

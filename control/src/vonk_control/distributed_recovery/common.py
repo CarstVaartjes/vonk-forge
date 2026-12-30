@@ -11,7 +11,7 @@ from hashlib import (
 )
 from typing import Protocol
 
-from sqlalchemy import or_, select
+from sqlalchemy import CursorResult, exists, or_, select, update
 from sqlalchemy.orm import Session
 from vonk_forge_contracts import RecipeDefinition, read_recipe
 
@@ -53,6 +53,7 @@ from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
 from vonk_control.operations.blockers import BlockingOperation, make_blocker
+from vonk_control.optimistic import bounded_lock_wait
 from vonk_control.owner_liveness import run_has_live_operation
 from vonk_control.recipe_operations.execution_contract import (
     RecipeExecutionContractError,
@@ -67,6 +68,7 @@ from vonk_control.runs.states import (
     STOPPABLE_NOT_RUNNING_RUN_STATES,
     STOPPABLE_RUN_STATES,
     transition_rank,
+    transition_rank_conditionally,
     transition_run,
 )
 from vonk_control.stored.rows import read_row_column
@@ -523,20 +525,28 @@ def release_inactive_run_claims_in_session(session: Session, now: datetime) -> b
     inventory reports, never a reservation that blocks admission forever.
     """
 
-    claims = session.scalars(
-        select(ResourceReservation)
-        .outerjoin(RecipeRun, RecipeRun.id == ResourceReservation.owner_id)
-        .where(
-            ResourceReservation.owner_kind == "run",
-            ResourceReservation.state == ReservationState.ACTIVE,
-            or_(RecipeRun.id.is_(None), RecipeRun.state.not_in(STOPPABLE_RUN_STATES)),
+    with bounded_lock_wait(session):
+        result = session.execute(
+            update(ResourceReservation)
+            .where(
+                ResourceReservation.owner_kind == "run",
+                ResourceReservation.state == ReservationState.ACTIVE,
+                or_(
+                    ~exists(
+                        select(1).where(RecipeRun.id == ResourceReservation.owner_id)
+                    ),
+                    exists(
+                        select(1).where(
+                            RecipeRun.id == ResourceReservation.owner_id,
+                            RecipeRun.state.not_in(STOPPABLE_RUN_STATES),
+                        )
+                    ),
+                ),
+            )
+            .values(state=ReservationState.RELEASED, released_at=now)
+            .execution_options(synchronize_session="fetch")
         )
-        .with_for_update(of=ResourceReservation)
-    ).all()
-    for claim in claims:
-        claim.state = ReservationState.RELEASED
-        claim.released_at = now
-    return bool(claims)
+    return isinstance(result, CursorResult) and result.rowcount > 0
 
 
 def settle_observed_absent_runs_in_session(session: Session, now: datetime) -> bool:
@@ -566,7 +576,6 @@ def settle_observed_absent_runs_in_session(session: Session, now: datetime) -> b
                 select(RunNode)
                 .where(RunNode.run_id == run.id)
                 .order_by(RunNode.rank, RunNode.node_id)
-                .with_for_update(of=RunNode)
             )
         )
         if (
@@ -575,9 +584,36 @@ def settle_observed_absent_runs_in_session(session: Session, now: datetime) -> b
             or not all(run_node_reports_absent(run, node, now) for node in nodes)
         ):
             continue
-        settle_absent_run_in_session(session, run, nodes, now)
-        settled = True
+        if _try_settle_absent_run_conditionally(session, run, nodes, now):
+            settled = True
     return settled
+
+
+def _try_settle_absent_run_conditionally(
+    session: Session,
+    run: RecipeRun,
+    run_nodes: Sequence[RunNode],
+    now: datetime,
+) -> bool:
+    """Settle an absent run only if every rank still matches its read snapshot."""
+
+    with session.begin_nested() as savepoint:
+        for node in run_nodes:
+            updated = transition_rank_conditionally(
+                session,
+                node,
+                RunState.STOPPED,
+                now=now,
+                require_same_observation=True,
+            )
+            if not updated:
+                savepoint.rollback()
+                return False
+        transition_run(run, RunState.STOPPED, now=now)
+        run.route_error = None
+        schedule_wait(run, None)
+        release_owned_reservations_in_session(session, "run", run.id, now)
+    return True
 
 
 def settle_absent_run_in_session(

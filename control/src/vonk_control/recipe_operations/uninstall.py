@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -29,6 +29,7 @@ from vonk_control.admission_locking import (
     is_admission_contention,
 )
 from vonk_control.agent_operation_facts import aware
+from vonk_control.conditional_update import conditional_update
 from vonk_control.install_admission.contracts import InstallAdmissionBusy
 from vonk_control.jobs.documents import controller_recipe_document
 from vonk_control.lifecycle.evidence import Residue
@@ -38,12 +39,12 @@ from vonk_control.recipe_operations.contracts import (
     RecipeInstallationAbandonResult,
     RecipeInstallationDisposal,
 )
-from vonk_control.recipe_operations.errors import RecipeRequestInvalid
+from vonk_control.recipe_operations.errors import RecipeRequestInvalid, RecipeRetryLater
 from vonk_control.recipe_operations.interfaces import RecipeOperationView
+from vonk_control.recipe_operations.optimistic_writes import is_optimistic_conflict
 from vonk_control.run_switch_contract.requests import RunSwitchReconciliationAuthority
 from vonk_control.runs.admission import RunAdmissionBusy
 from vonk_control.strict_json import serialize_json_value
-from vonk_control.waits.persisted import schedule_wait
 
 if TYPE_CHECKING:
     from vonk_control.recipe_operations.service import RecipeOperationService
@@ -362,51 +363,95 @@ class UninstallMixin:
         service = typing_cast("RecipeOperationService", self)
 
         now = service._clock()
-        with service._sessions.begin() as session:
-            installation = session.scalar(
-                select(RecipeInstallation)
-                .where(RecipeInstallation.id == installation_id)
-                .with_for_update(of=RecipeInstallation)
-            )
-            if installation is None:
-                raise RecipeRequestInvalid("recipe installation does not exist")
-            if installation.state == InstallationState.UNINSTALLED:
-                # A restarted cleanup phase replays the disposal.  The row is
-                # already resolved, so the replay succeeds instead of failing
-                # the operation after the effect has landed.
-                return RecipeInstallationAbandonResult(
-                    installation_id=installation_id,
-                    disposition=RecipeInstallationDisposal.ABANDONED,
+        try:
+            with service._sessions.begin() as session:
+                installation = session.scalar(
+                    select(RecipeInstallation).where(
+                        RecipeInstallation.id == installation_id
+                    )
                 )
-            if untouched_since is not None and aware(installation.updated_at) > aware(
-                untouched_since
-            ):
-                raise RecipeRequestInvalid(
-                    "installation was adopted meanwhile; it cannot be abandoned",
-                    reason=InvalidRequestReason.UNSUPPORTED,
+                if installation is None:
+                    raise RecipeRequestInvalid("recipe installation does not exist")
+                if installation.state == InstallationState.UNINSTALLED:
+                    # A restarted cleanup phase replays the disposal.  The row is
+                    # already resolved, so the replay succeeds instead of failing
+                    # the operation after the effect has landed.
+                    return RecipeInstallationAbandonResult(
+                        installation_id=installation_id,
+                        disposition=RecipeInstallationDisposal.ABANDONED,
+                    )
+                read_installation_state = installation.state
+                read_installation_updated_at = installation.updated_at
+                if untouched_since is not None and aware(
+                    installation.updated_at
+                ) > aware(untouched_since):
+                    raise RecipeRequestInvalid(
+                        "installation was adopted meanwhile; it cannot be abandoned",
+                        reason=InvalidRequestReason.UNSUPPORTED,
+                    )
+                plan = service._uninstall_plan_in_session(
+                    session, installation_id, lock=True
                 )
-            plan = service._uninstall_plan_in_session(
-                session, installation_id, lock=True
-            )
-            if not plan.allowed or plan.disposition != "abandon":
-                raise RecipeRequestInvalid(
-                    "installation is not a never-installed plan; it cannot be abandoned",
-                    reason=InvalidRequestReason.UNSUPPORTED,
+                if not plan.allowed or plan.disposition != "abandon":
+                    raise RecipeRequestInvalid(
+                        "installation is not a never-installed plan; it cannot be abandoned",
+                        reason=InvalidRequestReason.UNSUPPORTED,
+                    )
+                nodes = tuple(
+                    session.scalars(
+                        select(InstallationNode).where(
+                            InstallationNode.installation_id == installation_id
+                        )
+                    )
                 )
-            nodes = tuple(
-                session.scalars(
-                    select(InstallationNode)
-                    .where(InstallationNode.installation_id == installation_id)
-                    .with_for_update(of=InstallationNode)
+                for node in nodes:
+                    updated_node = conditional_update(
+                        session,
+                        update(InstallationNode)
+                        .where(
+                            InstallationNode.id == node.id,
+                            InstallationNode.state == node.state,
+                        )
+                        .values(
+                            state=InstallationNodeState.UNINSTALLED,
+                            updated_at=now,
+                        ),
+                    )
+                    if not updated_node:
+                        raise RecipeRetryLater(
+                            "installation node changed while abandoning",
+                            reason=WaitReason.SCOPE_CHANGED,
+                        )
+                    session.expire(node)
+                updated_installation = conditional_update(
+                    session,
+                    update(RecipeInstallation)
+                    .where(
+                        RecipeInstallation.id == installation.id,
+                        RecipeInstallation.state == read_installation_state,
+                        RecipeInstallation.updated_at == read_installation_updated_at,
+                    )
+                    .values(
+                        state=InstallationState.UNINSTALLED,
+                        wait_evidence=None,
+                        next_action_at=None,
+                        updated_at=now,
+                    ),
                 )
-            )
-            for node in nodes:
-                node.state = InstallationNodeState.UNINSTALLED
-                node.updated_at = now
-            installation.state = InstallationState.UNINSTALLED
-            schedule_wait(installation, None)
-            installation.updated_at = now
-            service._release(session, "installation", installation_id, now)
+                if not updated_installation:
+                    raise RecipeRetryLater(
+                        "installation changed while abandoning",
+                        reason=WaitReason.SCOPE_CHANGED,
+                    )
+                session.expire(installation)
+                service._release(session, "installation", installation_id, now)
+        except OperationalError as error:
+            if not is_optimistic_conflict(error):
+                raise
+            raise RecipeRetryLater(
+                "installation changed while abandoning",
+                reason=WaitReason.SCOPE_CHANGED,
+            ) from error
         return RecipeInstallationAbandonResult(
             installation_id=installation_id,
             disposition=RecipeInstallationDisposal.ABANDONED,

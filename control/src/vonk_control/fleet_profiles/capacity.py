@@ -17,7 +17,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import datetime
 from uuid import UUID, uuid5
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -62,6 +62,7 @@ from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.execution import RecipeRun, ResourceReservation
 from vonk_control.models.fleet import AgentNode, FleetProfileApplication
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import bounded_lock_wait
 from vonk_control.owner_liveness import OwnerKind
 from vonk_control.preparation_contract import RuntimeImageIdentity
 from vonk_control.resource_planning.memory_kinds import memory_reservation_kind
@@ -1095,21 +1096,20 @@ def release_replaced_profile_claims(
     Continuing nodes retain their original owner. Materialized claims have
     changed owner under the consumer's atomic handoff and are untouched.
     """
-    for claim in session.scalars(
-        select(ResourceReservation)
-        .where(
-            ResourceReservation.owner_kind == "fleet-profile",
-            ResourceReservation.owner_id == application.id,
-            ResourceReservation.node_id.in_(node_ids),
-            ResourceReservation.state.in_(
-                (ReservationState.ACTIVE, ReservationState.PROMISED)
-            ),
+    with bounded_lock_wait(session):
+        session.execute(
+            update(ResourceReservation)
+            .where(
+                ResourceReservation.owner_kind == "fleet-profile",
+                ResourceReservation.owner_id == application.id,
+                ResourceReservation.node_id.in_(node_ids),
+                ResourceReservation.state.in_(
+                    (ReservationState.ACTIVE, ReservationState.PROMISED)
+                ),
+            )
+            .values(state=ReservationState.RELEASED, released_at=now)
+            .execution_options(synchronize_session="fetch")
         )
-        .order_by(ResourceReservation.node_id, ResourceReservation.id)
-        .with_for_update(nowait=True)
-    ):
-        claim.state = ReservationState.RELEASED
-        claim.released_at = now
 
 
 def release_unassigned_profile_claims(
@@ -1122,17 +1122,16 @@ def release_unassigned_profile_claims(
         and application.state != LifecycleState.BACKOFF.value
     ):
         return
-    for claim in session.scalars(
-        select(ResourceReservation)
-        .where(
-            ResourceReservation.owner_kind == "fleet-profile",
-            ResourceReservation.owner_id == application.id,
-            ResourceReservation.state.in_(
-                (ReservationState.ACTIVE, ReservationState.PROMISED)
-            ),
+    with bounded_lock_wait(session):
+        session.execute(
+            update(ResourceReservation)
+            .where(
+                ResourceReservation.owner_kind == "fleet-profile",
+                ResourceReservation.owner_id == application.id,
+                ResourceReservation.state.in_(
+                    (ReservationState.ACTIVE, ReservationState.PROMISED)
+                ),
+            )
+            .values(state=ReservationState.RELEASED, released_at=now)
+            .execution_options(synchronize_session="fetch")
         )
-        .order_by(ResourceReservation.id)
-        .with_for_update(nowait=True)
-    ):
-        claim.state = ReservationState.RELEASED
-        claim.released_at = now

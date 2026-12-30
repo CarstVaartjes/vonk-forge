@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -33,6 +33,7 @@ from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control import agent_operation_states
 from vonk_control.admission_locking import admission_attempts, admission_wait_exhausted
 from vonk_control.cancelled_runtime import cancellation_stop_current
+from vonk_control.conditional_update import conditional_update
 from vonk_control.installations.installed_bytes import demote_ranks_on_lost_image
 from vonk_control.jobs.documents import RecipeBuildCleanupParent
 from vonk_control.lifecycle.agent_operation import AgentOperationAdapter
@@ -76,7 +77,11 @@ from vonk_control.recipe_operations.results import (
     _node_result,
     _unproven_evidence,
 )
-from vonk_control.runs.states import transition_rank, transition_run
+from vonk_control.runs.states import (
+    transition_rank,
+    transition_rank_conditionally,
+    transition_run,
+)
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import read_stored_model, serialize_json_value
 
@@ -242,35 +247,55 @@ class ResultConsumptionMixin:
                 WireAgentOperation.RECIPE_RECONCILE.value,
             }:
                 node = session.scalar(
-                    select(InstallationNode)
-                    .where(
+                    select(InstallationNode).where(
                         InstallationNode.installation_id == owner_id,
                         InstallationNode.node_id == operation.node_id,
                     )
-                    .with_for_update(of=InstallationNode)
                 )
-                installation = session.get(
-                    RecipeInstallation, owner_id, with_for_update=True
-                )
+                installation = session.get(RecipeInstallation, owner_id)
                 # The queue validated the exact attempt before calling this
                 # projection. Missing SQL rows must not roll its receipt back.
                 if node is not None:
-                    node.state = _RANK_FAILED
-                    node.updated_at = now
+                    updated_node = conditional_update(
+                        session,
+                        update(InstallationNode)
+                        .where(
+                            InstallationNode.id == node.id,
+                            InstallationNode.state == node.state,
+                        )
+                        .values(state=_RANK_FAILED, updated_at=now),
+                    )
+                    if not updated_node:
+                        raise StaleDataError(
+                            "installation node changed while recording cancellation"
+                        )
+                    session.expire(node)
                 if installation is not None:
-                    installation.state = InstallationState.PARTIAL
-                    installation.updated_at = now
+                    updated_installation = conditional_update(
+                        session,
+                        update(RecipeInstallation)
+                        .where(
+                            RecipeInstallation.id == installation.id,
+                            RecipeInstallation.state == installation.state,
+                            RecipeInstallation.updated_at == installation.updated_at,
+                        )
+                        .values(state=InstallationState.PARTIAL, updated_at=now),
+                    )
+                    if not updated_installation:
+                        raise StaleDataError(
+                            "recipe installation changed while recording cancellation"
+                        )
+                    session.expire(installation)
             elif job.kind in {
                 WireAgentOperation.RECIPE_START.value,
                 WireAgentOperation.RECIPE_STOP.value,
             }:
                 node = session.scalar(
-                    select(RunNode)
-                    .where(
+                    select(RunNode).where(
                         RunNode.run_id == owner_id, RunNode.node_id == operation.node_id
                     )
-                    .with_for_update(of=RunNode)
                 )
+                read_node_state = node.state if node is not None else None
                 run = session.get(RecipeRun, owner_id)
                 if run is not None:
                     run.version += 1
@@ -362,7 +387,19 @@ class ResultConsumptionMixin:
                                 session, owner_id, (sibling.node_id,), now
                             )
                 if node is not None:
-                    transition_rank(node, RunState.STOPPED, now=now)
+                    if read_node_state is not None:
+                        if not transition_rank_conditionally(
+                            session,
+                            node,
+                            RunState.STOPPED,
+                            expected_state=read_node_state,
+                            now=now,
+                        ):
+                            raise StaleDataError(
+                                "run node changed while recording cancellation"
+                            )
+                    else:
+                        transition_rank(node, RunState.STOPPED, now=now)
                 if run is not None and current_intent:
                     transition_run(run, RunState.LOST, now=now)
             return

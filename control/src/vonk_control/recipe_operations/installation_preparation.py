@@ -7,7 +7,8 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
@@ -27,6 +28,7 @@ from vonk_agent_protocol.outcome import (
 from vonk_agent_protocol.reason_codes.admission import InstallAdmissionCode
 from vonk_agent_protocol.state_machines import InstallationNodeState, InstallationState
 from vonk_control.admission_locking import admission_attempts, admission_wait_exhausted
+from vonk_control.conditional_update import conditional_update
 from vonk_control.failures.classification import error_detail
 from vonk_control.install_admission.contracts import InstallPlan
 from vonk_control.install_admission.validation import (
@@ -57,6 +59,7 @@ from vonk_control.recipe_operations.observation_helpers import (
     _active_recipe_revision,
     wait_for_installation_upkeep,
 )
+from vonk_control.recipe_operations.optimistic_writes import is_optimistic_conflict
 from vonk_control.recipe_operations.progress import _parent_intent
 from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import serialize_json_value
@@ -158,10 +161,18 @@ class InstallationPreparationMixin:
             # The exact plan an earlier attempt already persisted holds its own
             # disk claim; counting that claim against itself must not stop
             # this attempt adopting it.
-            with service._sessions.begin() as session:
-                adopted = service._prepared_installation_id(
-                    session, plan, planned_only=True, adopt_at=service._clock()
-                )
+            try:
+                with service._sessions.begin() as session:
+                    adopted = service._prepared_installation_id(
+                        session, plan, planned_only=True, adopt_at=service._clock()
+                    )
+            except OperationalError as error:
+                if not is_optimistic_conflict(error):
+                    raise
+                raise RecipeRetryLater(
+                    "recipe installation changed while adopting",
+                    reason=WaitReason.SCOPE_CHANGED,
+                ) from error
             if adopted is not None:
                 return adopted
         if not plan.allowed:
@@ -169,8 +180,18 @@ class InstallationPreparationMixin:
             require_install_admissible(plan)
         require_same_install_execution(reviewed, plan)
         now = service._clock()
-        with service._sessions.begin() as session:
-            existing_id = service._prepared_installation_id(session, plan, adopt_at=now)
+        try:
+            with service._sessions.begin() as session:
+                existing_id = service._prepared_installation_id(
+                    session, plan, adopt_at=now
+                )
+        except OperationalError as error:
+            if not is_optimistic_conflict(error):
+                raise
+            raise RecipeRetryLater(
+                "recipe installation changed while adopting",
+                reason=WaitReason.SCOPE_CHANGED,
+            ) from error
         if existing_id is not None:
             return existing_id
         try:
@@ -183,41 +204,53 @@ class InstallationPreparationMixin:
             raise retry_later_unless_deterministic(
                 "install receipt refresh", error
             ) from error
-        with service._sessions.begin() as session:
-            existing_id = service._prepared_installation_id(session, plan, adopt_at=now)
-            if existing_id is not None:
-                return existing_id
-            try:
-                installation_id = service._install_admission.accept_install_in_session(
-                    session,
-                    plan,
-                    actor=actor,
-                    now=now,
-                    profile_application_id=profile_application_id,
-                    workload_intent_ordinal=workload_intent_ordinal,
+        try:
+            with service._sessions.begin() as session:
+                existing_id = service._prepared_installation_id(
+                    session, plan, adopt_at=now
                 )
-            except SecurityRefusalError, InvalidRequestError, UnknownOutcomeError:
+                if existing_id is not None:
+                    return existing_id
+                try:
+                    installation_id = (
+                        service._install_admission.accept_install_in_session(
+                            session,
+                            plan,
+                            actor=actor,
+                            now=now,
+                            profile_application_id=profile_application_id,
+                            workload_intent_ordinal=workload_intent_ordinal,
+                        )
+                    )
+                except SecurityRefusalError, InvalidRequestError, UnknownOutcomeError:
+                    raise
+                except (RuntimeError, ValueError, TypeError, OSError) as error:
+                    raise retry_later_unless_deterministic(
+                        "install admission", error
+                    ) from error
+                installation = session.get(RecipeInstallation, installation_id)
+                if installation is None:
+                    raise RecipeRetryLater("installation evidence is unavailable")
+                # The row was written by this very transaction: its plan must carry
+                # the compiled documents before anything can commit it.
+                try:
+                    stored_plan = parse_stored_installation_plan(
+                        read_row_column(installation, "plan")
+                    )
+                except RecipeExecutionContractError as error:
+                    raise RecipeRetryLater(
+                        "compiled execution plan was not persisted"
+                    ) from error
+                if not stored_plan.compiled_execution_plans:
+                    raise RecipeRetryLater("compiled execution plan was not persisted")
+                return installation_id
+        except OperationalError as error:
+            if not is_optimistic_conflict(error):
                 raise
-            except (RuntimeError, ValueError, TypeError, OSError) as error:
-                raise retry_later_unless_deterministic(
-                    "install admission", error
-                ) from error
-            installation = session.get(RecipeInstallation, installation_id)
-            if installation is None:
-                raise RecipeRetryLater("installation evidence is unavailable")
-            # The row was written by this very transaction: its plan must carry
-            # the compiled documents before anything can commit it.
-            try:
-                stored_plan = parse_stored_installation_plan(
-                    read_row_column(installation, "plan")
-                )
-            except RecipeExecutionContractError as error:
-                raise RecipeRetryLater(
-                    "compiled execution plan was not persisted"
-                ) from error
-            if not stored_plan.compiled_execution_plans:
-                raise RecipeRetryLater("compiled execution plan was not persisted")
-            return installation_id
+            raise RecipeRetryLater(
+                "recipe installation changed while preparing",
+                reason=WaitReason.SCOPE_CHANGED,
+            ) from error
 
     @staticmethod
     def _prepared_installation_id(
@@ -275,18 +308,30 @@ class InstallationPreparationMixin:
                 )
                 is True
             ):
-                locked = session.scalar(
-                    select(RecipeInstallation)
-                    .where(
-                        RecipeInstallation.id == existing.id,
-                        RecipeInstallation.state == existing.state,
+                if existing.state == InstallationState.PLANNED:
+                    updated = conditional_update(
+                        session,
+                        update(RecipeInstallation)
+                        .where(
+                            RecipeInstallation.id == existing.id,
+                            RecipeInstallation.state == existing.state,
+                        )
+                        .values(updated_at=adopt_at),
                     )
-                    .with_for_update(of=RecipeInstallation)
-                )
-                if locked is None:
+                else:
+                    updated = (
+                        session.scalar(
+                            select(RecipeInstallation.id).where(
+                                RecipeInstallation.id == existing.id,
+                                RecipeInstallation.state == existing.state,
+                            )
+                        )
+                        is not None
+                    )
+                if not updated:
                     continue  # released or advanced meanwhile: not this preparation
-                if locked.state == InstallationState.PLANNED:
-                    locked.updated_at = adopt_at
+                if existing.state == InstallationState.PLANNED:
+                    session.expire(existing)
                 return existing.id
         return None
 
@@ -363,114 +408,106 @@ class InstallationPreparationMixin:
         service = typing_cast("RecipeOperationService", self)
 
         now = service._clock()
-        with service._sessions.begin() as session:
-            installation = session.get(
-                RecipeInstallation, installation_id, with_for_update=True
-            )
-            if installation is None:
-                raise RecipeRetryLater("recipe installation is unavailable")
-            existing = service._idempotent_in_session(
-                session,
-                request_id,
-                WireAgentOperation.RECIPE_INSTALL.value,
-                installation.plan_digest,
-                owner_kind="installation",
-                owner_id=installation_id,
-            )
-            if existing is not None:
-                return existing
-            wait_for_installation_upkeep(session, installation_id)
-            receipt_missing = False
-            if installation.state == InstallationState.INSTALLED:
-                completed = session.scalar(
+        try:
+            with service._sessions.begin() as session:
+                installation = session.get(RecipeInstallation, installation_id)
+                if installation is None:
+                    raise RecipeRetryLater("recipe installation is unavailable")
+                read_installation_state = installation.state
+                read_installation_updated_at = installation.updated_at
+                plan_digest = installation.plan_digest
+                existing = service._idempotent_in_session(
+                    session,
+                    request_id,
+                    WireAgentOperation.RECIPE_INSTALL.value,
+                    plan_digest,
+                    owner_kind="installation",
+                    owner_id=installation_id,
+                )
+                if existing is not None:
+                    return existing
+                wait_for_installation_upkeep(session, installation_id)
+                receipt_missing = False
+                if installation.state == InstallationState.INSTALLED:
+                    completed = session.scalar(
+                        select(Job)
+                        .where(
+                            Job.kind == WireAgentOperation.RECIPE_INSTALL.value,
+                            Job.state == LifecycleState.SUCCEEDED.value,
+                            Job.owner_id == installation_id,
+                            Job.plan_digest == plan_digest,
+                        )
+                        .order_by(Job.updated_at.desc())
+                        .limit(1)
+                    )
+                    if completed is not None:
+                        return service._view(completed)
+                    # Installed, but its receipt is gone: the effect is unknown, so
+                    # the install is run again (it verifies bytes already present)
+                    # instead of refusing the request.
+                    retire_as_unknown(
+                        "recipe.install-receipt",
+                        installation_id,
+                        BookkeepingReason.ROW_INCOMPLETE,
+                        "installed installation has no successful install receipt",
+                    )
+                    receipt_missing = True
+                active = session.scalar(
                     select(Job)
                     .where(
                         Job.kind == WireAgentOperation.RECIPE_INSTALL.value,
-                        Job.state == LifecycleState.SUCCEEDED.value,
+                        Job.state.in_(
+                            (LifecycleState.QUEUED.value, LifecycleState.RUNNING.value)
+                        ),
                         Job.owner_id == installation_id,
-                        Job.plan_digest == installation.plan_digest,
+                        Job.plan_digest == plan_digest,
                     )
-                    .order_by(Job.updated_at.desc())
+                    .order_by(Job.updated_at.desc(), Job.id)
                     .limit(1)
                 )
-                if completed is not None:
-                    return service._view(completed)
-                # Installed, but its receipt is gone: the effect is unknown, so
-                # the install is run again (it verifies bytes already present)
-                # instead of refusing the request.
-                retire_as_unknown(
-                    "recipe.install-receipt",
-                    installation_id,
-                    BookkeepingReason.ROW_INCOMPLETE,
-                    "installed installation has no successful install receipt",
-                )
-                receipt_missing = True
-            active = session.scalar(
-                select(Job)
-                .where(
-                    Job.kind == WireAgentOperation.RECIPE_INSTALL.value,
-                    Job.state.in_(
-                        (LifecycleState.QUEUED.value, LifecycleState.RUNNING.value)
-                    ),
-                    Job.owner_id == installation_id,
-                    Job.plan_digest == installation.plan_digest,
-                )
-                .order_by(Job.updated_at.desc(), Job.id)
-                .limit(1)
-            )
-            if active is not None:
-                if (
-                    workload_intent_ordinal is not None
-                    and _parent_intent(active) != workload_intent_ordinal
-                ):
-                    raise RecipeRetryLater(
-                        "prior installation intent requires exact observation before replacement"
+                if active is not None:
+                    if (
+                        workload_intent_ordinal is not None
+                        and _parent_intent(active) != workload_intent_ordinal
+                    ):
+                        raise RecipeRetryLater(
+                            "prior installation intent requires exact observation before replacement"
+                        )
+                    return service._view(active)
+                if not receipt_missing and installation.state not in {
+                    InstallationState.PLANNED,
+                    InstallationState.PARTIAL,
+                    InstallationState.FAILED,
+                    InstallationState.INSTALLING,
+                }:
+                    raise RecipeRetryLater("recipe installation is not launchable")
+                nodes = tuple(
+                    session.scalars(
+                        select(InstallationNode)
+                        .where(InstallationNode.installation_id == installation_id)
+                        .order_by(InstallationNode.rank, InstallationNode.node_id)
                     )
-                return service._view(active)
-            if not receipt_missing and installation.state not in {
-                InstallationState.PLANNED,
-                InstallationState.PARTIAL,
-                InstallationState.FAILED,
-                InstallationState.INSTALLING,
-            }:
-                raise RecipeRetryLater("recipe installation is not launchable")
-            nodes = tuple(
-                session.scalars(
-                    select(InstallationNode)
-                    .where(InstallationNode.installation_id == installation_id)
-                    .order_by(InstallationNode.rank, InstallationNode.node_id)
                 )
-            )
-            raw_plans = service._stored_compiled_plans(
-                session, installation, [node.node_id for node in nodes], now=now
-            )
-            if isinstance(raw_plans, Residue) or not nodes:
-                raise RecipeRetryLater(
-                    "stored installation plan is unreadable; it is recorded and the "
-                    "next preparation installs afresh"
+                raw_plans = service._stored_compiled_plans(
+                    session, installation, [node.node_id for node in nodes], now=now
                 )
-            revision = _active_recipe_revision(session, installation.recipe_revision_id)
-            if revision is None:
-                raise RecipeRetryLater("recipe revision is unavailable")
-            installation.state = InstallationState.INSTALLING
-            installation.updated_at = now
-            for node in nodes:
-                node.state = InstallationNodeState.PLANNED
-                node.updated_at = now
-            job = service._queue_in_session(
-                session,
-                kind=WireAgentOperation.RECIPE_INSTALL.value,
-                owner_kind="installation",
-                owner_id=installation_id,
-                plan_digest=installation.plan_digest,
-                actor=actor,
-                request_id=request_id,
-                node_payloads=tuple(
+                if isinstance(raw_plans, Residue) or not nodes:
+                    raise RecipeRetryLater(
+                        "stored installation plan is unreadable; it is recorded and the "
+                        "next preparation installs afresh"
+                    )
+                revision = _active_recipe_revision(
+                    session, installation.recipe_revision_id
+                )
+                if revision is None:
+                    raise RecipeRetryLater("recipe revision is unavailable")
+                authority_digest = revision.content_digest
+                node_payloads = tuple(
                     (
                         node.node_id,
                         {
                             "installation_id": installation_id,
-                            "plan_digest": installation.plan_digest,
+                            "plan_digest": plan_digest,
                             "expected_bytes": node.required_bytes,
                             "compiled_execution_plan": serialize_json_value(
                                 raw_plans[node.node_id]
@@ -478,11 +515,60 @@ class InstallationPreparationMixin:
                         },
                     )
                     for node in nodes
-                ),
-                authority_digest=revision.content_digest,
-                now=now,
-                workload_intent_ordinal=workload_intent_ordinal,
-                unattended_guard=unattended_guard,
-            )
+                )
+                updated_installation = conditional_update(
+                    session,
+                    update(RecipeInstallation)
+                    .where(
+                        RecipeInstallation.id == installation_id,
+                        RecipeInstallation.state == read_installation_state,
+                        RecipeInstallation.updated_at == read_installation_updated_at,
+                    )
+                    .values(state=InstallationState.INSTALLING, updated_at=now),
+                )
+                if not updated_installation:
+                    raise RecipeRetryLater(
+                        "recipe installation changed while starting",
+                        reason=WaitReason.SCOPE_CHANGED,
+                    )
+                for node in nodes:
+                    updated_node = conditional_update(
+                        session,
+                        update(InstallationNode)
+                        .where(
+                            InstallationNode.id == node.id,
+                            InstallationNode.state == node.state,
+                        )
+                        .values(state=InstallationNodeState.PLANNED, updated_at=now),
+                    )
+                    if not updated_node:
+                        raise RecipeRetryLater(
+                            "installation node changed while starting",
+                            reason=WaitReason.SCOPE_CHANGED,
+                        )
+                session.expire(installation)
+                for node in nodes:
+                    session.expire(node)
+                job = service._queue_in_session(
+                    session,
+                    kind=WireAgentOperation.RECIPE_INSTALL.value,
+                    owner_kind="installation",
+                    owner_id=installation_id,
+                    plan_digest=plan_digest,
+                    actor=actor,
+                    request_id=request_id,
+                    node_payloads=node_payloads,
+                    authority_digest=authority_digest,
+                    now=now,
+                    workload_intent_ordinal=workload_intent_ordinal,
+                    unattended_guard=unattended_guard,
+                )
+        except OperationalError as error:
+            if not is_optimistic_conflict(error):
+                raise
+            raise RecipeRetryLater(
+                "recipe installation changed while starting",
+                reason=WaitReason.SCOPE_CHANGED,
+            ) from error
         service._agent_jobs.notify_available()
         return service.get(job.id)

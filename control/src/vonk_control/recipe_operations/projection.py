@@ -7,9 +7,10 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import (
     AgentFailureResult,
@@ -28,6 +29,7 @@ from vonk_agent_protocol.state_machines import InstallationNodeState, RunState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.admission_locking import AdmissionLockBusy, is_admission_contention
 from vonk_control.agent_operation_facts import aware
+from vonk_control.conditional_update import conditional_update
 from vonk_control.distributed_recovery.common import enforce_recovery_deadline
 from vonk_control.distributed_recovery.lifecycle import DistributedLifecycleError
 from vonk_control.lifecycle.agent_operation import AgentOperationAdapter
@@ -170,7 +172,7 @@ class ProjectionMixin:
                 if reason is not None:
                     unproven[node_id] = reason
         elif job.kind == WireAgentOperation.RECIPE_BUILD.value:
-            build = session.get(RecipeBuild, owner_id, with_for_update=True)
+            build = session.get(RecipeBuild, owner_id)
             if build is None or build.builder_node_id != node_id:
                 # The build this result belongs to is gone or is another
                 # builder's: nothing is recorded on it.
@@ -182,6 +184,8 @@ class ProjectionMixin:
                 )
                 unproven[node_id] = "recipe build authority is invalid"
             else:
+                read_build_state = build.state
+                read_build_updated_at = build.updated_at
                 cancellation = build_cancellation(job)
                 if cancellation is not None:
                     # Completion can race cancellation. Retain the authenticated
@@ -216,12 +220,12 @@ class ProjectionMixin:
                     # receipt.  Keep that receipt authoritative if the new
                     # attempt fails; the availability operation itself reports
                     # the failed attempt and remains retryable.
-                    build.state = (
+                    next_state = (
                         RecipeBuildState.SUCCEEDED.value
                         if force_rebuild
                         else RecipeBuildState.FAILED.value
                     )
-                    build.error = (
+                    error_text = (
                         unproven[node_id]
                         if node_id in unproven
                         else node_result.reason[:512]
@@ -229,7 +233,25 @@ class ProjectionMixin:
                         and node_result.reason is not None
                         else "agent build failed"
                     )
-                    build.updated_at = now
+                    updated_build = conditional_update(
+                        session,
+                        update(RecipeBuild)
+                        .where(
+                            RecipeBuild.id == build.id,
+                            RecipeBuild.state == read_build_state,
+                            RecipeBuild.updated_at == read_build_updated_at,
+                        )
+                        .values(
+                            state=next_state,
+                            error=error_text,
+                            updated_at=now,
+                        ),
+                    )
+                    if not updated_build:
+                        raise StaleDataError(
+                            "recipe build changed while recording failure"
+                        )
+                    session.expire(build)
         elif job.kind == WireAgentOperation.RECIPE_INSTALL.value:
             node = session.scalar(
                 select(InstallationNode).where(
