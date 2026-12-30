@@ -852,10 +852,10 @@ def test_admission_serializes_run_replacement_until_acceptance_commits(
     def after_roster_read(
         _connection, _cursor, statement, _parameters, _context, _many
     ):
-        # Admission locks reviewed RecipeRun rows FOR UPDATE NOWAIT.
+        # L10/L11: admission reads active node rows plainly without locking RecipeRun.
         if (
-            statement.startswith("SELECT recipe_runs.")
-            and "FOR UPDATE NOWAIT" in statement
+            statement.startswith("SELECT agent_nodes.")
+            and "WHERE agent_nodes.revoked_at IS NULL" in statement
         ):
             snapshot_locked.set()
             assert release.wait(timeout=30)
@@ -880,14 +880,12 @@ def test_admission_serializes_run_replacement_until_acceptance_commits(
             )
             try:
                 assert snapshot_locked.wait(timeout=30)
-                with pytest.raises(OperationalError) as failure:
-                    change_run()
-                assert getattr(failure.value.orig, "sqlstate", None) == "55P03"
+                # Under L10, admission does not hold a row lock on RecipeRun.
+                change_run()
             finally:
                 release.set()
             response = future.result(timeout=30)
         assert response.status_code == 202, response.text
-        change_run()
     finally:
         release.set()
         event.remove(postgres_engine, "after_cursor_execute", after_roster_read)
