@@ -270,6 +270,20 @@ def test_model_cache_operations_use_optimistic_writes_not_row_locks() -> None:
     )
 
 
+def test_recipe_image_availability_jobs_use_optimistic_writes_not_row_locks() -> None:
+    package = SRC / "recipe_image_availability"
+    locks = {
+        path.relative_to(ROOT).as_posix(): lines
+        for path in sorted(package.rglob("*.py"))
+        if (lines := job_locks(path.read_text(encoding="utf-8")))
+    }
+    assert locks == {}
+    assert job_locks("s.scalar(select(Job).with_for_update(of=Job))")
+    assert job_locks("s.get(Job, job_id, with_for_update=True)")
+    assert job_locks('AdmissionRowLock("prior", Job, select(Job))')
+    assert job_locks("s.execute(text('SELECT 1 FROM jobs FOR UPDATE'))")
+
+
 def _is_model_cache_lock(expression: ast.AST) -> bool:
     return (isinstance(expression, ast.Attribute) and expression.attr == "_lock") or (
         isinstance(expression, ast.Name) and expression.id == "_lock"

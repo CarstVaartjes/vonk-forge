@@ -43,6 +43,7 @@ from vonk_control.operations.blockers import (
     OperationBlocker,
     make_blocker,
 )
+from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_builds.cancellation import (
     BuildConsumerError,
     lock_availability_build_dependency,
@@ -193,14 +194,17 @@ def cancel_profile_preparation(
     request_id = _profile_preparation_request(self, recipe_revision_id, application_id)
     cancelled: list[str] = []
     for _ in range(2):
-        with self._sessions.begin() as session:
+
+        def cancel_current(
+            session: Session, request_id: str = request_id
+        ) -> tuple[str | None, str]:
             job = session.scalar(
                 select(Job)
                 .where(Job.kind == OPERATION_KIND, Job.request_id == request_id)
-                .with_for_update(nowait=True)
+                .execution_options(populate_existing=True)
             )
             if job is None:
-                break
+                return None, request_id
             if job.state in job_states.words(
                 LifecycleState.QUEUED,
                 LifecycleState.RUNNING,
@@ -219,16 +223,26 @@ def cancel_profile_preparation(
                     reason=reason,
                     authorize=False,
                 )
-                cancelled.append(job.id)
-                break
+                return job.id, request_id
             if job.state not in job_states.FINISHED:
-                break
-            request_id = str(
+                return None, request_id
+            return None, str(
                 uuid.uuid5(
                     namespace,
                     f"vonk-forge:profile-preparation:{recipe_revision_id}:{job.id}",
                 )
             )
+
+        outcome = transition(self._sessions, cancel_current)
+        if isinstance(outcome, Stale):
+            break
+        cancelled_id, next_request_id = outcome.value
+        if cancelled_id is not None:
+            cancelled.append(cancelled_id)
+            break
+        if next_request_id == request_id:
+            break
+        request_id = next_request_id
     return tuple(cancelled)
 
 
@@ -495,176 +509,190 @@ def _start_request_once(
             "selected recipe runtime projection is unavailable",
             reason=WaitReason.OBSERVATION_UNAVAILABLE,
         )
-    try:
-        with admitting(), self._sessions.begin() as session:
-            if update_claim is not None:
-                if not isinstance(intent, RecipeRevisionIntent):
-                    raise RecipeImageAvailabilityInvalid(
-                        RecipeUpdateCode.OPERATION_INVALID,
-                        "update child requires an exact revision",
-                    )
-                self._updates.authorize_child(
-                    session, update_claim, actor, request_id, intent
+
+    def admit_request(session: Session) -> RecipeImageAvailabilityView:
+        current_execution_key = effective_execution_key
+        current_build_input = build_input_sha256
+        current_force = force_rebuild or force
+        if update_claim is not None:
+            if not isinstance(intent, RecipeRevisionIntent):
+                raise RecipeImageAvailabilityInvalid(
+                    RecipeUpdateCode.OPERATION_INVALID,
+                    "update child requires an exact revision",
                 )
-            revision = session.get(CatalogDocumentRevision, recipe_revision_id)
-            if (
-                revision is None
-                or revision.kind != "recipe"
-                or revision.state != CatalogRevisionState.ACTIVE
-            ):
-                raise RecipeImageAvailabilityUnknown(
-                    RecipeImageCode.RECIPE_UNAVAILABLE,
-                    "selected recipe revision is unavailable or inactive",
-                    reason=WaitReason.OBSERVATION_UNAVAILABLE,
-                )
-            # Serialize request ordering at the logical recipe owner. The
-            # durable timestamp orders requests, including same-revision force.
-            session.get(
-                CatalogDocument, revision.document_id, with_for_update={"nowait": True}
+            self._updates.authorize_child(
+                session, update_claim, actor, request_id, intent
             )
-            if effective_execution_key is None:
-                effective_execution_key = revision.execution_key
-            elif effective_execution_key != revision.execution_key:
+        revision = session.get(CatalogDocumentRevision, recipe_revision_id)
+        if (
+            revision is None
+            or revision.kind != "recipe"
+            or revision.state != CatalogRevisionState.ACTIVE
+        ):
+            raise RecipeImageAvailabilityUnknown(
+                RecipeImageCode.RECIPE_UNAVAILABLE,
+                "selected recipe revision is unavailable or inactive",
+                reason=WaitReason.OBSERVATION_UNAVAILABLE,
+            )
+        # Serialize request ordering at the logical recipe owner. The
+        # durable timestamp orders requests, including same-revision force.
+        session.get(
+            CatalogDocument, revision.document_id, with_for_update={"nowait": True}
+        )
+        if current_execution_key is None:
+            current_execution_key = revision.execution_key
+        elif current_execution_key != revision.execution_key:
+            raise _identity_conflict(
+                "selected recipe execution identity changed",
+                IdentityConflict(
+                    identity="execution_key",
+                    submitted=current_execution_key,
+                    authoritative=revision.execution_key,
+                ),
+            )
+        runtime_build_input = runtime.build_input_sha256
+        provisional_intent = runtime.input_intent_sha256
+        if not isinstance(runtime_build_input, str) and not isinstance(
+            provisional_intent, str
+        ):
+            raise RecipeImageAvailabilityUnknown(
+                RecipeImageCode.BUILD_INPUT_MISSING,
+                "authoritative runtime projection lacks the exact build input digest",
+                reason=WaitReason.OBSERVATION_UNAVAILABLE,
+            )
+        if isinstance(runtime_build_input, str):
+            runtime_build_input = _digest(
+                runtime_build_input, field="build_input_sha256"
+            )
+            if current_build_input is None:
+                current_build_input = runtime_build_input
+            elif current_build_input != runtime_build_input:
                 raise _identity_conflict(
-                    "selected recipe execution identity changed",
+                    "submitted build input does not match authoritative runtime metadata",
                     IdentityConflict(
-                        identity="execution_key",
-                        submitted=effective_execution_key,
-                        authoritative=revision.execution_key,
+                        identity="build_input_sha256",
+                        submitted=current_build_input,
+                        authoritative=runtime_build_input,
                     ),
                 )
-            if force:
-                force_rebuild = True
-            runtime_build_input = runtime.build_input_sha256
-            provisional_intent = runtime.input_intent_sha256
-            if not isinstance(runtime_build_input, str) and not isinstance(
-                provisional_intent, str
-            ):
-                raise RecipeImageAvailabilityUnknown(
-                    RecipeImageCode.BUILD_INPUT_MISSING,
-                    "authoritative runtime projection lacks the exact build input digest",
-                    reason=WaitReason.OBSERVATION_UNAVAILABLE,
-                )
-            if isinstance(runtime_build_input, str):
-                runtime_build_input = _digest(
-                    runtime_build_input, field="build_input_sha256"
-                )
-                if build_input_sha256 is None:
-                    build_input_sha256 = runtime_build_input
-                elif build_input_sha256 != runtime_build_input:
-                    raise _identity_conflict(
-                        "submitted build input does not match authoritative runtime metadata",
-                        IdentityConflict(
-                            identity="build_input_sha256",
-                            submitted=build_input_sha256,
-                            authoritative=runtime_build_input,
-                        ),
-                    )
-            identity_key = build_input_sha256
-            recipe = _canonical_recipe(read_row_column(revision, "document"))
-            payload = AvailabilityJobPayload(
-                schema_version=SCHEMA_VERSION,
-                kind=OPERATION_KIND,
-                request=intent,
-                recipe_revision_id=recipe_revision_id,
-                recipe_content_sha256=revision.content_digest,
-                effective_execution_key=effective_execution_key,
-                model_digest=model_digest,
-                build_input_sha256=build_input_sha256,
-                identity_key=identity_key,
-                recipe=recipe,
-                runtime=runtime,
-                force_rebuild=force_rebuild,
-                progress=_progress("prepare", total_bytes=_known_total(runtime)),
-                retry=AvailabilityRetry(automatic_attempts=0, operator_retries=0),
-                profile_application_id=profile_application_id,
-            )
-            encoded = canonical_message(payload)
-            existing = session.scalar(select(Job).where(Job.request_id == request_id))
-            if existing is not None:
-                return self._matching_request(existing, actor=actor, intent=intent)
-            current_archives = tuple(revision_archives(session, [recipe_revision_id]))
-            # This accepted request owns a durable wait, not available bytes.
-            # Gates still fence storage effects until the worker reconciles them.
-            lock_reference_gates(
-                session,
-                (
-                    ArtifactIdentity("runtime-image", archive)
-                    for archive in current_archives
-                ),
-                now=self._clock(),
-                shared=True,
-            )
+        identity_key = current_build_input
+        recipe = _canonical_recipe(read_row_column(revision, "document"))
+        payload = AvailabilityJobPayload(
+            schema_version=SCHEMA_VERSION,
+            kind=OPERATION_KIND,
+            request=intent,
+            recipe_revision_id=recipe_revision_id,
+            recipe_content_sha256=revision.content_digest,
+            effective_execution_key=current_execution_key,
+            model_digest=model_digest,
+            build_input_sha256=current_build_input,
+            identity_key=identity_key,
+            recipe=recipe,
+            runtime=runtime,
+            force_rebuild=current_force,
+            progress=_progress("prepare", total_bytes=_known_total(runtime)),
+            retry=AvailabilityRetry(automatic_attempts=0, operator_retries=0),
+            profile_application_id=profile_application_id,
+        )
+        encoded = canonical_message(payload)
+        existing = session.scalar(select(Job).where(Job.request_id == request_id))
+        if existing is not None:
+            return self._matching_request(existing, actor=actor, intent=intent)
+        current_archives = tuple(revision_archives(session, [recipe_revision_id]))
+        # This accepted request owns a durable wait, not available bytes.
+        # Gates still fence storage effects until the worker reconciles them.
+        lock_reference_gates(
+            session,
+            (
+                ArtifactIdentity("runtime-image", archive)
+                for archive in current_archives
+            ),
+            now=self._clock(),
+            shared=True,
+        )
+        payload = payload.model_copy(
+            update={"removal_archives": list(current_archives)}
+        )
+        if has_pending_removal(
+            session,
+            (
+                ArtifactIdentity("runtime-image", archive)
+                for archive in current_archives
+            ),
+        ):
             payload = payload.model_copy(
-                update={"removal_archives": list(current_archives)}
+                update={
+                    "blockers": [
+                        make_blocker(
+                            ArtifactLifecycleCode.DELETION_IN_PROGRESS,
+                            "Waiting for the prior image removal fence to settle",
+                            severity="info",
+                        )
+                    ]
+                }
             )
-            if has_pending_removal(
-                session,
-                (
-                    ArtifactIdentity("runtime-image", archive)
-                    for archive in current_archives
-                ),
-            ):
-                payload = payload.model_copy(
-                    update={
-                        "blockers": [
-                            make_blocker(
-                                ArtifactLifecycleCode.DELETION_IN_PROGRESS,
-                                "Waiting for the prior image removal fence to settle",
-                                severity="info",
-                            )
-                        ]
-                    }
-                )
-            encoded = canonical_message(payload)
-            self._lock_build_consumer(session, payload)
-            now = self._clock()
-            prior_created = session.scalar(
-                select(func.max(Job.created_at))
-                .join(
-                    CatalogDocumentRevision,
-                    CatalogDocumentRevision.id == Job.authority_revision,
-                )
-                .where(
-                    Job.kind == OPERATION_KIND,
-                    CatalogDocumentRevision.document_id == revision.document_id,
-                )
+        encoded = canonical_message(payload)
+        self._lock_build_consumer(session, payload)
+        now = self._clock()
+        prior_created = session.scalar(
+            select(func.max(Job.created_at))
+            .join(
+                CatalogDocumentRevision,
+                CatalogDocumentRevision.id == Job.authority_revision,
             )
-            now = now if now.tzinfo else now.replace(tzinfo=UTC)
-            if prior_created is not None:
-                prior_created = (
-                    prior_created
-                    if prior_created.tzinfo
-                    else prior_created.replace(tzinfo=UTC)
-                )
-                now = max(now, prior_created + timedelta(microseconds=1))
-            operation = self._lifecycle.new_job(
-                id=str(uuid.uuid4()),
-                request_id=request_id,
-                kind=OPERATION_KIND,
-                actor=actor,
-                authority_revision=recipe_revision_id,
-                targets=[recipe_revision_id],
-                payload_digest=hashlib.sha256(encoded).hexdigest(),
-                payload=serialize_json_value(payload),
-                result=None,
-                current_attempt=0,
-                created_at=now,
-                updated_at=now,
+            .where(
+                Job.kind == OPERATION_KIND,
+                CatalogDocumentRevision.document_id == revision.document_id,
             )
-            session.add(operation)
-            session.flush()
-            self._cancel_older_preparations(
-                session,
-                newer_revision=revision,
-                now=now,
-                current_operation_id=operation.id,
+        )
+        now = now if now.tzinfo else now.replace(tzinfo=UTC)
+        if prior_created is not None:
+            prior_created = (
+                prior_created
+                if prior_created.tzinfo
+                else prior_created.replace(tzinfo=UTC)
             )
-            return self._view(operation)
+            now = max(now, prior_created + timedelta(microseconds=1))
+        operation = self._lifecycle.new_job(
+            id=str(uuid.uuid4()),
+            request_id=request_id,
+            kind=OPERATION_KIND,
+            actor=actor,
+            authority_revision=recipe_revision_id,
+            targets=[recipe_revision_id],
+            payload_digest=hashlib.sha256(encoded).hexdigest(),
+            payload=serialize_json_value(payload),
+            result=None,
+            current_attempt=0,
+            created_at=now,
+            updated_at=now,
+        )
+        session.add(operation)
+        session.flush()
+        self._cancel_older_preparations(
+            session,
+            newer_revision=revision,
+            now=now,
+            current_operation_id=operation.id,
+        )
+        return self._view(operation)
+
+    try:
+        with admitting():
+            outcome = transition(self._sessions, admit_request)
+
     except ConstraintReplay as duplicate:
         return duplicate.replay(
             lambda: self._request_replay(request_id, actor=actor, intent=intent)
         )
+    if isinstance(outcome, Stale):
+        raise RecipeImageAvailabilityUnknown(
+            RecipeImageCode.DATABASE_BUSY,
+            "Request ownership evidence is unavailable",
+            retryable=True,
+            reason=WaitReason.OBSERVATION_UNAVAILABLE,
+        )
+    return outcome.value
 
 
 def _lock_build_consumer(session: Session, payload: AvailabilityJobPayload) -> None:

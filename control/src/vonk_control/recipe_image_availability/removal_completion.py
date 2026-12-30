@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
@@ -23,6 +24,7 @@ from vonk_control.artifact_reference_scan.image_references import (
 )
 from vonk_control.jobs import states as job_states
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_image_availability.contracts import (
     REMOVE_OPERATION_KIND,
     SCHEMA_VERSION,
@@ -56,7 +58,8 @@ def _finish_recipe_removal(
         for digest in observed_owner.plan.image_archives
     )
     try:
-        with self._sessions.begin() as session:
+
+        def finish(session: Session) -> bool:
             if identities and not lock_removal_fences(
                 session,
                 identities,
@@ -70,7 +73,6 @@ def _finish_recipe_removal(
                 select(Job)
                 .where(Job.id == operation_id, Job.kind == REMOVE_OPERATION_KIND)
                 .execution_options(populate_existing=True)
-                .with_for_update(nowait=True)
             )
             if operation is None or operation.state not in job_states.words(
                 LifecycleState.QUEUED,
@@ -134,7 +136,19 @@ def _finish_recipe_removal(
                 update={"checkpoint": checkpoint.model_copy(update={"failure": None})}
             )
             operation.payload = serialize_json_value(updated_owner)
+            operation.version += 1
             return True
+
+        outcome = transition(self._sessions, finish)
+        if isinstance(outcome, Stale):
+            return self._record_recipe_removal_failure(
+                operation_id,
+                code=ArtifactLifecycleCode.REFERENCE_BUSY,
+                detail="recipe removal changed concurrently; retrying",
+                cause=Disposition.WAIT,
+                retry_after_seconds=5,
+            )
+        return outcome.value
     except ArtifactLifecycleError as error:
         return self._record_recipe_removal_failure(
             operation_id,

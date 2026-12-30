@@ -9,9 +9,11 @@ from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import select, true
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
+from vonk_agent_protocol.reason_codes.evidence import ArtifactLifecycleCode
 from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
 from vonk_control.admission_locking import ConstraintReplay, admitting
 from vonk_control.artifact_jobs.lifecycle import (
@@ -29,6 +31,7 @@ from vonk_control.model_cache.errors import ModelCacheConflict
 from vonk_control.models.cache import ArtifactLifecycleGate, ModelCacheOperation
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_image_availability.contracts import (
     OPERATION_KIND,
     REMOVE_OPERATION_KIND,
@@ -55,6 +58,10 @@ from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import serialize_json_value
 
 REMOVAL_PASS_BUDGET_SECONDS = 0.25
+
+
+class _DiscardObservation(Exception):
+    """Roll back a removal observation that cannot commit its scope."""
 
 
 if TYPE_CHECKING:
@@ -218,7 +225,8 @@ def observe_recipe_removal(
             cause=Disposition.OBSERVE,
         )
     try:
-        with self._sessions.begin() as session:
+
+        def observe(session: Session) -> bool:
             selection = self._recipe_removal_selection_in_session(
                 session, content_selector, with_model=with_model
             )
@@ -227,7 +235,7 @@ def observe_recipe_removal(
             model_scope = selection.model_scope
 
             if image_archives != tuple(pinned.plan.image_archives):
-                return False
+                raise _DiscardObservation
             removal_fence = pinned.plan.intent.removal_fence
             model_operation_id = str(uuid.uuid4())
             model_removal_fence = str(uuid.uuid4())
@@ -290,8 +298,7 @@ def observe_recipe_removal(
             )
             current_blockers = refusing_removal_blockers(current_review)
             if current_blockers:
-                session.rollback()
-                return False
+                raise _DiscardObservation
 
             model_children: list[RecipeCacheRemovalModelChild] = []
             if model_scope is not None:
@@ -313,16 +320,14 @@ def observe_recipe_removal(
                     scope=model_scope,
                 )
                 if accepted_child is None:
-                    session.rollback()
-                    return False
+                    raise _DiscardObservation
                 child_id, accepted_key, selected_sets, plan_digest = accepted_child
                 if (
                     child_id != model_operation_id
                     or accepted_key != child_request_key
                     or selected_sets != model_scope.selected_sets
                 ):
-                    session.rollback()
-                    return False
+                    raise _DiscardObservation
                 model_children.append(
                     RecipeCacheRemovalModelChild(
                         request_key=accepted_key,
@@ -358,19 +363,31 @@ def observe_recipe_removal(
                 plan=plan,
                 checkpoint=checkpoint,
             )
-            operation = session.get(Job, operation_id, with_for_update={"nowait": True})
+            operation = session.get(Job, operation_id, populate_existing=True)
             if operation is None or operation.state not in job_states.words(
                 LifecycleState.QUEUED, LifecycleState.RUNNING, LifecycleState.BACKOFF
             ):
-                session.rollback()
-                return False
+                raise _DiscardObservation
             current = self._read_removal_owner(operation)
             if current != pinned:
-                session.rollback()
-                return False
+                raise _DiscardObservation
             operation.payload = serialize_json_value(owner)
             operation.payload_digest = self._removal_payload_digest(plan)
-        return True
+            operation.version += 1
+            return True
+
+        outcome = transition(self._sessions, observe)
+        if isinstance(outcome, Stale):
+            return self._record_recipe_removal_failure(
+                operation_id,
+                code=ArtifactLifecycleCode.REFERENCE_BUSY,
+                detail="recipe removal observation changed concurrently; retrying",
+                cause=Disposition.WAIT,
+                retry_after_seconds=5,
+            )
+        return outcome.value
+    except _DiscardObservation:
+        return False
     except (ArtifactLifecycleError, ModelCacheConflict, DBAPIError) as error:
         return self._record_recipe_removal_failure(
             operation_id,
@@ -474,23 +491,31 @@ def reconcile_requested_removals(
         def cancel(remover: ModelCacheOperation | Job, accepted_id: str) -> None:
             assert isinstance(remover, Job)
             self._lifecycle.supersede_removal(remover, accepted_id, self._clock())
+            remover.version += 1
+
+        def supersede(
+            session: Session,
+            identity: ArtifactIdentity = identity,
+            request_id: str = request_id,
+            validate: object = validate,
+            cancel: object = cancel,
+        ) -> bool:
+            return supersede_removal_nowait(
+                session,
+                identity,
+                owner_kind="recipe-image-job",
+                request_id=request_id,
+                validate=validate,  # pyright: ignore[reportArgumentType]  # bound callback
+                cancel=cancel,  # pyright: ignore[reportArgumentType]  # bound callback
+                now=self._clock(),
+            )
 
         try:
-            with (
-                self._storage.publication_lock(identity.sha256),
-                self._sessions.begin() as session,
-            ):
-                changed += int(
-                    supersede_removal_nowait(
-                        session,
-                        identity,
-                        owner_kind="recipe-image-job",
-                        request_id=request_id,
-                        validate=validate,
-                        cancel=cancel,
-                        now=self._clock(),
-                    )
-                )
+            with self._storage.publication_lock(identity.sha256):
+                outcome = transition(self._sessions, supersede)
+            if isinstance(outcome, Stale):
+                continue
+            changed += int(outcome.value)
         except RuntimeImagePreparationError, ArtifactLifecycleError, OSError:
             continue
     return changed

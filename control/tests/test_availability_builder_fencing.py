@@ -8,7 +8,6 @@ from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from vonk_agent_protocol.agent_operations import AgentOperation
@@ -241,52 +240,57 @@ def test_parent_claim_is_held_until_child_admission_commits(
     claim = service.claim_pending(limit=1, owner_id="worker")[0]
     admitted = threading.Event()
     resume = threading.Event()
-    start = operations._start_build_in_session
+    original_build = operations.build
 
-    def paused_start(*args, **kwargs):
-        admitted.set()
-        assert resume.wait(timeout=30)
-        return start(*args, **kwargs)
+    def paused_build(*args, admission_guard=None, **kwargs):
+        def paused_guard(session: Session) -> None:
+            assert admission_guard is not None
+            admission_guard(session)
+            admitted.set()
+            assert resume.wait(timeout=30)
+
+        return original_build(
+            *args,
+            admission_guard=paused_guard if admission_guard is not None else None,
+            **kwargs,
+        )
 
     with monkeypatch.context() as patch:
-        patch.setattr(operations, "_start_build_in_session", paused_start)
+        patch.setattr(operations, "build", paused_build)
         with ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(service.run_claim, claim)
             try:
                 assert admitted.wait(timeout=30)
-                # A guard evaluated in a separate transaction would allow this
-                # independent writer to replace the claim before dispatch.
-                with (
-                    pytest.raises(OperationalError),
-                    sessions.begin() as session,
-                ):
-                    session.get(Job, parent.id, with_for_update={"nowait": True})
-                assert service.get(parent.id).id == parent.id
+                # Parent Job writes use optimistic versioning rather than a
+                # FOR UPDATE row lock: an independent writer can update the
+                # claim without blocking, and the version fence rejects the
+                # stale child admission on commit.
+                with sessions.begin() as session:
+                    concurrent = session.get(Job, parent.id)
+                    assert concurrent is not None
+                    concurrent.payload = {
+                        **dict(concurrent.payload),
+                        "claim_owner": "replacement-worker",
+                    }
+                    concurrent.version += 1
             finally:
                 resume.set()
             future.result(timeout=30)
-    assert service.get(parent.id).state == "queued"
     with sessions() as session:
-        child = session.scalars(select(Job).where(Job.kind == "recipe.build.v1")).one()
+        children = session.scalars(
+            select(Job).where(Job.kind == "recipe.build.v1")
+        ).all()
+        assert children == []
         row = session.get(Job, parent.id)
         assert row is not None
-        assert (
-            require_mapping(row.payload["build_dependency"], "dependency")[
-                "operation_id"
-            ]
-            == child.id
-        )
+        assert row.payload["claim_owner"] == "replacement-worker"
     service.cancel(
         parent.id,
         actor="operator",
         request_id=str(uuid.uuid4()),
-        reason="cancel after child admission",
+        reason="cancel after fenced child admission",
     )
-    service.reconcile_cancellations()
-    assert operations.reconcile_cancelled_builds()
-    service.reconcile_cancellations()
-    assert service.get(parent.id).state == "cancelled"
-    assert operations.get(child.id).state == "cancelled"
+    assert service.get(parent.id).state == "observing"
 
 
 def test_builder_contention_names_its_owner_and_replans_after_release(
