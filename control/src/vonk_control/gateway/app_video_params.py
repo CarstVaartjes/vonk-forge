@@ -13,6 +13,7 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 from starlette.datastructures import UploadFile
+from starlette.types import Message
 from vonk_forge_contracts.api import (
     ApiJobSize,
     ApiJobSizeFixed,
@@ -23,9 +24,10 @@ from vonk_forge_contracts.api import (
     ApiVideoLengthFrames,
     ApiVideoLengthSeconds,
 )
-from vonk_forge_contracts.recipe import RecipeJobKnob
+from vonk_forge_contracts.recipe import RecipeInputSlot, RecipeJobKnob
 
 from vonk_agent_protocol.job_limits import APP_JOB_REQUEST_MAX_BYTES
+from vonk_control.artifact_jobs.contracts import EXTENSION_MEDIA_TYPES
 from vonk_control.compiled_artifact_contract import ParameterScalar
 from vonk_control.gateway.app_model_list import _client_secret
 from vonk_control.gateway.keys import (
@@ -364,6 +366,57 @@ async def read_upload(item: object, *, field_name: str) -> tuple[str, bytes]:
         status_code=422,
         detail=f"{field_name} must be a file upload or base64 data URI",
     )
+
+
+def bounded_app_body(
+    request: Request, *, detail: str, max_bytes: int = APP_JOB_REQUEST_MAX_BYTES
+) -> Request:
+    """Enforce ``max_bytes`` on streamed bodies before parsing."""
+    remaining = max_bytes
+
+    async def receive() -> Message:
+        nonlocal remaining
+        message = await request.receive()
+        if message["type"] == "http.request":
+            remaining -= len(message.get("body", b""))
+            if remaining < 0:
+                raise HTTPException(status_code=413, detail=detail)
+        return message
+
+    return Request(request.scope, receive=receive)
+
+
+async def slot_uploads(
+    slot: RecipeInputSlot, source: object, *, field: str, minimum: int
+) -> list[UploadPayload]:
+    """Read and validate one recipe input slot's uploads or base64 data URIs."""
+    items = source if isinstance(source, list) else [source]
+    if not minimum <= len(items) <= slot.max_files:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field} requires {minimum}..{slot.max_files} files",
+        )
+    uploads: list[UploadPayload] = []
+    for index, item in enumerate(items, start=1):
+        media_type, content = await read_upload(item, field_name=field)
+        extensions = slot.extensions or list(EXTENSION_MEDIA_TYPES)
+        extension = next(
+            (ext for ext in extensions if EXTENSION_MEDIA_TYPES.get(ext) == media_type),
+            None,
+        )
+        if media_type not in slot.media_types or extension is None:
+            raise HTTPException(
+                status_code=422, detail=f"{field} does not accept {media_type}"
+            )
+        uploads.append(
+            UploadPayload.from_bytes(
+                slot=slot.id,
+                name=f"{slot.id}-{index:02d}{extension}",
+                media_type=media_type,
+                content=content,
+            )
+        )
+    return uploads
 
 
 def filename_for(prefix: str, media_type: str) -> str:

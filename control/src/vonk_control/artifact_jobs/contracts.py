@@ -357,6 +357,20 @@ class _JobLaunch:
 
 
 @dataclass(frozen=True, slots=True)
+class ArtifactJobSummary:
+    """Lightweight list projection carrying only metadata and output files."""
+
+    id: str
+    run_id: str
+    interface: str
+    state: str
+    status_reason: str | None
+    output_files: tuple[ArtifactOutputFile, ...]
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class ArtifactJobView:
     """Internal lifecycle projection; HTTP routes validate it at the boundary."""
 

@@ -1209,6 +1209,10 @@ without `--jobs` cannot submit jobs, and a key never sees another key's jobs.
 
 - Video jobs through `/v1/videos` can be polled or cancelled; each finished clip
   gets a 1-hour signed download link.
+- Generic async jobs (3D/mesh and other job recipes) through `/v1/jobs` can be
+  listed, polled, or cancelled; each finished output file gets a 1-hour signed
+  download link under `/v1/jobs/{id}/content/{name}`. Inputs are base64 data
+  URIs under `inputs` or multipart `inputs.<slot>` file uploads, never web URLs.
 - `POST /v1/images/generations` and `POST /v1/images/edits` wait for one image
   and return it inline as `b64_json`. Disconnecting cancels unfinished work.
   Edits take multipart uploads or base64 data URIs, not web URLs. The running

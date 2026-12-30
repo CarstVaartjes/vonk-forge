@@ -39,10 +39,10 @@
 	path /v1/models /v1/model/info /v1/audio/voices
 }
 
-# App video and image job POSTs share the 256 MiB edge bound; the Controller
-# checks their keys directly instead of litellm_large_body_gate.
+# App video, generic, and image job POSTs share the 256 MiB edge bound; the
+# Controller checks their keys directly instead of litellm_large_body_gate.
 (app_job_post_paths) {
-	path /v1/videos /v1/images/generations /v1/images/edits
+	path /v1/videos /v1/jobs /v1/images/generations /v1/images/edits
 }
 
 # Controller-owned cloned-voice upload/delete and speech dispatch routes. The
@@ -317,7 +317,7 @@
 			not {
 				import app_model_list_paths
 			}
-			not path /v1/images/* /v1/videos /v1/videos/* /v1/audio/speech /v1/audio/voices /v1/audio/voices/*
+			not path /v1/images/* /v1/videos /v1/videos/* /v1/jobs /v1/jobs/* /v1/audio/speech /v1/audio/voices /v1/audio/voices/*
 			expression {err.status_code} in [502, 503, 504]
 		}
 		handle @litellm_inference_unavailable {
@@ -477,6 +477,10 @@ http://:8087 {
 		handle @app_video_routes {
 			import browser_control_proxy
 		}
+		@app_job_routes path /v1/jobs /v1/jobs/*
+		handle @app_job_routes {
+			import browser_control_proxy
+		}
 		@app_voice_routes {
 			import app_voice_paths
 		}
@@ -549,6 +553,10 @@ https://{$VONK_CONTROL_HOSTNAME}:{$VONK_BACKEND_PORT:8443}, https://{$VONK_LITEL
 	}
 	@internal_app_video_routes path /v1/videos /v1/videos/*
 	handle @internal_app_video_routes {
+		import browser_control_proxy
+	}
+	@internal_app_job_routes path /v1/jobs /v1/jobs/*
+	handle @internal_app_job_routes {
 		import browser_control_proxy
 	}
 	@app_voice_routes {
