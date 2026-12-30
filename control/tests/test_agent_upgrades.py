@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx2
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, event, select, update
 from sqlalchemy.orm import sessionmaker
 
 from vonk_agent_protocol.agent_operations import AgentUpgradeResult
@@ -44,6 +44,7 @@ from vonk_control.agent_upgrades.status import (
 )
 from vonk_control.evidence_repeats import note_repeat, owner_evidence
 from vonk_control.jobs.queue import AttemptFence
+from vonk_control.lifecycle.agent_upgrade import UNSUPPORTED_DISPATCH
 from vonk_control.model_primitives import Base
 from vonk_control.models.fleet import AgentCertificate, AgentNode, AgentNodeContact
 from vonk_control.models.jobs import Job, JobAttempt
@@ -1698,3 +1699,122 @@ def test_a_spark_has_an_upgrade_only_when_it_differs_and_can_take_it():
     assert available(_spark(other_arch)) is False
     # A Spark that has not reported what it runs is unknown, not current.
     assert available(_spark(None)) is None
+
+
+def _bump_job_version_on_flush(job_id: str, *, times: int = 1):
+    bumped: list[int] = []
+
+    def listener(session, _flush_context, _instances) -> None:
+        if len(bumped) >= times:
+            return
+        if not any(isinstance(row, Job) and row.id == job_id for row in session.dirty):
+            return
+        bumped.append(1)
+        session.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(version=Job.version + 1)
+            .execution_options(synchronize_session=False)
+        )
+
+    return listener, bumped
+
+
+def test_apply_retries_a_lost_version_fence_while_superseding(tmp_path):
+    """A concurrent rollout update is re-planned, never leaked to the operator."""
+    sessions, _operations, upgrades, older_job = _rollout(tmp_path, "stale-apply")
+    plan = upgrades.preview(None, PACKAGE_MODEL)
+    listener, bumped = _bump_job_version_on_flush(older_job.id, times=1)
+    event.listen(sessions.class_, "before_flush", listener)
+    try:
+        replacement = upgrades.apply(
+            None,
+            PACKAGE_MODEL,
+            plan_digest=plan.plan_digest,
+            actor="admin",
+            request_id=str(uuid.uuid4()),
+        )
+    finally:
+        event.remove(sessions.class_, "before_flush", listener)
+    assert len(bumped) == 1
+    assert replacement.id != older_job.id
+    with sessions() as session:
+        older = session.get(Job, older_job.id)
+        assert older is not None
+        assert older.result is not None
+        assert older.result.get("superseded_by") == replacement.id or older.state in {
+            "cancelled",
+            "failed",
+        }
+
+
+def test_advance_node_yields_when_a_rollout_version_fence_is_lost(tmp_path) -> None:
+    """A lost optimistic fence is a skipped node resume, not a failed poll."""
+    sessions, _operations, upgrades, job = _rollout(
+        tmp_path, "advance-stale", offline=(NODE_A,)
+    )
+    with sessions.begin() as session:
+        contact = session.get(AgentNodeContact, NODE_A)
+        assert contact is not None
+        contact.last_seen_at = datetime(2026, 8, 27, tzinfo=UTC)
+    listener, bumped = _bump_job_version_on_flush(job.id, times=1)
+    event.listen(sessions.class_, "before_flush", listener)
+    try:
+        upgrades.advance_node(NODE_A)
+    finally:
+        event.remove(sessions.class_, "before_flush", listener)
+    assert len(bumped) == 1
+    with sessions() as session:
+        stored = session.get(Job, job.id)
+        assert stored is not None
+        assert stored.kind == "agent-upgrade"
+
+
+def test_heal_rollouts_skips_a_lost_version_fence_for_the_next_pass(tmp_path) -> None:
+    sessions, _operations, upgrades, job = _rollout(tmp_path, "heal-stale")
+    with sessions.begin() as session:
+        stored = session.get(Job, job.id)
+        assert stored is not None
+        stored.state = LifecycleState.FAILED.value
+        stored.status_reason = UNSUPPORTED_DISPATCH
+    listener, bumped = _bump_job_version_on_flush(job.id, times=1)
+    event.listen(sessions.class_, "before_flush", listener)
+    try:
+        assert upgrades.heal_rollouts() is False
+    finally:
+        event.remove(sessions.class_, "before_flush", listener)
+    assert len(bumped) == 1
+
+
+def test_agent_claim_yields_cleanly_on_concurrent_rollout_version_conflict(
+    tmp_path,
+) -> None:
+    """A concurrent rollout update during claim yields cleanly instead of 500."""
+    sessions, operations, _upgrades, job = _rollout(tmp_path, "claim-stale")
+    initial = operations.claim(NODE_A, "serial-a", runtime_identity=OLD_IDENTITY)
+    assert initial is not None
+    rollback = initial.payload["rollback"]
+    source = rollback["source"]
+    listener, bumped = _bump_job_version_on_flush(job.id, times=1)
+    event.listen(sessions.class_, "before_flush", listener)
+    try:
+        claim = operations.claim(
+            NODE_A,
+            "serial-a",
+            runtime_identity={
+                **OLD_IDENTITY,
+                "package_activation": {
+                    **ACTIVATION_RECEIPT,
+                    "node_id": NODE_A,
+                    "attempt_nonce": rollback["attempt_nonce"],
+                    "source_package_sha256": source["package_sha256"],
+                    "source_binary_sha256": source["binary_sha256"],
+                    "phase": "rolled_back",
+                },
+            },
+            wait_seconds=0,
+        )
+    finally:
+        event.remove(sessions.class_, "before_flush", listener)
+    assert claim is None
+    assert len(bumped) == 1

@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC
 from typing import TYPE_CHECKING, cast
 
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.claims import AGENT_PROTOCOL_VERSION
@@ -53,6 +53,18 @@ from vonk_control.agent_upgrades.stored import (
 
 class DispatchMixin:
     def _advance(
+        self, session: Session, parent: Job, *, lock_rows: bool = True
+    ) -> None:
+        """Project the rollout under the parent's optimistic version fence."""
+        try:
+            self._advance_impl(session, parent, lock_rows=lock_rows)
+        finally:
+            if inspect(parent).persistent and session.is_modified(
+                parent, include_collections=False
+            ):
+                parent.version += 1
+
+    def _advance_impl(
         self, session: Session, parent: Job, *, lock_rows: bool = True
     ) -> None:
         """Own the rollout projection: dispatch, defer, or conclude.

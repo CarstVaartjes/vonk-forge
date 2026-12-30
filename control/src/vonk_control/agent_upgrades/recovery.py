@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import and_, or_, select, true
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.contracts import AgentResult
@@ -47,9 +48,7 @@ class RecoveryMixin:
         service = cast("AgentUpgradeService", self)
         if operation.kind != "agent.upgrade.v1":
             return
-        parent = session.scalar(
-            select(Job).where(Job.id == operation.parent_job_id).with_for_update(of=Job)
-        )
+        parent = session.get(Job, operation.parent_job_id)
         if parent is None or parent.kind != KIND:
             return
         package = _stored_package(parent)
@@ -192,7 +191,7 @@ class RecoveryMixin:
                     )
                     healed = before != after or healed
             except Exception as error:
-                if is_reconciler_conflict(error):
+                if isinstance(error, StaleDataError) or is_reconciler_conflict(error):
                     continue
                 raise
         if healed:
@@ -222,26 +221,27 @@ class RecoveryMixin:
         service = cast("AgentUpgradeService", self)
 
         now = service._clock()
-        with service._sessions.begin() as session:
-            job_ids = [
-                job_id
-                for job_id, targets in session.execute(
-                    select(Job.id, Job.targets).where(
-                        Job.kind == "agent-upgrade",
-                        Job.state.in_(_ACTIVE_ROLLOUT_STATES),
+        try:
+            with service._sessions.begin() as session:
+                job_ids = [
+                    job_id
+                    for job_id, targets in session.execute(
+                        select(Job.id, Job.targets).where(
+                            Job.kind == "agent-upgrade",
+                            Job.state.in_(_ACTIVE_ROLLOUT_STATES),
+                        )
                     )
-                )
-                if isinstance(targets, list) and node_id in targets  # pyright: ignore[reportUnnecessaryIsInstance]  # stored JSON may not have the shape its column type names
-            ]
-            for job_id in job_ids:
-                parent = session.scalar(
-                    select(Job).where(Job.id == job_id).with_for_update(of=Job)
-                )
-                if parent is None or parent.state not in _ACTIVE_ROLLOUT_STATES:
-                    continue
-                service._settle_at_target(session, parent, node_id, now)
-                service._retry_parked(session, parent, now)
-                service._advance(session, parent)
+                    if isinstance(targets, list) and node_id in targets  # pyright: ignore[reportUnnecessaryIsInstance]  # stored JSON may not have the shape its column type names
+                ]
+                for job_id in job_ids:
+                    parent = session.scalar(select(Job).where(Job.id == job_id))
+                    if parent is None or parent.state not in _ACTIVE_ROLLOUT_STATES:
+                        continue
+                    service._settle_at_target(session, parent, node_id, now)
+                    service._retry_parked(session, parent, now)
+                    service._advance(session, parent)
+        except StaleDataError:
+            return
 
     def _settle_at_target(
         self, session: Session, parent: Job, node_id: str, now: datetime
@@ -331,19 +331,18 @@ class RecoveryMixin:
         service = cast("AgentUpgradeService", self)
 
         for older in session.scalars(
-            select(Job)
-            .where(
+            select(Job).where(
                 Job.kind == "agent-upgrade",
                 Job.state.in_(_ACTIVE_ROLLOUT_STATES),
                 Job.id != job.id,
             )
-            .with_for_update(of=Job)
         ):
             older.result = (
                 _stored_result(older)
                 .model_copy(update={"superseded_by": job.id})
                 .model_dump(mode="json", exclude_none=True)
             )
+            older.version += 1
             for operation in session.scalars(
                 select(AgentOperation)
                 .where(
