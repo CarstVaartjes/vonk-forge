@@ -932,6 +932,26 @@ class ArtifactJobService(OutputService):
             )
             return tuple(self._view_in_session(session, job) for job in jobs)
 
+    def list_for_owner(
+        self, owner: str, *, limit: int = 20
+    ) -> tuple[ArtifactJobView, ...]:
+        """List recent jobs owned by one actor (e.g. an app client key)."""
+        if not 1 <= limit <= 100:
+            raise ArtifactJobInvalid(
+                "artifact job list limit is invalid",
+                reason=InvalidRequestReason.OUT_OF_RANGE,
+            )
+        with self._sessions() as session:
+            jobs = tuple(
+                session.scalars(
+                    select(ArtifactJob)
+                    .where(ArtifactJob.actor == owner)
+                    .order_by(ArtifactJob.created_at.desc(), ArtifactJob.id.desc())
+                    .limit(limit)
+                )
+            )
+            return tuple(self._view_in_session(session, job) for job in jobs)
+
     def cancel(
         self,
         job_id: str,

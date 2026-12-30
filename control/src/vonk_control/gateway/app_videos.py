@@ -12,7 +12,7 @@ import asyncio
 import uuid
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
@@ -200,7 +200,11 @@ def _resolve_app_run[JobApi: (ImageGenerationApi, VideoGenerationApi)](
         )
 
 
-def _map_video_status(job: ArtifactJobView) -> tuple[str, VideoErrorObject | None]:
+def map_app_job_status(
+    job: ArtifactJobView, *, failure_message: str
+) -> tuple[
+    Literal["queued", "in_progress", "completed", "failed"], VideoErrorObject | None
+]:
     state = job.state
     if state == ajs.QUEUED:
         return "queued", None
@@ -228,9 +232,13 @@ def _map_video_status(job: ArtifactJobView) -> tuple[str, VideoErrorObject | Non
         "failed",
         VideoErrorObject(
             code="job_failed",
-            message=job.status_reason or "video generation failed",
+            message=job.status_reason or failure_message,
         ),
     )
+
+
+def _map_video_status(job: ArtifactJobView) -> tuple[str, VideoErrorObject | None]:
+    return map_app_job_status(job, failure_message="video generation failed")
 
 
 def _public_base_url(request: Request, control_hostname: str | None) -> str:
@@ -442,6 +450,7 @@ async def _submit_app_job(
     parameters: Mapping[str, ParameterScalar],
     uploads: list[UploadPayload],
     output_limits: RecipeJobOutputLimits,
+    timeout_seconds: int = MAX_TIMEOUT_SECONDS,
 ) -> ArtifactJobView:
     declared_inputs = [
         RecipeJobInputRequest(
@@ -462,7 +471,7 @@ async def _submit_app_job(
             parameters=parameters,
             inputs=declared_inputs,
             output_limits=output_limits,
-            timeout_seconds=MAX_TIMEOUT_SECONDS,
+            timeout_seconds=timeout_seconds,
         )
     except ArtifactJobInvalid as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
