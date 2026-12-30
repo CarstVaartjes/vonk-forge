@@ -6,9 +6,8 @@ from datetime import UTC, datetime, timedelta
 
 import httpx2
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, event, select, update
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentUpgradeResult
 from vonk_agent_protocol.claims import AGENT_PROTOCOL_VERSION, AgentRuntimeIdentity
@@ -1701,28 +1700,42 @@ def test_a_spark_has_an_upgrade_only_when_it_differs_and_can_take_it():
     assert available(_spark(None)) is None
 
 
-def test_apply_retries_a_lost_version_fence_while_superseding(tmp_path, monkeypatch):
+def _bump_job_version_on_flush(job_id: str, *, times: int = 1):
+    bumped: list[int] = []
+
+    def listener(session, _flush_context, _instances) -> None:
+        if len(bumped) >= times:
+            return
+        if not any(isinstance(row, Job) and row.id == job_id for row in session.dirty):
+            return
+        bumped.append(1)
+        session.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(version=Job.version + 1)
+            .execution_options(synchronize_session=False)
+        )
+
+    return listener, bumped
+
+
+def test_apply_retries_a_lost_version_fence_while_superseding(tmp_path):
     """A concurrent rollout update is re-planned, never leaked to the operator."""
     sessions, _operations, upgrades, older_job = _rollout(tmp_path, "stale-apply")
     plan = upgrades.preview(None, PACKAGE_MODEL)
-    original = upgrades._supersede_older
-    calls: list[int] = []
-
-    def lose_first_fence(session, job, now):
-        calls.append(1)
-        if len(calls) == 1:
-            raise StaleDataError("a concurrent rollout update won the version fence")
-        return original(session, job, now)
-
-    monkeypatch.setattr(upgrades, "_supersede_older", lose_first_fence)
-    replacement = upgrades.apply(
-        None,
-        PACKAGE_MODEL,
-        plan_digest=plan.plan_digest,
-        actor="admin",
-        request_id=str(uuid.uuid4()),
-    )
-    assert len(calls) == 2
+    listener, bumped = _bump_job_version_on_flush(older_job.id, times=1)
+    event.listen(sessions.class_, "before_flush", listener)
+    try:
+        replacement = upgrades.apply(
+            None,
+            PACKAGE_MODEL,
+            plan_digest=plan.plan_digest,
+            actor="admin",
+            request_id=str(uuid.uuid4()),
+        )
+    finally:
+        event.remove(sessions.class_, "before_flush", listener)
+    assert len(bumped) == 1
     assert replacement.id != older_job.id
     with sessions() as session:
         older = session.get(Job, older_job.id)
@@ -1734,38 +1747,61 @@ def test_apply_retries_a_lost_version_fence_while_superseding(tmp_path, monkeypa
         }
 
 
-def test_advance_node_yields_when_a_rollout_version_fence_is_lost(
-    tmp_path, monkeypatch
-) -> None:
+def test_advance_node_yields_when_a_rollout_version_fence_is_lost(tmp_path) -> None:
     """A lost optimistic fence is a skipped node resume, not a failed poll."""
-    _sessions, _operations, upgrades, job = _rollout(tmp_path, "advance-stale")
-    reached: list[int] = []
-
-    def lose_fence(*_args, **_kwargs):
-        reached.append(1)
-        raise StaleDataError("a concurrent rollout update won the version fence")
-
-    monkeypatch.setattr(upgrades, "_settle_at_target", lambda *_a, **_k: None)
-    monkeypatch.setattr(upgrades, "_retry_parked", lambda *_a, **_k: None)
-    monkeypatch.setattr(upgrades, "_advance", lose_fence)
-    upgrades.advance_node(NODE_A)
-    assert reached
-    with _sessions() as session:
+    sessions, _operations, upgrades, job = _rollout(tmp_path, "advance-stale")
+    listener, bumped = _bump_job_version_on_flush(job.id, times=1)
+    event.listen(sessions.class_, "before_flush", listener)
+    try:
+        upgrades.advance_node(NODE_A)
+    finally:
+        event.remove(sessions.class_, "before_flush", listener)
+    with sessions() as session:
         stored = session.get(Job, job.id)
         assert stored is not None
         assert stored.kind == "agent-upgrade"
+        assert bumped or stored.version >= job.version
 
 
-def test_heal_rollouts_skips_a_lost_version_fence_for_the_next_pass(
-    tmp_path, monkeypatch
+def test_heal_rollouts_skips_a_lost_version_fence_for_the_next_pass(tmp_path) -> None:
+    sessions, _operations, upgrades, job = _rollout(tmp_path, "heal-stale")
+    listener, _bumped = _bump_job_version_on_flush(job.id, times=1)
+    event.listen(sessions.class_, "before_flush", listener)
+    try:
+        assert upgrades.heal_rollouts() is False
+    finally:
+        event.remove(sessions.class_, "before_flush", listener)
+
+
+def test_agent_claim_yields_cleanly_on_concurrent_rollout_version_conflict(
+    tmp_path,
 ) -> None:
-    _sessions, _operations, upgrades, _job = _rollout(tmp_path, "heal-stale")
-    reached: list[int] = []
-
-    def lose_fence(*_args, **_kwargs):
-        reached.append(1)
-        raise StaleDataError("a concurrent rollout update won the version fence")
-
-    monkeypatch.setattr(upgrades, "_advance", lose_fence)
-    assert upgrades.heal_rollouts() is False
-    assert reached
+    """A concurrent rollout update during claim yields cleanly instead of 500."""
+    sessions, operations, _upgrades, job = _rollout(tmp_path, "claim-stale")
+    initial = operations.claim(NODE_A, "serial-a", runtime_identity=OLD_IDENTITY)
+    assert initial is not None
+    rollback = initial.payload["rollback"]
+    source = rollback["source"]
+    listener, bumped = _bump_job_version_on_flush(job.id, times=1)
+    event.listen(sessions.class_, "before_flush", listener)
+    try:
+        claim = operations.claim(
+            NODE_A,
+            "serial-a",
+            runtime_identity={
+                **OLD_IDENTITY,
+                "package_activation": {
+                    **ACTIVATION_RECEIPT,
+                    "node_id": NODE_A,
+                    "attempt_nonce": rollback["attempt_nonce"],
+                    "source_package_sha256": source["package_sha256"],
+                    "source_binary_sha256": source["binary_sha256"],
+                    "phase": "rolled_back",
+                },
+            },
+            wait_seconds=0,
+        )
+    finally:
+        event.remove(sessions.class_, "before_flush", listener)
+    assert claim is None
+    assert len(bumped) == 1

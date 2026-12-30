@@ -1,18 +1,20 @@
 """Journal repair commits cancellation and observation evidence without Job row locks."""
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import create_engine
+import pytest
+from sqlalchemy import create_engine, event, update
 from sqlalchemy.orm import sessionmaker
 
-from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
+from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
+from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.wire_model import OperationProgress, canonical_message
 from vonk_control.bounded_json import require_mapping
 from vonk_control.journal_models import RunSwitchJournalRepairPending
 from vonk_control.model_primitives import Base
 from vonk_control.models.jobs import Job
-from vonk_control.optimistic import Stale
 from vonk_control.run_switch_contract.identity import RunSwitchCancellation
 from vonk_control.run_switch_contract.journal import (
     JournalRepairDisposition,
@@ -20,7 +22,7 @@ from vonk_control.run_switch_contract.journal import (
     RunSwitchJournalRepairPendingState,
 )
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
-from vonk_control.run_switch_journal_repair import observation, pending
+from vonk_control.run_switch_journal_repair import observation
 from vonk_control.run_switch_journal_repair.pending import record_repair_cancellation
 from vonk_control.run_switch_operations.results import _persisted_result
 from vonk_control.stored.json_values import write_guard_mode
@@ -28,10 +30,32 @@ from vonk_control.stored.json_values import write_guard_mode
 NOW = datetime(2026, 9, 30, 12, tzinfo=UTC)
 
 
-def _sessions():
-    engine = create_engine("sqlite://")
+def _sessions(tmp_path: Path | None = None):
+    url = (
+        f"sqlite:///{tmp_path / 'journal.db'}" if tmp_path is not None else "sqlite://"
+    )
+    engine = create_engine(url)
     Base.metadata.create_all(engine)
     return sessionmaker(engine, expire_on_commit=False)
+
+
+def _bump_job_on_flush(sessions, job_id: str, *, times: int = 1):
+    remaining = [times]
+
+    def listener(session, _flush_context, _instances) -> None:
+        if remaining[0] <= 0:
+            return
+        if not any(isinstance(row, Job) and row.id == job_id for row in session.dirty):
+            return
+        remaining[0] -= 1
+        session.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(version=Job.version + 1)
+            .execution_options(synchronize_session=False)
+        )
+
+    return listener
 
 
 def _zero_transfer_progress() -> dict[str, object]:
@@ -98,38 +122,52 @@ def test_cancellation_commits_pending_progress_and_bumps_the_job_version() -> No
         assert stored.next_action_at is not None
 
 
-def test_observation_yields_when_the_job_version_fence_is_lost(monkeypatch) -> None:
-    sessions = _sessions()
+def test_observation_yields_when_the_job_version_fence_is_lost(
+    tmp_path: Path,
+) -> None:
+    sessions = _sessions(tmp_path)
     progress = _zero_transfer_progress()
     job = _job(progress)
     with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(job)
-    monkeypatch.setattr(observation, "transition", lambda _sessions, _decide: Stale())
-    disposition = observation.try_repair_zero_transfer_journal(
-        sessions,
-        job.id,
-        NOW,
-        purpose=JournalRepairPurpose.MEASUREMENT,
-    )
+    listener = _bump_job_on_flush(sessions, job.id, times=1)
+    event.listen(sessions.class_, "before_flush", listener)
+    try:
+        disposition = observation.try_repair_zero_transfer_journal(
+            sessions,
+            job.id,
+            NOW,
+            purpose=JournalRepairPurpose.MEASUREMENT,
+        )
+    finally:
+        event.remove(sessions.class_, "before_flush", listener)
     assert disposition == JournalRepairDisposition.DEFERRED
 
 
-def test_cancellation_yields_when_the_job_version_fence_is_lost(monkeypatch) -> None:
-    sessions = _sessions()
+def test_cancellation_raises_retryable_error_when_the_job_version_fence_is_lost(
+    tmp_path: Path,
+) -> None:
+    sessions = _sessions(tmp_path)
     job = _job(_zero_transfer_progress())
     with write_guard_mode(strict=False), sessions.begin() as session:
         session.add(job)
-    monkeypatch.setattr(pending, "transition", lambda _sessions, _decide: Stale())
-    record_repair_cancellation(
-        sessions,
-        job.id,
-        RunSwitchCancellation(
-            request_key=str(uuid4()),
-            actor="operator",
-            reason="cancel while another writer owns the version fence",
-            requested_at=NOW + timedelta(seconds=1),
-        ),
-    )
+    listener = _bump_job_on_flush(sessions, job.id, times=10)
+    event.listen(sessions.class_, "before_flush", listener)
+    try:
+        with pytest.raises(UnknownOutcomeError) as caught:
+            record_repair_cancellation(
+                sessions,
+                job.id,
+                RunSwitchCancellation(
+                    request_key=str(uuid4()),
+                    actor="operator",
+                    reason="cancel while another writer owns the version fence",
+                    requested_at=NOW + timedelta(seconds=1),
+                ),
+            )
+    finally:
+        event.remove(sessions.class_, "before_flush", listener)
+    assert caught.value.typed_reason == WaitReason.SCOPE_CHANGED
     with sessions() as session:
         stored = session.get(Job, job.id)
         assert stored is not None

@@ -332,8 +332,10 @@ class EnrollmentService(RotationService):
         """
         try:
             with self._transaction() as session:
-                current = session.get(
-                    model, serial, with_for_update=model is AgentCertificate
+                current: _RevocationRow | None = (
+                    session.get(AgentCertificate, serial, with_for_update=True)
+                    if model is AgentCertificate
+                    else session.get(model, serial)
                 )
                 if current is None or current.ca_revoked_at is not None:
                     return _RevocationAttempt()

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.contracts import AgentClaim
 from vonk_agent_protocol.identifiers import is_digest
@@ -103,15 +104,18 @@ def claim_next_operation(
     deadline = self._monotonic() + wait_seconds
     with self._available:
         while True:
-            claim = self._claim_once(
-                node_id,
-                certificate_serial,
-                running,
-                preflight_fingerprint,
-                hostname,
-                source,
-                claim_fence,
-            )
+            try:
+                claim = self._claim_once(
+                    node_id,
+                    certificate_serial,
+                    running,
+                    preflight_fingerprint,
+                    hostname,
+                    source,
+                    claim_fence,
+                )
+            except StaleDataError:
+                claim = None
             if claim is not None:
                 return claim
             remaining = deadline - self._monotonic()

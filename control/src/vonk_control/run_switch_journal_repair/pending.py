@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
+from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
+from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.journal_models import RunSwitchJournalRepairPending
 from vonk_control.models.jobs import Job
@@ -52,7 +53,11 @@ def _pending(
                 cancellation=progress.cancellation if progress is not None else None,
             )
             row.progress = state
-    state.deadline_at = row.deadline_at
+    state.deadline_at = (
+        row.deadline_at.replace(tzinfo=UTC)
+        if row.deadline_at.tzinfo is None
+        else row.deadline_at
+    )
     # Mutable progress never owns acknowledged cancellation. Its independent
     # typed column survives corruption of the observation projection.
     if isinstance(row.cancellation, RunSwitchCancellation):
@@ -95,10 +100,14 @@ def record_repair_cancellation(
             state.cancellation = row.cancellation
         schedule_wait(job, cancellation.requested_at)
         row.progress = state
-        if session.is_modified(job, include_collections=False):
-            job.version += 1
+        job.updated_at = cancellation.requested_at
+        job.version += 1
 
     for _attempt in range(2):
         outcome = transition(sessions, record)
         if not isinstance(outcome, Stale):
             return
+    raise UnknownOutcomeError(
+        "run-switch cancellation target changed concurrently; retry",
+        reason=WaitReason.SCOPE_CHANGED,
+    )

@@ -9,7 +9,7 @@ import httpx2
 from sqlalchemy import select
 from sqlalchemy.orm.exc import StaleDataError
 
-from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason
+from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason, WaitReason
 from vonk_agent_protocol.package_source import AgentPackageSource
 from vonk_control.admission_locking import ConstraintReplay, admitting
 from vonk_control.agent_upgrades.contract import (
@@ -241,11 +241,10 @@ class AcceptanceMixin:
             except StaleDataError as error:
                 if attempt == 2:
                     raise AgentUpgradeRetryLater(
-                        "agent upgrade rollout changed concurrently; retry"
+                        "agent upgrade rollout changed concurrently; retry",
+                        reason=WaitReason.SCOPE_CHANGED,
                     ) from error
                 continue
             service._operations.notify_available()
             return job
-        raise AgentUpgradeRetryLater(
-            "agent upgrade rollout changed concurrently; retry"
-        )  # pragma: no cover
+        raise AssertionError("unreachable")

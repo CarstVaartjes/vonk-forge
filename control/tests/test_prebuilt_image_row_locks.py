@@ -7,9 +7,8 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event, update
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.images import PrebuiltImageCode
@@ -31,8 +30,11 @@ def _relaxed_payload_guard():
         yield
 
 
-def _sessions():
-    engine = create_engine("sqlite://")
+def _sessions(tmp_path: Path | None = None):
+    url = (
+        f"sqlite:///{tmp_path / 'prebuilt.db'}" if tmp_path is not None else "sqlite://"
+    )
+    engine = create_engine(url)
     Base.metadata.create_all(engine)
     return sessionmaker(engine, expire_on_commit=False)
 
@@ -117,8 +119,8 @@ def test_claim_and_release_commit_with_optimistic_versions(tmp_path: Path) -> No
         second.close()
 
 
-def test_finish_retries_a_lost_job_version_fence(tmp_path: Path, monkeypatch) -> None:
-    sessions = _sessions()
+def test_finish_retries_a_lost_job_version_fence(tmp_path: Path) -> None:
+    sessions = _sessions(tmp_path)
     build = _build(str(uuid4()))
     owner = "owner-a"
     job = _job(build.id, owner=owner)
@@ -126,18 +128,23 @@ def test_finish_retries_a_lost_job_version_fence(tmp_path: Path, monkeypatch) ->
         session.add(build)
         session.add(job)
     importer = _importer(sessions, tmp_path, owner=owner)
+    bumped = [0]
+
+    def lose_first_fence(session, _flush_context, _instances) -> None:
+        if bumped[0] > 0:
+            return
+        if not any(isinstance(row, Job) and row.id == job.id for row in session.dirty):
+            return
+        bumped[0] += 1
+        session.execute(
+            update(Job)
+            .where(Job.id == job.id)
+            .values(version=Job.version + 1)
+            .execution_options(synchronize_session=False)
+        )
+
+    event.listen(sessions.class_, "before_flush", lose_first_fence)
     try:
-        original_finish = importer._lifecycle.finish
-        calls: list[bool] = []
-
-        def lose_first_fence(current, *, ok: bool, now: datetime):
-            result = original_finish(current, ok=ok, now=now)
-            calls.append(ok)
-            if len(calls) == 1:
-                raise StaleDataError("the job version changed underneath this finish")
-            return result
-
-        monkeypatch.setattr(importer._lifecycle, "finish", lose_first_fence)
         importer._finish(
             job.id,
             build.id,
@@ -147,7 +154,7 @@ def test_finish_retries_a_lost_job_version_fence(tmp_path: Path, monkeypatch) ->
                 "registry refused the digest",
             ),
         )
-        assert calls == [False, False]
+        assert bumped == [1]
         with sessions() as session:
             finished = session.get(Job, job.id)
             build_row = session.get(RecipeBuild, build.id)
@@ -157,4 +164,5 @@ def test_finish_retries_a_lost_job_version_fence(tmp_path: Path, monkeypatch) ->
             assert "prebuilt_claim_owner" not in finished.payload
             assert build_row.state == "failed"
     finally:
+        event.remove(sessions.class_, "before_flush", lose_first_fence)
         importer.close()
