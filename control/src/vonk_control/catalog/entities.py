@@ -618,7 +618,7 @@ class CatalogEntityService:
             session.expire(
                 head, ["active_revision_id", "candidate_revision_id", "generation"]
             )
-            session.expire(revision, ["state"])
+            session.refresh(revision, ["state"])
             return revision
 
     def fail_candidate(self, document_id: str, *, reason: str | None = None) -> None:

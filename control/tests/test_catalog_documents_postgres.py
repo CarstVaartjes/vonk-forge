@@ -28,6 +28,7 @@ from vonk_control.models.catalog import (
     CatalogDocumentRevision,
     CatalogRecipeModelReference,
 )
+from vonk_control.stored.states import CatalogRevisionState
 
 from .display_fixtures import create_draft, reword
 
@@ -343,7 +344,8 @@ def test_catalog_mutations_use_conditional_updates_without_for_update(
     try:
         original = _model()
         first = create_draft(catalog, original, actor="operator")
-        catalog.resolve(first.id, actor="operator")
+        resolved = catalog.resolve(first.id, actor="operator")
+        assert resolved.state == CatalogRevisionState.ACTIVE
 
         changed = copy.deepcopy(original)
         reword(changed, "first concurrent candidate")

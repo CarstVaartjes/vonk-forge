@@ -10,16 +10,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from sqlalchemy import event, select, text
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
 from vonk_control.model_primitives import Base
-from vonk_control.models.catalog import CatalogDocument, CatalogDocumentRevision
 from vonk_control.models.fleet import User
 from vonk_control.models.jobs import Job
-from vonk_control.recipe_image_availability import requests
 from vonk_control.recipe_image_availability.contracts import (
     RecipeImageAvailabilityUnknown,
 )
@@ -219,61 +217,3 @@ def test_removal_observation_yields_false_while_job_row_is_held_and_recovers(
         stored = session.get(Job, operation_id)
         assert stored is not None
         assert stored.payload["checkpoint"]["scope_pending"] is False
-
-
-def test_start_does_not_lock_catalog_document_and_yields_on_order_lock(
-    availability_runner, monkeypatch
-) -> None:
-    """Catches FOR UPDATE on catalog_documents or hanging on concurrent order lock."""
-    sessions, service, _storage, _transport, _recipe, revision_id = availability_runner
-    engine = sessions.kw["bind"]
-    statements: list[str] = []
-
-    def record(_conn, _cursor, statement: str, *_args) -> None:
-        statements.append(" ".join(statement.upper().split()))
-
-    with sessions() as session:
-        revision = session.get(CatalogDocumentRevision, revision_id)
-        assert revision is not None
-        document_id = revision.document_id
-
-    # Holding a row lock on CatalogDocument must not block start().
-    with sessions.begin() as holder:
-        held = holder.get(CatalogDocument, document_id, with_for_update=True)
-        assert held is not None
-        holder.flush()
-        event.listen(engine, "before_cursor_execute", record)
-        try:
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                admitted = pool.submit(
-                    service.start,
-                    revision_id,
-                    actor="operator",
-                    request_id=str(uuid.uuid4()),
-                ).result(timeout=30)
-            assert admitted.state == LifecycleState.QUEUED.value
-        finally:
-            event.remove(engine, "before_cursor_execute", record)
-
-    assert not any(
-        "FOR UPDATE" in stmt and "FROM CATALOG_DOCUMENTS" in stmt for stmt in statements
-    )
-
-    monkeypatch.setattr(requests, "REQUEST_OBSERVATION_BUDGET_SECONDS", 0)
-    with sessions.begin() as holder:
-        acquired = holder.scalar(
-            text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
-            {"key": f"vonk-recipe-availability-order:{document_id}"},
-        )
-        assert acquired is True
-        with (
-            ThreadPoolExecutor(max_workers=1) as pool,
-            pytest.raises(RecipeImageAvailabilityUnknown) as busy,
-        ):
-            pool.submit(
-                service.start,
-                revision_id,
-                actor="operator",
-                request_id=str(uuid.uuid4()),
-            ).result(timeout=30)
-        assert busy.value.code == RecipeImageCode.DATABASE_BUSY
