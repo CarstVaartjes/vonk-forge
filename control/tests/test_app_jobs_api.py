@@ -8,6 +8,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from importlib.resources import files
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,16 +18,17 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import ASGITransport, AsyncClient
+from sqlalchemy import event, update
 from vonk_forge_contracts import read_recipe
 
 from tests.token_support import TokenCodec
-from vonk_agent_protocol.job_limits import APP_JOB_REQUEST_MAX_BYTES
 from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason, WaitReason
 from vonk_agent_protocol.state_machines import InstallationState, RunState
 from vonk_control.api.application import create_app
 from vonk_control.artifact_jobs import states as ajs
 from vonk_control.artifact_jobs.contracts import (
     ArtifactJobInvalid,
+    ArtifactJobSummary,
     ArtifactJobView,
     ArtifactOutputFile,
 )
@@ -35,11 +37,22 @@ from vonk_control.catalog.revision_contract import (
     write_catalog_projection,
 )
 from vonk_control.categorized_errors import MissingRecord
+from vonk_control.gateway.app_videos import map_app_job_status
 from vonk_control.gateway.download_links import ArtifactDownloadLinkCodec
 from vonk_control.gateway.keys import GatewayKeyService
 from vonk_control.lifecycle.evidence import Damaged
+from vonk_control.models.execution import (
+    ArtifactJob,
+    ArtifactJobBlob,
+    ArtifactJobFile,
+)
 
 from .agent_api_support import Jobs
+from .artifact_jobs_support import (
+    artifact_create_request,
+    create_artifact_job,
+    running_artifact_service,
+)
 from .test_app_job_keys import _RecordingLiteLlm, _service
 from .test_app_video_api import (
     SIGNING_KEY,
@@ -65,11 +78,40 @@ class _GenericJobs(_FakeArtifactJobService):
         return job
 
     def list_for_owner(
-        self, owner: str, *, limit: int = 20
-    ) -> tuple[ArtifactJobView, ...]:
-        owned = [rec for rec in self.jobs.values() if rec["actor"] == owner]
+        self,
+        owner: str,
+        *,
+        limit: int = 20,
+        after: str | None = None,
+    ) -> tuple[tuple[ArtifactJobSummary, ...], bool]:
+        owned = [
+            rec
+            for rec in self.jobs.values()
+            if rec["actor"] == owner and rec["state"] is not None
+        ]
         owned.sort(key=lambda rec: (rec["created_at"], rec["id"]), reverse=True)
-        return tuple(self._view(rec) for rec in owned[:limit])
+        if after is not None:
+            anchor_idx = next(
+                (i for i, rec in enumerate(owned) if rec["id"] == after), None
+            )
+            if anchor_idx is None:
+                raise MissingRecord(after, reason=InvalidRequestReason.NOT_FOUND)
+            owned = owned[anchor_idx + 1 :]
+        has_more = len(owned) > limit
+        page = tuple(
+            ArtifactJobSummary(
+                id=rec["id"],
+                run_id=rec["run_id"],
+                interface=rec["interface"],
+                state=rec["state"],
+                status_reason=rec["status_reason"],
+                output_files=tuple(rec["outputs"]),
+                created_at=rec["created_at"],
+                updated_at=rec["created_at"],
+            )
+            for rec in owned[:limit]
+        )
+        return page, has_more
 
     def complete_files(
         self, job_id: str, files_map: Mapping[str, tuple[str, bytes]]
@@ -311,7 +353,13 @@ def test_app_jobs_auth_scope_and_cross_key_isolation(tmp_path: Path) -> None:
 
     # Bob cannot see, list, download, or cancel Alice's job.
     assert client.get(f"{_JOBS}/{job_id}", headers=bob).status_code == 404
-    assert client.get(_JOBS, headers=bob).json() == {"object": "list", "data": []}
+    assert client.get(_JOBS, headers=bob).json() == {
+        "object": "list",
+        "data": [],
+        "has_more": False,
+        "last_id": None,
+    }
+    assert client.get(f"{_JOBS}?after={job_id}", headers=bob).status_code == 404
     assert client.post(f"{_JOBS}/{job_id}/cancel", headers=bob).status_code == 404
     fake_jobs.complete_files(job_id, {"model.glb": ("model/gltf-binary", b"glb")})
     assert (
@@ -319,9 +367,22 @@ def test_app_jobs_auth_scope_and_cross_key_isolation(tmp_path: Path) -> None:
         == 404
     )
 
-    listing = client.get(_JOBS, headers=alice)
-    assert listing.status_code == 200
-    assert [row["id"] for row in listing.json()["data"]] == [job_id]
+    second = client.post(_JOBS, json=body, headers=alice)
+    assert second.status_code == 202, second.text
+    second_id = second.json()["id"]
+    first_page = client.get(f"{_JOBS}?limit=1", headers=alice)
+    assert first_page.status_code == 200
+    first_body = first_page.json()
+    assert first_body["has_more"] is True
+    assert len(first_body["data"]) == 1
+    assert first_body["last_id"] == first_body["data"][0]["id"]
+    second_page = client.get(
+        f"{_JOBS}?limit=1&after={first_body['last_id']}", headers=alice
+    )
+    assert second_page.status_code == 200
+    second_body = second_page.json()
+    assert second_body["has_more"] is False
+    assert {first_body["last_id"], second_body["last_id"]} == {job_id, second_id}
 
 
 def test_app_jobs_recipe_resolution_and_damaged_contract(
@@ -577,19 +638,16 @@ def test_app_jobs_cancel_status_mapping_and_queue_full(tmp_path: Path) -> None:
 
 
 def test_app_jobs_streamed_body_limit_enforced_without_content_length(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, _fake_jobs, keys, _clock = _jobs_test_app(tmp_path)
+    monkeypatch.setattr("vonk_control.gateway.app_jobs.APP_JOB_REQUEST_MAX_BYTES", 64)
     headers = _key(keys, "app")
-    chunk = b"a" * (1024 * 1024)
-    chunks_sent = 0
-    total_chunks = (APP_JOB_REQUEST_MAX_BYTES // len(chunk)) + 2
 
     async def body_stream():
-        nonlocal chunks_sent
-        while chunks_sent < total_chunks:
-            chunks_sent += 1
-            yield chunk
+        yield b'{"model":"mesh-v1","inputs":{"image":"'
+        yield b"x" * 64
+        yield b'"}}'
 
     async def run() -> int:
         transport = ASGITransport(app=client.app)
@@ -604,3 +662,127 @@ def test_app_jobs_streamed_body_limit_enforced_without_content_length(
             return response.status_code
 
     assert asyncio.run(run()) == 413
+
+
+def test_map_app_job_status_handles_none_failed_and_unknown_states() -> None:
+    def make(state: str | None, reason: str | None = None) -> SimpleNamespace:
+        return SimpleNamespace(state=state, status_reason=reason)
+
+    assert map_app_job_status(
+        make(None),  # pyright: ignore[reportArgumentType]  # lightweight stub
+        failure_message="failed",
+    ) == ("queued", None)
+    assert map_app_job_status(
+        make("future_recovering_state"),  # pyright: ignore[reportArgumentType]  # lightweight stub
+        failure_message="failed",
+    ) == ("in_progress", None)
+    status_word, error = map_app_job_status(
+        make(ajs.FAILED, "oom"),  # pyright: ignore[reportArgumentType]  # lightweight stub
+        failure_message="failed",
+    )
+    assert status_word == "failed"
+    assert error is not None
+    assert (error.code, error.message) == ("job_failed", "oom")
+
+
+def test_list_for_owner_postgres_isolation_cursor_and_constant_queries(
+    tmp_path: Path, postgres_engine
+) -> None:
+    sessions, _operations, _queue, service, run_id, _node = running_artifact_service(
+        tmp_path, engine=postgres_engine
+    )
+    base_time = datetime(2026, 12, 30, 10, 0, tzinfo=UTC)
+    digest = hashlib.sha256(b"glb").hexdigest()
+
+    def seed_job(actor: str, *, state: str | None, offset_seconds: int) -> str:
+        req = artifact_create_request(run_id, str(uuid4()))
+        created = create_artifact_job(service, **{**req, "actor": actor})
+        with sessions() as session, session.begin():
+            session.execute(
+                update(ArtifactJob)
+                .where(ArtifactJob.id == created.id)
+                .values(
+                    state=state,
+                    preparation="draft" if state is None else None,
+                    created_at=base_time + timedelta(seconds=offset_seconds),
+                    updated_at=base_time + timedelta(seconds=offset_seconds),
+                )
+            )
+            if state == ajs.SUCCEEDED:
+                if session.get(ArtifactJobBlob, digest) is None:
+                    session.add(
+                        ArtifactJobBlob(
+                            sha256=digest,
+                            media_type="model/gltf-binary",
+                            size_bytes=3,
+                            storage_key=f"blobs/{digest}",
+                            created_at=base_time,
+                        )
+                    )
+                session.add(
+                    ArtifactJobFile(
+                        artifact_job_id=created.id,
+                        direction="output",
+                        slot="image",
+                        name="model.glb",
+                        media_type="model/gltf-binary",
+                        size_bytes=3,
+                        blob_sha256=digest,
+                        created_at=base_time,
+                    )
+                )
+        return created.id
+
+    alice = "app:alice"
+    bob = "app:bob"
+    # Unpublished draft row (state=None) and another actor's row must be excluded.
+    seed_job(alice, state=None, offset_seconds=100)
+    other_id = seed_job(bob, state=ajs.SUCCEEDED, offset_seconds=99)
+    # Two rows share the exact same created_at to prove tie-breaking on id DESC.
+    alice_ids = [
+        seed_job(alice, state=ajs.SUCCEEDED, offset_seconds=min(8, i))
+        for i in range(10)
+    ]
+
+    queries: list[str] = []
+
+    def count_query(_conn, _cursor, statement, _params, _context, _many) -> None:
+        if statement.lstrip().upper().startswith("SELECT"):
+            queries.append(statement)
+
+    event.listen(postgres_engine, "before_cursor_execute", count_query)
+    try:
+        page_2, has_more_2 = service.list_for_owner(alice, limit=2)
+        queries_for_2 = len(queries)
+        queries.clear()
+
+        page_10, has_more_10 = service.list_for_owner(alice, limit=10)
+        queries_for_10 = len(queries)
+        queries.clear()
+
+        page_next, has_more_next = service.list_for_owner(
+            alice, limit=5, after=page_2[-1].id
+        )
+    finally:
+        event.remove(postgres_engine, "before_cursor_execute", count_query)
+
+    # Constant query count: 1 jobs SELECT + 1 batched output files SELECT.
+    assert queries_for_2 == 2
+    assert queries_for_10 == queries_for_2
+    assert has_more_2 is True
+    assert has_more_10 is False
+    assert len(page_10) == 10
+    assert {item.id for item in page_10} == set(alice_ids)
+    assert other_id not in {item.id for item in page_10}
+    assert all(
+        len(item.output_files) == 1 and item.output_files[0].name == "model.glb"
+        for item in page_10
+    )
+    assert [item.id for item in page_10] == [
+        item.id
+        for item in sorted(page_10, key=lambda j: (j.created_at, j.id), reverse=True)
+    ]
+    assert [item.id for item in page_next] == [item.id for item in page_10[2:7]]
+    assert has_more_next is True
+    with pytest.raises(MissingRecord):
+        service.list_for_owner(alice, after=other_id)

@@ -423,6 +423,12 @@ class ArtifactJob(Base):
             _nullable_lower_hex("output_manifest_sha256", 64),
             name="ck_artifact_jobs_output_manifest",
         ),
+        Index(
+            "ix_artifact_jobs_actor_created_id",
+            "actor",
+            "created_at",
+            "id",
+        ),
     )
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=lambda: str(uuid.uuid4())

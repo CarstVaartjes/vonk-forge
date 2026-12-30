@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.compiled_execution_plan import (
@@ -41,9 +41,11 @@ from vonk_control.artifact_jobs.contracts import (
     ArtifactJobInvalid,
     ArtifactJobQueueFullError,
     ArtifactJobStorageCapabilities,
+    ArtifactJobSummary,
     ArtifactJobTransportCapabilities,
     ArtifactJobUnavailableError,
     ArtifactJobView,
+    ArtifactOutputFile,
     StorageReconciliation,
     _active_recipe_revision,
     _artifact_submission_in_session,
@@ -77,7 +79,7 @@ from vonk_control.lifecycle.agent_operation import (
     set_parent_state,
 )
 from vonk_control.lifecycle.artifact_job import ArtifactJobAdapter
-from vonk_control.lifecycle.evidence import Damaged, Residue
+from vonk_control.lifecycle.evidence import Damaged, Residue, read_or_rebuild
 from vonk_control.lifecycle.types import CancelRequested, Outcome
 from vonk_control.logging import log_event
 from vonk_control.models.cache import RecipeBuild
@@ -933,24 +935,114 @@ class ArtifactJobService(OutputService):
             return tuple(self._view_in_session(session, job) for job in jobs)
 
     def list_for_owner(
-        self, owner: str, *, limit: int = 20
-    ) -> tuple[ArtifactJobView, ...]:
-        """List recent jobs owned by one actor (e.g. an app client key)."""
+        self,
+        owner: str,
+        *,
+        limit: int = 20,
+        after: str | None = None,
+    ) -> tuple[tuple[ArtifactJobSummary, ...], bool]:
+        """List submitted jobs owned by one actor in reverse creation order.
+
+        Returns ``(items, has_more)`` using keyset pagination on
+        ``(created_at DESC, id DESC)`` with a constant number of SQL queries.
+        """
         if not 1 <= limit <= 100:
             raise ArtifactJobInvalid(
                 "artifact job list limit is invalid",
                 reason=InvalidRequestReason.OUT_OF_RANGE,
             )
         with self._sessions() as session:
-            jobs = tuple(
-                session.scalars(
-                    select(ArtifactJob)
-                    .where(ArtifactJob.actor == owner)
-                    .order_by(ArtifactJob.created_at.desc(), ArtifactJob.id.desc())
-                    .limit(limit)
+            query = select(
+                ArtifactJob.id,
+                ArtifactJob.run_id,
+                ArtifactJob.interface,
+                ArtifactJob.state,
+                ArtifactJob.status_reason,
+                ArtifactJob.created_at,
+                ArtifactJob.updated_at,
+            ).where(
+                ArtifactJob.actor == owner,
+                ArtifactJob.state.is_not(None),
+            )
+            if after is not None:
+                anchor = session.execute(
+                    select(ArtifactJob.created_at, ArtifactJob.id).where(
+                        ArtifactJob.id == after,
+                        ArtifactJob.actor == owner,
+                        ArtifactJob.state.is_not(None),
+                    )
+                ).one_or_none()
+                if anchor is None:
+                    raise MissingRecord(after, reason=InvalidRequestReason.NOT_FOUND)
+                anchor_created_at, anchor_id = anchor
+                query = query.where(
+                    or_(
+                        ArtifactJob.created_at < anchor_created_at,
+                        and_(
+                            ArtifactJob.created_at == anchor_created_at,
+                            ArtifactJob.id < anchor_id,
+                        ),
+                    )
+                )
+            rows = list(
+                session.execute(
+                    query.order_by(
+                        ArtifactJob.created_at.desc(), ArtifactJob.id.desc()
+                    ).limit(limit + 1)
                 )
             )
-            return tuple(self._view_in_session(session, job) for job in jobs)
+            has_more = len(rows) > limit
+            page_rows = rows[:limit]
+            outputs_by_job: dict[str, list[ArtifactOutputFile]] = {}
+            if page_rows:
+                job_ids = [row.id for row in page_rows]
+                file_rows = session.execute(
+                    select(
+                        ArtifactJobFile.artifact_job_id,
+                        ArtifactJobFile.id,
+                        ArtifactJobFile.name,
+                        ArtifactJobFile.media_type,
+                        ArtifactJobFile.size_bytes,
+                        ArtifactJobFile.blob_sha256,
+                    )
+                    .where(
+                        ArtifactJobFile.artifact_job_id.in_(job_ids),
+                        ArtifactJobFile.direction == "output",
+                    )
+                    .order_by(ArtifactJobFile.name.asc())
+                )
+                for file_row in file_rows:
+                    observed = read_or_rebuild(
+                        kind="artifact-job.output-file",
+                        subject=file_row.id,
+                        read=lambda file_row=file_row: ArtifactOutputFile(
+                            name=file_row.name,
+                            media_type=file_row.media_type,
+                            size_bytes=file_row.size_bytes,
+                            sha256=file_row.blob_sha256,
+                        ),
+                    )
+                    if not isinstance(observed, Residue):
+                        outputs_by_job.setdefault(file_row.artifact_job_id, []).append(
+                            observed
+                        )
+            items: list[ArtifactJobSummary] = []
+            for row in page_rows:
+                state = ajs.state_of(row)
+                assert state is not None
+                items.append(
+                    ArtifactJobSummary(
+                        id=row.id,
+                        run_id=row.run_id,
+                        interface=row.interface,
+                        state=state,
+                        status_reason=row.status_reason,
+                        output_files=tuple(outputs_by_job.get(row.id, ())),
+                        created_at=aware(row.created_at),
+                        updated_at=aware(row.updated_at),
+                    )
+                )
+            return tuple(items), has_more
 
     def cancel(
         self,

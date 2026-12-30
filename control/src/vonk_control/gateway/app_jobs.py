@@ -34,18 +34,17 @@ from vonk_agent_protocol.job_limits import (
     MAX_TIMEOUT_SECONDS,
 )
 from vonk_agent_protocol.recipe_jobs import RecipeJobOutputLimits
-from vonk_agent_protocol.state_machines import RunState
 from vonk_control.artifact_jobs import states as ajs
 from vonk_control.artifact_jobs.blob_store import ArtifactBlobStore
 from vonk_control.artifact_jobs.contracts import (
     ArtifactJobInvalid,
+    ArtifactJobSummary,
     ArtifactJobUnavailableError,
     ArtifactJobView,
     _compile_contract,
     _recipe_interface,
 )
 from vonk_control.artifact_jobs.service import ArtifactJobService
-from vonk_control.catalog.revision_contract import read_catalog_document
 from vonk_control.categorized_errors import MissingRecord
 from vonk_control.compiled_artifact_contract import ParameterScalar
 from vonk_control.gateway.app_video_params import (
@@ -57,6 +56,7 @@ from vonk_control.gateway.app_video_params import (
 )
 from vonk_control.gateway.app_videos import (
     VideoErrorObject,
+    _load_running_recipe_run,
     _public_base_url,
     _submit_app_job,
     map_app_job_status,
@@ -67,8 +67,7 @@ from vonk_control.gateway.download_links import (
 )
 from vonk_control.gateway.keys import GatewayKeyService, VerifiedJobKey
 from vonk_control.lifecycle.evidence import Damaged
-from vonk_control.models.catalog import CatalogDocumentRevision
-from vonk_control.models.execution import RecipeInstallation, RecipeRun
+from vonk_control.models.execution import RecipeRun
 
 _ALLOWED_JOB_FIELDS = frozenset({"model", "inputs", "settings", "timeout_seconds"})
 _NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
@@ -105,6 +104,8 @@ class AppJobListResponse(BaseModel):
 
     object: Literal["list"] = "list"
     data: list[AppJobObject]
+    has_more: bool
+    last_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,52 +119,22 @@ class _ResolvedJobRun:
     output_limits: RecipeJobOutputLimits
 
 
+def _job_body(request: Request) -> Request:
+    return bounded_app_body(
+        request,
+        detail="job request is too large",
+        max_bytes=APP_JOB_REQUEST_MAX_BYTES,
+    )
+
+
 def _resolve_job_run(
     sessions: sessionmaker[Session],
     model: str,
     verified: VerifiedJobKey,
 ) -> _ResolvedJobRun:
-    if verified.models and model not in verified.models:
-        raise HTTPException(
-            status_code=403, detail=f"model {model!r} is not allowed for this key"
-        )
     with sessions() as session:
-        running = session.scalar(
-            select(RecipeRun)
-            .where(RecipeRun.state == RunState.RUNNING, RecipeRun.alias == model)
-            .limit(1)
-        )
-        chosen = running
-        if chosen is None:
-            chosen = session.scalar(
-                select(RecipeRun)
-                .where(RecipeRun.alias == model)
-                .order_by(RecipeRun.created_at.desc())
-                .limit(1)
-            )
-        if chosen is None:
-            raise HTTPException(status_code=404, detail=f"unknown model {model!r}")
-        installation = session.get(RecipeInstallation, chosen.installation_id)
-        revision = (
-            session.get(CatalogDocumentRevision, installation.recipe_revision_id)
-            if installation is not None
-            else None
-        )
-        if installation is None or revision is None:
-            raise HTTPException(
-                status_code=503, detail=f"recipe metadata for {model!r} is unavailable"
-            )
-        recipe = read_catalog_document(revision)
-        if not isinstance(recipe, RecipeDefinition):
-            raise HTTPException(
-                status_code=503, detail=f"recipe metadata for {model!r} is unavailable"
-            )
+        running, _revision, recipe = _load_running_recipe_run(session, model, verified)
         slug = recipe.identity.slug
-        if running is None:
-            raise HTTPException(
-                status_code=409,
-                detail=f"recipe {slug} ({model}) is not running",
-            )
         interface_name = _recipe_interface(recipe)
         if interface_name is None or not isinstance(recipe.settings, RecipeJobSettings):
             raise HTTPException(
@@ -328,7 +299,7 @@ async def _collect_job_uploads(
 
 
 def _job_object(
-    job: ArtifactJobView,
+    job: ArtifactJobView | ArtifactJobSummary,
     *,
     model: str,
     request: Request,
@@ -366,7 +337,8 @@ def _job_object(
 
 
 def _aliases_for_jobs(
-    sessions: sessionmaker[Session], jobs: tuple[ArtifactJobView, ...]
+    sessions: sessionmaker[Session],
+    jobs: tuple[ArtifactJobView | ArtifactJobSummary, ...],
 ) -> dict[str, str]:
     run_ids = {job.run_id for job in jobs}
     if not run_ids:
@@ -405,7 +377,7 @@ def install_app_job_routes(
     )
     async def create_job(request: Request) -> AppJobObject:
         verified = await run_in_threadpool(require_job_key, request, gateway_keys)
-        body = bounded_app_body(request, detail="job request is too large")
+        body = _job_body(request)
         is_multipart = (
             request.headers.get("content-type", "")
             .lower()
@@ -476,23 +448,34 @@ def install_app_job_routes(
     def list_jobs(
         request: Request,
         limit: Annotated[int, Query(ge=1, le=100)] = 20,
+        after: Annotated[str | None, Query(max_length=128)] = None,
     ) -> AppJobListResponse:
         verified = require_job_key(request, gateway_keys)
-        jobs = artifact_jobs.list_for_owner(verified.actor, limit=limit)
+        try:
+            jobs, has_more = artifact_jobs.list_for_owner(
+                verified.actor, limit=limit, after=after
+            )
+        except MissingRecord as error:
+            raise HTTPException(
+                status_code=404, detail="cursor job not found"
+            ) from error
         aliases = _aliases_for_jobs(sessions, jobs)
         issued_at = now()
+        data = [
+            _job_object(
+                job,
+                model=aliases.get(job.run_id, job.run_id),
+                request=request,
+                control_hostname=control_hostname,
+                download_links=download_links,
+                now=issued_at,
+            )
+            for job in jobs
+        ]
         return AppJobListResponse(
-            data=[
-                _job_object(
-                    job,
-                    model=aliases.get(job.run_id, job.run_id),
-                    request=request,
-                    control_hostname=control_hostname,
-                    download_links=download_links,
-                    now=issued_at,
-                )
-                for job in jobs
-            ]
+            data=data,
+            has_more=has_more,
+            last_id=data[-1].id if data else None,
         )
 
     @router.get(
