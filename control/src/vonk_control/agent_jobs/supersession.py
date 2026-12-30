@@ -66,8 +66,9 @@ from vonk_control.waits.stall_window import stall_deadline
 def _flush_parent_cancellations(session: Session) -> None:
     previous_timeout: str | None = None
     if session.get_bind().dialect.name == "postgresql":
-        previous_timeout = session.scalar(text("SHOW lock_timeout"))
-        session.execute(text("SELECT set_config('lock_timeout', '1ms', true)"))
+        with session.no_autoflush:
+            previous_timeout = session.scalar(text("SHOW lock_timeout"))
+            session.execute(text("SELECT set_config('lock_timeout', '1ms', true)"))
     try:
         session.flush()
     except StaleDataError as error:
@@ -78,7 +79,7 @@ def _flush_parent_cancellations(session: Session) -> None:
         _raise_busy(error, table="jobs")
     finally:
         if previous_timeout is not None:
-            with suppress(OperationalError):
+            with suppress(OperationalError), session.no_autoflush:
                 session.execute(
                     text("SELECT set_config('lock_timeout', :timeout, true)"),
                     {"timeout": previous_timeout},

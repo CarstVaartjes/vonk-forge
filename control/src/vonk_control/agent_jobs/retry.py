@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import suppress
 from datetime import datetime, timedelta
 
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select, text, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.sql.elements import ColumnElement
 
 from vonk_agent_protocol.agent_operations import AgentFailureKind, AgentOperation
@@ -21,6 +24,7 @@ from vonk_agent_protocol.reason_codes.helpers import HelperErrorCode
 from vonk_agent_protocol.state_machines import DistributionAssignmentState
 from vonk_agent_protocol.wire_model import WireModel
 from vonk_control import agent_operation_states
+from vonk_control.admission_locking import is_admission_contention
 from vonk_control.agent_jobs.contracts import (
     _ABANDONABLE_OPERATIONS,
     _ENDED_PARENT_STATES,
@@ -269,11 +273,34 @@ def abandon_idempotent_job_in_session(
     ):
         return False
     adapter = AgentOperationAdapter(session)
-    for operation in operations:
-        if operation.state in agent_operation_states.QUEUED_OR_PARKED:
-            adapter.settle(operation, None, job, CancelRequested(reason=reason), now)
-    if job.state not in _ENDED_PARENT_STATES:
-        set_parent_state(job, "cancelled", reason, now)
+    previous_timeout: str | None = None
+    if session.get_bind().dialect.name == "postgresql":
+        with session.no_autoflush:
+            previous_timeout = session.scalar(text("SHOW lock_timeout"))
+            session.execute(text("SELECT set_config('lock_timeout', '1ms', true)"))
+    try:
+        with session.begin_nested():
+            for operation in operations:
+                if operation.state in agent_operation_states.QUEUED_OR_PARKED:
+                    adapter.settle(
+                        operation, None, job, CancelRequested(reason=reason), now
+                    )
+            if job.state not in _ENDED_PARENT_STATES:
+                set_parent_state(job, "cancelled", reason, now)
+            session.flush()
+    except StaleDataError:
+        return False
+    except OperationalError as error:
+        if is_admission_contention(error):
+            return False
+        raise
+    finally:
+        if previous_timeout is not None:
+            with suppress(OperationalError), session.no_autoflush:
+                session.execute(
+                    text("SELECT set_config('lock_timeout', :timeout, true)"),
+                    {"timeout": previous_timeout},
+                )
     return True
 
 
