@@ -102,7 +102,10 @@ class ResultConsumptionMixin:
                 )
             except UnknownOutcomeError as error:
                 refused = error
-                if admission_wait_exhausted(error):
+                if (
+                    error.typed_reason != WaitReason.SCOPE_CHANGED
+                    and admission_wait_exhausted(error)
+                ):
                     break
         assert refused is not None
         raise refused
