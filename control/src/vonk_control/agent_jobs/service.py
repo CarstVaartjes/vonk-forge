@@ -751,8 +751,8 @@ class AgentJobService:
         outcome = transition(self._sessions, decide)
         if isinstance(outcome, Stale):
             raise UnknownOutcomeError(
-                "RecipeRun changed; re-plan on the next reconcile tick",
-                reason=WaitReason.SCOPE_CHANGED,
+                "operation report contended with another writer; retry",
+                reason=WaitReason.OBSERVATION_UNAVAILABLE,
             )
         # A result consumer can atomically make the next durable recipe phase
         # queueable; wake long-polling agents only after that transaction commits.
