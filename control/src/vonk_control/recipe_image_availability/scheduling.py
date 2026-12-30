@@ -7,7 +7,9 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select, true
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.lifecycle_vocabulary import (
@@ -17,6 +19,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 )
 from vonk_agent_protocol.reason_codes.evidence import ArtifactLifecycleCode
 from vonk_agent_protocol.reason_codes.recipes import RecipeImageCode
+from vonk_control.admission_locking import is_admission_contention
 from vonk_control.artifact_jobs.lifecycle import ArtifactIdentity, has_pending_removal
 from vonk_control.categorized_errors import InvalidValue
 from vonk_control.jobs import states as job_states
@@ -519,6 +522,17 @@ def _cancel_older_preparations(
         ):
             # Independent requests share exact content, never a retry clock.
             continue
-        if self._cancel_superseded_operation(operation, newer_revision.id, now=now):
-            cancelled.append(operation.id)
+        try:
+            with session.begin_nested():
+                if self._cancel_superseded_operation(
+                    operation, newer_revision.id, now=now
+                ):
+                    session.flush()
+                    cancelled.append(operation.id)
+        except StaleDataError:
+            continue
+        except OperationalError as error:
+            if not is_admission_contention(error):
+                raise
+            continue
     return tuple(cancelled)

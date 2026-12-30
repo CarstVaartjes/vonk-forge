@@ -10,6 +10,7 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm.exc import StaleDataError
 from vonk_forge_contracts import RecipeDefinition
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
@@ -937,6 +938,9 @@ class _ImageAvailabilitySteps:
                     "accepted build dependency changed",
                     reason=WaitReason.SCOPE_CHANGED,
                 )
+            # Fence child admission against a concurrent parent claim change
+            # via the Job version column rather than a FOR UPDATE row lock.
+            parent.version += 1
 
         try:
             operation = self.recipe_operations.build(
@@ -946,6 +950,12 @@ class _ImageAvailabilitySteps:
                 request_id=build_request_id,
                 force=force,
                 admission_guard=admission_guard,
+            )
+        except StaleDataError:
+            return BuildUnsettled(
+                RecipeImageCode.BUILD_INVALID,
+                "accepted build dependency changed",
+                reason=WaitReason.SCOPE_CHANGED,
             )
         except RecipeBuildAdmissionBusy as error:
             return BuildUnsettled(

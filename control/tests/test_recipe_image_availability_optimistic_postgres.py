@@ -57,16 +57,16 @@ def availability_runner(tmp_path: Path, postgres_engine):
         transport=transport,
         clock=lambda: datetime.now(UTC),
     )
-    return sessions, service, storage, transport, recipe
+    return sessions, service, storage, transport, recipe, revision.id
 
 
 def test_cancel_yields_cancel_busy_while_job_row_is_held_and_recovers(
     availability_runner,
 ) -> None:
     """Catches cancel blocking on a Job row lock or leaking StaleDataError."""
-    sessions, service, _storage, _transport, recipe = availability_runner
+    sessions, service, _storage, _transport, _recipe, revision_id = availability_runner
     operation = service.start(
-        recipe.identity.slug, actor="operator", request_id=str(uuid.uuid4())
+        revision_id, actor="operator", request_id=str(uuid.uuid4())
     )
     request_id = str(uuid.uuid4())
     with sessions.begin() as holder:
@@ -98,9 +98,9 @@ def test_claim_pending_yields_while_job_row_is_held_and_recovers(
     availability_runner,
 ) -> None:
     """Catches scheduling blocking on a Job row lock instead of a later tick."""
-    sessions, service, _storage, _transport, recipe = availability_runner
+    sessions, service, _storage, _transport, _recipe, revision_id = availability_runner
     operation = service.start(
-        recipe.identity.slug, actor="operator", request_id=str(uuid.uuid4())
+        revision_id, actor="operator", request_id=str(uuid.uuid4())
     )
     with sessions.begin() as holder:
         held = holder.get(Job, operation.id, with_for_update=True)
@@ -117,9 +117,9 @@ def test_run_claim_has_no_child_effects_while_job_row_is_held(
     availability_runner,
 ) -> None:
     """Catches progress/completion blocking or running through a contended Job."""
-    sessions, service, _storage, transport, recipe = availability_runner
+    sessions, service, _storage, transport, _recipe, revision_id = availability_runner
     operation = service.start(
-        recipe.identity.slug, actor="operator", request_id=str(uuid.uuid4())
+        revision_id, actor="operator", request_id=str(uuid.uuid4())
     )
     (claim,) = service.claim_pending(limit=1)
     with sessions.begin() as holder:
@@ -138,9 +138,9 @@ def test_concurrent_cancel_request_replans_to_one_durable_cancellation(
     availability_runner,
 ) -> None:
     """Catches a losing cancel overwriting the winner or leaking StaleDataError."""
-    sessions, service, _storage, _transport, recipe = availability_runner
+    sessions, service, _storage, _transport, _recipe, revision_id = availability_runner
     operation = service.start(
-        recipe.identity.slug, actor="operator", request_id=str(uuid.uuid4())
+        revision_id, actor="operator", request_id=str(uuid.uuid4())
     )
     request_id = str(uuid.uuid4())
     rendezvous = Rendezvous(2)
@@ -186,7 +186,7 @@ def test_removal_observation_yields_false_while_job_row_is_held_and_recovers(
     availability_runner,
 ) -> None:
     """Catches removal observation blocking or committing through a held Job."""
-    sessions, service, storage, _transport, recipe = availability_runner
+    sessions, service, storage, _transport, recipe, _revision_id = availability_runner
     place_test_image(storage, ARCHIVE_SHA, len(ARCHIVE))
     receipt_path = storage.root / f"{ARCHIVE_SHA}.receipt.json"
     receipt_path.write_text(
