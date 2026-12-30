@@ -181,57 +181,49 @@ def _busy(error: OperationalError, what: str) -> AdmissionLockBusy:
     )
 
 
-def _lock_rows[T](
-    session: Session, statement, model: type[T], what: str
-) -> tuple[T, ...]:
-    try:
-        return tuple(
-            session.scalars(
-                statement.with_for_update(of=model, nowait=True).execution_options(
-                    populate_existing=True
-                )
-            )
-        )
-    except OperationalError as error:
-        if is_admission_contention(error):
-            raise _busy(error, what) from error
-        raise
-
-
 def _lock_discovery_jobs(session: Session, job_ids: tuple[str, ...]) -> None:
-    _lock_rows(
-        session,
-        select(Job).where(Job.id.in_(job_ids)).order_by(Job.id),
-        Job,
-        "operation",
-    )
+    """Refresh discovery Jobs without a row lock; their versioned writes fence them."""
+    for job_id in sorted(job_ids):
+        session.get(Job, job_id, populate_existing=True)
+
+
+def _busy_scope(error: OperationalError, what: str) -> AdmissionLockBusy:
+    if is_admission_contention(error):
+        return _busy(error, what)
+    raise error
 
 
 def _lock_child_native_scope(session: Session, child_id: str | None) -> None:
     if child_id is None:
         return
-    operations = _lock_rows(
-        session,
-        select(AgentOperation)
-        .where(AgentOperation.parent_job_id == child_id)
-        .order_by(AgentOperation.id),
-        AgentOperation,
-        "order",
-    )
-    if not operations:
-        return
-    _lock_rows(
-        session,
-        select(AgentOperationAttempt)
-        .where(
-            AgentOperationAttempt.operation_id.in_(
-                tuple(operation.id for operation in operations)
+    try:
+        operations = tuple(
+            session.scalars(
+                select(AgentOperation)
+                .where(AgentOperation.parent_job_id == child_id)
+                .order_by(AgentOperation.id)
+                .with_for_update(of=AgentOperation, nowait=True)
+                .execution_options(populate_existing=True)
             )
         )
-        .order_by(AgentOperationAttempt.id),
-        AgentOperationAttempt,
-        "attempt",
-    )
+    except OperationalError as error:
+        raise _busy_scope(error, "order") from error
+    if not operations:
+        return
+    try:
+        session.scalars(
+            select(AgentOperationAttempt)
+            .where(
+                AgentOperationAttempt.operation_id.in_(
+                    tuple(operation.id for operation in operations)
+                )
+            )
+            .order_by(AgentOperationAttempt.id)
+            .with_for_update(of=AgentOperationAttempt, nowait=True)
+            .execution_options(populate_existing=True)
+        ).all()
+    except OperationalError as error:
+        raise _busy_scope(error, "attempt") from error
 
 
 def _conditional_job_update(

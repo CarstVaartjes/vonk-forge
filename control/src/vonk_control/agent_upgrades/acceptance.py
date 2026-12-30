@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, cast
 
 import httpx2
 from sqlalchemy import select
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason
 from vonk_agent_protocol.package_source import AgentPackageSource
@@ -28,7 +29,11 @@ if TYPE_CHECKING:
     from vonk_control.agent_upgrades.service import AgentUpgradeService
 
 from vonk_control.agent_upgrades.constants import _ALREADY_CURRENT
-from vonk_control.agent_upgrades.errors import AgentUpgradeConflict, AgentUpgradeInvalid
+from vonk_control.agent_upgrades.errors import (
+    AgentUpgradeConflict,
+    AgentUpgradeInvalid,
+    AgentUpgradeRetryLater,
+)
 from vonk_control.agent_upgrades.helpers import _summary
 from vonk_control.agent_upgrades.intent import _plan_digest, _request_intent
 from vonk_control.agent_upgrades.plan import AgentUpgradePlan
@@ -214,21 +219,33 @@ class AcceptanceMixin:
             created_at=now,
             updated_at=now,
         )
-        try:
-            with admitting(), service._sessions.begin() as session:
-                job, created = insert_identity(session, job, key=("request_id",))
-                if not created:
-                    service._check_replayed_request(job, actor, intent)
-                    session.expunge(job)
-                    return job
-                service._supersede_older(session, job, now)
-                if plan.node_ids:
-                    service._advance(session, job)
-        except ConstraintReplay as duplicate:
-            return duplicate.replay(
-                lambda: service.get_request(
-                    request_id, actor=actor, request_intent=intent
+        candidate = job
+        for attempt in range(3):
+            job = candidate
+            try:
+                with admitting(), service._sessions.begin() as session:
+                    job, created = insert_identity(session, job, key=("request_id",))
+                    if not created:
+                        service._check_replayed_request(job, actor, intent)
+                        session.expunge(job)
+                        return job
+                    service._supersede_older(session, job, now)
+                    if plan.node_ids:
+                        service._advance(session, job)
+            except ConstraintReplay as duplicate:
+                return duplicate.replay(
+                    lambda: service.get_request(
+                        request_id, actor=actor, request_intent=intent
+                    )
                 )
-            )
-        service._operations.notify_available()
-        return job
+            except StaleDataError as error:
+                if attempt == 2:
+                    raise AgentUpgradeRetryLater(
+                        "agent upgrade rollout changed concurrently; retry"
+                    ) from error
+                continue
+            service._operations.notify_available()
+            return job
+        raise AgentUpgradeRetryLater(
+            "agent upgrade rollout changed concurrently; retry"
+        )  # pragma: no cover

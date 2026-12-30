@@ -10,6 +10,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.journal_models import RunSwitchJournalRepairPending
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import Stale, transition
 from vonk_control.run_switch_contract.identity import RunSwitchCancellation
 from vonk_control.run_switch_contract.journal import RunSwitchJournalRepairPendingState
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
@@ -65,8 +66,9 @@ def record_repair_cancellation(
     cancellation: RunSwitchCancellation,
 ) -> None:
     """Commit intent before attempting any journal evidence or child observation."""
-    with sessions.begin() as session:
-        job = session.get(Job, operation_id, with_for_update=True)
+
+    def record(session: Session) -> None:
+        job = session.get(Job, operation_id)
         if job is None or job.state not in {
             LifecycleState.QUEUED.value,
             LifecycleState.RUNNING.value,
@@ -74,7 +76,8 @@ def record_repair_cancellation(
         }:
             return
         # The repair may have committed after cancel's initial snapshot. The
-        # same Job lock hands intent to the now-readable canonical checkpoint.
+        # canonical checkpoint is re-read in this fresh transaction, and the
+        # version fence hands intent to it without a Job row lock.
         if _candidate(job) is None:
             progress = RunSwitchOperationResult.model_validate_json(
                 canonical_message(job.result), strict=True
@@ -83,6 +86,7 @@ def record_repair_cancellation(
                 progress.cancellation = cancellation
                 job.result = _persisted_result(progress)
                 job.updated_at = cancellation.requested_at
+                job.version += 1
             return
         row, state = _pending(session, job, cancellation.requested_at)
         if row.cancellation is None:
@@ -91,3 +95,10 @@ def record_repair_cancellation(
             state.cancellation = row.cancellation
         schedule_wait(job, cancellation.requested_at)
         row.progress = state
+        if session.is_modified(job, include_collections=False):
+            job.version += 1
+
+    for _attempt in range(2):
+        outcome = transition(sessions, record)
+        if not isinstance(outcome, Stale):
+            return
