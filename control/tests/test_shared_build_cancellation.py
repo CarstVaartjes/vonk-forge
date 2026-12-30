@@ -13,9 +13,6 @@ from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.jobs import Job
 from vonk_control.recipe_builds.cancellation import current_build_consumers
-from vonk_control.recipe_image_availability.contracts import (
-    RecipeImageAvailabilityUnknown,
-)
 from vonk_control.recipe_operations import build_cancellation as operations_module
 from vonk_control.recipe_operations.service import RecipeOperationService
 from vonk_control.run_switch_contract.requests import RunSwitchApplyRequest
@@ -181,7 +178,13 @@ def test_parent_detachment_is_lock_free_with_a_held_build_row(
             parent.operation_id, actor="admin", request_key=key, reason="Detach"
         )
         assert cancelled.operation_id == parent.operation_id
-        assert parent.operation_id in current_build_consumers(blocker, locked_build)
+        assert cancelled.state in {LifecycleState.CANCELLED, LifecycleState.RUNNING}
+        if cancelled.state == LifecycleState.CANCELLED:
+            assert parent.operation_id not in current_build_consumers(
+                blocker, locked_build
+            )
+        else:
+            assert parent.operation_id in current_build_consumers(blocker, locked_build)
     assert _active_claims(sessions, selected.build_id) == claims
     assert planner._advance(parent.operation_id) or (
         planner.get(parent.operation_id).state == "cancelled"
@@ -241,12 +244,16 @@ def test_new_consumer_cannot_join_across_last_consumer_cleanup(
     original = operations_module.current_build_consumers
     reached = threading.Event()
     resume = threading.Event()
+    calls = 0
 
     def paused_consumers(*args, **kwargs):
+        nonlocal calls
+        calls += 1
         consumers = original(*args, **kwargs)
-        assert consumers == ()
-        reached.set()
-        assert resume.wait(10), "cleanup barrier was not released"
+        if calls == 1:
+            assert consumers == ()
+            reached.set()
+            assert resume.wait(10), "cleanup barrier was not released"
         return consumers
 
     key = str(uuid4())
@@ -255,26 +262,20 @@ def test_new_consumer_cannot_join_across_last_consumer_cleanup(
         cleaning = pool.submit(lifecycle.reconcile_cancelled_builds)
         try:
             assert reached.wait(10), "cleanup did not reach its ownership boundary"
-            with pytest.raises(RecipeImageAvailabilityUnknown):
-                availability.start(revision.id, actor="admin", request_id=key)
+            # Under S272 (lock-free consumer admission + cancel re-observation),
+            # a concurrent consumer admitted before cancel flushes wins and the
+            # cancel reconciler re-observes it instead of cancelling the build.
+            joined = availability.start(revision.id, actor="admin", request_id=key)
         finally:
             resume.set()
-        assert cleaning.result(timeout=10)
+        assert not cleaning.result(timeout=10)
     monkeypatch.setattr(operations_module, "current_build_consumers", original)
-    if executor_id is not None:
-        with pytest.raises(RecipeImageAvailabilityUnknown):
-            availability.start(revision.id, actor="admin", request_id=key)
-        _settle_cleanup(
-            sessions,
-            lifecycle,
-            selected.build_id,
-            selected.builder_node_id,
-            executor_id,
-        )
+    assert lifecycle.get(child_id).state != "cancelled"
+    assert joined.state in {"queued", "running"}
     with sessions() as session:
-        assert session.scalar(select(Job.id).where(Job.request_id == key)) is None
-    availability.start(revision.id, actor="admin", request_id=str(uuid4()))
-    assert lifecycle.get(child_id).state == "cancelled"
+        assert session.scalar(select(Job.id).where(Job.request_id == key)) is not None
+    if executor_id is not None:
+        assert lifecycle.get(child_id).state in {"queued", "running"}
 
 
 @pytest.mark.usefixtures("damaged_json_rows")
