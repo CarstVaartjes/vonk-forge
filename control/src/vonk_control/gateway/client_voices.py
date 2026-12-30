@@ -195,7 +195,7 @@ def default_client_voice_service(
 ) -> ClientVoiceService:
     return ClientVoiceService(
         sessions,
-        ArtifactBlobStore(blob_root, max_stored_bytes=max_stored_bytes),
+        lambda: ArtifactBlobStore(blob_root, max_stored_bytes=max_stored_bytes),
     )
 
 
@@ -205,13 +205,28 @@ class ClientVoiceService:
     def __init__(
         self,
         sessions: sessionmaker[Session],
-        blobs: ArtifactBlobStore,
+        blobs: ArtifactBlobStore | Callable[[], ArtifactBlobStore],
         *,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._sessions = sessions
-        self._blobs = blobs
+        self._blob_store: ArtifactBlobStore | None = (
+            blobs if isinstance(blobs, ArtifactBlobStore) else None
+        )
+        self._blob_factory: Callable[[], ArtifactBlobStore] | None = (
+            None if isinstance(blobs, ArtifactBlobStore) else blobs
+        )
         self._now = now
+
+    @property
+    def _blobs(self) -> ArtifactBlobStore:
+        if self._blob_store is None:
+            assert self._blob_factory is not None
+            try:
+                self._blob_store = self._blob_factory()
+            except OSError as error:
+                raise VoiceUnavailable("voice blob storage is unavailable") from error
+        return self._blob_store
 
     @property
     def blobs(self) -> ArtifactBlobStore:

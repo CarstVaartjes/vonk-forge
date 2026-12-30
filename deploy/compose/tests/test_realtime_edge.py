@@ -41,6 +41,7 @@ _BLOCKS = (
     "edge_guards",
     "litellm_inference_post_paths",
     "app_job_post_paths",
+    "app_voice_paths",
     "app_model_list_paths",
     "browser_edge_guards",
     "litellm_large_body_gate",

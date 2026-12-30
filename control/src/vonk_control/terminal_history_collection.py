@@ -220,6 +220,10 @@ RETAINED: dict[str, tuple[Retained, str]] = {
         Retained.DESIRED_STATE,
         "operator configuration: kept while configured, deleted only by an explicit remove",
     ),
+    "gateway_voices": (
+        Retained.DESIRED_STATE,
+        "client-key-owned cloned voices: kept while stored, deleted only by an explicit delete",
+    ),
     "fleet_event_cursor": (Retained.OBSERVED_TRUTH, "the stream's one cursor"),
     "node_telemetry_latest": (Retained.OBSERVED_TRUTH, "each node's newest sample"),
     "measured_role_peaks": (

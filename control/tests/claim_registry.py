@@ -104,6 +104,8 @@ CLAIMS: dict[str, Claim] = {
 NOT_CLAIMS: dict[str, str] = {
     "gateway_external_deployments": "operator configuration, not a claim",
     "gateway_credential_bindings": "operator configuration, not a claim",
+    "gateway_voices": "client-key-owned cloned voice metadata deleted explicitly "
+    "via DELETE /v1/audio/voices/{id}, not a claim",
     "agent_nodes": "the node identity itself",
     "agent_certificates": "issued credentials of a node; identity, not a reservation",
     "agent_node_profiles": "the observed hardware of a node",
