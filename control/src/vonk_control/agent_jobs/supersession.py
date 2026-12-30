@@ -77,7 +77,7 @@ def _flush_parent_cancellations(session: Session) -> None:
         ) from error
     except OperationalError as error:
         _raise_busy(error, table="jobs")
-    finally:
+    else:
         if previous_timeout is not None:
             with suppress(OperationalError), session.no_autoflush:
                 session.execute(
