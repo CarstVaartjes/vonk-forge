@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import (
     TYPE_CHECKING,
@@ -33,9 +34,12 @@ from vonk_control.lifecycle.types import Effect as _LifecycleEffect
 from vonk_control.lifecycle.types import State as _LifecycleState
 from vonk_control.models.jobs import Job
 from vonk_control.operations.blockers import BlockingOperation, make_blocker
+from vonk_control.optimistic import Stale, transition
+from vonk_control.preparation_contract import RuntimeImageIdentity
 from vonk_control.recipe_builds.cancellation import needs_container_build
 from vonk_control.recipe_builds.common import RecipeBuildAdmissionBusy
 from vonk_control.recipe_operations.interfaces import RecipeOperationView
+from vonk_control.run_switch_contract.identity import RunSwitchCancellation
 from vonk_control.run_switch_contract.journal import JournalRepairDisposition
 from vonk_control.run_switch_contract.operations import (
     RunSwitchOperation,
@@ -44,6 +48,7 @@ from vonk_control.run_switch_contract.operations import (
 from vonk_control.run_switch_contract.phase_results import (
     RunSwitchDistributionChildResult,
 )
+from vonk_control.run_switch_contract.plans import RunSwitchPlan
 from vonk_control.run_switch_contract.progress_view import (
     RECOVERY_STALL_WINDOW,
     _complete_operation_progress,
@@ -119,6 +124,18 @@ if TYPE_CHECKING:
     from vonk_control.run_switch_operations.service import RunSwitchOperationService
 
 
+@dataclass(frozen=True)
+class _CheckpointSeed:
+    plan: RunSwitchPlan
+    progress: RunSwitchOperationResult
+    phase_index: int
+    item_index: int
+    child_id: str | None
+    expected_image: RuntimeImageIdentity | None
+    actor: str
+    request_key: str
+
+
 class AdvanceMixin:
     def _advance(self, operation_id: str) -> bool:
         service = typing_cast("RunSwitchOperationService", self)
@@ -132,12 +149,15 @@ class AdvanceMixin:
                 JournalRepairDisposition.REPAIRED,
                 JournalRepairDisposition.ENDED,
             }
+
         # A deferred build detachment re-enters the same fenced cancel path,
         # before child observation can end the parent through the lifecycle core.
         # A busy boundary leaves only the durable intent and releases all locks;
         # the worker's bounded polling retries it without a Stop of shared work.
-        with service._sessions() as session:
-            snapshot = session.get(Job, operation_id, with_for_update=True)
+        def inspect_initial(
+            session: Session,
+        ) -> tuple[bool, bool, RunSwitchCancellation | None]:
+            snapshot = session.get(Job, operation_id)
             plan = _stored_job_plan(snapshot) if snapshot is not None else None
             progress = (
                 _read_progress(read_row_column(snapshot, "result"))
@@ -145,6 +165,7 @@ class AdvanceMixin:
                 else None
             )
             cancellation = progress.cancellation if progress is not None else None
+            settled = False
             if (
                 snapshot is not None
                 and snapshot.state in _LIVE_STATES
@@ -162,8 +183,7 @@ class AdvanceMixin:
                 ) or service._settle_stop_observation(
                     session, snapshot, plan, progress, now, owners
                 ):
-                    session.commit()
-                    return True
+                    settled = True
             detach_build = (
                 snapshot is not None
                 and snapshot.state in _LIVE_STATES
@@ -171,6 +191,14 @@ class AdvanceMixin:
                 and progress is not None
                 and needs_container_build(plan, progress.phase_index)
             )
+            return settled, detach_build, cancellation
+
+        initial = transition(service._sessions, inspect_initial)
+        if isinstance(initial, Stale):
+            return False
+        settled, detach_build, cancellation = initial.value
+        if settled:
+            return True
         if detach_build and cancellation is not None:
             for _attempt in admission_attempts():
                 try:
@@ -189,8 +217,9 @@ class AdvanceMixin:
             return True
         if service._refresh_blocked_plan(operation_id, now):
             return True
-        with service._sessions() as session:
-            job = session.get(Job, operation_id, with_for_update=True)
+
+        def prepare_checkpoint(session: Session) -> bool | _CheckpointSeed:
+            job = session.get(Job, operation_id)
             if job is None or job.kind not in _OPERATION_KINDS:
                 return True
             if job.state not in job_states.words(
@@ -204,7 +233,6 @@ class AdvanceMixin:
                 _reject_invalid_operation(
                     job, "run-switch persisted plan is invalid", now
                 )
-                session.commit()
                 return True
             if _progress_damaged(read_row_column(job, "result")):
                 parent = _run_switch_payload(job)
@@ -218,7 +246,7 @@ class AdvanceMixin:
                     job.status_reason = BookkeepingReason.PERSISTED_STATE_DAMAGED
                     schedule_wait(job, now)
                     job.updated_at = now
-                session.commit()
+                    job.version += 1
                 return True
             progress = _read_progress(read_row_column(job, "result"))
             phase = (
@@ -243,7 +271,7 @@ class AdvanceMixin:
                     now, None, RECOVERY_STALL_WINDOW
                 )
                 job.result = _persisted_result(progress)
-                session.commit()
+                job.version += 1
             intent_status = _scope_intent_status(session, job)
             if intent_status == ScopeIntentStatus.INVALID:
                 service._mark_failed(
@@ -252,13 +280,11 @@ class AdvanceMixin:
                     now=now,
                     progress=progress,
                 )
-                session.commit()
                 return True
             if intent_status == ScopeIntentStatus.MISSING_TARGET:
                 service._schedule_checkpoint_retry(
                     job, progress, RunSwitchCode.TARGET_NOT_ACTIVE, now
                 )
-                session.commit()
                 return True
             if intent_status == ScopeIntentStatus.WAITING:
                 pending_due = job.next_action_at
@@ -285,7 +311,7 @@ class AdvanceMixin:
                 )
                 job.result = _persisted_result(progress)
                 job.updated_at = now
-                session.commit()
+                job.version += 1
                 return True
             if intent_status == ScopeIntentStatus.SUPERSEDED:
                 _ADAPTER.cancelled(
@@ -301,7 +327,7 @@ class AdvanceMixin:
                 )
                 job.result = _persisted_result(progress)
                 job.updated_at = now
-                session.commit()
+                job.version += 1
                 return True
             if (
                 job.next_action_at is None
@@ -313,7 +339,7 @@ class AdvanceMixin:
                 # for a person.
                 _ADAPTER.heal(job, progress, now)
                 job.result = _persisted_result(progress)
-                session.commit()
+                job.version += 1
                 return True
             observation_due = wait_due(job)
             if (
@@ -352,15 +378,14 @@ class AdvanceMixin:
                         if progress.phase == "final_verify"
                         else None,
                     )
-                    session.commit()
+                    job.version += 1
                 else:
                     # Only observe the already-issued child. No new effect is
                     # authorized by reopening this parent's observation checkpoint.
                     _ADAPTER.project(job, None, now, state=_LifecycleState.RUNNING)
-                    session.commit()
+                    job.version += 1
             if progress.cancellation and child_id is None:
                 _complete_cancellation(job, progress, now)
-                session.commit()
                 return True
             expected_image = None
             profile_application_id = _string_or_none(progress.profile_application_id)
@@ -378,7 +403,6 @@ class AdvanceMixin:
                     )
                 except ValueError as error:
                     service._mark_failed(job, str(error), now=now, progress=progress)
-                    session.commit()
                     return True
             phase_index = raw_phase_index
             item_index = raw_item_index
@@ -387,11 +411,33 @@ class AdvanceMixin:
                 _ADAPTER.succeed(job, progress, now)
                 job.result = _persisted_result(progress)
                 job.updated_at = now
-                session.commit()
+                job.version += 1
                 return True
-            checkpoint_actor = job.actor
-            checkpoint_request_key = job.request_id
+            return _CheckpointSeed(
+                plan=plan,
+                progress=progress,
+                phase_index=phase_index,
+                item_index=item_index,
+                child_id=child_id,
+                expected_image=expected_image,
+                actor=job.actor,
+                request_key=job.request_id,
+            )
 
+        prepared = transition(service._sessions, prepare_checkpoint)
+        if isinstance(prepared, Stale):
+            return False
+        if not isinstance(prepared.value, _CheckpointSeed):
+            return prepared.value
+        seed = prepared.value
+        plan = seed.plan
+        progress = seed.progress
+        phase_index = seed.phase_index
+        item_index = seed.item_index
+        child_id = seed.child_id
+        expected_image = seed.expected_image
+        checkpoint_actor = seed.actor
+        checkpoint_request_key = seed.request_key
         checkpoint_plan = plan
         checkpoint_cancellation = progress.cancellation
         checkpoint_phase = plan.phases[phase_index]
@@ -406,7 +452,7 @@ class AdvanceMixin:
 
         def checkpoint_job(session: Session) -> Job | None:
             if not is_build_checkpoint:
-                return session.get(Job, operation_id, with_for_update=True)
+                return session.get(Job, operation_id)
             try:
                 return _lock_current_build_parent(
                     session,
@@ -460,7 +506,8 @@ class AdvanceMixin:
                 LifecycleState.RUNNING.value,
             }:
                 child_progress = _child_progress_payload(child)
-                with service._sessions.begin() as session:
+
+                def decide(session: Session) -> bool:
                     job = checkpoint_job(session)
                     if job is None:
                         return False
@@ -507,6 +554,7 @@ class AdvanceMixin:
                         ):
                             job.result = _persisted_result(progress)
                             job.updated_at = now
+                            job.version += 1
                             return True
                         return False
                     progress.observation_deadline_at = checkpoint_deadline(
@@ -594,12 +642,19 @@ class AdvanceMixin:
                     )
                     job.result = _persisted_result(progress)
                     job.updated_at = now
-                return True
+                    job.version += 1
+                    return True
+
+                outcome = transition(service._sessions, decide)
+                if isinstance(outcome, Stale):
+                    return False
+                return outcome.value
             if (
                 child.state in _TERMINAL_STATES
                 and child.state != LifecycleState.SUCCEEDED.value
             ):
-                with service._sessions.begin() as session:
+
+                def cancel_terminal_child(session: Session) -> bool:
                     job = checkpoint_job(session)
                     current = (
                         _read_progress(read_row_column(job, "result"))
@@ -615,6 +670,13 @@ class AdvanceMixin:
                     ):
                         _complete_cancellation(job, current, now)
                         return True
+                    return False
+
+                outcome = transition(service._sessions, cancel_terminal_child)
+                if isinstance(outcome, Stale):
+                    return False
+                if outcome.value:
+                    return True
             if (
                 child.state in job_states.words(LifecycleState.OBSERVING)
                 and checkpoint_cancellation
@@ -623,10 +685,10 @@ class AdvanceMixin:
                 # transfer: nothing is running, so close its observed operations
                 # (copied bytes stay on the Spark) and finish the cancellation
                 # instead of waiting for an owner that has nothing to resume.
-                with service._sessions.begin() as session:
+                def cancel_observing_child(session: Session) -> str:
                     job = checkpoint_job(session)
                     if job is None:
-                        return False
+                        return "abort"
                     current = _read_progress(read_row_column(job, "result"))
                     if (
                         _checkpoint_matches(
@@ -636,7 +698,16 @@ class AdvanceMixin:
                         and service._abandon_idempotent_child(session, child_id, now)
                     ):
                         _complete_cancellation(job, current, now)
-                        return True
+                        return "done"
+                    return "continue"
+
+                outcome = transition(service._sessions, cancel_observing_child)
+                if isinstance(outcome, Stale):
+                    return False
+                if outcome.value == "abort":
+                    return False
+                if outcome.value == "done":
+                    return True
             if (
                 child.state not in _TERMINAL_STATES
                 or child.state != LifecycleState.SUCCEEDED.value
@@ -665,7 +736,7 @@ class AdvanceMixin:
                     # The lifecycle child owns the uncertain effect. Keep its
                     # exact identity and capacity reservation instead of
                     # turning an agent restart into a terminal parent failure.
-                    with service._sessions.begin() as session:
+                    def observe_uncertain_child(session: Session) -> bool:
                         job = checkpoint_job(session)
                         if job is None:
                             return False
@@ -695,7 +766,13 @@ class AdvanceMixin:
                         )
                         job.result = _persisted_result(progress)
                         job.updated_at = now
-                    return True
+                        job.version += 1
+                        return True
+
+                    outcome = transition(service._sessions, observe_uncertain_child)
+                    if isinstance(outcome, Stale):
+                        return False
+                    return outcome.value
                 else:
                     reason = f"run-switch phase operation failed: {child.state if child else 'unknown'}"
                     evidence = _child_progress_payload(child)
@@ -719,7 +796,8 @@ class AdvanceMixin:
                         ProfileChildPhase.UNINSTALL,
                         ProfileChildPhase.START,
                     }:
-                        with service._sessions.begin() as session:
+
+                        def retry_foreign_cancel(session: Session) -> bool:
                             job = checkpoint_job(session)
                             if job is None:
                                 return False
@@ -739,7 +817,13 @@ class AdvanceMixin:
                             service._schedule_checkpoint_retry(
                                 job, current, reason, now
                             )
-                        return True
+                            job.version += 1
+                            return True
+
+                        outcome = transition(service._sessions, retry_foreign_cancel)
+                        if isinstance(outcome, Stale):
+                            return False
+                        return outcome.value
                     # An uncertain effect stays attached to its exact child;
                     # only a terminal temporary dependency is safe to resubmit.
                     # A deterministic failure (a workload that exited at start)
@@ -768,7 +852,8 @@ class AdvanceMixin:
                         retryable=not is_definite(kind),
                     )
                     return True
-            with service._sessions.begin() as session:
+
+            def advance_checkpoint(session: Session) -> bool:
                 job = checkpoint_job(session)
                 if job is None:
                     return False
@@ -782,15 +867,19 @@ class AdvanceMixin:
                 if progress.retry_reason == RunSwitchCode.EFFECT_UNCERTAIN:
                     progress.retry_reason = None
                 job.status_reason = None
-                phase_index = require_integer(progress.phase_index, "phase index")
-                item_index = require_integer(progress.item_index, "item index") + 1
+                current_phase_index = require_integer(
+                    progress.phase_index, "phase index"
+                )
+                current_item_index = (
+                    require_integer(progress.item_index, "item index") + 1
+                )
                 persisted_plan = _stored_job_plan(job)
                 if persisted_plan is None:
                     _reject_invalid_operation(
                         job, "run-switch persisted plan is invalid", now
                     )
                     return True
-                phase = persisted_plan.phases[phase_index]
+                phase = persisted_plan.phases[current_phase_index]
                 _merge_progress_evidence(
                     progress,
                     persisted_plan,
@@ -891,31 +980,37 @@ class AdvanceMixin:
                     ]
                 item_total = len(persisted_plan.stops) if phase.kind == "stop" else 1
                 progress.child_operation_id = None
-                if item_index >= item_total:
+                if current_item_index >= item_total:
                     completed = list(progress.completed_phases)
                     completed.append(phase.kind)
                     progress.completed_phases = completed
                     _complete_phase_progress(progress, persisted_plan, phase)
-                    progress.phase_index = phase_index + 1
+                    progress.phase_index = current_phase_index + 1
                     progress.item_index = 0
                     progress.phase = (
-                        persisted_plan.phases[phase_index + 1].kind
-                        if phase_index + 1 < len(persisted_plan.phases)
+                        persisted_plan.phases[current_phase_index + 1].kind
+                        if current_phase_index + 1 < len(persisted_plan.phases)
                         else "final_verify"
                     )
                     progress.subphase = (
-                        persisted_plan.phases[phase_index + 1].subphase
-                        if phase_index + 1 < len(persisted_plan.phases)
+                        persisted_plan.phases[current_phase_index + 1].subphase
+                        if current_phase_index + 1 < len(persisted_plan.phases)
                         else None
                     )
                 else:
-                    progress.item_index = item_index
+                    progress.item_index = current_item_index
                 _ADAPTER.project(job, progress, now, state=_LifecycleState.RUNNING)
                 job.result = _persisted_result(progress)
                 job.updated_at = now
+                job.version += 1
                 if progress.cancellation:
                     _complete_cancellation(job, progress, now)
-            return True
+                return True
+
+            outcome = transition(service._sessions, advance_checkpoint)
+            if isinstance(outcome, Stale):
+                return False
+            return outcome.value
         return service._execute_checkpoint(
             operation_id, now, checkpoint_job, fail, expected_image
         )

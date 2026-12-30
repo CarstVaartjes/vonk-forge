@@ -18,3 +18,4 @@ def _reject_invalid_operation(job: Job, reason: str, now: datetime) -> None:
     """
 
     _ADAPTER.reject(job, reason, now)
+    job.version += 1

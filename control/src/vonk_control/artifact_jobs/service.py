@@ -661,7 +661,7 @@ class ArtifactJobService(OutputService):
                     "artifact input preparation is incomplete",
                     reason=WaitReason.OBSERVATION_UNAVAILABLE,
                 )
-            run = session.get(RecipeRun, artifact_job.run_id, with_for_update=True)
+            run = session.get(RecipeRun, artifact_job.run_id)
             if run is None or run.state != RunState.RUNNING:
                 raise ArtifactJobUnavailableError(
                     "recipe run observation is unavailable",

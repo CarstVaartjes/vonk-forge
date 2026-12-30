@@ -24,6 +24,7 @@ from vonk_agent_protocol.reason_codes.runs import RunSwitchCode
 from vonk_control.jobs import states as job_states
 from vonk_control.models.jobs import Job
 from vonk_control.models.telemetry import NodeInventorySnapshot
+from vonk_control.optimistic import Applied, transition
 from vonk_control.run_switch_operations.constants import _OPERATION_KINDS
 from vonk_control.run_switch_operations.errors import RunSwitchPostStopEvidencePending
 from vonk_control.run_switch_operations.planning_helpers import _aware
@@ -67,52 +68,77 @@ def wake_evidence_waits(
     """
 
     awaited_node = Job.result["awaited_inventory"]["node_id"].as_string()
-    woke = False
-    with sessions.begin() as session:
-        waiting = session.scalars(
-            select(Job)
-            .where(
-                Job.kind.in_(_OPERATION_KINDS),
-                Job.state.in_(
-                    job_states.words(
-                        LifecycleState.QUEUED,
-                        LifecycleState.RUNNING,
-                        LifecycleState.OBSERVING,
-                    )
-                ),
-                awaited_node.is_not(None)
-                if node_id is None
-                else awaited_node == node_id,
-            )
-            .order_by(Job.id)
-            .with_for_update(skip_locked=True)
-        )
-        for job in waiting:
-            stored = read_row_column(job, "result")
-            # A damaged result is its owner's to resolve; nothing is due here.
-            progress = _parse_persisted_result(stored)
-            if progress is None:
-                continue
-            awaited = progress.awaited_inventory
-            due = job.next_action_at
-            if (
-                awaited is None
-                or progress.retry_reason != RunSwitchPostStopEvidencePending.code
-                or due is None
-                or _aware(due) <= now
-            ):
-                continue
-            landed = session.scalar(
-                select(NodeInventorySnapshot.id)
+    with sessions() as session:
+        candidates = tuple(
+            session.scalars(
+                select(Job.id)
                 .where(
-                    NodeInventorySnapshot.node_id == awaited.node_id,
-                    NodeInventorySnapshot.received_at > _aware(awaited.observed_after),
+                    Job.kind.in_(_OPERATION_KINDS),
+                    Job.state.in_(
+                        job_states.words(
+                            LifecycleState.QUEUED,
+                            LifecycleState.RUNNING,
+                            LifecycleState.OBSERVING,
+                        )
+                    ),
+                    awaited_node.is_not(None)
+                    if node_id is None
+                    else awaited_node == node_id,
                 )
-                .limit(1)
+                .order_by(Job.id)
             )
-            if landed is None:
-                continue
-            schedule_wait(job, now)
-            job.result = _persisted_result(progress)
+        )
+    woke = False
+
+    def wake_one(session: Session, job_id: str) -> bool:
+        job = session.get(Job, job_id)
+        if (
+            job is None
+            or job.kind not in _OPERATION_KINDS
+            or job.state
+            not in job_states.words(
+                LifecycleState.QUEUED,
+                LifecycleState.RUNNING,
+                LifecycleState.OBSERVING,
+            )
+        ):
+            return False
+        stored = read_row_column(job, "result")
+        # A damaged result is its owner's to resolve; nothing is due here.
+        progress = _parse_persisted_result(stored)
+        if progress is None:
+            return False
+        awaited = progress.awaited_inventory
+        due = job.next_action_at
+        if (
+            awaited is None
+            or (node_id is not None and awaited.node_id != node_id)
+            or progress.retry_reason != RunSwitchPostStopEvidencePending.code
+            or due is None
+            or _aware(due) <= now
+        ):
+            return False
+        landed = session.scalar(
+            select(NodeInventorySnapshot.id)
+            .where(
+                NodeInventorySnapshot.node_id == awaited.node_id,
+                NodeInventorySnapshot.received_at > _aware(awaited.observed_after),
+            )
+            .limit(1)
+        )
+        if landed is None:
+            return False
+        schedule_wait(job, now)
+        job.result = _persisted_result(progress)
+        job.version += 1
+        return True
+
+    for job_id in candidates:
+
+        def decide(session: Session, current_id: str = job_id) -> bool:
+            return wake_one(session, current_id)
+
+        outcome = transition(sessions, decide)
+        if isinstance(outcome, Applied) and outcome.value:
             woke = True
     return woke
