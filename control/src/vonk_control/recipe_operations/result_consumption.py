@@ -50,6 +50,7 @@ from vonk_control.models.execution import (
 )
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.optimistic import optimistic_lock_timeout
 from vonk_control.recipe_builds.cancellation import build_cancellation
 from vonk_control.recipe_operations.constants import _WORKLOAD_INTENT_KINDS
 from vonk_control.recipe_operations.errors import RecipeRequestInvalid, RecipeRetryLater
@@ -63,10 +64,7 @@ from vonk_control.recipe_operations.interfaces import (
     RecipeOperationView,
 )
 from vonk_control.recipe_operations.lifecycle_contract import LifecycleNodeResult
-from vonk_control.recipe_operations.optimistic_writes import (
-    claim_versioned,
-    is_optimistic_conflict,
-)
+from vonk_control.recipe_operations.optimistic_writes import is_optimistic_conflict
 from vonk_control.recipe_operations.orphan_cleanup import consume_orphan_cleanup
 from vonk_control.recipe_operations.progress import (
     _parent_identity,
@@ -120,6 +118,7 @@ class ResultConsumptionMixin:
         service = typing_cast("RecipeOperationService", self)
         try:
             with service._sessions.begin() as session:
+                optimistic_lock_timeout(session)
                 # Evidence settlement may flush its child; acquire the parent first.
                 job = session.get(Job, operation_id)
                 now = service._clock()
@@ -127,7 +126,6 @@ class ResultConsumptionMixin:
                     raise RecipeRetryLater(
                         "recipe result owner observation is unavailable"
                     )
-                claim_versioned(session, job)
                 operations = tuple(
                     session.scalars(
                         select(AgentOperation).where(
@@ -530,7 +528,6 @@ class ResultConsumptionMixin:
                 "the build's cancellation no longer matches the cleanup",
             )
             return "recipe build cleanup authority changed"
-        claim_versioned(session, original_job)
         AgentOperationAdapter(session).record_outcome(
             original, None, original_job, Outcome.CANCELLED, now
         )

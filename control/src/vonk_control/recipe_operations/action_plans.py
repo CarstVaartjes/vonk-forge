@@ -33,6 +33,7 @@ from vonk_control.models.execution import (
 )
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import bounded_lock_wait
 from vonk_control.recipe_operations.constants import (
     _MAX_ACTION_NODES,
     _MAX_ACTIVE_RUNS,
@@ -50,10 +51,7 @@ from vonk_control.recipe_operations.impact_plans import (
 )
 from vonk_control.recipe_operations.intent import _active_owned_workload_jobs
 from vonk_control.recipe_operations.observation_helpers import _active_recipe_revision
-from vonk_control.recipe_operations.optimistic_writes import (
-    claim_versioned,
-    is_optimistic_conflict,
-)
+from vonk_control.recipe_operations.optimistic_writes import is_optimistic_conflict
 from vonk_control.recipe_operations.progress import (
     _lower_hex_digest,
     _primary_model_identity,
@@ -92,7 +90,9 @@ class ActionPlansMixin:
             raise RecipeRequestInvalid("recipe run does not exist")
         if lock:
             try:
-                claim_versioned(session, run)
+                run.version += 1
+                with bounded_lock_wait(session):
+                    session.flush()
             except (StaleDataError, OperationalError) as error:
                 if not is_optimistic_conflict(error):
                     raise

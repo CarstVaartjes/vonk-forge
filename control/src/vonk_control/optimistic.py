@@ -15,13 +15,47 @@ Bulk UPDATE bypasses mapper version checks and must not write versioned tables.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from sqlalchemy import text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
+
+
+@contextmanager
+def bounded_lock_wait(session: Session) -> Generator[None]:
+    """Bound an explicit flush's row-lock waits to PostgreSQL's 1ms minimum."""
+
+    if session.get_bind().dialect.name != "postgresql":
+        yield
+        return
+    with session.no_autoflush:
+        previous = session.scalar(text("SHOW lock_timeout"))
+        session.execute(text("SELECT set_config('lock_timeout', '1ms', true)"))
+    try:
+        yield
+    finally:
+        if previous is not None:
+            try:
+                with session.no_autoflush:
+                    session.execute(
+                        text("SELECT set_config('lock_timeout', :value, true)"),
+                        {"value": previous},
+                    )
+            except SQLAlchemyError:
+                # A database error already aborted the transaction; its
+                # rollback restores the session setting.
+                pass
+
+
+def optimistic_lock_timeout(session: Session) -> None:
+    """Bound every implicit row-lock wait in this transaction."""
+
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(text("SET LOCAL lock_timeout = '1ms'"))
 
 
 @dataclass(frozen=True)
@@ -57,8 +91,7 @@ def transition[T](
 
     def attempt() -> Applied[T]:
         with sessions.begin() as session:
-            if session.get_bind().dialect.name == "postgresql":
-                session.execute(text("SET LOCAL lock_timeout = '1ms'"))
+            optimistic_lock_timeout(session)
             value = decide(session)
         return Applied(value)
 

@@ -27,6 +27,7 @@ from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.optimistic import optimistic_lock_timeout
 from vonk_control.owner_liveness import OwnerKind, issued_for
 from vonk_control.prebuilt_images import prebuilt_reference
 from vonk_control.recipe_builds.cancellation import (
@@ -41,7 +42,6 @@ from vonk_control.recipe_operations.errors import (
     RecipeRequestInvalid,
 )
 from vonk_control.recipe_operations.observation_helpers import _aware
-from vonk_control.recipe_operations.optimistic_writes import claim_versioned
 from vonk_control.recipe_operations.progress import (
     _parent_force_rebuild,
     _parent_identity,
@@ -137,6 +137,7 @@ class BuildCancellationMixin:
         service = typing_cast("RecipeOperationService", self)
         now = service._clock()
         with service._sessions.begin() as session:
+            optimistic_lock_timeout(session)
             job = session.get(Job, job_id)
             if job is None or job.state == LifecycleState.CANCELLED.value:
                 return False
@@ -144,7 +145,6 @@ class BuildCancellationMixin:
                 # A cancel always completes: a build that already ended has
                 # nothing left to cancel.
                 return False
-            claim_versioned(session, job)
             build_id = _parent_identity(job, "owner_id")
             build = (
                 session.get(RecipeBuild, build_id, with_for_update={"nowait": True})
@@ -244,6 +244,7 @@ class BuildCancellationMixin:
             node_id = hinted.targets[0]
         now = service._clock()
         with service._sessions.begin() as session:
+            optimistic_lock_timeout(session)
             node = session.get(AgentNode, node_id, with_for_update={"nowait": True})
             job = session.get(Job, job_id)
             if node is None or job is None or job.targets != [node_id]:
@@ -258,7 +259,6 @@ class BuildCancellationMixin:
                 return False
             if job.state not in job_states.LIVE:
                 return False
-            claim_versioned(session, job)
             children = tuple(
                 session.scalars(
                     select(AgentOperation)

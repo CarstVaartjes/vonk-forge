@@ -81,7 +81,6 @@ from vonk_control.recipe_operations.observation_helpers import (
     _start_endpoint,
     record_build_evidence,
 )
-from vonk_control.recipe_operations.optimistic_writes import claim_versioned
 from vonk_control.recipe_operations.progress import (
     _current_phase_index,
     _parent_force_rebuild,
@@ -132,7 +131,6 @@ class ProjectionMixin:
                 "the operation row disappeared before its result was projected",
             )
             return False
-        claim_versioned(session, locked_job)
         job = locked_job
         # Lock acquisition can outlive a retained recovery deadline. Every
         # phase/terminal transition uses a fresh time sampled inside the lock.
@@ -161,7 +159,7 @@ class ProjectionMixin:
         }:
             run = session.get(RecipeRun, owner_id)
             if run is not None:
-                claim_versioned(session, run)
+                run.version += 1
         if unproven:
             pass
         elif job.kind == WireAgentOperation.RECIPE_BUILD_CLEANUP.value:

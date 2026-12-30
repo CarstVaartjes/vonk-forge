@@ -35,6 +35,7 @@ from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.execution import RecipeInstallation, RecipeRun, RunNode
 from vonk_control.models.fleet import AgentNodeContact
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import bounded_lock_wait
 from vonk_control.recipe_operations.errors import (
     RecipeRequestInvalid,
     RecipeRetryLater,
@@ -47,7 +48,6 @@ from vonk_control.recipe_operations.observation_helpers import (
     run_takes_jobs,
     wait_for_installation_upkeep,
 )
-from vonk_control.recipe_operations.optimistic_writes import claim_versioned
 from vonk_control.recipe_operations.progress import (
     _canonical_distributed_readiness,
     _role_phases,
@@ -419,7 +419,9 @@ class StartMixin:
         run = session.get(RecipeRun, run_id)
         if run is None or run.state != RunState.RUNNING:
             raise RecipeRetryLater("recipe run observation is not accepting jobs")
-        claim_versioned(session, run)
+        run.version += 1
+        with bounded_lock_wait(session):
+            session.flush()
         if not run_takes_jobs(session, run):
             # An accepted Stop of this run waits on its jobs' cancellation
             # with the run still RUNNING: a job admitted now would escape it.

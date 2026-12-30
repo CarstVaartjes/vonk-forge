@@ -61,7 +61,6 @@ from vonk_control.recipe_image_availability.service import (
 from vonk_control.recipe_operations import persistence
 from vonk_control.recipe_operations.errors import (
     RecipeOperationConflict,
-    RecipeRetryLater,
 )
 from vonk_control.runs.admission import RunAdmissionBusy
 from vonk_control.runtime_image_preparation.preparation import (
@@ -119,7 +118,7 @@ def test_postgres_duplicate_stop_request_returns_same_operation(
     def at_fence(_connection, _cursor, statement, _parameters, _context, _many):
         if (
             getattr(role, "value", None) == "second"
-            and "UPDATE recipe_runs SET version=recipe_runs.version" in statement
+            and "UPDATE recipe_runs SET version=" in statement
             and not second_at_fence.is_set()
         ):
             second_at_fence.set()
@@ -157,14 +156,14 @@ def test_postgres_duplicate_stop_request_returns_same_operation(
         )
 
 
-def test_postgres_duplicate_stop_yields_while_dispatch_holds_run(
+def test_postgres_duplicate_stop_replays_while_dispatch_holds_run(
     tmp_path: Path,
     postgres_engine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Dispatch already owns the accepted parent and run. With optimistic run
-    # fencing a duplicate returns a retryable conflict instead of queuing
-    # behind dispatch's lock; once dispatch commits, the same request replays.
+    # Dispatch already owns the accepted parent and run. The duplicate replays
+    # the committed acceptance without acquiring the dispatch-held run lock;
+    # once dispatch commits, the same request still returns that Stop.
     Base.metadata.drop_all(postgres_engine)
     sessions, service, _queue, mapping_id, build_id, nodes = setup_services(
         tmp_path, engine=postgres_engine
@@ -208,13 +207,12 @@ def test_postgres_duplicate_stop_yields_while_dispatch_holds_run(
         completed, _ = wait((second,), timeout=10)
         assert second in completed, (
             "duplicate Stop queued behind the dispatch-held run row instead of "
-            "returning a bounded optimistic conflict"
+            "replaying the committed acceptance"
         )
-        with pytest.raises(RecipeRetryLater) as caught:
-            second.result()
-        assert caught.value.typed_reason == WaitReason.SCOPE_CHANGED
+        replay_id = second.result(timeout=10)
         release_dispatch.set()
         first_id = first.result(timeout=10)
+        assert replay_id == first_id
         replay_id = stop("replay")
     finally:
         release_dispatch.set()
@@ -274,7 +272,7 @@ def test_postgres_duplicate_stop_rechecks_after_withdrawal_claim_conflict(
     def before_update(_connection, _cursor, statement, _parameters, _context, _many):
         if (
             getattr(role, "value", None) == "second"
-            and "UPDATE recipe_runs SET version=recipe_runs.version" in statement
+            and "UPDATE recipe_runs SET version=" in statement
             and not second_lock_started.is_set()
         ):
             second_lock_started.set()
@@ -352,7 +350,7 @@ def test_postgres_pending_stop_reconciler_yields_while_dispatch_holds_job(
     def sync_point(_connection, _cursor, statement, _parameters, _context, _many):
         if (
             getattr(role, "value", None) == "dispatch"
-            and "UPDATE recipe_runs SET version=recipe_runs.version" in statement
+            and "UPDATE recipe_runs SET version=" in statement
             and not dispatch_paused.is_set()
         ):
             dispatch_paused.set()

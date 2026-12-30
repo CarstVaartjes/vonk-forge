@@ -54,6 +54,7 @@ from vonk_control.lifecycle.evidence import (
 from vonk_control.lifecycle.recipe_operation import RecipeOperationAdapter
 from vonk_control.models.execution import RecipeRun, RunNode
 from vonk_control.models.jobs import Job
+from vonk_control.optimistic import bounded_lock_wait
 from vonk_control.recipe_operations.contracts import RecipeOperationContext
 from vonk_control.recipe_operations.errors import (
     RecipeOperationConflict,
@@ -71,7 +72,6 @@ from vonk_control.recipe_operations.interfaces import (
     new_recipe_job,
 )
 from vonk_control.recipe_operations.observation_helpers import _active_recipe_revision
-from vonk_control.recipe_operations.optimistic_writes import claim_versioned
 from vonk_control.recipe_operations.progress import _role_phases, _topology_order
 from vonk_control.recipe_operations.results import _validated_result
 from vonk_control.recipe_operations.run_transitions import end_unfinished_run
@@ -141,7 +141,9 @@ class StopDispatchMixin:
                     or existing.state != LifecycleState.RUNNING.value
                 ):
                     return service._view(existing, session=session)
-                claim_versioned(session, existing)
+                existing.version += 1
+                with bounded_lock_wait(session):
+                    session.flush()
                 document, admitted = service._check_service_stop(session, existing)
                 if service._route_publications is not None and (
                     not service._route_publications.withdrawal_complete_in_session(

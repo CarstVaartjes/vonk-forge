@@ -236,14 +236,9 @@ class StopAcceptanceMixin:
         # and waits for a busy owner there instead of refusing this request.
         with service._sessions.begin() as session:
             set_admission_timeout(session)
-            # The locked plan read takes the run fence every Stop stage commits
-            # under, so the lookup behind it sees any Stop this key committed.
-            admitted = service._stop_plan_in_session(
-                session,
-                run_id,
-                lock=True,
-                profile_target_node_ids=profile_target_node_ids,
-            )
+            # Replay a committed request before fencing the run, so an
+            # idempotent Stop never advances the run version under a concurrent
+            # dispatch's fence.
             existing = service._idempotent_job_in_session(
                 session,
                 request_id,
@@ -255,6 +250,14 @@ class StopAcceptanceMixin:
             if existing is not None:
                 service._check_service_stop(session, existing)
                 return existing
+            # The locked plan read takes the run fence every Stop stage commits
+            # under, so the lookup behind it sees any Stop this key committed.
+            admitted = service._stop_plan_in_session(
+                session,
+                run_id,
+                lock=True,
+                profile_target_node_ids=profile_target_node_ids,
+            )
             # Stop is declarative: it stops the run as it is now. A plan that
             # moved on since the caller's preview is re-planned, never refused;
             # only a run that cannot be stopped is. This check precedes any

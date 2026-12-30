@@ -29,6 +29,7 @@ from vonk_control.lifecycle.types import Outcome
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.optimistic import optimistic_lock_timeout
 from vonk_control.recipe_builds.cancellation import (
     BuildConsumerError,
     build_cancellation,
@@ -45,10 +46,7 @@ from vonk_control.recipe_operations.lifecycle_contract import (
     RecipeOperationCancellationResult,
 )
 from vonk_control.recipe_operations.observation_helpers import _aware
-from vonk_control.recipe_operations.optimistic_writes import (
-    claim_versioned,
-    is_optimistic_conflict,
-)
+from vonk_control.recipe_operations.optimistic_writes import is_optimistic_conflict
 from vonk_control.recipe_operations.progress import _cancel_requested, _parent_intent
 from vonk_control.recipe_operations.results import (
     _recorded_result,
@@ -94,10 +92,10 @@ class CancellationMixin:
             return service.get(operation_id)
         try:
             with service._sessions.begin() as session:
+                optimistic_lock_timeout(session)
                 job = session.get(Job, operation_id)
                 if job is None or not job.kind.startswith("recipe."):
                     raise RecipeRequestInvalid("recipe operation is not cancellable")
-                claim_versioned(session, job)
                 bound_ordinal = _parent_intent(job)
                 superseded = False
                 if job.kind in _WORKLOAD_INTENT_KINDS and type(bound_ordinal) is int:

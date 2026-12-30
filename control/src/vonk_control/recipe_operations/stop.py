@@ -41,6 +41,7 @@ from vonk_control.logging import redact_text
 from vonk_control.models.execution import RecipeRun
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.optimistic import bounded_lock_wait
 from vonk_control.recipe_operations.constants import _STOP_WITHDRAWAL_ATTEMPTS
 from vonk_control.recipe_operations.errors import (
     RecipeArtifactJobCancellationPending,
@@ -55,10 +56,7 @@ from vonk_control.recipe_operations.interfaces import (
     RecipeOperationView,
     UndispatchedStopView,
 )
-from vonk_control.recipe_operations.optimistic_writes import (
-    claim_versioned,
-    is_optimistic_conflict,
-)
+from vonk_control.recipe_operations.optimistic_writes import is_optimistic_conflict
 from vonk_control.recipe_routes.shared import (
     RecipeRouteError,
     route_publication_transaction,
@@ -227,7 +225,7 @@ class StopMixin:
                 # Replay a creation race after its transaction has rolled back;
                 # the replay's own lock wait is bounded and handled below.
                 accepted = duplicate.replay(accept)
-        except (AdmissionLockBusy, OperationalError) as error:
+        except (AdmissionLockBusy, OperationalError, RecipeRetryLater) as error:
             if isinstance(error, OperationalError) and not is_admission_contention(
                 error
             ):
@@ -260,7 +258,9 @@ class StopMixin:
             if parent is None:
                 raise RecipeRetryLater("accepted Stop disappeared")
             try:
-                claim_versioned(session, parent)
+                parent.version += 1
+                with bounded_lock_wait(session):
+                    session.flush()
             except (StaleDataError, OperationalError) as error:
                 if not is_optimistic_conflict(error):
                     raise
@@ -341,7 +341,6 @@ class StopMixin:
                 parent = session.get(Job, parent_id)
                 if parent is None:
                     raise RecipeRetryLater("accepted Stop disappeared")
-                claim_versioned(session, parent)
                 service._check_service_stop(session, parent)
                 parent.status_reason = (
                     f"accepted exact Stop deferred: {redact_text(str(error))}; next reconciliation at {(now + timedelta(seconds=5)).isoformat()}"
@@ -354,7 +353,8 @@ class StopMixin:
                     detail=parent.status_reason,
                 )
                 parent.updated_at = now
-                session.flush()
+                with bounded_lock_wait(session):
+                    session.flush()
                 return UndispatchedStopView.of(service._view(parent, session=session))
         except StaleDataError as contention:
             raise RunAdmissionBusy("stop admission is busy") from contention
