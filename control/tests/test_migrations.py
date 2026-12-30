@@ -318,6 +318,74 @@ def test_postgres_fresh_schema_matches_metadata_has_current_kind_and_roundtrips_
         assert owner_id == 1
 
 
+def test_postgres_reconciliation_adds_derived_job_columns_for_existing_rows(
+    postgres_engine,
+) -> None:
+    """Startup adds the typed Job columns and derives them from stored payloads."""
+
+    _upgrade(postgres_engine.url.render_as_string(hide_password=False))
+    with postgres_engine.begin() as connection:
+        connection.exec_driver_sql(
+            "ALTER TABLE jobs "
+            "DROP COLUMN plan_digest, "
+            "DROP COLUMN cancellation_request_id, "
+            "DROP COLUMN plan_installation_id, "
+            "DROP COLUMN intent_installation_id, "
+            "DROP COLUMN service_stop_review_stage, "
+            "DROP COLUMN build_intent_kind"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO jobs (id, request_id, kind, state, actor, "
+            "authority_revision, targets, payload_digest, payload, created_at, "
+            "updated_at, version, current_attempt) VALUES "
+            "('typed-job', 'typed-request', 'recipe.start', 'queued', 'a', 'r', "
+            "'[]', "
+            "'0000000000000000000000000000000000000000000000000000000000000000', "
+            'CAST(\'{"plan_digest": '
+            '"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", '
+            '"cancellation": {"cancel_request_id": "cancel-key"}, '
+            '"plan": {"installation_id": "plan-install"}, '
+            '"intent": {"installation_id": "intent-install"}, '
+            '"service_stop_review": {"stage": "accepted"}, '
+            '"build_intent": {"kind": "dependency"}}\' AS json), '
+            "now(), now(), 1, 0)"
+        )
+    with postgres_engine.begin() as connection:
+        verify_schema_is_current(connection)
+    with Session(postgres_engine) as session:
+        row = session.execute(
+            select(
+                Job.plan_digest,
+                Job.cancellation_request_id,
+                Job.plan_installation_id,
+                Job.intent_installation_id,
+                Job.service_stop_review_stage,
+                Job.build_intent_kind,
+            ).where(Job.id == "typed-job")
+        ).one()
+    assert tuple(row) == (
+        "d" * 64,
+        "cancel-key",
+        "plan-install",
+        "intent-install",
+        "accepted",
+        "dependency",
+    )
+    with postgres_engine.connect() as connection:
+        indexes = set(
+            connection.exec_driver_sql(
+                "SELECT indexname FROM pg_indexes WHERE tablename = 'jobs'"
+            ).scalars()
+        )
+    assert {
+        "ix_jobs_plan_digest",
+        "ix_jobs_cancellation_request_id",
+    } <= indexes
+    with postgres_engine.begin() as connection:
+        verify_schema_is_current(connection)  # a second startup changes nothing
+    _assert_current_schema(postgres_engine)
+
+
 def test_postgres_reconciliation_adds_gateway_voices_table(
     postgres_engine, caplog
 ) -> None:

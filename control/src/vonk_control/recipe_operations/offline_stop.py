@@ -82,9 +82,9 @@ class OfflineStopMixin:
                     .where(
                         Job.kind == WireAgentOperation.RECIPE_STOP.value,
                         Job.state == LifecycleState.RUNNING.value,
-                        Job.payload["service_stop_review"]["stage"]
-                        .as_string()
-                        .in_(["accepted", "withdrawal-claimed"]),
+                        Job.service_stop_review_stage.in_(
+                            ["accepted", "withdrawal-claimed"]
+                        ),
                         or_(Job.next_action_at.is_(None), Job.next_action_at <= now),
                     )
                     .order_by(Job.updated_at, Job.id)

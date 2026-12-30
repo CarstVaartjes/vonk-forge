@@ -28,6 +28,7 @@ from vonk_agent_protocol.route_activation import ROUTE_EVIDENCE_MAX_AGE_SECONDS
 from vonk_agent_protocol.state_machines import ReservationState, RunState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.agent_jobs.retirement import release_owned_reservations_in_session
+from vonk_control.agent_jobs.stored import column_field
 from vonk_control.categorized_errors import UnsettledOutcome
 from vonk_control.distributed_recovery.lifecycle import DistributedRecoveryInvalid
 from vonk_control.gateway.litellm import LiteLlmGeneration, ServedModelInfo
@@ -449,18 +450,18 @@ def _superseded(session: Session, run: RecipeRun, run_nodes: Sequence[RunNode]) 
     has taken its Sparks there is nothing left to recover.
     """
 
-    accepted = [
-        ordinal
-        for ordinal in session.scalars(
-            select(Job.payload["workload_intent_ordinal"].as_integer()).where(
-                Job.kind == "recipe.start",
-                Job.owner_kind == "run",
-                Job.owner_id == run.id,
-                Job.state == LifecycleState.SUCCEEDED,
-            )
+    accepted: list[int] = []
+    for job in session.scalars(
+        select(Job).where(
+            Job.kind == "recipe.start",
+            Job.owner_kind == "run",
+            Job.owner_id == run.id,
+            Job.state == LifecycleState.SUCCEEDED,
         )
-        if ordinal is not None
-    ]
+    ):
+        ordinal = column_field(job, "payload", "workload_intent_ordinal")
+        if isinstance(ordinal, int):
+            accepted.append(ordinal)
     if not accepted or not run_nodes:
         return False
     ordinal = min(accepted)

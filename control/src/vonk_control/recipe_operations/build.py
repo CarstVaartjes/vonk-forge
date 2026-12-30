@@ -347,8 +347,7 @@ class BuildMixin:
                             )
                         ),
                         Job.owner_id == build.id,
-                        Job.payload["plan_digest"].as_string()
-                        == build.build_input_sha256,
+                        Job.plan_digest == build.build_input_sha256,
                     )
                     .order_by(Job.updated_at.desc())
                     .limit(1)
@@ -576,7 +575,7 @@ class BuildMixin:
                 Job.kind == WireAgentOperation.RECIPE_BUILD.value,
                 Job.state == LifecycleState.SUCCEEDED.value,
                 issued_for(OwnerKind.RECIPE_BUILD, build_id),
-                Job.payload["plan_digest"].as_string() == build_input_sha256,
+                Job.plan_digest == build_input_sha256,
             )
             .order_by(Job.updated_at.desc())
             .limit(1)
