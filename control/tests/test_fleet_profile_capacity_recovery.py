@@ -1,8 +1,8 @@
 """Fleet recovery follows content and current effects, never receipt taxonomy."""
 
 import contextlib
-from datetime import UTC, timedelta
-from uuid import uuid4
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4, uuid5
 
 import pytest
 from sqlalchemy import select
@@ -24,6 +24,8 @@ from vonk_control.fleet_profiles.capacity import (
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.execution import ResourceReservation
 from vonk_control.models.fleet import FleetProfileApplication
+from vonk_control.models.jobs import Job
+from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.strict_json import read_stored_model
 
 from .fleet_profiles_support import _uuid
@@ -379,3 +381,74 @@ def test_older_or_historical_retry_sibling_cannot_gate_current_repair(
     assert repaired.progress.intended_profile == first.progress.intended_profile
     fresh = service.apply(profile.id, request_key=_uuid(19004), actor="admin")
     assert fresh.id not in (first.id, sibling_id, repaired.id)
+
+
+def test_profile_build_memory_claims_skips_terminal_history_and_fails_on_damaged_matching_parent(
+    tmp_path,
+) -> None:
+    """Terminal RUN_SWITCH history is never hydrated; a damaged live matching parent still fails."""
+    world = _World(tmp_path)
+    now = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
+    terminal_request_key = str(uuid4())
+    terminal_child_request_id = str(
+        uuid5(UUID(terminal_request_key), "container-build")
+    )
+    live_request_key = str(uuid4())
+    live_child_request_id = str(uuid5(UUID(live_request_key), "container-build"))
+    build = RecipeBuild(
+        id=str(uuid4()),
+        recipe_revision_id="rev-1",
+        builder_node_id="node-1",
+        source_bundle_sha256="a" * 64,
+        build_input_sha256="b" * 64,
+    )
+    with write_guard_mode(strict=False), world.sessions.begin() as session:
+        session.add(
+            Job(
+                id=str(uuid4()),
+                request_id=terminal_request_key,
+                kind="recipe.run-switch.v2",
+                state="succeeded",
+                actor="admin",
+                authority_revision="a" * 64,
+                targets=[],
+                payload_digest="a" * 64,
+                payload={"damaged": True},
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        session.add(
+            Job(
+                id=str(uuid4()),
+                request_id=live_request_key,
+                kind="recipe.run-switch.v2",
+                state="running",
+                actor="admin",
+                authority_revision="a" * 64,
+                targets=[],
+                payload_digest="b" * 64,
+                payload={"damaged": True},
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        session.flush()
+        # Terminal row is filtered out in SQL, so its damaged payload never raises.
+        assert (
+            profile_build_memory_claims(
+                session,
+                build,
+                memory_pool="shared",
+                request_id=terminal_child_request_id,
+            )
+            == ()
+        )
+        # Live row matching request_id with damaged payload still fails loudly.
+        with pytest.raises((UnknownOutcomeError, KeyError, ValueError, TypeError)):
+            profile_build_memory_claims(
+                session,
+                build,
+                memory_pool="shared",
+                request_id=live_child_request_id,
+            )

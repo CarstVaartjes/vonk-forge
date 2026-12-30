@@ -402,7 +402,7 @@ class _ImageAvailabilitySteps:
                         .where(
                             Job.kind == "recipe.build.v1",
                             Job.owner_id == build.id,
-                            Job.payload["plan_digest"].as_string() == digest,
+                            Job.plan_digest == digest,
                             Job.state.in_(job_states.IN_FLIGHT),
                         )
                         .order_by(Job.created_at, Job.id)

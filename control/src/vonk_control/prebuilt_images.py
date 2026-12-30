@@ -381,7 +381,7 @@ class PrebuiltImageImporter:
                         Job.id == job_id if job_id is not None else true(),
                         Job.state == LifecycleState.RUNNING,
                         # Only Controller pulls; Spark builds are never touched.
-                        Job.payload["prebuilt_image"].as_string().is_not(None),
+                        # The claim below refuses a job without a prebuilt image.
                     )
                     .order_by(Job.created_at, Job.id)
                 )

@@ -30,7 +30,12 @@ from vonk_control.fleet_profile_contract.vocabulary import (
 )
 from vonk_control.fleet_profiles import states as fleet_profile_states
 from vonk_control.jobs import states as job_states
-from vonk_control.jobs.documents import RecipeBuildIntent
+from vonk_control.jobs.documents import (
+    AvailabilityJobPayload,
+    RecipeBuildIntent,
+    RunSwitchJobPayload,
+)
+from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.fleet import AgentNode, FleetProfileApplication
 from vonk_control.models.jobs import Job
@@ -42,6 +47,7 @@ from vonk_control.recipe_operations.lifecycle_contract import (
 from vonk_control.run_switch_contract.operations import RunSwitchOperationResult
 from vonk_control.run_switch_contract.plans import RunSwitchPlan
 from vonk_control.runtime_image_preparation.contracts import RuntimeImageReceipt
+from vonk_control.stored.rows import read_row_column
 from vonk_control.strict_json import read_stored_model
 
 
@@ -254,6 +260,45 @@ def verify_build_dependency(
     return build
 
 
+def _run_switch_names_build(job: Job, build: RecipeBuild) -> bool:
+    """Whether a Run/Switch parent payload names ``build`` (SQL-equivalent)."""
+
+    payload = read_row_column(job, "payload")
+    if isinstance(payload, RunSwitchJobPayload):
+        plan = payload.plan
+        return build.id in {plan.recipe_build_id, plan.build.build_id}
+    if not isinstance(payload, Residue):
+        return False
+    # Damaged rows keep the candidate identity the stored JSON names, so a
+    # malformed consumer still blocks releasing an issued build.
+    plan = job.payload.get("plan")
+    if not isinstance(plan, Mapping):
+        return False
+    section = plan.get("build")
+    return plan.get("recipe_build_id") == build.id or (
+        isinstance(section, Mapping) and section.get("build_id") == build.id
+    )
+
+
+def _availability_names_build(job: Job, build: RecipeBuild) -> bool:
+    """Whether an availability payload names ``build``'s exact builder input."""
+
+    payload = read_row_column(job, "payload")
+    if isinstance(payload, AvailabilityJobPayload):
+        return (
+            payload.runtime.builder_node_id == build.builder_node_id
+            and payload.build_input_sha256 == build.build_input_sha256
+        )
+    if not isinstance(payload, Residue):
+        return False
+    runtime = job.payload.get("runtime")
+    return (
+        isinstance(runtime, Mapping)
+        and runtime.get("builder_node_id") == build.builder_node_id
+        and job.payload.get("build_input_sha256") == build.build_input_sha256
+    )
+
+
 def current_build_consumers(session: Session, build: RecipeBuild) -> tuple[str, ...]:
     """Derive dependencies from their accepted owners.
 
@@ -268,11 +313,6 @@ def current_build_consumers(session: Session, build: RecipeBuild) -> tuple[str, 
                 and_(
                     Job.kind == ProfileChildJobKind.RUN_SWITCH.value,
                     Job.state.in_(job_states.IN_FLIGHT),
-                    or_(
-                        Job.payload["plan"]["recipe_build_id"].as_string() == build.id,
-                        Job.payload["plan"]["build"]["build_id"].as_string()
-                        == build.id,
-                    ),
                 ),
                 and_(
                     Job.kind == "recipe.image.availability.v2",
@@ -283,10 +323,6 @@ def current_build_consumers(session: Session, build: RecipeBuild) -> tuple[str, 
                             LifecycleState.BACKOFF,
                         )
                     ),
-                    Job.payload["runtime"]["builder_node_id"].as_string()
-                    == build.builder_node_id,
-                    Job.payload["build_input_sha256"].as_string()
-                    == build.build_input_sha256,
                 ),
             )
         )
@@ -294,10 +330,15 @@ def current_build_consumers(session: Session, build: RecipeBuild) -> tuple[str, 
     )
     consumers = []
     for parent in candidates:
+        run_switch = parent.kind == ProfileChildJobKind.RUN_SWITCH.value
+        if run_switch and not _run_switch_names_build(parent, build):
+            continue
+        if not run_switch and not _availability_names_build(parent, build):
+            continue
         try:
             current = (
                 _run_switch_consumer(session, parent, build)
-                if parent.kind == ProfileChildJobKind.RUN_SWITCH.value
+                if run_switch
                 else _availability_consumer(parent, build)
             )
         except KeyError, TypeError, ValueError:

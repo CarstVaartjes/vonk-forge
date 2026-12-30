@@ -32,7 +32,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from sqlalchemy import Text, cast, exists, or_, select
-from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm import InstrumentedAttribute, Session, object_session
 from sqlalchemy.sql.elements import ColumnElement
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
@@ -673,12 +673,12 @@ INSTALLATION_PAYLOAD_PATHS: frozenset[str] = frozenset(
     {"owner_id", "plan.installation_id", "intent.installation_id"}
 )
 
-
-def _payload_text(path: str) -> ColumnElement[str]:
-    node = Job.payload
-    for step in path.split("."):
-        node = node[step]
-    return node.as_string()
+#: Each payload path the helper reads, as the generated column that carries it.
+_INSTALLATION_PAYLOAD_COLUMNS: dict[str, InstrumentedAttribute[str | None]] = {
+    "owner_id": Job.owner_id,
+    "plan.installation_id": Job.plan_installation_id,
+    "intent.installation_id": Job.intent_installation_id,
+}
 
 
 def installations_named_by_live_jobs(
@@ -697,16 +697,13 @@ def installations_named_by_live_jobs(
     if not wanted:
         return frozenset()
     paths = sorted(INSTALLATION_PAYLOAD_PATHS)
+    columns = [_INSTALLATION_PAYLOAD_COLUMNS[path] for path in paths]
     named: set[str] = set()
     for owner_kind, result, *values in session.execute(
-        select(
-            Job.owner_kind,
-            cast(Job.result, Text),
-            *(_payload_text(path) for path in paths),
-        ).where(
+        select(Job.owner_kind, cast(Job.result, Text), *columns).where(
             Job.state.in_(job_states.LIVE),
             or_(
-                *(_payload_text(path).in_(list(wanted)) for path in paths),
+                *(column.in_(list(wanted)) for column in columns),
                 *(cast(Job.result, Text).contains(found) for found in wanted),
             ),
         )
@@ -777,7 +774,7 @@ def live_build_job(session: Session, build: RecipeBuild) -> Job | None:
             Job.kind == WireAgentOperation.RECIPE_BUILD.value,
             Job.state.in_(_ACTIVE_JOB_STATES),
             Job.owner_id == build.id,
-            Job.payload["plan_digest"].as_string() == build.build_input_sha256,
+            Job.plan_digest == build.build_input_sha256,
         )
         .order_by(Job.updated_at.desc(), Job.id)
         .limit(1)

@@ -1028,3 +1028,43 @@ def test_superseded_cancellation_translates_parent_version_conflict_to_busy(
             AgentJobService.request_superseded_workload_cancellation_in_session(
                 session, (NODE_A,), 2, clock.now
             )
+
+
+def test_superseded_cancellation_does_not_lock_children_of_non_superseded_parent(
+    service, monkeypatch
+) -> None:
+    """Excluded non-superseded parents never have their children passed to FOR UPDATE NOWAIT."""
+    jobs, sessions, clock = service
+    current_parent = parent(sessions, clock)
+    with sessions.begin() as session:
+        node_a = session.get(AgentNode, NODE_A)
+        assert node_a is not None
+        node_a.workload_intent_ordinal = 2
+        stored = session.get(Job, current_parent.id)
+        assert stored is not None
+        stored.payload = {**stored.payload, "workload_intent_ordinal": 2}
+    start_payload = canonical_start_payload(
+        start_deadline=clock.now + timedelta(minutes=30)
+    )
+    enqueued = jobs.enqueue(
+        current_parent.id, NODE_A, "recipe.start", COMMIT, start_payload
+    )
+    with sessions.begin() as session:
+        session.execute(
+            update(AgentOperation)
+            .where(AgentOperation.id == enqueued.id)
+            .values(workload_intent_ordinal=None)
+        )
+    claimed_for_children: list[tuple[str, ...]] = []
+    real_claim_children = supersession._claim_children_by_parent
+
+    def spy_claim_children(session, parent_ids):
+        claimed_for_children.append(tuple(parent_ids))
+        return real_claim_children(session, parent_ids)
+
+    monkeypatch.setattr(supersession, "_claim_children_by_parent", spy_claim_children)
+    with sessions.begin() as session:
+        AgentJobService.request_superseded_workload_cancellation_in_session(
+            session, (NODE_A,), 2, clock.now
+        )
+    assert claimed_for_children == [()]
