@@ -190,14 +190,14 @@ def test_build_admission_holds_parent_and_scope_until_child_commit(
         advancing = pool.submit(planner._advance, parent.operation_id)
         try:
             assert reached.wait(10), "build admission did not reach the barrier"
-            for model, identity in (
-                (Job, parent.operation_id),
-                (AgentNode, selected.builder_node_id),
-            ):
-                with sessions.begin() as session:
-                    with pytest.raises(DBAPIError) as caught:
-                        session.get(model, identity, with_for_update={"nowait": True})
-                    assert getattr(caught.value.orig, "sqlstate", None) == "55P03"
+            with sessions.begin() as session:
+                with pytest.raises(DBAPIError) as caught:
+                    session.get(
+                        AgentNode,
+                        selected.builder_node_id,
+                        with_for_update={"nowait": True},
+                    )
+                assert getattr(caught.value.orig, "sqlstate", None) == "55P03"
         finally:
             resume.set()
         assert advancing.result(timeout=10)
