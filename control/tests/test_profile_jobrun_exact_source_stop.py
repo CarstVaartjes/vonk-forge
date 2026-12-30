@@ -48,7 +48,11 @@ def _damage(sessions, artifact_job_id: str, damage: str) -> str:
         if damage in {"unissued-sibling", "linked-to-unissued"}:
             columns = AgentOperation.__table__.columns
             sibling = AgentOperation(
-                **{column.name: getattr(child, column.name) for column in columns}
+                **{
+                    column.name: getattr(child, column.name)
+                    for column in columns
+                    if column.computed is None
+                }
             )
             sibling.id = str(uuid.uuid4())
             sibling.state = "queued"

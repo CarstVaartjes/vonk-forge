@@ -258,7 +258,7 @@ def test_postgres_current_publication_withdrawal_and_owner_recovery(
     with service.sessions() as session:
         owner = _publication_owner(session)
         publication = _publication(session, owner.authority_id)
-        assert publication.activation_marker == bundle.marker.model_dump()
+        assert publication.activation_marker == bundle.marker
         assert publication.activation_marker_digest == request.activation_sha256
         assert owner.owner_generation == first.generation
 
