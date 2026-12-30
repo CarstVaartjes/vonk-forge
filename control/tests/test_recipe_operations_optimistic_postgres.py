@@ -11,8 +11,10 @@ from pathlib import Path
 import pytest
 from sqlalchemy import event, select
 
+from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.recipe_operations import RecipeStopPayload
+from vonk_control.failures.classification import disposition
 from vonk_control.fleet_profiles.stop_contract import (
     JobRunStopScope,
     ProfileJobRunStopTarget,
@@ -27,7 +29,10 @@ from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
 from vonk_control.optimistic import Stale, transition
-from vonk_control.recipe_operations.errors import RecipeRetryLater
+from vonk_control.recipe_operations.errors import (
+    RecipeOperationContended,
+    RecipeRetryLater,
+)
 from vonk_control.stored.json_values import write_guard_mode
 
 from .recipe_operations_support import (
@@ -541,3 +546,89 @@ def test_jobrun_completion_retries_after_concurrent_source_job_write(
         artifact = session.get(ArtifactJob, artifact_id)
         assert artifact is not None
         assert artifact.state == LifecycleState.CANCELLED.value
+
+
+def test_profile_jobrun_stop_prerequisite_maps_a_held_order_lock_to_a_wait(
+    tmp_path: Path, postgres_engine
+) -> None:
+    """A held AgentOperation row yields a typed WAIT/SCOPE_CHANGED, never a raw
+    database error and never an unbounded row-lock wait."""
+    sessions, service, _queue, mapping_id, build_id, nodes = setup_services(
+        tmp_path, engine=postgres_engine
+    )
+    installation = installed_recipe(
+        service, mapping_id, build_id, nodes, request_id="c" * 35 + "1"
+    )
+    run = started_recipe(
+        sessions, service, installation.owner_id, nodes, request_id="c" * 35 + "2"
+    )
+    node = nodes[0]
+    artifact_id = str(uuid.uuid4())
+    source_job_id = str(uuid.uuid4())
+    source_operation_id = str(uuid.uuid4())
+    with write_guard_mode(strict=False), sessions.begin() as session:
+        session.add(
+            ArtifactJob(
+                id=artifact_id,
+                run_id=run.owner_id,
+                operation_id=source_job_id,
+                request_id=str(uuid.uuid4()),
+                interface="artifact-job",
+                parameters={},
+                output_limits={},
+                compiled_contract={},
+                contract_sha256="c" * 64,
+                state=LifecycleState.RUNNING.value,
+                input_manifest={},
+                input_manifest_sha256="d" * 64,
+                timeout_seconds=60,
+                actor="test",
+                created_at=NOW,
+                updated_at=NOW,
+            )
+        )
+        session.add(
+            Job(
+                id=source_job_id,
+                request_id=str(uuid.uuid4()),
+                kind="recipe.job.run.v1",
+                state=LifecycleState.RUNNING.value,
+                actor="test",
+                authority_revision="a" * 64,
+                targets=[node],
+                payload_digest="b" * 64,
+                payload={
+                    "schema_version": 1,
+                    "owner_kind": "artifact-job",
+                    "owner_id": artifact_id,
+                    "plan_digest": "e" * 64,
+                },
+                current_attempt=1,
+                created_at=NOW,
+                updated_at=NOW,
+            )
+        )
+        session.flush()
+        session.add(
+            AgentOperation(
+                id=source_operation_id,
+                parent_job_id=source_job_id,
+                node_id=node,
+                kind="recipe.job.run.v1",
+                payload_digest="b" * 64,
+                payload={},
+                authority_revision="a" * 64,
+                workload_intent_ordinal=1,
+                state=LifecycleState.RUNNING.value,
+                current_attempt=1,
+                created_at=NOW,
+                updated_at=NOW,
+            )
+        )
+    with sessions.begin() as blocker, sessions() as probe:
+        held = blocker.get(AgentOperation, source_operation_id, with_for_update=True)
+        assert held is not None
+        with pytest.raises(RecipeOperationContended) as caught:
+            service._one_shot_stop_prerequisite(probe, run.owner_id, NOW)
+    assert caught.value.typed_reason is WaitReason.SCOPE_CHANGED
+    assert disposition(caught.value) is Disposition.WAIT

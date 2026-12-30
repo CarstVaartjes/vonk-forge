@@ -107,7 +107,7 @@ from vonk_control.models.fleet import (
 from vonk_control.preparation_contract import RuntimeImageIdentity
 from vonk_control.recipe_builds.cancellation import (
     BuildConsumerError,
-    lock_profile_build_dependencies,
+    verify_profile_build_dependencies,
 )
 from vonk_control.runs.route_name import rename_run
 from vonk_control.waits.progress_stall import replay_stall
@@ -570,7 +570,7 @@ class FleetProfileService:
                 )
             dependency_wait: BuildConsumerError | None = None
             try:
-                lock_profile_build_dependencies(session, preview)
+                verify_profile_build_dependencies(session, preview)
             except BuildConsumerError as error:
                 if disposition(error) is Disposition.WAIT:
                     dependency_wait = error
@@ -941,5 +941,26 @@ class FleetProfileService:
                     node_ids=frozen_nodes,
                     now=now,
                 )
+            # Re-check the cancellation fence after every accepted write: a
+            # concurrent build cancellation that committed while this
+            # transaction was open must not be joined silently.  Acceptance
+            # takes no RecipeBuild row lock; the cancel reconciler re-observes
+            # consumers.
+            dependency_wait = None
+            try:
+                verify_profile_build_dependencies(session, preview)
+            except BuildConsumerError as error:
+                if disposition(error) is Disposition.WAIT:
+                    dependency_wait = error
+                retire_as_unknown(
+                    "profile-build-dependency",
+                    application_id,
+                    BookkeepingReason.EVIDENCE_UNAVAILABLE,
+                    f"{error.code}: {error}",
+                )
+            if dependency_wait is not None:
+                raise FleetProfileAdmissionEffectBusy(
+                    f"{dependency_wait.code}: {dependency_wait}"
+                ) from dependency_wait
             session.flush()
             return self._application_view(row)

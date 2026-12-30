@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Generator, Sequence
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.agent_words import ProfileChildJobKind, ProfileChildPhase
@@ -25,6 +28,7 @@ from vonk_agent_protocol.recipe_operations import RecipeStopPayload
 from vonk_agent_protocol.state_machines import RunState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control import agent_operation_states
+from vonk_control.admission_locking import is_admission_contention
 from vonk_control.agent_jobs.retry import superseded_cancellation_deadline
 from vonk_control.agent_operation_facts import attempt_is_live
 from vonk_control.artifact_jobs import states as artifact_job_states
@@ -60,8 +64,10 @@ from vonk_control.models.execution import (
 from vonk_control.models.fleet import FleetProfileApplication
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.optimistic import optimistic_lock_timeout
 from vonk_control.recipe_operations.errors import (
     RecipeArtifactJobCancellationPending,
+    RecipeOperationContended,
     RecipeRequestInvalid,
     RecipeRetryLater,
 )
@@ -74,6 +80,25 @@ from vonk_control.strict_json import read_stored_model
 
 if TYPE_CHECKING:
     from vonk_control.recipe_operations.service import RecipeOperationService
+
+
+@contextmanager
+def _stop_contention_boundary(session: Session) -> Generator[None]:
+    """Bound every row-lock wait in this Stop and map contention to a retry."""
+
+    optimistic_lock_timeout(session)
+    try:
+        yield
+    except StaleDataError as error:
+        raise RecipeOperationContended(
+            "profile JobRun Stop changed concurrently; retry later"
+        ) from error
+    except OperationalError as error:
+        if not is_admission_contention(error):
+            raise
+        raise RecipeOperationContended(
+            "profile JobRun Stop is waiting for a held owner row; retry later"
+        ) from error
 
 
 def _jobrun_effect_may_remain(
@@ -252,6 +277,38 @@ def _switch_stops_run_now(operation: Job | None, run_id: str) -> bool:
 
 class ProfileJobRunStopMixin:
     def _profile_jobrun_stop_in_session(
+        self,
+        session: Session,
+        *,
+        run: RecipeRun,
+        nodes: Sequence[RunNode],
+        installation: RecipeInstallation,
+        authority_revision: str,
+        target_node_ids: Sequence[str],
+        stop_plan_digest: str,
+        actor: str,
+        request_id: str,
+        profile_application_id: str,
+        workload_intent_ordinal: int,
+        now: datetime,
+    ) -> Job | Residue | None:
+        with _stop_contention_boundary(session):
+            return self._profile_jobrun_stop_in_session_body(
+                session,
+                run=run,
+                nodes=nodes,
+                installation=installation,
+                authority_revision=authority_revision,
+                target_node_ids=target_node_ids,
+                stop_plan_digest=stop_plan_digest,
+                actor=actor,
+                request_id=request_id,
+                profile_application_id=profile_application_id,
+                workload_intent_ordinal=workload_intent_ordinal,
+                now=now,
+            )
+
+    def _profile_jobrun_stop_in_session_body(
         self,
         session: Session,
         *,
@@ -537,6 +594,19 @@ class ProfileJobRunStopMixin:
 
     @staticmethod
     def _one_shot_stop_prerequisite(
+        session: Session,
+        run_id: str,
+        now: datetime,
+        *,
+        target_node_ids: Sequence[str] | None = None,
+    ) -> RecipeArtifactJobCancellationPending | None:
+        with _stop_contention_boundary(session):
+            return ProfileJobRunStopMixin._one_shot_stop_prerequisite_body(
+                session, run_id, now, target_node_ids=target_node_ids
+            )
+
+    @staticmethod
+    def _one_shot_stop_prerequisite_body(
         session: Session,
         run_id: str,
         now: datetime,

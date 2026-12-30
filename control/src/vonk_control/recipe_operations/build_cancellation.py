@@ -146,11 +146,7 @@ class BuildCancellationMixin:
                 # nothing left to cancel.
                 return False
             build_id = _parent_identity(job, "owner_id")
-            build = (
-                session.get(RecipeBuild, build_id, with_for_update={"nowait": True})
-                if build_id is not None
-                else None
-            )
+            build = session.get(RecipeBuild, build_id) if build_id is not None else None
             if build is None:
                 # The build row this pull belongs to is gone: the pull has
                 # nothing to import into, so its cancellation is completed
@@ -175,7 +171,8 @@ class BuildCancellationMixin:
                     )
                 )
                 return True
-            if build_cancellation(job) is None:
+            previous = build_cancellation(job)
+            if previous is None:
                 if only_if_unneeded and read_build_intent(job).kind == "independent":
                     return False
                 try:
@@ -189,9 +186,27 @@ class BuildCancellationMixin:
                         f"{RecipeBuildCode.SHARED_CONSUMERS}: accepted preparation still needs this build; "
                         "cancel its parent intent first"
                     )
-            cancellation = request_build_cancellation(
-                job, actor=actor, request_id=request_id, reason=reason, now=_aware(now)
-            )
+                cancellation = request_build_cancellation(
+                    job,
+                    actor=actor,
+                    request_id=request_id,
+                    reason=reason,
+                    now=_aware(now),
+                )
+                # The Job version CAS fences the accepted cancellation intent;
+                # re-observe consumers before mutating the unversioned build.
+                session.flush()
+                try:
+                    reobserved = current_build_consumers(session, build)
+                except BuildConsumerError as error:
+                    raise RecipeBuildOwnershipBusy(f"{error.code}: {error}") from error
+                if reobserved:
+                    raise RecipeBuildOwnershipBusy(
+                        f"{RecipeBuildCode.CONSUMER_BUSY}: accepted consumers changed; retry cancellation",
+                        reason=WaitReason.SCOPE_CHANGED,
+                    )
+            else:
+                cancellation = previous
             if build.state == RecipeBuildState.BUILDING.value:
                 build.state = (
                     RecipeBuildState.SUCCEEDED.value
@@ -280,7 +295,7 @@ class BuildCancellationMixin:
             # A lock held by another writer (SQLSTATE 55P03) reaches
             # ``_cancel_current_build``, which reports it for a bounded retry.
             build = (
-                session.get(RecipeBuild, build_owner, with_for_update={"nowait": True})
+                session.get(RecipeBuild, build_owner)
                 if build_owner is not None
                 else None
             )
@@ -292,7 +307,8 @@ class BuildCancellationMixin:
                     "the build row is missing or names another builder",
                 )
                 return False
-            if build_cancellation(job) is None:
+            previous = build_cancellation(job)
+            if previous is None:
                 if only_if_unneeded and read_build_intent(job).kind == "independent":
                     return False
                 try:
@@ -306,9 +322,27 @@ class BuildCancellationMixin:
                         f"{RecipeBuildCode.SHARED_CONSUMERS}: accepted preparation still needs this build; "
                         "cancel its parent intent first"
                     )
-            cancellation = request_build_cancellation(
-                job, actor=actor, request_id=request_id, reason=reason, now=_aware(now)
-            )
+                cancellation = request_build_cancellation(
+                    job,
+                    actor=actor,
+                    request_id=request_id,
+                    reason=reason,
+                    now=_aware(now),
+                )
+                # The Job version CAS fences the accepted cancellation intent;
+                # re-observe consumers before mutating the unversioned build.
+                session.flush()
+                try:
+                    reobserved = current_build_consumers(session, build)
+                except BuildConsumerError as error:
+                    raise RecipeBuildOwnershipBusy(f"{error.code}: {error}") from error
+                if reobserved:
+                    raise RecipeBuildOwnershipBusy(
+                        f"{RecipeBuildCode.CONSUMER_BUSY}: accepted consumers changed; retry cancellation",
+                        reason=WaitReason.SCOPE_CHANGED,
+                    )
+            else:
+                cancellation = previous
             # As with a failed replacement, cancellation keeps the last verified
             # image. Explicit cache removal independently invalidates its bytes.
             if build.state == RecipeBuildState.BUILDING.value:

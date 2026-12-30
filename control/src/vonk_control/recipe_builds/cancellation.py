@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from datetime import datetime
 
 from sqlalchemy import String, and_, cast, or_, select
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from vonk_forge_contracts import read_recipe
 
@@ -19,7 +18,6 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.recipes import RecipeBuildCode
 from vonk_agent_protocol.wire_model import canonical_message
-from vonk_control.admission_locking import is_admission_contention
 from vonk_control.agent_jobs.predicates import _JsonFlagIsTrue
 from vonk_control.categorized_errors import InvalidValue
 from vonk_control.fleet_profile_contract.applications import (
@@ -93,7 +91,7 @@ def needs_container_build(plan: RunSwitchPlan, phase_index: int = 0) -> bool:
     )
 
 
-def lock_run_switch_build_dependency(
+def verify_run_switch_build_dependency(
     session: Session,
     plan: RunSwitchPlan,
     *,
@@ -101,7 +99,7 @@ def lock_run_switch_build_dependency(
     allow_cancelling: bool = False,
 ) -> None:
     if needs_container_build(plan, phase_index):
-        lock_build_dependency(
+        verify_build_dependency(
             session,
             recipe_revision_id=plan.recipe_revision_id,
             builder_node_id=plan.build.builder_node_id,
@@ -111,7 +109,7 @@ def lock_run_switch_build_dependency(
         )
 
 
-def lock_availability_build_dependency(
+def verify_availability_build_dependency(
     session: Session, payload: Mapping[str, object]
 ) -> None:
     runtime = payload.get("runtime")
@@ -136,7 +134,7 @@ def lock_availability_build_dependency(
             reason=InvalidRequestReason.MALFORMED,
             field="runtime",
         )
-    lock_build_dependency(
+    verify_build_dependency(
         session,
         recipe_revision_id=revision,
         builder_node_id=builder,
@@ -160,7 +158,7 @@ def _profile_build_dependencies(
     )
 
 
-def lock_profile_build_dependencies(
+def verify_profile_build_dependencies(
     session: Session, review: FleetProfilePreview
 ) -> None:
     """Protect accepted exact images even before a recovery child is materialized."""
@@ -173,14 +171,14 @@ def lock_profile_build_dependencies(
                     "reviewed profile build is missing",
                     reason=InvalidRequestReason.NOT_FOUND,
                 )
-            locked = lock_build_dependency(
+            verified = verify_build_dependency(
                 session,
                 recipe_revision_id=assignment.recipe_revision_id,
                 builder_node_id=build.builder_node_id,
                 build_input_sha256=build.build_input_sha256,
                 build_id=build_id,
             )
-            if locked is None:
+            if verified is None:
                 raise InvalidValue("reviewed profile build disappeared")
     except (KeyError, TypeError, ValueError) as error:
         raise BuildConsumerError(
@@ -189,7 +187,7 @@ def lock_profile_build_dependencies(
         ) from error
 
 
-def lock_build_dependency(
+def verify_build_dependency(
     session: Session,
     *,
     recipe_revision_id: str | None,
@@ -198,11 +196,13 @@ def lock_build_dependency(
     build_id: str | None = None,
     allow_cancelling: bool = False,
 ) -> RecipeBuild | None:
-    """Serialize accepted dependency publication with cancellation of its build.
+    """Check accepted dependency identity against the build's cancellation fence.
 
-    A not-yet-resolved builder has no existing execution to depend on. Its
-    selection transaction calls this again before publishing the exact identity.
-    The caller keeps the lock through the accepted parent's commit.
+    Consumer publication and Run/Switch detachment are lock-free: the cancel
+    reconciler re-observes ``current_build_consumers`` after recording its
+    intent, so no ``RecipeBuild`` row lock is taken here.  A not-yet-resolved
+    builder has no existing execution to depend on; its selection transaction
+    calls this again before publishing the exact identity.
     """
     if builder_node_id is None or build_input_sha256 is None:
         return None
@@ -215,20 +215,7 @@ def lock_build_dependency(
             RecipeBuild.builder_node_id == builder_node_id,
             RecipeBuild.build_input_sha256 == build_input_sha256,
         )
-    try:
-        build = session.scalar(
-            statement.with_for_update(of=RecipeBuild, nowait=True).execution_options(
-                populate_existing=True
-            )
-        )
-    except DBAPIError as error:
-        if not is_admission_contention(error):
-            raise
-        raise BuildConsumerError(
-            RecipeBuildCode.CONSUMER_BUSY,
-            "build ownership is changing; retry the request",
-            busy=True,
-        ) from error
+    build = session.scalar(statement.execution_options(populate_existing=True))
     if build is None:
         return None
     if (
@@ -268,9 +255,9 @@ def lock_build_dependency(
 
 
 def current_build_consumers(session: Session, build: RecipeBuild) -> tuple[str, ...]:
-    """Derive dependencies from their accepted owners, under the build lock.
+    """Derive dependencies from their accepted owners.
 
-    Consumer publication and Run/Switch detachment use lock_build_dependency.
+    Consumer publication and Run/Switch detachment use verify_build_dependency.
     A recorded cancel retains demand until the fenced parent ending commits.
     A malformed matching owner cannot authorize cancellation of its child.
     """
@@ -512,7 +499,10 @@ def build_cancellation(job: Job) -> RecipeOperationCancellationResult | None:
 def request_build_cancellation(
     job: Job, *, actor: str, request_id: str, reason: str, now: datetime
 ) -> RecipeOperationCancellationResult:
-    """Record intent with the caller's locked job, preserving the first request."""
+    """Record cancel intent on the caller's job, preserving the first request.
+
+    The caller flushes the Job version CAS before re-observing build consumers.
+    """
 
     previous = build_cancellation(job)
     if previous is not None:
@@ -527,4 +517,5 @@ def request_build_cancellation(
     job.result = result.model_dump(mode="json")
     job.status_reason = reason
     job.updated_at = now
+    job.version += 1
     return result

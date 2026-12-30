@@ -30,7 +30,7 @@ from vonk_control.models.jobs import Job
 from vonk_control.models.telemetry import NodeInventorySnapshot
 from vonk_control.preparation_contract import RuntimeImageIdentity
 from vonk_control.recipe_builds.cancellation import (
-    lock_build_dependency,
+    verify_build_dependency,
 )
 from vonk_control.recipe_builds.common import RecipeBuildPlan
 from vonk_control.recipe_builds.service import RecipeBuildService
@@ -573,7 +573,7 @@ def test_editorial_successor_reuses_an_identity_matched_build(tmp_path: Path) ->
         assert reused is not None
         assert reused.recipe_revision_id != successor_id
         assert (
-            lock_build_dependency(
+            verify_build_dependency(
                 session,
                 recipe_revision_id=successor_id,
                 builder_node_id=reused.builder_node_id,
@@ -1067,3 +1067,35 @@ def test_a_spark_whose_agent_cannot_pull_images_asks_for_an_upgrade(
         if reason.code == "run-switch.agent-upgrade-required"
     ]
     assert [reason.node_ids for reason in upgrade] == [[nodes[0]]]
+
+
+def test_build_dependency_verification_takes_no_recipe_build_row_lock(
+    tmp_path: Path,
+) -> None:
+    """Consumer verification is lock-free: a held build row never blocks it."""
+
+    sessions, lifecycle, _queue, mapping_id, build_id, nodes = setup_services(tmp_path)
+    installed_recipe(
+        lifecycle, mapping_id, build_id, nodes, request_id=str(uuid.uuid4())
+    )
+    with sessions() as session:
+        build = session.get(RecipeBuild, build_id)
+        assert build is not None
+        identity = (
+            build.recipe_revision_id,
+            build.builder_node_id,
+            build.build_input_sha256,
+        )
+    with sessions.begin() as blocker:
+        held = blocker.get(RecipeBuild, build_id, with_for_update=True)
+        assert held is not None
+        with sessions.begin() as checking:
+            verified = verify_build_dependency(
+                checking,
+                recipe_revision_id=identity[0],
+                builder_node_id=identity[1],
+                build_input_sha256=identity[2],
+                build_id=build_id,
+            )
+            assert verified is not None
+            assert verified.id == build_id

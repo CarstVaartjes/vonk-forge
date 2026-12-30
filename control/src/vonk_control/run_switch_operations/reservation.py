@@ -45,7 +45,7 @@ from vonk_control.models.jobs import Job
 from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_builds.cancellation import (
     BuildConsumerError,
-    lock_run_switch_build_dependency,
+    verify_run_switch_build_dependency,
 )
 from vonk_control.run_switch_contract.operations import RunSwitchOperation
 from vonk_control.run_switch_contract.plans import RunSwitchPlan
@@ -190,7 +190,7 @@ class ReservationMixin:
                     admitted_load=profile_application_id is not None,
                 )
                 try:
-                    lock_run_switch_build_dependency(session, plan)
+                    verify_run_switch_build_dependency(session, plan)
                 except BuildConsumerError as error:
                     raise RunSwitchRequestInvalid(f"{error.code}: {error}") from error
                 if workload_intent_ordinal is None:

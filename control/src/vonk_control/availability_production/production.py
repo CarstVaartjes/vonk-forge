@@ -58,7 +58,7 @@ from vonk_control.models.operations import AgentOperation
 from vonk_control.operations.blockers import make_blocker
 from vonk_control.recipe_builds.cancellation import (
     BuildConsumerError,
-    lock_build_dependency,
+    verify_build_dependency,
 )
 from vonk_control.recipe_builds.common import (
     PrebuiltDecision,
@@ -386,7 +386,7 @@ class _ImageAvailabilitySteps:
                 # A concurrent parent may have committed the same execution.
                 # Join only under the consumer/cancellation ownership fence.
                 try:
-                    build = lock_build_dependency(
+                    build = verify_build_dependency(
                         session,
                         recipe_revision_id=revision_id
                         if isinstance(revision_id, str)
@@ -821,7 +821,7 @@ class _ImageAvailabilitySteps:
                     )
                 build_input_sha256 = selected_plan.build_input_sha256
                 try:
-                    lock_build_dependency(
+                    verify_build_dependency(
                         session,
                         recipe_revision_id=revision_id,
                         builder_node_id=candidate_id,
@@ -885,7 +885,7 @@ class _ImageAvailabilitySteps:
         with self.sessions.begin() as session:
             parent = self.service._require_claim(session, claim)
             try:
-                lock_build_dependency(
+                verify_build_dependency(
                     session,
                     recipe_revision_id=revision_id,
                     builder_node_id=builder_node_id,
