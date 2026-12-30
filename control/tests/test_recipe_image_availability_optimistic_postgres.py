@@ -170,7 +170,8 @@ def test_concurrent_cancel_request_replans_to_one_durable_cancellation(
     event.listen(sessions.class_, "before_flush", pause_first_flush)
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
-            outcomes = [pool.submit(cancel).result(timeout=30) for _ in range(2)]
+            futures = [pool.submit(cancel) for _ in range(2)]
+            outcomes = [future.result(timeout=30) for future in futures]
     finally:
         event.remove(sessions.class_, "before_flush", pause_first_flush)
     assert outcomes == [LifecycleState.CANCELLED.value] * 2
