@@ -491,7 +491,11 @@ class FleetProfileService:
             row,
             ended_progress,
             state=row.state,
-            admission=AdmissionState.NONE,
+            admission=(
+                AdmissionState.NONE
+                if row.admission_state == AdmissionState.PENDING.value
+                else None
+            ),
         )
         self._lifecycle.fail(
             row, exhausted.detail, _aware(self._clock()), session=session

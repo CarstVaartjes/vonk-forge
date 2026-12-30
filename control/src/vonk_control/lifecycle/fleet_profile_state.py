@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
+from vonk_control.fleet_profiles import states as profile_states
 
 if TYPE_CHECKING:
     from vonk_control.fleet_profile_contract.applications import (
@@ -38,20 +39,39 @@ class CancellationState(StrEnum):
 ADMISSION_STATE_WORDS = tuple(member.value for member in AdmissionState)
 CANCELLATION_STATE_WORDS = tuple(member.value for member in CancellationState)
 
-_LIVE_STATES = frozenset(
-    {
-        LifecycleState.QUEUED.value,
-        LifecycleState.RUNNING.value,
-        LifecycleState.BACKOFF.value,
-    }
-)
+ADMISSION_EDGES: dict[AdmissionState, frozenset[AdmissionState]] = {
+    AdmissionState.NONE: frozenset(
+        {AdmissionState.NONE, AdmissionState.PENDING, AdmissionState.ADMITTED}
+    ),
+    AdmissionState.PENDING: frozenset(
+        {AdmissionState.PENDING, AdmissionState.ADMITTED, AdmissionState.NONE}
+    ),
+    AdmissionState.ADMITTED: frozenset({AdmissionState.ADMITTED}),
+}
+CANCELLATION_EDGES: dict[CancellationState, frozenset[CancellationState]] = {
+    CancellationState.NONE: frozenset(
+        {
+            CancellationState.NONE,
+            CancellationState.OBSERVING,
+            CancellationState.CANCELLED,
+        }
+    ),
+    CancellationState.OBSERVING: frozenset(
+        {CancellationState.OBSERVING, CancellationState.CANCELLED}
+    ),
+    CancellationState.CANCELLED: frozenset({CancellationState.CANCELLED}),
+}
+
+_LIVE_STATES = frozenset(profile_states.LIVE)
 _VALID_STATES = frozenset(
     {
-        *_LIVE_STATES,
-        LifecycleState.SUCCEEDED.value,
-        LifecycleState.FAILED.value,
-        LifecycleState.CANCELLED.value,
-        LifecycleState.SUPERSEDED.value,
+        *profile_states.LIVE,
+        *profile_states.words(
+            LifecycleState.SUCCEEDED,
+            LifecycleState.FAILED,
+            LifecycleState.CANCELLED,
+            LifecycleState.SUPERSEDED,
+        ),
     }
 )
 
@@ -94,6 +114,14 @@ def validate_application_substates(
             )
 
 
+def _read_substate[E: StrEnum](value: object, enum_type: type[E], default: E) -> E:
+    if isinstance(value, enum_type):
+        return value
+    if value is None:
+        return default
+    return enum_type(str(value))
+
+
 def transition_application(
     application: FleetProfileApplication,
     progress: FleetProfileApplicationProgress | None = None,
@@ -101,47 +129,39 @@ def transition_application(
     state: str | None = None,
     admission: AdmissionState | None = None,
     cancellation: CancellationState | None = None,
+    reset: bool = False,
 ) -> FleetProfileApplicationProgress | None:
     """Apply and validate one profile application sub-state transition.
 
     When ``progress`` is given, its ``admission_pending`` and
-    ``cancellation.state`` mirrors are rewritten from the column values.  A row
-    constructed with the column defaults still derives a pending/observing
-    value from the progress document, which also adopts rows written before the
-    columns existed.
+    ``cancellation.state`` mirrors are rewritten from the column values.
+    ``reset=True`` is reserved for ``FleetProfileAdapter.reset`` starting a new
+    attempt on a retained receipt.
     """
 
     target_state = application.state if state is None else state
 
-    raw_admission = application.admission_state
-    if admission is not None:
-        target_admission = admission
-    elif isinstance(raw_admission, AdmissionState):
-        target_admission = raw_admission
-    elif raw_admission in {None, AdmissionState.NONE.value}:
-        if (
-            progress is not None
-            and progress.admission_pending
-            and progress.cancellation is None
-        ):
-            target_admission = AdmissionState.PENDING
-        else:
-            target_admission = AdmissionState.NONE
-    else:
-        target_admission = AdmissionState(raw_admission)
+    current_admission = _read_substate(
+        application.admission_state, AdmissionState, AdmissionState.NONE
+    )
+    target_admission = current_admission if admission is None else admission
 
-    raw_cancellation = application.cancellation_state
-    if cancellation is not None:
-        target_cancellation = cancellation
-    elif isinstance(raw_cancellation, CancellationState):
-        target_cancellation = raw_cancellation
-    elif raw_cancellation in {None, CancellationState.NONE.value}:
-        if progress is not None and progress.cancellation is not None:
-            target_cancellation = CancellationState(str(progress.cancellation.state))
-        else:
-            target_cancellation = CancellationState.NONE
-    else:
-        target_cancellation = CancellationState(raw_cancellation)
+    current_cancellation = _read_substate(
+        application.cancellation_state, CancellationState, CancellationState.NONE
+    )
+    target_cancellation = current_cancellation if cancellation is None else cancellation
+
+    if not reset:
+        if target_admission not in ADMISSION_EDGES[current_admission]:
+            raise ValueError(
+                "illegal admission_state transition "
+                f"{current_admission.value!r} -> {target_admission.value!r}"
+            )
+        if target_cancellation not in CANCELLATION_EDGES[current_cancellation]:
+            raise ValueError(
+                "illegal cancellation_state transition "
+                f"{current_cancellation.value!r} -> {target_cancellation.value!r}"
+            )
 
     if progress is not None:
         if (

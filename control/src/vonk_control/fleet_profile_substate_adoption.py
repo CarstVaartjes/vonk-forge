@@ -26,16 +26,22 @@ def adopt_profile_application_substates(
         return
     if connection.dialect.name == "postgresql":
         admission = (
-            "CASE WHEN state = 'queued' AND "
-            "COALESCE((progress::jsonb ->> 'admission_pending')::boolean, false) "
+            "CASE WHEN state = 'queued' "
+            "AND (progress::jsonb -> 'admission_pending') = 'true'::jsonb "
+            "AND COALESCE(progress::jsonb #>> '{cancellation,state}', '') "
+            f"NOT IN ('{CancellationState.OBSERVING.value}', '{CancellationState.CANCELLED.value}') "
             f"THEN '{AdmissionState.PENDING.value}' "
             f"ELSE '{AdmissionState.ADMITTED.value}' END"
         )
         cancellation = (
-            "CASE COALESCE(progress::jsonb #>> '{cancellation,state}', '') "
-            f"WHEN '{CancellationState.CANCELLED.value}' "
+            "CASE "
+            "WHEN state <> 'succeeded' "
+            "AND progress::jsonb #>> '{cancellation,state}' = "
+            f"'{CancellationState.CANCELLED.value}' "
             f"THEN '{CancellationState.CANCELLED.value}' "
-            f"WHEN '{CancellationState.OBSERVING.value}' "
+            "WHEN state IN ('queued', 'running', 'backoff') "
+            "AND progress::jsonb #>> '{cancellation,state}' = "
+            f"'{CancellationState.OBSERVING.value}' "
             f"THEN '{CancellationState.OBSERVING.value}' "
             f"ELSE '{CancellationState.NONE.value}' END"
         )
@@ -43,16 +49,20 @@ def adopt_profile_application_substates(
         admission = (
             "CASE WHEN state = 'queued' AND progress IS NOT NULL AND "
             "json_valid(progress) AND "
-            "json_extract(progress, '$.admission_pending') = 1 "
+            "json_type(progress, '$.admission_pending') = 'true' AND "
+            "COALESCE(json_extract(progress, '$.cancellation.state'), '') "
+            f"NOT IN ('{CancellationState.OBSERVING.value}', '{CancellationState.CANCELLED.value}') "
             f"THEN '{AdmissionState.PENDING.value}' "
             f"ELSE '{AdmissionState.ADMITTED.value}' END"
         )
         cancellation = (
-            "CASE WHEN progress IS NOT NULL AND json_valid(progress) "
+            "CASE WHEN state <> 'succeeded' AND progress IS NOT NULL "
+            "AND json_valid(progress) "
             f"AND json_extract(progress, '$.cancellation.state') = "
             f"'{CancellationState.CANCELLED.value}' "
             f"THEN '{CancellationState.CANCELLED.value}' "
-            "WHEN progress IS NOT NULL AND json_valid(progress) "
+            "WHEN state IN ('queued', 'running', 'backoff') "
+            "AND progress IS NOT NULL AND json_valid(progress) "
             f"AND json_extract(progress, '$.cancellation.state') = "
             f"'{CancellationState.OBSERVING.value}' "
             f"THEN '{CancellationState.OBSERVING.value}' "

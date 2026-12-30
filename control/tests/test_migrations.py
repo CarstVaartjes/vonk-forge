@@ -411,6 +411,27 @@ def test_sqlite_profile_application_substates_backfill_from_progress_json(
                     "cancelled",
                     '{"cancellation": {"state": "cancelled"}}',
                 ),
+                (
+                    "d",
+                    "request-d",
+                    "profile-d",
+                    "queued",
+                    '{"admission_pending": true, "cancellation": {"state": "observing"}}',
+                ),
+                (
+                    "e",
+                    "request-e",
+                    "profile-e",
+                    "failed",
+                    '{"cancellation": {"state": "observing"}}',
+                ),
+                (
+                    "f",
+                    "request-f",
+                    "profile-f",
+                    "queued",
+                    '{"admission_pending": "damaged-non-bool"}',
+                ),
             ]
             now = "2026-01-01 00:00:00"
             for identifier, request_key, profile_id, state, progress in rows:
@@ -445,6 +466,9 @@ def test_sqlite_profile_application_substates_backfill_from_progress_json(
             "a": ("pending", "none"),
             "b": ("admitted", "observing"),
             "c": ("admitted", "cancelled"),
+            "d": ("admitted", "observing"),
+            "e": ("admitted", "none"),
+            "f": ("admitted", "none"),
         }
         with engine.connect() as connection:
             indexed = {

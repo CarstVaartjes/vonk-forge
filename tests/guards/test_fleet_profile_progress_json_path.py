@@ -11,9 +11,10 @@ SRC = ROOT / "control/src/vonk_control"
 
 _COLUMN_NAMES = {"FleetProfileApplication"}
 _TABLE_NAMES = {"fleet_profile_applications"}
+_BACKFILL_ALLOWLIST = frozenset({"fleet_profile_substate_adoption.py"})
 _SQL_JSON_PATH = re.compile(
-    r"fleet_profile_applications[^\n;]*(?:progress\s*(?:->>?|#>>?)|"
-    r"json(?:_b)?_extract(?:_path)?\s*\([^)]*progress)",
+    r"fleet_profile_applications[^;]*(?:progress\s*(?:::\w+\s*)?(?:->>?|#>>?)|"
+    r"jsonb?_extract(?:_path)?(?:_text)?\s*\([^)]*progress)",
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -83,6 +84,7 @@ def test_no_json_path_filter_reads_profile_application_progress() -> None:
     found = [
         f"{path.relative_to(SRC)}:{line}"
         for path in sorted(SRC.rglob("*.py"))
+        if path.relative_to(SRC).as_posix() not in _BACKFILL_ALLOWLIST
         for line in progress_json_path_filters(path.read_text(encoding="utf-8"))
     ]
     assert found == []
@@ -100,7 +102,14 @@ def test_json_path_filter_is_found() -> None:
         "        progress['admission_pending'].as_boolean().is_(True)\n"
         "    )\n"
         "    raw = text(\"SELECT * FROM fleet_profile_applications WHERE progress ->> 'admission_pending' = 'true'\")\n"
+        "    multiline = text(\n"
+        "        'SELECT id FROM fleet_profile_applications\\n'\n"
+        "        \"WHERE progress::jsonb ->> 'admission_pending' = 'true'\"\n"
+        "    )\n"
+        "    extracted = text(\n"
+        "        \"SELECT id FROM fleet_profile_applications WHERE jsonb_extract_path_text(progress, 'cancellation', 'state') = 'observing'\"\n"
+        "    )\n"
         "    in_memory = row.progress['admission_pending']\n"
-        "    return query, other, raw, in_memory\n"
+        "    return query, other, raw, multiline, extracted, in_memory\n"
     )
-    assert progress_json_path_filters(source) == [3, 8, 10]
+    assert progress_json_path_filters(source) == [3, 8, 10, 12, 16]

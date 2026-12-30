@@ -432,6 +432,7 @@ class FleetProfileAdapter:
         progress: FleetProfileApplicationProgress | None = None,
         admission_state: AdmissionState | None = None,
         cancellation_state: CancellationState | None = None,
+        reset: bool = False,
     ) -> None:
         """Project a core decision onto the stored application; the only such writer.
 
@@ -502,7 +503,11 @@ class FleetProfileAdapter:
         if (
             cancellation_state is None
             and state
-            in {SUPERSEDED, LifecycleState.CANCELLED.value, LifecycleState.FAILED.value}
+            in fleet_profile_states.words(
+                LifecycleState.SUPERSEDED,
+                LifecycleState.CANCELLED,
+                LifecycleState.FAILED,
+            )
             and application.cancellation_state == CancellationState.OBSERVING.value
         ):
             cancellation_state = CancellationState.CANCELLED
@@ -512,6 +517,7 @@ class FleetProfileAdapter:
             state=state,
             admission=admission_state,
             cancellation=cancellation_state,
+            reset=reset,
         )
         if after.terminal and terminal_reason is not KEEP:
             reason = terminal_reason
@@ -664,6 +670,7 @@ class FleetProfileAdapter:
             progress=progress,
             admission_state=admission_state,
             cancellation_state=cancellation_state,
+            reset=True,
         )
 
     def reopen(

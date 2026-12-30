@@ -164,3 +164,47 @@ def test_cancellation_column_requires_an_intent_in_progress() -> None:
             cancellation=CancellationState.OBSERVING,
         )
     assert row.cancellation_state == "none"
+
+
+def test_illegal_substate_edges_are_rejected_unless_reset() -> None:
+    admitted = _application(state=LifecycleState.QUEUED.value)
+    admitted.admission_state = AdmissionState.ADMITTED.value
+    admitted.cancellation_state = CancellationState.NONE.value
+    with pytest.raises(ValueError, match="illegal admission_state transition"):
+        transition_application(
+            admitted,
+            FleetProfileApplicationProgress(),
+            state=LifecycleState.QUEUED.value,
+            admission=AdmissionState.PENDING,
+        )
+
+    cancelled = _application(state=LifecycleState.RUNNING.value)
+    cancelled.admission_state = AdmissionState.ADMITTED.value
+    cancelled.cancellation_state = CancellationState.CANCELLED.value
+    progress = FleetProfileApplicationProgress(cancellation=_cancellation())
+    with pytest.raises(ValueError, match="illegal cancellation_state transition"):
+        transition_application(
+            cancelled,
+            progress,
+            state=LifecycleState.RUNNING.value,
+            cancellation=CancellationState.OBSERVING,
+        )
+
+    # Explicit reset starts a fresh attempt cleanly.
+    transition_application(
+        cancelled,
+        FleetProfileApplicationProgress(),
+        state=LifecycleState.QUEUED.value,
+        admission=AdmissionState.ADMITTED,
+        cancellation=CancellationState.NONE,
+        reset=True,
+    )
+    assert (
+        cancelled.state,
+        cancelled.admission_state,
+        cancelled.cancellation_state,
+    ) == (
+        "queued",
+        "admitted",
+        "none",
+    )
