@@ -372,6 +372,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             if matches!(
                 &error,
                 HostRuntimeError::HelperRejected {
+                    exit_account: None,
                     code: HelperErrorCode::RuntimeImageIdentityInvalid
                         | HelperErrorCode::OperationInvalid
                         | HelperErrorCode::OperationInvalidArtifact,

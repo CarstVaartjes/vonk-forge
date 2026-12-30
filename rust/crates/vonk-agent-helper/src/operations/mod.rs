@@ -34,9 +34,9 @@ use thiserror::Error;
 
 use vonk_agent_protocol::generated::{
     CompiledExecutionPlan, ConfirmPackageActivationOperation, ContainerRunTarget,
-    ExecuteContainerRuntimeRequestOperation, HostHelperContainerLabels, HostHelperProcessLogs,
-    HostHelperResponseStatus, InstallVonkDebOperation, InstallationIntentFence,
-    RecipeJobRunRequest, RecipeStartPayload, RecipeStopPayload,
+    ExecuteContainerRuntimeRequestOperation, ExitAccount, ExitCause, HostHelperContainerLabels,
+    HostHelperProcessLogs, HostHelperResponseStatus, InstallVonkDebOperation,
+    InstallationIntentFence, RecipeJobRunRequest, RecipeStartPayload, RecipeStopPayload,
 };
 
 use vonk_agent_protocol::{
@@ -164,6 +164,8 @@ pub enum OperationError {
         /// How the runtime says it ended (exit code, OOM flag, cause token).
         /// Never empty: see `runtime_logs::exit_summary`.
         exit_summary: String,
+        /// The typed exit account beside the human summary.
+        exit_account: ExitAccount,
     },
     #[error("exact runtime container is absent")]
     RuntimeRunMissing,
@@ -308,6 +310,7 @@ struct RuntimeRequestOutcome {
 pub struct JobEvidence {
     pub logs: Option<Box<HostHelperProcessLogs>>,
     pub summary: String,
+    pub exit_account: ExitAccount,
 }
 
 /// What one read-only inspection of a managed run found.
@@ -324,6 +327,8 @@ pub struct RunInspection {
     /// The container's own managed identity, read from its labels by a
     /// run-id-only inspection; none when any label is missing or malformed.
     pub container_labels: Option<HostHelperContainerLabels>,
+    /// The typed exit account when this inspection observed an ended process.
+    pub exit_account: Option<ExitAccount>,
 }
 
 #[derive(Clone, Copy)]

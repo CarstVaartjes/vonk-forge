@@ -109,6 +109,7 @@ fn a_refused_upgrade_package_is_the_shared_vector() {
 fn an_inspected_exited_workload_is_the_shared_observation_vector() {
     let summary = "exit_code=1 oom_killed=false exit_cause=python_exception exception=\"FileNotFoundError: [Errno 2] No such file or directory: '/opt/vonk/prewarm/sglang/flashinfer/autotune/fused_moe.json'\"";
     let exited = crate::host_runtime::HostRuntimeError::HelperRejected {
+        exit_account: None,
         code: HelperErrorCode::RuntimeProcessExited,
         diagnostic: Some(crate::failure_evidence::sanitize_exit_summary(summary)),
         process_logs: Some(Box::new(crate::failure_evidence::FailureProcessLogs {

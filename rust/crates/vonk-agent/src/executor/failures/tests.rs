@@ -7,6 +7,7 @@ use vonk_agent_protocol::store_retention::{DataRoot, StoreRoot};
 #[test]
 fn host_memory_safety_stop_is_a_typed_capacity_failure() {
     let error = crate::host_runtime::HostRuntimeError::HelperRejected {
+        exit_account: None,
         code: HelperErrorCode::RuntimeProcessExited,
         diagnostic: Some("observed_at=2026-10-08T00:00:00+00:00 reason=workload.host_memory_exhausted exit_cause=host_memory_exhausted mem_available_bytes=1 memory_full_avg10=99 trigger=sustained_full_psi sustained_ms=3000".into()),
         process_logs: None,
@@ -326,6 +327,7 @@ fn an_exited_workload_failure_carries_the_captured_container_output() {
     // inspection gate admits that text precisely because the inspection
     // already proved the container's identity and sanitized it.
     let error = crate::host_runtime::HostRuntimeError::HelperRejected {
+        exit_account: None,
         code: HelperErrorCode::RuntimeProcessExited,
         diagnostic: None,
         process_logs: Some(Box::new(crate::failure_evidence::FailureProcessLogs {
@@ -373,6 +375,7 @@ fn an_uncaught_exception_is_the_evidence_an_exited_workload_reports() {
     // Controller refused as a whole result.  The reason is the typed exit
     // facts; the exception is the diagnostic beside them.
     let error = crate::host_runtime::HostRuntimeError::HelperRejected {
+        exit_account: None,
         code: HelperErrorCode::RuntimeProcessExited,
         diagnostic: Some(crate::failure_evidence::sanitize_exit_summary(
             PYTHON_EXCEPTION_SUMMARY,
@@ -456,6 +459,7 @@ fn an_exited_workload_failure_always_has_logs_or_a_typed_reason_and_the_exit_fac
     ];
     for (diagnostic, logs) in cases {
         let error = crate::host_runtime::HostRuntimeError::HelperRejected {
+            exit_account: None,
             code: HelperErrorCode::RuntimeProcessExited,
             diagnostic: diagnostic.map(str::to_owned),
             process_logs: logs.map(Box::new),
@@ -514,6 +518,7 @@ fn rank_launch_failure_keeps_sanitized_logs_in_the_controller_contract() {
     let mut start_claim = claim();
     start_claim.operation = AgentOperation::RecipeStart;
     let error = crate::host_runtime::HostRuntimeError::HelperRejected {
+        exit_account: None,
         code: HelperErrorCode::RuntimeProcessExited,
         diagnostic: None,
         process_logs: Some(Box::new(crate::failure_evidence::FailureProcessLogs {
@@ -624,6 +629,7 @@ fn each_request_rule_refusal_names_its_own_evidence_code() {
         );
     }
     let refused = HostRuntimeError::HelperRejected {
+        exit_account: None,
         code: HelperErrorCode::RuntimePlanRefused,
         diagnostic: None,
         process_logs: None,
@@ -644,6 +650,7 @@ fn a_lost_helper_exchange_is_observed_again_but_a_refused_plan_ends_the_start() 
         HelperErrorCode::RuntimeFabricFirewallRejected,
     ] {
         let refused = HostRuntimeError::HelperRejected {
+            exit_account: None,
             code,
             diagnostic: None,
             process_logs: None,
@@ -657,6 +664,7 @@ fn a_lost_helper_exchange_is_observed_again_but_a_refused_plan_ends_the_start() 
     // The fence of an older Start and a lost reply still clear by themselves.
     for temporary in [
         HostRuntimeError::HelperRejected {
+            exit_account: None,
             code: HelperErrorCode::OperationInvalid,
             diagnostic: None,
             process_logs: None,
@@ -807,10 +815,7 @@ fn image_pull_failure_preserves_only_bounded_helper_diagnostics() {
             ExecutionResult::Failed(Failure::new("runtime image pull failed").helper(code, None)),
         );
 
-        assert_eq!(
-            evidence_of(&result).helper_error_code,
-            Some(code.to_string())
-        );
+        assert_eq!(evidence_of(&result).helper_error_code, Some(code));
     }
 
     let rejected = failed_outcome(
@@ -1086,7 +1091,7 @@ fn grant_403_ends_its_operation_with_evidence_without_refusing_agent_identity() 
     let evidence = failed.evidence.unwrap();
     assert_eq!(
         evidence.helper_error_code,
-        Some(HelperErrorCode::GrantUnauthorized.to_string())
+        Some(HelperErrorCode::GrantUnauthorized)
     );
     assert!(evidence.diagnostic.unwrap().contains(
         vonk_agent_protocol::generated::SecurityRefusalReason::HostHelperAuthorityDenied.as_str()
@@ -1319,6 +1324,7 @@ fn a_stop_the_helper_refused_before_any_effect_is_definite() {
         HelperErrorCode::PeerIdentityInvalid,
     ] {
         let refused = crate::host_runtime::HostRuntimeError::HelperRejected {
+            exit_account: None,
             code,
             diagnostic: None,
             process_logs: None,
@@ -1337,6 +1343,7 @@ fn a_stop_the_helper_refused_before_any_effect_is_definite() {
         HelperErrorCode::ConcurrencyLimit,
     ] {
         let accepted = crate::host_runtime::HostRuntimeError::HelperRejected {
+            exit_account: None,
             code,
             diagnostic: None,
             process_logs: None,
@@ -1362,6 +1369,7 @@ fn a_start_whose_exception_names_host_paths_is_the_shared_vector_on_the_wire() {
     .unwrap();
     let summary = "exit_code=1 oom_killed=false exit_cause=python_exception exception=\"FileNotFoundError: [Errno 2] No such file or directory: '/opt/vonk/prewarm/sglang/flashinfer/autotune/fused_moe.json'\"";
     let error = crate::host_runtime::HostRuntimeError::HelperRejected {
+        exit_account: None,
         code: HelperErrorCode::RuntimeProcessExited,
         diagnostic: Some(crate::failure_evidence::sanitize_exit_summary(summary)),
         process_logs: Some(Box::new(crate::failure_evidence::FailureProcessLogs {
@@ -1472,6 +1480,7 @@ fn a_start_failure_carries_its_page_cache_drops_as_the_shared_vector_on_the_wire
     crate::page_cache::record(&mut evidence, &dropped);
     let summary = "exit_code=1 oom_killed=false exit_cause=python_exception exception=\"RuntimeError: CUDA error: out of memory\"";
     let error = crate::host_runtime::HostRuntimeError::HelperRejected {
+        exit_account: None,
         code: HelperErrorCode::RuntimeProcessExited,
         diagnostic: Some(crate::failure_evidence::sanitize_exit_summary(summary)),
         process_logs: Some(Box::new(crate::failure_evidence::FailureProcessLogs {
@@ -1528,6 +1537,7 @@ fn a_start_failure_carries_its_page_cache_drops_as_the_shared_vector_on_the_wire
 #[test]
 fn time_window_refusal_reaches_the_controller_without_becoming_a_security_failure() {
     let error = crate::host_runtime::HostRuntimeError::HelperRejected {
+        exit_account: None,
         code: HelperErrorCode::GrantTimeWindow,
         diagnostic: None,
         process_logs: None,
@@ -1753,6 +1763,7 @@ fn a_start_whose_health_path_kept_refusing_names_the_status_as_the_shared_vector
     let failed = failed_with_evidence(
         "workload answered its health path with a non-ready HTTP status for a full stall window",
         WorkloadEvidence {
+            exit_account: None,
             logs: Some(crate::failure_evidence::FailureProcessLogs {
                 exit_code: None,
                 stdout: crate::failure_evidence::sanitize_stream(b"INFO: Started server process\n"),

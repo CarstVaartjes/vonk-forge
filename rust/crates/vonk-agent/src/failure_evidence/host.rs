@@ -115,6 +115,7 @@ fn systemd_properties(deadline: Instant) -> std::io::Result<Vec<FailureProperty>
 pub fn collect(phase: &str, code: &str, stdout: &[u8], stderr: &[u8]) -> FailureDiagnostics {
     let start = Instant::now();
     let mut evidence = FailureDiagnostics {
+        exit_account: None,
         model_store_layout: None,
         page_cache: None,
         process_exit_code: None,

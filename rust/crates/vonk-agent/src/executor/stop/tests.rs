@@ -126,6 +126,7 @@ async fn damaged_history_never_prevents_exact_stop_from_reaching_current_authori
 #[test]
 fn a_cancelled_start_keeps_the_engines_last_lines_as_evidence() {
     let evidence = WorkloadEvidence {
+        exit_account: None,
         logs: Some(crate::failure_evidence::FailureProcessLogs {
             exit_code: None,
             stdout: crate::failure_evidence::sanitize_stream(b"loading\nkv cache allocated\n"),

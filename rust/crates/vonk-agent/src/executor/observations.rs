@@ -110,6 +110,7 @@ pub(super) fn exited_workload_diagnostics(
     if !matches!(
         error,
         crate::host_runtime::HostRuntimeError::HelperRejected {
+            exit_account: None,
             code: HelperErrorCode::RuntimeProcessExited,
             ..
         }
@@ -724,6 +725,7 @@ impl<R> RecipeExecutor<'_, R> {
                     logs: report.process_logs.map(|logs| *logs),
                     account,
                     exit_summary,
+                    exit_account: report.exit_account,
                 }
             }
             // An exited container answers with the process-exit rejection and
@@ -744,6 +746,7 @@ impl<R> RecipeExecutor<'_, R> {
                     logs: error.process_logs().cloned(),
                     account,
                     exit_summary: error.diagnostic().map(str::to_owned),
+                    exit_account: error.exit_account().cloned(),
                 }
             }
         }

@@ -361,6 +361,7 @@ async fn refused_content_probe_stays_unconfirmed_instead_of_failing_the_distribu
         let frame: vonk_agent_protocol::RecipeRunInspectionRequest =
             vonk_agent_protocol::parse_strict(&body).unwrap();
         let response = HostHelperResponse {
+            exit_account: None,
             schema_version: 1,
             request_id: Some(frame.request_id),
             status: HostHelperResponseStatus::Rejected,

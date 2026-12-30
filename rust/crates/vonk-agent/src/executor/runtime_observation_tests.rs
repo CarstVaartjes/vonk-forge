@@ -259,6 +259,7 @@ async fn runtime_process_death_at_every_custody_seam_recovers_without_new_claims
                     inspections += 1;
                     let rank_exited = exits_during_stability && inspections > 1;
                     let response = HostHelperResponse {
+                        exit_account: None,
                         schema_version: 1,
                         request_id: Some(frame.request_id),
                         status: if absent || unfenced_stop {
@@ -376,6 +377,7 @@ async fn refused_reobservation_stays_unconfirmed_instead_of_failing_the_start() 
         let frame: vonk_agent_protocol::RecipeRunInspectionRequest =
             vonk_agent_protocol::parse_strict(&body).unwrap();
         let response = HostHelperResponse {
+            exit_account: None,
             schema_version: 1,
             request_id: Some(frame.request_id),
             status: HostHelperResponseStatus::Rejected,

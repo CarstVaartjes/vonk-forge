@@ -18,6 +18,7 @@ from vonk_agent_protocol.agent_words import HostHelperResponseStatus
 from vonk_agent_protocol.claims import AgentRuntimeIdentity
 from vonk_agent_protocol.compiled_execution_plan import CompiledPlacement
 from vonk_agent_protocol.contracts import AgentClaim
+from vonk_agent_protocol.failure_evidence import ExitAccount
 from vonk_agent_protocol.helper_response import HostHelperProcessLogs
 from vonk_agent_protocol.identifiers import Digest, OciDigest, Uuid4Text
 from vonk_agent_protocol.package_upgrade import (
@@ -124,6 +125,7 @@ class HostOperationOutcome(WireModel):
     # A one-shot job that did not exit cleanly: its exit account and the
     # container's own bounded output, captured before the helper removed it.
     diagnostic: Annotated[str, Field(max_length=8192)] | None = None
+    exit_account: ExitAccount | None = None
     process_logs: HostHelperProcessLogs | None = None
 
 

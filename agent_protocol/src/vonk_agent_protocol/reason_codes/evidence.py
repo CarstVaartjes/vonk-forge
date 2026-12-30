@@ -16,12 +16,14 @@ class AgentEvidenceCode(WireEnum):
     CLAIM_HINT_DROPPED = "agent_evidence.claim_hint_dropped"
     FAILURE_DIAGNOSTIC_LINE_DROPPED = "agent_evidence.failure_diagnostic_line_dropped"
     FAILURE_DIAGNOSTICS_DROPPED = "agent_evidence.failure_diagnostics_dropped"
+    FAILURE_EXIT_ACCOUNT_DROPPED = "agent_evidence.failure_exit_account_dropped"
     FAILURE_HELPER_ERROR_CODE_DROPPED = (
         "agent_evidence.failure_helper_error_code_dropped"
     )
     FAILURE_HELPER_EXIT_CODE_DROPPED = "agent_evidence.failure_helper_exit_code_dropped"
     FAILURE_PAGE_CACHE_DROPPED = "agent_evidence.failure_page_cache_dropped"
     FAILURE_STAGE_DROPPED = "agent_evidence.failure_stage_dropped"
+    FAILURE_RECOVERY_DROPPED = "agent_evidence.failure_recovery_dropped"
     INVENTORY_FABRIC_DROPPED = "agent_evidence.inventory_fabric_dropped"
     INVENTORY_HOST_SETTINGS_DROPPED = "agent_evidence.inventory_host_settings_dropped"
     INVENTORY_INSTALLATIONS_DROPPED = "agent_evidence.inventory_installations_dropped"

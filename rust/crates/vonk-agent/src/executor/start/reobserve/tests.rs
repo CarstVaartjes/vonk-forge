@@ -149,6 +149,7 @@ async fn settle_failed(seen: Seen, failed: Failed) -> Settled {
             .unwrap();
             helper_named.lock().unwrap().push(inspected.run_generation);
             let mut response = HostHelperResponse {
+                exit_account: None,
                 installation_intent_nonce: None,
                 schema_version: 1,
                 request_id: Some(request.request_id),
@@ -325,6 +326,7 @@ async fn proven_absence_stops_nothing() {
 
 fn image_missing() -> HostRuntimeError {
     HostRuntimeError::HelperRejected {
+        exit_account: None,
         code: HelperErrorCode::RuntimeImageMissing,
         diagnostic: None,
         process_logs: None,
@@ -360,6 +362,7 @@ async fn a_start_whose_image_is_absent_but_container_runs_goes_on() {
 
 fn busy_start() -> HostRuntimeError {
     HostRuntimeError::HelperRejected {
+        exit_account: None,
         code: HelperErrorCode::InstallationReconciliationBusy,
         diagnostic: None,
         process_logs: None,
@@ -431,6 +434,7 @@ async fn a_foreign_container_under_the_name_keeps_its_exact_stop() {
     let (settled, asked) = settle(
         Seen::Running,
         HostRuntimeError::HelperRejected {
+            exit_account: None,
             code: HelperErrorCode::OperationInvalidArtifact,
             diagnostic: None,
             process_logs: None,
@@ -538,6 +542,7 @@ async fn another_generations_container_under_a_retained_start_is_healed() {
     let (settled, asked, _, _) = settle_failed(
         Seen::Running,
         Failed::Retained(HostRuntimeError::HelperRejected {
+            exit_account: None,
             code: HelperErrorCode::OperationInvalidArtifact,
             diagnostic: None,
             process_logs: None,
@@ -550,6 +555,7 @@ async fn another_generations_container_under_a_retained_start_is_healed() {
 
 fn process_exited() -> HostRuntimeError {
     HostRuntimeError::HelperRejected {
+        exit_account: None,
         code: HelperErrorCode::RuntimeProcessExited,
         diagnostic: None,
         process_logs: None,
@@ -657,6 +663,7 @@ fn a_start_refused_with_a_typed_conflict_ends_with_that_code() {
 
 fn plan_refused() -> HostRuntimeError {
     HostRuntimeError::HelperRejected {
+        exit_account: None,
         code: HelperErrorCode::RuntimePlanRefused,
         diagnostic: None,
         process_logs: None,

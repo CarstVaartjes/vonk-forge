@@ -102,6 +102,13 @@ def adopt_progress_phase(word: str) -> ProgressPhase | None:
         return RETIRED_PROGRESS_PHASE_SPELLINGS.get(word)
 
 
+class FailureRecovery(WireEnum):
+    """The bounded recovery advice an agent failure result carries."""
+
+    INSPECT_BEFORE_RESUME = "inspect-before-resume"
+    RETRY_OR_INSPECT = "retry-or-inspect"
+
+
 class FailureStage(WireEnum):
     """The step an operation stopped at: a short, stable, secret-free word."""
 
@@ -169,6 +176,7 @@ __all__ = [
     "RETIRED_PROGRESS_PHASE_SPELLINGS",
     "TRANSFER_PHASES",
     "WAITING_PHASES",
+    "FailureRecovery",
     "FailureStage",
     "HostHelperResponseStatus",
     "ProgressPhase",

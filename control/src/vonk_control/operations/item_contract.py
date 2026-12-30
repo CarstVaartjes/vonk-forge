@@ -31,7 +31,7 @@ from pydantic import (
 
 from vonk_agent_protocol.agent_operations import AgentFailureResult, AgentOperation
 from vonk_agent_protocol.contracts import validate_result_for_operation
-from vonk_agent_protocol.failure_evidence import FailureDiagnostics
+from vonk_agent_protocol.failure_evidence import ExitAccount, FailureDiagnostics
 from vonk_agent_protocol.integer_domains import MAX_DATABASE_INTEGER
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
 from vonk_agent_protocol.optional_evidence import EvidenceDrop
@@ -96,6 +96,8 @@ class OperationResultFacts(BaseModel):
     #: A job process's measured exit code, as its receipt reports it.
     exit_code: int | None = None
     stage: Text | None = None
+    #: The typed exit facts the agent or helper reported beside its prose.
+    exit_account: ExitAccount | None = None
     stdout: Text | None = None
     stderr: Text | None = None
     log_excerpt: Text | None = None
@@ -134,6 +136,12 @@ class OperationResultFacts(BaseModel):
             except TypeError, ValueError:
                 document["diagnostics"] = None
                 document["diagnostics_invalid"] = True
+        raw_account = document.get("exit_account")
+        if raw_account is not None:
+            try:
+                document["exit_account"] = read_stored_model(ExitAccount, raw_account)
+            except TypeError, ValueError:
+                document["exit_account"] = None
         try:
             document["dropped_evidence"] = [
                 read_stored_model(EvidenceDrop, drop)

@@ -60,6 +60,9 @@ impl<R: CommandRunner> OperationExecutor<R> {
             diagnostic: evidence
                 .filter(|_| failed)
                 .map(|evidence| evidence.summary.clone()),
+            exit_account: evidence
+                .filter(|_| failed)
+                .map(|evidence| evidence.exit_account.clone()),
             process_logs: evidence
                 .filter(|_| failed)
                 .and_then(|evidence| evidence.logs.as_deref().cloned()),
@@ -153,6 +156,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
             logs: record.process_logs.filter(|_| failed).map(Box::new),
             log_error: record.diagnostic.filter(|_| failed),
             container_labels: None,
+            exit_account: record.exit_account.filter(|_| failed),
         })
     }
 }

@@ -27,6 +27,8 @@ pub enum HostRuntimeError {
     HelperRejected {
         code: HelperErrorCode,
         diagnostic: Option<String>,
+        /// The typed exit account the helper reported with the exit.
+        exit_account: Option<vonk_agent_protocol::generated::ExitAccount>,
         /// The rejected container's own retained output, per stream, when the
         /// helper could read it. Absence is reported, never read as empty.
         process_logs: Option<Box<FailureProcessLogs>>,
@@ -238,6 +240,7 @@ impl HostRuntimeError {
         let code = self.preflight_code();
         match self {
             Self::HelperRejected {
+                exit_account: None,
                 diagnostic: Some(detail),
                 ..
             } if !detail.is_empty() => format!("{code} {detail}"),
@@ -253,6 +256,18 @@ impl HostRuntimeError {
     pub fn diagnostic(&self) -> Option<&str> {
         match self {
             Self::HelperRejected { diagnostic, .. } => diagnostic.as_deref(),
+            Self::Io(_)
+            | Self::Controller(_)
+            | Self::HelperProtocol(_)
+            | Self::HelperProtocolBound { .. }
+            | Self::StopUncertain => None,
+        }
+    }
+
+    /// The typed exit account a rejected process exit carried.
+    pub fn exit_account(&self) -> Option<&vonk_agent_protocol::generated::ExitAccount> {
+        match self {
+            Self::HelperRejected { exit_account, .. } => exit_account.as_ref(),
             Self::Io(_)
             | Self::Controller(_)
             | Self::HelperProtocol(_)

@@ -111,13 +111,19 @@ fn stop_path_records_hardware_failure_and_leaves_fresh_attempt_admissible() {
     };
     assert_eq!(
         crate::runtime_logs::classify(Some(&state), None),
-        crate::runtime_logs::ExitCause::HostMemoryExhausted
+        ExitCause::HostMemoryExhausted
     );
     let failed = crate::operations::process_exited(Err("no log".into()), Ok(state));
-    let OperationError::RuntimeProcessExited { exit_summary, .. } = failed else {
+    let OperationError::RuntimeProcessExited {
+        exit_summary,
+        exit_account,
+        ..
+    } = failed
+    else {
         panic!("wrong failure type");
     };
     assert!(exit_summary.contains("exit_cause=host_memory_exhausted"));
+    assert_eq!(exit_account.cause, ExitCause::HostMemoryExhausted);
     assert!(exit_summary.contains("mem_available_bytes=1"));
     let calls = runner.calls.lock().unwrap();
     assert_eq!(calls[0][0], "inspect");

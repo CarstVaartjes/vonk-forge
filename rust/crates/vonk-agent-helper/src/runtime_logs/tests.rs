@@ -616,3 +616,34 @@ fn a_cause_well_above_the_end_of_a_capture_still_names_the_exit() {
         }
     }
 }
+
+#[test]
+fn the_exit_account_carries_the_code_signal_and_cause_beside_the_summary() {
+    // Wrong implementation this catches: the account loses the signal or
+    // carries the summary's raw exit status as a cause.
+    let killed = exit_account(Ok(&exit(137, false, "")), None);
+    assert_eq!(
+        killed,
+        ExitAccount {
+            cause: ExitCause::CrashedBySignal,
+            code: Some(137),
+            signal: Some(9),
+        }
+    );
+    let terminated = exit_account(Ok(&exit(143, false, "")), None);
+    assert_eq!(terminated.signal, Some(15));
+    assert_eq!(terminated.cause, ExitCause::Unclassified);
+    let no_signal = exit_account(Ok(&exit(1, false, "")), None);
+    assert_eq!(no_signal.code, Some(1));
+    assert_eq!(no_signal.signal, None);
+    assert_eq!(no_signal.cause, ExitCause::Unclassified);
+    let unreadable = exit_account(Err("could not inspect"), None);
+    assert_eq!(
+        unreadable,
+        ExitAccount {
+            cause: ExitCause::Unclassified,
+            code: None,
+            signal: None,
+        }
+    );
+}

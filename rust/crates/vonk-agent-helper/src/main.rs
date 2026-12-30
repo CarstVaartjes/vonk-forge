@@ -58,6 +58,7 @@ struct HelperRejection {
     exit_code: Option<i32>,
     detail: String,
     diagnostic: Option<String>,
+    exit_account: Option<Box<vonk_agent_protocol::generated::ExitAccount>>,
     process_logs: Option<Box<HostHelperProcessLogs>>,
     installation_intent_nonce: Option<String>,
 }
@@ -70,6 +71,7 @@ impl HelperRejection {
             exit_code: None,
             detail: detail.into(),
             diagnostic: None,
+            exit_account: None,
             process_logs: None,
             installation_intent_nonce: None,
         }
@@ -86,6 +88,7 @@ impl HelperRejection {
             exit_code: None,
             detail: detail.into(),
             diagnostic: None,
+            exit_account: None,
             process_logs: None,
             installation_intent_nonce: None,
         }
@@ -144,7 +147,7 @@ impl HelperRejection {
             | OperationError::InstallationReconciliationStorageUnavailable
             | OperationError::Io(_) => None,
         };
-        let (diagnostic, process_logs) = match &error {
+        let (diagnostic, process_logs, exit_account) = match &error {
             OperationError::CommandFailed { cause } => {
                 let (code, stderr) = match cause {
                     vonk_agent_helper::operations::CommandFailure::Exit { code, stderr } => {
@@ -155,7 +158,7 @@ impl HelperRejection {
                 let mut logs =
                     vonk_agent_helper::runtime_logs::retain_container(&[], stderr.as_bytes());
                 logs.exit_code = code.and_then(|code| u32::try_from(code).ok());
-                (None, Some(Box::new(logs)))
+                (None, Some(Box::new(logs)), None)
             }
             // The container's own output is the evidence for an exited
             // workload, so it crosses as its own typed per-stream document
@@ -164,6 +167,7 @@ impl HelperRejection {
                 logs,
                 capture_error,
                 exit_summary,
+                exit_account,
             } => (
                 // Always present: the exit code, OOM flag and cause token, and
                 // when the output could not be read, why.
@@ -172,6 +176,7 @@ impl HelperRejection {
                     *capture_error,
                 )),
                 logs.clone(),
+                Some(Box::new(exit_account.clone())),
             ),
             OperationError::RuntimeJobWaitFailed { evidence } => (
                 Some(
@@ -186,6 +191,9 @@ impl HelperRejection {
                         .collect(),
                 ),
                 evidence.as_ref().and_then(|evidence| evidence.logs.clone()),
+                evidence
+                    .as_ref()
+                    .map(|evidence| Box::new(evidence.exit_account.clone())),
             ),
             OperationError::InvalidOperation
             | OperationError::RuntimePlanRefused
@@ -211,7 +219,7 @@ impl HelperRejection {
             | OperationError::StopUncertain
             | OperationError::InstallationReconciliationBusy
             | OperationError::InstallationReconciliationStorageUnavailable
-            | OperationError::Io(_) => (None, None),
+            | OperationError::Io(_) => (None, None, None),
         };
         // The journal line names a failed command's cause; `detail` reaches
         // the wire only for a package install failure, never for this code.
@@ -321,6 +329,7 @@ impl HelperRejection {
             exit_code,
             detail,
             diagnostic,
+            exit_account,
             process_logs,
             installation_intent_nonce,
         }
@@ -495,6 +504,7 @@ fn reject(stream: &mut UnixStream, error: &HelperRejection) {
                 kept.into_iter().collect()
             }),
         process_logs: error.process_logs.as_deref().cloned(),
+        exit_account: error.exit_account.as_deref().cloned(),
         container_labels: None,
         schema_version: 1,
         request_id,
@@ -520,7 +530,7 @@ fn handle(
     verifier: &GrantVerifier,
     executor: &OperationExecutor<ProcessCommandRunner>,
     node_id: &str,
-) -> Result<(), HelperRejection> {
+) -> Result<(), Box<HelperRejection>> {
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .map_err(|_| {
@@ -563,7 +573,10 @@ fn handle(
             )
         })?;
         return write_frame(stream, &body).map_err(|error| {
-            HelperRejection::new(HelperErrorCode::OperationFailed, error.safe_detail())
+            Box::new(HelperRejection::new(
+                HelperErrorCode::OperationFailed,
+                error.safe_detail(),
+            ))
         });
     }
     if let Some(report) =
@@ -578,7 +591,10 @@ fn handle(
             )
         })?;
         return write_frame(stream, &body).map_err(|error| {
-            HelperRejection::new(HelperErrorCode::OperationFailed, error.safe_detail())
+            Box::new(HelperRejection::new(
+                HelperErrorCode::OperationFailed,
+                error.safe_detail(),
+            ))
         });
     }
     if let Ok(removal) = vonk_agent_protocol::parse_strict::<
@@ -644,6 +660,7 @@ fn handle(
                 process_running: None,
                 job_progress_at: None,
                 diagnostic: failure.map(|(_, detail)| detail),
+                exit_account: None,
                 process_logs: None,
                 container_labels: None,
             },
@@ -656,10 +673,10 @@ fn handle(
         let request_id = inspection.request_id.to_string();
         if inspection.content_observation == Some(true) {
             if inspection.include_logs == Some(true) {
-                return Err(HelperRejection::new(
+                return Err(Box::new(HelperRejection::new(
                     HelperErrorCode::RequestInvalid,
                     "content observation cannot read logs",
-                ));
+                )));
             }
             let complete = executor
                 .observe_preparation(&inspection.request_sha256)
@@ -677,6 +694,7 @@ fn handle(
                     process_running: None,
                     job_progress_at: None,
                     diagnostic: None,
+                    exit_account: None,
                     process_logs: None,
                     container_labels: None,
                 },
@@ -695,6 +713,7 @@ fn handle(
                 // Why a requested tail is missing; never an empty tail that
                 // reads like a workload with nothing to say.
                 diagnostic: inspected.log_error,
+                exit_account: inspected.exit_account,
                 process_logs: inspected.logs.map(|logs| *logs),
                 container_labels: inspected.container_labels,
                 installation_intent_nonce: None,
@@ -716,10 +735,10 @@ fn handle(
     })?;
     let request_id = request.claims.request_id.to_string();
     if request.claims.node_id != node_id {
-        return Err(HelperRejection::new(
+        return Err(Box::new(HelperRejection::new(
             HelperErrorCode::GrantNodeMismatch,
             "grant is for a different node",
-        ));
+        )));
     }
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -741,6 +760,7 @@ fn handle(
         })?;
     let response = HelperResponse {
         diagnostic: outcome.diagnostic.clone(),
+        exit_account: outcome.exit_account.clone(),
         process_logs: outcome.process_logs.clone(),
         container_labels: None,
         installation_intent_nonce: None,
@@ -773,7 +793,7 @@ fn respond(
     stream: &mut UnixStream,
     request_id: &str,
     response: HelperResponse,
-) -> Result<(), HelperRejection> {
+) -> Result<(), Box<HelperRejection>> {
     let body = vonk_agent_protocol::canonical_generated_json(&response).map_err(|_error| {
         HelperRejection::for_request(
             request_id,
@@ -782,11 +802,11 @@ fn respond(
         )
     })?;
     write_frame(stream, &body).map_err(|error| {
-        HelperRejection::for_request(
+        Box::new(HelperRejection::for_request(
             request_id,
             HelperErrorCode::OperationFailed,
             error.safe_detail(),
-        )
+        ))
     })
 }
 

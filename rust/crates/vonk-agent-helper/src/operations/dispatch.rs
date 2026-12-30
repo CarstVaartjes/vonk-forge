@@ -177,6 +177,9 @@ impl<R: CommandRunner> OperationExecutor<R> {
             status,
             exit_code: exit_code.map(i64::from),
             diagnostic: evidence.as_ref().map(|evidence| evidence.summary.clone()),
+            exit_account: evidence
+                .as_ref()
+                .map(|evidence| evidence.exit_account.clone()),
             process_logs: evidence
                 .and_then(|evidence| evidence.logs)
                 .map(|logs| *logs),

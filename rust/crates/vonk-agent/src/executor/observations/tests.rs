@@ -362,6 +362,7 @@ fn lifecycle_inspector(socket: &Path, running: bool) -> thread::JoinHandle<()> {
         let request: vonk_agent_protocol::RecipeRunInspectionRequest =
             vonk_agent_protocol::parse_strict(&body).unwrap();
         let response = HostHelperResponse {
+            exit_account: None,
             installation_intent_nonce: None,
             schema_version: 1,
             request_id: Some(request.request_id),
@@ -653,6 +654,7 @@ async fn exited_serving_workload_carries_its_retained_output() {
             let with_output = request.include_logs == Some(true);
             asked_for_output.push(with_output);
             let mut response = HostHelperResponse {
+                exit_account: None,
                 installation_intent_nonce: None,
                 schema_version: 1,
                 request_id: Some(request.request_id),
@@ -754,6 +756,7 @@ async fn exited_serving_workload_carries_its_retained_output() {
         HelperErrorCode::OperationCommandFailed,
     ] {
         let missing = crate::host_runtime::HostRuntimeError::HelperRejected {
+            exit_account: None,
             code,
             diagnostic: None,
             process_logs: None,
@@ -822,6 +825,7 @@ async fn an_observation_names_the_generation_of_its_run() {
         )
         .unwrap();
         let response = HostHelperResponse {
+            exit_account: None,
             installation_intent_nonce: None,
             schema_version: 1,
             request_id: Some(request.request_id),

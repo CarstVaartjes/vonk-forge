@@ -197,6 +197,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
                     let denied = matches!(
                         &error,
                         crate::host_runtime::HostRuntimeError::HelperRejected {
+                            exit_account: None,
                             code: HelperErrorCode::GrantUnauthorized
                                 | HelperErrorCode::GrantInvalid
                                 | HelperErrorCode::PeerIdentityInvalid
