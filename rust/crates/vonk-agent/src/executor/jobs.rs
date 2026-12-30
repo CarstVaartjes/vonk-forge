@@ -173,10 +173,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
         // The exit is observed; the stop record is bookkeeping, and a
         // failure to retire it is journaled with its cause.
         self.record_job_stop(job.job_scope);
-        let cause = outcome
-            .diagnostic
-            .as_deref()
-            .and_then(ExitCause::of_summary);
+        let cause = outcome.exit_account.as_ref().map(|account| account.cause);
         let reason = if code.cast_unsigned() == JOB_CANCEL_EXIT_CODE {
             Some("job adapter exited after interruption")
         } else if cause == Some(ExitCause::HostMemoryExhausted) {
@@ -199,10 +196,11 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
             diagnostics.stdout = logs.stdout.clone();
             diagnostics.stderr = logs.stderr.clone();
         }
-        // The helper's exit cause travels in the receipt as the same typed
-        // properties the failure evidence reports: every later judgement of
-        // this exit, after a restart too, reads it from there. The cause is
-        // what the agent decides by; the code only takes a free slot.
+        diagnostics.exit_account.clone_from(&outcome.exit_account);
+        // The typed exit account travels on the receipt; the preflight
+        // properties keep the same facts readable in the failure evidence.
+        // The cause is what the agent decides by; the code only takes a free
+        // slot.
         if let Some(cause) = cause {
             for (name, value) in [
                 (
@@ -868,10 +866,9 @@ pub(super) fn receipt_exit_cause(receipt: &RecipeJobRunResult) -> Option<ExitCau
     receipt
         .diagnostics
         .as_ref()?
-        .preflight
-        .iter()
-        .find(|property| property.name == crate::failure_evidence::EXIT_CAUSE_FIELD)
-        .and_then(|property| ExitCause::from_token(&property.value))
+        .exit_account
+        .as_ref()
+        .map(|account| account.cause)
 }
 
 /// A measured nonzero process exit retains its real output and exit account,
@@ -904,10 +901,15 @@ pub(super) fn job_failure(receipt: RecipeJobRunResult) -> ExecutionResult {
         FailureCode::RecipeJobRunFailed
     };
     let logs = process_logs(&receipt);
+    let exit_account = receipt
+        .diagnostics
+        .as_ref()
+        .and_then(|diagnostics| diagnostics.exit_account.clone());
     ExecutionResult::Failed(
         Failure::new(reason)
             .code(code)
             .diagnostic(diagnostic)
+            .exit_account(exit_account)
             .process_logs(logs)
             .receipt(receipt),
     )

@@ -19,7 +19,11 @@ from vonk_agent_protocol.agent_operations import (
 )
 from vonk_agent_protocol.claims import AgentRuntimeIdentity
 from vonk_agent_protocol.contracts import AgentResult
-from vonk_agent_protocol.failure_evidence import LOG_TAIL_BYTES, FailureDiagnostics
+from vonk_agent_protocol.failure_evidence import (
+    LOG_TAIL_BYTES,
+    ExitCause,
+    FailureDiagnostics,
+)
 from vonk_agent_protocol.lifecycle_vocabulary import (
     FailureCode,
     LifecycleState,
@@ -38,6 +42,7 @@ from vonk_control.failures.evidence import (
     FailureEvidenceBundle,
     FailureEvidenceService,
     _keep_retained,
+    classification,
     collect_failure,
     log_tail,
     safe_text,
@@ -1630,3 +1635,23 @@ def test_subprocess_exit_and_final_stderr_survive_store_and_evidence_download(tm
     downloaded = FailureEvidenceBundle.model_validate_json(consumed.model_dump_json())
     assert downloaded.diagnostics.process_exit_code == 125
     assert downloaded.diagnostics.stderr.text == "opaque Podman database failure"
+
+
+def test_a_typed_exit_account_classifies_capacity_without_reading_prose() -> None:
+    """Catches an OOM exit losing its capacity classification with its summary."""
+
+    facts = OperationResultFacts.model_validate(
+        {
+            "error_code": "recipe_start_failed",
+            "exit_account": {"cause": "oom_killed", "code": 137, "signal": 9},
+        }
+    )
+    assert facts.exit_account is not None
+    assert facts.exit_account.cause is ExitCause.OOM_KILLED
+    assert classification("recipe.start", facts) == "capacity"
+
+    damaged = OperationResultFacts.model_validate(
+        {"error_code": "recipe_start_failed", "exit_account": {"cause": "invented"}}
+    )
+    assert damaged.exit_account is None
+    assert classification("recipe.start", damaged) == "runtime"

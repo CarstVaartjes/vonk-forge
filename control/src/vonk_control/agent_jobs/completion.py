@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from vonk_agent_protocol.agent_operations import AgentOperation
+from vonk_agent_protocol.agent_operations import AgentFailureResult, AgentOperation
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.contracts import AgentResultPayload, canonical_payload
 from vonk_agent_protocol.lifecycle_vocabulary import AgentResultState
@@ -116,10 +116,12 @@ def _report_event(
         # A dependency or resource wait keeps the order and spends no retry; a
         # cancel the parent asked for ends it here.
         verdict = result_disposition(operation.kind, state, result)
+        helper_error_code = (
+            result.helper_error_code if isinstance(result, AgentFailureResult) else None
+        )
         effect = (
             Effect.NONE
-            if result.get("helper_error_code")
-            == HelperErrorCode.GRANT_TIME_WINDOW.value
+            if helper_error_code is HelperErrorCode.GRANT_TIME_WINDOW
             or (
                 operation.kind == AgentOperation.RECIPE_JOB_RUN.value
                 and job_attempt_did_not_launch(result)
@@ -163,11 +165,10 @@ def note_report(
         return
     if event.outcome is Outcome.CANCELLED or not event.consumes_retry:
         return
-    code = (
-        result.get("helper_error_code")
-        or result.get("error_code")
-        or result.get("wait_reason")
+    helper_error_code = (
+        result.helper_error_code if isinstance(result, AgentFailureResult) else None
     )
+    code = helper_error_code or result.get("error_code") or result.get("wait_reason")
     if isinstance(code, str) and code:
         note_repeat(
             session,

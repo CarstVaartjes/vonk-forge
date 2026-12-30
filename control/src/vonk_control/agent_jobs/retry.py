@@ -13,7 +13,11 @@ from sqlalchemy.orm import Session, object_session
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.sql.elements import ColumnElement
 
-from vonk_agent_protocol.agent_operations import AgentFailureKind, AgentOperation
+from vonk_agent_protocol.agent_operations import (
+    AgentFailureKind,
+    AgentFailureResult,
+    AgentOperation,
+)
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.contracts import (
     canonical_payload,
@@ -100,20 +104,22 @@ def result_disposition(kind: str, state: str, result: WireModel) -> Disposition:
     irreversible job is reissued only from a report that positively stopped
     before execution, and an agent upgrade only when no package activated.
     """
-    codes = (result.get("error_code"), result.get("helper_error_code"))
+    helper_error_code = (
+        result.helper_error_code if isinstance(result, AgentFailureResult) else None
+    )
+    codes = (result.get("error_code"), helper_error_code)
     if result.get("failure_kind") == AgentFailureKind.INVALID_AUTHORITY or any(
         isinstance(code, str) and is_security_failure(code) for code in codes
     ):
         return Disposition.SECURITY
-    if result.get("helper_error_code") == HelperErrorCode.GRANT_TIME_WINDOW.value:
+    if helper_error_code is HelperErrorCode.GRANT_TIME_WINDOW:
         # Verified grant, no effects: re-plan under the durable recovery budget.
         return Disposition.OBSERVE
     if kind == AgentOperation.AGENT_UPGRADE.value:
         # No package activation occurred; retry the exact package behind its fence.
         return (
             Disposition.WAIT
-            if result.get("helper_error_code")
-            == HelperErrorCode.PACKAGE_PREPARATION_UNAVAILABLE.value
+            if helper_error_code is HelperErrorCode.PACKAGE_PREPARATION_UNAVAILABLE
             and state == LifecycleState.FAILED.value
             else Disposition.FAIL
         )

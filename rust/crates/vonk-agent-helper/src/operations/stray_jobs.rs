@@ -201,7 +201,10 @@ impl<R: CommandRunner> OperationExecutor<R> {
         )
         .is_ok_and(|metadata| metadata.is_file());
         if let OperationError::RuntimeProcessExited {
-            logs, exit_summary, ..
+            logs,
+            exit_summary,
+            exit_account,
+            ..
         } = process_exited(logs, exit)
         {
             let tail = |stream: Option<&str>| stream.unwrap_or("").escape_debug().to_string();
@@ -222,6 +225,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                     Some(&JobEvidence {
                         logs,
                         summary: exit_summary,
+                        exit_account,
                     }),
                 );
             }

@@ -293,10 +293,12 @@
         "agent_evidence.claim_hint_dropped",
         "agent_evidence.failure_diagnostic_line_dropped",
         "agent_evidence.failure_diagnostics_dropped",
+        "agent_evidence.failure_exit_account_dropped",
         "agent_evidence.failure_helper_error_code_dropped",
         "agent_evidence.failure_helper_exit_code_dropped",
         "agent_evidence.failure_page_cache_dropped",
         "agent_evidence.failure_stage_dropped",
+        "agent_evidence.failure_recovery_dropped",
         "agent_evidence.inventory_fabric_dropped",
         "agent_evidence.inventory_host_settings_dropped",
         "agent_evidence.inventory_installations_dropped",
@@ -495,6 +497,17 @@
           "default": null,
           "title": "Error Code"
         },
+        "exit_account": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExitAccount"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "failure_kind": {
           "anyOf": [
             {
@@ -509,16 +522,13 @@
         "helper_error_code": {
           "anyOf": [
             {
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string"
+              "$ref": "#/$defs/HelperErrorCode"
             },
             {
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Helper Error Code"
+          "default": null
         },
         "helper_exit_code": {
           "anyOf": [
@@ -573,16 +583,13 @@
         "recovery": {
           "anyOf": [
             {
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string"
+              "$ref": "#/$defs/FailureRecovery"
             },
             {
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Recovery"
+          "default": null
         },
         "retry_after_seconds": {
           "anyOf": [
@@ -601,16 +608,13 @@
         "stage": {
           "anyOf": [
             {
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string"
+              "$ref": "#/$defs/FailureStage"
             },
             {
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Stage"
+          "default": null
         },
         "status": {
           "anyOf": [
@@ -3750,6 +3754,65 @@
       "title": "ExecuteContainerRuntimeRequestOperation",
       "type": "object"
     },
+    "ExitAccount": {
+      "additionalProperties": false,
+      "description": "Typed account of a workload process exit, beside its one-line summary.",
+      "properties": {
+        "cause": {
+          "$ref": "#/$defs/ExitCause"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "signal": {
+          "anyOf": [
+            {
+              "maximum": 64,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Signal"
+        }
+      },
+      "required": [
+        "cause"
+      ],
+      "title": "ExitAccount",
+      "type": "object"
+    },
+    "ExitCause": {
+      "description": "Why a workload process exited, matching the Rust ``ExitCause`` tokens.",
+      "enum": [
+        "oom_killed",
+        "host_memory_exhausted",
+        "bad_arguments",
+        "missing_file",
+        "unsupported_gpu_arch",
+        "image_arch_mismatch",
+        "start_refused",
+        "crashed_by_signal",
+        "python_exception",
+        "unclassified"
+      ],
+      "title": "ExitCause",
+      "type": "string"
+    },
     "ExpiredRenewRequest": {
       "additionalProperties": false,
       "description": "Proof of possession, bound to the exact durable replacement CSR.",
@@ -3925,6 +3988,17 @@
           "maxItems": 8,
           "title": "Collector Errors",
           "type": "array"
+        },
+        "exit_account": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExitAccount"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "model_store_layout": {
           "anyOf": [
@@ -4132,6 +4206,15 @@
       "title": "FailureProperty",
       "type": "object"
     },
+    "FailureRecovery": {
+      "description": "The bounded recovery advice an agent failure result carries.",
+      "enum": [
+        "inspect-before-resume",
+        "retry-or-inspect"
+      ],
+      "title": "FailureRecovery",
+      "type": "string"
+    },
     "FailureStage": {
       "description": "The step an operation stopped at: a short, stable, secret-free word.",
       "enum": [
@@ -4168,6 +4251,7 @@
         "model-materialization",
         "observation-identity",
         "output-storage",
+        "prebuilt-pull",
         "retained-container",
         "run-storage",
         "runtime-adapter",
@@ -5065,6 +5149,17 @@
           ],
           "default": null
         },
+        "exit_account": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExitAccount"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "exit_code": {
           "anyOf": [
             {
@@ -5254,6 +5349,17 @@
           ],
           "default": null,
           "title": "Diagnostic"
+        },
+        "exit_account": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExitAccount"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "exit_code": {
           "anyOf": [
@@ -9610,19 +9716,27 @@
           ],
           "default": null
         },
-        "helper_error_code": {
+        "exit_account": {
           "anyOf": [
             {
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string"
+              "$ref": "#/$defs/ExitAccount"
             },
             {
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Helper Error Code"
+          "default": null
+        },
+        "helper_error_code": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HelperErrorCode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "helper_exit_code": {
           "anyOf": [
@@ -9652,16 +9766,13 @@
         "stage": {
           "anyOf": [
             {
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string"
+              "$ref": "#/$defs/FailureStage"
             },
             {
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Stage"
+          "default": null
         }
       },
       "title": "OutcomeEvidence",
@@ -11545,10 +11656,7 @@
           "title": "Diagnostic"
         },
         "stage": {
-          "maxLength": 128,
-          "minLength": 1,
-          "title": "Stage",
-          "type": "string"
+          "$ref": "#/$defs/FailureStage"
         }
       },
       "required": [
@@ -15663,6 +15771,7 @@
     "ErrorContextResponse": "vonk_agent_protocol.error_response.ErrorContextResponse",
     "EvidenceDrop": "vonk_agent_protocol.optional_evidence.EvidenceDrop",
     "ExecuteContainerRuntimeRequestOperation": "vonk_agent_protocol.host_helper.ExecuteContainerRuntimeRequestOperation",
+    "ExitAccount": "vonk_agent_protocol.failure_evidence.ExitAccount",
     "ExpiredRenewRequest": "vonk_agent_protocol.enrollment.ExpiredRenewRequest",
     "FabricDevice": "vonk_agent_protocol.host_tuning.FabricDevice",
     "FailureDiagnostics": "vonk_agent_protocol.failure_evidence.FailureDiagnostics",
@@ -15905,6 +16014,7 @@
     "ErrorContextResponse": "#/$defs/ErrorContextResponse",
     "EvidenceDrop": "#/$defs/EvidenceDrop",
     "ExecuteContainerRuntimeRequestOperation": "#/$defs/ExecuteContainerRuntimeRequestOperation",
+    "ExitAccount": "#/$defs/ExitAccount",
     "ExpiredRenewRequest": "#/$defs/ExpiredRenewRequest",
     "FabricDevice": "#/$defs/FabricDevice",
     "FailureDiagnostics": "#/$defs/FailureDiagnostics",

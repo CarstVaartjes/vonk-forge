@@ -462,10 +462,14 @@ impl<R: CommandRunner> OperationExecutor<R> {
             let (logs, exit) = this.container_exit_evidence(&target);
             match process_exited(logs, exit) {
                 OperationError::RuntimeProcessExited {
-                    logs, exit_summary, ..
+                    logs,
+                    exit_summary,
+                    exit_account,
+                    ..
                 } => Some(Box::new(JobEvidence {
                     logs,
                     summary: exit_summary,
+                    exit_account,
                 })),
                 OperationError::InvalidOperation
                 | OperationError::RuntimePlanRefused

@@ -44,6 +44,7 @@ from vonk_forge_contracts import (
 from vonk_forge_contracts.catalog_index import PREBUILT_REFERENCE_PATTERN
 
 from vonk_agent_protocol.agent_operations import AgentFailureKind, AgentFailureResult
+from vonk_agent_protocol.agent_words import FailureStage
 from vonk_agent_protocol.build_import import RecipeBuildEvidence
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_agent_protocol.outcome import UnknownOutcomeError
@@ -600,7 +601,7 @@ class PrebuiltImageImporter:
                                     ],
                                     failure_kind=AgentFailureKind.TEMPORARY_DEPENDENCY,
                                     retry_after_seconds=5,
-                                    stage="prebuilt-pull",
+                                    stage=FailureStage.PREBUILT_PULL,
                                 ).model_dump(mode="json")
                             },
                         }

@@ -68,7 +68,7 @@ HOST_PATH_MARKER = "<host-path>"
 _PATH_TOKEN = re.compile(r"[^\s'\"`()\[\]{},;=:]*[/\\][^\s'\"`()\[\]{},;=:]*")
 
 
-# The shortest bound of any prose leaf (``recovery``): a redaction that makes a
+# A conservative prose bound: a redaction that makes a
 # sentence longer is cut to this or its own length, so it stays within the
 # bound the original met.
 _SHORTEST_PROSE_BOUND = 128

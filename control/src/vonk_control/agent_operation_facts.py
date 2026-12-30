@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
-from vonk_agent_protocol.agent_operations import AgentOperation
+from vonk_agent_protocol.agent_operations import AgentFailureResult, AgentOperation
 from vonk_agent_protocol.agent_words import FailureStage
 from vonk_agent_protocol.contracts import AgentClaim
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
@@ -405,8 +405,7 @@ def job_run_bound(session: Session, operation: StoredOperation) -> datetime | No
 #: ``output-storage``, the runtime adapter and the stop stages also occur after
 #: dispatch and are never in this set.
 JOB_PRE_LAUNCH_STAGES = frozenset(
-    stage.value
-    for stage in (
+    {
         FailureStage.ARTIFACT_DISTRIBUTION,
         FailureStage.IMAGE_VERIFICATION,
         FailureStage.INSTALLATION_DIRECTORY,
@@ -419,19 +418,31 @@ JOB_PRE_LAUNCH_STAGES = frozenset(
         FailureStage.RUNTIME_CACHE,
         FailureStage.RUNTIME_METADATA,
         FailureStage.RUNTIME_PROJECTION,
-    )
+    }
 )
+
+
+def _report_stage(result: object) -> FailureStage | None:
+    if isinstance(result, AgentFailureResult):
+        return result.stage
+    if isinstance(result, RecipeJobRunResult) or not isinstance(result, Mapping):
+        return None
+    raw = result.get("stage")
+    if isinstance(raw, FailureStage):
+        return raw
+    if not isinstance(raw, str):
+        return None
+    try:
+        return FailureStage(raw)
+    except ValueError:
+        return None
 
 
 def job_attempt_did_not_launch(result: object) -> bool:
     """A job run's failure report proves this attempt never ran the job: it
     stopped at a pre-launch stage and carries no process receipt.  The report
     is a typed result or its stored document."""
-    return (
-        isinstance(result, Mapping)
-        and not isinstance(result, RecipeJobRunResult)
-        and result.get("stage") in JOB_PRE_LAUNCH_STAGES
-    )
+    return _report_stage(result) in JOB_PRE_LAUNCH_STAGES
 
 
 #: Orders a Spark's workload intent fences. A JobRun is never one: it belongs

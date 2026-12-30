@@ -65,6 +65,7 @@ def _evidence(body: AgentFailureResult) -> OutcomeEvidence | None:
         "helper_exit_code": body.helper_exit_code,
         "stage": body.stage,
         "diagnostic": body.diagnostic,
+        "exit_account": body.exit_account,
         "package_activation": body.package_activation,
     }
     present = {name: value for name, value in fields.items() if value is not None}

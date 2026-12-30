@@ -83,6 +83,7 @@ pub(super) fn with_store_failure(
             HostRuntimeError::HelperRejected {
                 code,
                 diagnostic,
+                exit_account,
                 process_logs,
             },
             Some(failure),
@@ -92,6 +93,7 @@ pub(super) fn with_store_failure(
                 Some(helper) => format!("{failure}; {helper}"),
                 None => failure.to_string(),
             }),
+            exit_account,
             process_logs,
         },
         (error, Some(failure)) => {

@@ -129,6 +129,7 @@ impl<R: ProcessRunner> RecipeExecutor<'_, R> {
                                 .diagnostic
                                 .unwrap_or_else(|| format!("exit_code={:?}", outcome.exit_code)),
                         )
+                        .exit_account(outcome.exit_account)
                         .process_logs(outcome.process_logs.map(|logs| *logs)),
                 ))
             }

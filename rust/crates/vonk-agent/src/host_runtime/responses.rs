@@ -51,7 +51,9 @@ pub(super) fn require_executed_outcome(
     if response.installation_intent_nonce.is_some() {
         return Err(malformed());
     }
-    let evidence = response.diagnostic.is_some() || response.process_logs.is_some();
+    let evidence = response.diagnostic.is_some()
+        || response.process_logs.is_some()
+        || response.exit_account.is_some();
     if evidence && response.exit_code.is_none_or(|code| code == 0)
         || !stop_uncertain
             && response.status != HostHelperResponseStatus::ContainerRuntimeRequestExecuted
@@ -83,6 +85,9 @@ pub(crate) fn runtime_rejection(
         || response.diagnostic.is_some()
             && (action != HostRuntimeAction::RunInspect
                 || code != HelperErrorCode::RuntimeProcessExited)
+        || response.exit_account.is_some()
+            && (action != HostRuntimeAction::RunInspect
+                || code != HelperErrorCode::RuntimeProcessExited)
     {
         return HostRuntimeError::HelperProtocol(HelperProtocolCause::RejectionMalformed);
     }
@@ -92,6 +97,7 @@ pub(crate) fn runtime_rejection(
             .diagnostic
             .as_deref()
             .map(crate::failure_evidence::sanitize_exit_summary),
+        exit_account: response.exit_account.clone(),
         process_logs: response.process_logs.as_ref().map(|logs| {
             Box::new(FailureProcessLogs {
                 exit_code: logs.exit_code,

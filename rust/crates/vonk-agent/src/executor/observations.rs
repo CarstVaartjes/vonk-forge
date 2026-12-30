@@ -110,6 +110,7 @@ pub(super) fn exited_workload_diagnostics(
     if !matches!(
         error,
         crate::host_runtime::HostRuntimeError::HelperRejected {
+            exit_account: None,
             code: HelperErrorCode::RuntimeProcessExited,
             ..
         }
@@ -559,9 +560,16 @@ impl<R> RecipeExecutor<'_, R> {
                         );
                     })?;
                 let process_running = inspection.running;
-                let failure_diagnostics = inspection.log_error.as_deref()
-                    .filter(|_| !process_running)
-                    .and_then(crate::failure_evidence::host_memory_receipt);
+                let failure_diagnostics = inspection
+                    .exit_account
+                    .as_ref()
+                    .filter(|account| {
+                        !process_running
+                            && account.cause
+                                == crate::failure_evidence::ExitCause::HostMemoryExhausted
+                    })
+                    .and(inspection.log_error.as_deref())
+                    .map(crate::failure_evidence::host_memory_receipt);
                 // A stopped process of a run this Controller never owned (for
                 // example after its database was rebuilt) is retired locally
                 // instead of being reported forever. A running one is reported
@@ -715,15 +723,18 @@ impl<R> RecipeExecutor<'_, R> {
                         reason.chars().take(160).collect::<String>()
                     );
                 }
-                // A guard stop's receipt answers as the inspection's log error.
-                let exit_summary = report.log_error.clone().filter(|text| {
-                    crate::failure_evidence::ExitCause::of_summary(text)
-                        == Some(crate::failure_evidence::ExitCause::HostMemoryExhausted)
+                // A guard stop's receipt is the inspection's log error,
+                // recognized by its typed exit account.
+                let exit_summary = report.log_error.clone().filter(|_| {
+                    report.exit_account.as_ref().is_some_and(|account| {
+                        account.cause == crate::failure_evidence::ExitCause::HostMemoryExhausted
+                    })
                 });
                 WorkloadEvidence {
                     logs: report.process_logs.map(|logs| *logs),
                     account,
                     exit_summary,
+                    exit_account: report.exit_account,
                 }
             }
             // An exited container answers with the process-exit rejection and
@@ -744,6 +755,7 @@ impl<R> RecipeExecutor<'_, R> {
                     logs: error.process_logs().cloned(),
                     account,
                     exit_summary: error.diagnostic().map(str::to_owned),
+                    exit_account: error.exit_account().cloned(),
                 }
             }
         }

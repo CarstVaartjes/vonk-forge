@@ -56,6 +56,7 @@ pub(crate) fn remove_agent_store_at(
             return Err(HostRuntimeError::HelperRejected {
                 code,
                 diagnostic: response.diagnostic,
+                exit_account: response.exit_account,
                 process_logs: None,
             });
         }
@@ -128,6 +129,7 @@ pub fn apply_host_setting_grant(
                 .diagnostic
                 .as_deref()
                 .map(crate::failure_evidence::sanitize_exit_summary),
+            exit_account: response.exit_account.clone(),
             process_logs: None,
         });
     }
@@ -146,6 +148,7 @@ pub struct HostRuntimeOutcome {
     /// A one-shot job that did not exit cleanly: its exit account and the
     /// container's own output, captured by the helper before removal.
     pub diagnostic: Option<String>,
+    pub exit_account: Option<vonk_agent_protocol::generated::ExitAccount>,
     pub process_logs: Option<Box<FailureProcessLogs>>,
 }
 
@@ -158,6 +161,8 @@ pub struct RunInspectionReport {
     pub log_error: Option<String>,
     /// The container's own managed identity, from a run-id-only inspection.
     pub container_labels: Option<vonk_agent_protocol::generated::HostHelperContainerLabels>,
+    /// The typed exit account when the inspection observed an ended process.
+    pub exit_account: Option<vonk_agent_protocol::generated::ExitAccount>,
 }
 
 /// What one re-observation of a job container by its identity found. An
@@ -397,6 +402,7 @@ impl HostRuntimeBoundary<'_> {
             .map_err(|_| HostRuntimeError::HelperRejected {
                 code: HelperErrorCode::ConcurrencyLimit,
                 diagnostic: None,
+                exit_account: None,
                 process_logs: None,
             })?;
         self.inspect_recipe_run_report_with_permit(
@@ -449,11 +455,9 @@ impl HostRuntimeBoundary<'_> {
         // A tail was never volunteered: only a request that asked for it may
         // receive one, and the reason it is missing is typed.
         let safety_stop = !running
-            && response
-                .diagnostic
-                .as_deref()
-                .and_then(crate::failure_evidence::ExitCause::of_summary)
-                == Some(crate::failure_evidence::ExitCause::HostMemoryExhausted);
+            && response.exit_account.as_ref().is_some_and(|account| {
+                account.cause == crate::failure_evidence::ExitCause::HostMemoryExhausted
+            });
         if !include_logs
             && (response.process_logs.is_some() || response.diagnostic.is_some() && !safety_stop)
         {
@@ -475,6 +479,7 @@ impl HostRuntimeBoundary<'_> {
                 .as_deref()
                 .map(crate::failure_evidence::sanitize_exit_summary),
             container_labels: response.container_labels,
+            exit_account: response.exit_account,
         })
     }
 
@@ -544,7 +549,9 @@ impl HostRuntimeBoundary<'_> {
             }) => return Ok(RuntimeReobservation::Absent),
             other => other?,
         };
-        let evidence = response.diagnostic.is_some() || response.process_logs.is_some();
+        let evidence = response.diagnostic.is_some()
+            || response.process_logs.is_some()
+            || response.exit_account.is_some();
         match (response.process_running, response.exit_code) {
             (Some(true), None) if !evidence => Ok(RuntimeReobservation::Running {
                 progressed_at: response
@@ -559,6 +566,7 @@ impl HostRuntimeBoundary<'_> {
                         .diagnostic
                         .as_deref()
                         .map(crate::failure_evidence::sanitize_exit_summary),
+                    exit_account: response.exit_account,
                     process_logs: response.process_logs.as_ref().map(|logs| {
                         Box::new(FailureProcessLogs {
                             exit_code: None,
@@ -911,6 +919,7 @@ impl HostRuntimeBoundary<'_> {
                 return Err(HostRuntimeError::HelperRejected {
                     code: HelperErrorCode::InstallationReconciliationStorageUnavailable,
                     diagnostic: None,
+                    exit_account: None,
                     process_logs: None,
                 });
             };
@@ -928,6 +937,7 @@ impl HostRuntimeBoundary<'_> {
                     .diagnostic
                     .as_deref()
                     .map(crate::failure_evidence::sanitize_exit_summary),
+                exit_account: response.exit_account,
                 process_logs: response.process_logs.as_ref().map(|logs| {
                     Box::new(FailureProcessLogs {
                         exit_code: None,

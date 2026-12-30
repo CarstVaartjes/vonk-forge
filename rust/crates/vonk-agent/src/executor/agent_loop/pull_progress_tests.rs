@@ -196,6 +196,7 @@ async fn refused_pull(status: u16) -> crate::host_runtime::HostRuntimeError {
             docker.read_to_string(&mut response).await.unwrap();
             assert!(response.starts_with("HTTP/1.1 502"), "{response}");
             Err::<(), _>(crate::host_runtime::HostRuntimeError::HelperRejected {
+                exit_account: None,
                 code: HelperErrorCode::RuntimeImageLoadFailed,
                 diagnostic: Some("received unexpected HTTP status: 502 Bad Gateway".to_owned()),
                 process_logs: None,

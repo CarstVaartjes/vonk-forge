@@ -9,6 +9,7 @@ from sqlalchemy import String, cast, select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentFailureResult, AgentOperation
+from vonk_agent_protocol.agent_words import FailureRecovery
 from vonk_agent_protocol.contracts import AgentResult, validate_result_for_operation
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
@@ -68,7 +69,11 @@ def _failure_result(
         "summary": reason,
         "reason": reason,
         "uncertain": uncertain,
-        "recovery": "inspect-before-resume" if uncertain else "retry-or-inspect",
+        "recovery": (
+            FailureRecovery.INSPECT_BEFORE_RESUME
+            if uncertain
+            else FailureRecovery.RETRY_OR_INSPECT
+        ),
         "failure_kind": failure_kind.value,
         **({} if uncertain else {"status": "failed"}),
     }

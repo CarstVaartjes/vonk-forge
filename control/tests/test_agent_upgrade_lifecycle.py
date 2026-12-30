@@ -261,7 +261,7 @@ def test_package_preparation_dependency_retries_same_package_across_restart_then
                 reason="package preparation observation unavailable",
                 error_code=FailureCode.AGENT_UPGRADE_FAILED.value,
                 failure_kind=AgentFailureKind.TEMPORARY_DEPENDENCY,
-                helper_error_code=HelperErrorCode.PACKAGE_PREPARATION_UNAVAILABLE.value,
+                helper_error_code=HelperErrorCode.PACKAGE_PREPARATION_UNAVAILABLE,
                 retry_after_seconds=2,
             ),
             reason=None,

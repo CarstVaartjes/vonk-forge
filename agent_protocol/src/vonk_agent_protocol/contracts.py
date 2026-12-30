@@ -1011,49 +1011,66 @@ class AgentResult(OptionalEvidenceModel, _ProtocolEnvelopeModel):
     # agent sends each field in only one of them. The page-cache drops inside
     # the diagnostics are their own group, listed first so that dropping them
     # alone is tried before dropping the whole diagnostics document.
-    EVIDENCE_GROUPS: ClassVar[tuple[EvidenceGroup, ...]] = tuple(
-        EvidenceGroup(
-            code,
-            tuple(
-                (*prefix, *name)
-                for prefix in (
-                    ("result",),
-                    ("result", "evidence"),
-                    ("result", "receipt"),
+    EVIDENCE_GROUPS: ClassVar[tuple[EvidenceGroup, ...]] = (
+        *tuple(
+            EvidenceGroup(
+                code,
+                tuple(
+                    (*prefix, *name)
+                    for prefix in (
+                        ("result",),
+                        ("result", "evidence"),
+                        ("result", "receipt"),
+                    )
                 )
+                + tuple((*preload, *name[1:]) for preload in extra),
             )
-            + tuple((*preload, *name[1:]) for preload in extra),
-        )
-        for name, code, extra in (
-            (
-                ("diagnostics", "page_cache"),
-                AgentEvidenceCode.FAILURE_PAGE_CACHE_DROPPED,
-                _PRELOAD_DIAGNOSTICS,
-            ),
-            (
-                ("diagnostics",),
-                AgentEvidenceCode.FAILURE_DIAGNOSTICS_DROPPED,
-                _PRELOAD_DIAGNOSTICS,
-            ),
-            (("diagnostic",), AgentEvidenceCode.FAILURE_DIAGNOSTIC_LINE_DROPPED, ()),
-            (("stage",), AgentEvidenceCode.FAILURE_STAGE_DROPPED, ()),
-            (
-                ("helper_error_code",),
-                AgentEvidenceCode.FAILURE_HELPER_ERROR_CODE_DROPPED,
-                (),
-            ),
-            (
-                ("helper_exit_code",),
-                AgentEvidenceCode.FAILURE_HELPER_EXIT_CODE_DROPPED,
-                (),
-            ),
-        )
+            for name, code, extra in (
+                (
+                    ("diagnostics", "page_cache"),
+                    AgentEvidenceCode.FAILURE_PAGE_CACHE_DROPPED,
+                    _PRELOAD_DIAGNOSTICS,
+                ),
+                (
+                    ("diagnostics", "exit_account"),
+                    AgentEvidenceCode.FAILURE_EXIT_ACCOUNT_DROPPED,
+                    (*_PRELOAD_DIAGNOSTICS, ("result", "result", "diagnostics")),
+                ),
+                (
+                    ("diagnostics",),
+                    AgentEvidenceCode.FAILURE_DIAGNOSTICS_DROPPED,
+                    _PRELOAD_DIAGNOSTICS,
+                ),
+                (
+                    ("diagnostic",),
+                    AgentEvidenceCode.FAILURE_DIAGNOSTIC_LINE_DROPPED,
+                    (),
+                ),
+                (("stage",), AgentEvidenceCode.FAILURE_STAGE_DROPPED, ()),
+                (("recovery",), AgentEvidenceCode.FAILURE_RECOVERY_DROPPED, ()),
+                (
+                    ("exit_account",),
+                    AgentEvidenceCode.FAILURE_EXIT_ACCOUNT_DROPPED,
+                    (),
+                ),
+                (
+                    ("helper_error_code",),
+                    AgentEvidenceCode.FAILURE_HELPER_ERROR_CODE_DROPPED,
+                    (),
+                ),
+                (
+                    ("helper_exit_code",),
+                    AgentEvidenceCode.FAILURE_HELPER_EXIT_CODE_DROPPED,
+                    (),
+                ),
+            )
+        ),
     )
 
     # Prose a person reads: never an identity, a path the Controller acts on or
     # authority. A host path here is redacted, never a reason to refuse.
     HOST_PATH_TEXT: ClassVar[frozenset[str]] = frozenset(
-        {"reason", "summary", "detail", "diagnostic", "recovery"}
+        {"reason", "summary", "detail", "diagnostic"}
     )
 
     fence: CanonicalUUID

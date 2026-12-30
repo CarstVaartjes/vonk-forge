@@ -38,11 +38,12 @@ from vonk_agent_protocol.agent_operations import (
     ArtifactDistributionResult,
     RecipeStartResult,
 )
+from vonk_agent_protocol.agent_words import FailureStage
 from vonk_agent_protocol.build_import import (
     RecipeBuildCleanupEvidence,
     RecipeBuildEvidence,
 )
-from vonk_agent_protocol.failure_evidence import FailureDiagnostics
+from vonk_agent_protocol.failure_evidence import ExitAccount, FailureDiagnostics
 from vonk_agent_protocol.lifecycle_vocabulary import (
     AgentResultState,
     ErrorCategory,
@@ -54,6 +55,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 )
 from vonk_agent_protocol.package_upgrade import PackageActivationReceipt
 from vonk_agent_protocol.reason_codes.admission import ControllerErrorCode
+from vonk_agent_protocol.reason_codes.helpers import HelperErrorCode
 from vonk_agent_protocol.recipe_jobs import RecipeJobEnding, RecipeJobRunResult
 from vonk_agent_protocol.recipe_operations import (
     RecipeReconcileResult,
@@ -89,10 +91,11 @@ class OutcomeEvidence(WireModel):
     """
 
     diagnostics: FailureDiagnostics | None = None
-    helper_error_code: str | None = Field(default=None, min_length=1, max_length=128)
+    helper_error_code: HelperErrorCode | None = None
     helper_exit_code: int | None = Field(default=None, strict=True, ge=0, le=255)
-    stage: str | None = Field(default=None, min_length=1, max_length=128)
+    stage: FailureStage | None = None
     diagnostic: str | None = Field(default=None, min_length=1, max_length=512)
+    exit_account: ExitAccount | None = None
     package_activation: PackageActivationReceipt | None = None
 
 
@@ -219,6 +222,7 @@ def outcome_body(
             package_activation=evidence.package_activation,
             stage=evidence.stage,
             diagnostic=evidence.diagnostic,
+            exit_account=evidence.exit_account,
             helper_error_code=evidence.helper_error_code,
             helper_exit_code=evidence.helper_exit_code,
         )
@@ -232,6 +236,7 @@ def outcome_body(
         package_activation=evidence.package_activation,
         stage=evidence.stage,
         diagnostic=evidence.diagnostic,
+        exit_account=evidence.exit_account,
         helper_error_code=evidence.helper_error_code,
         helper_exit_code=evidence.helper_exit_code,
     )

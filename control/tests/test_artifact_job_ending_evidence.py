@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import select
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
+from vonk_agent_protocol.agent_words import FailureStage
 from vonk_agent_protocol.contracts import AgentResult
 from vonk_agent_protocol.host_helper import ContainerRuntimeAction
 from vonk_agent_protocol.lifecycle_vocabulary import (
@@ -217,7 +218,9 @@ def test_a_receipted_unknown_keeps_its_exit_reason_and_cause(tmp_path) -> None:
     assert reason_code is OperationFailureCode.ARTIFACT_PROCESS_FAILED
     assert isinstance(receipt, RecipeJobRunResult)
     assert receipt.reason == _REASON
-    assert receipt.ending == RecipeJobEnding(stage="job-state", diagnostic=_CAUSE)
+    assert receipt.ending == RecipeJobEnding(
+        stage=FailureStage.JOB_STATE, diagnostic=_CAUSE
+    )
 
 
 def test_a_definite_failure_after_launch_ends_the_job_with_its_stage_and_cause(
