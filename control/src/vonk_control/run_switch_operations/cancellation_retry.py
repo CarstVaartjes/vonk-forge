@@ -34,7 +34,7 @@ from vonk_control.models.jobs import Job
 from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_builds.cancellation import (
     BuildConsumerError,
-    lock_run_switch_build_dependency,
+    verify_run_switch_build_dependency,
 )
 from vonk_control.run_switch_contract.identity import RunSwitchCancellation
 from vonk_control.run_switch_contract.operations import (
@@ -185,7 +185,7 @@ class CancellationRetryMixin:
             ).phase_index
             if snapshot_plan is not None:
                 try:
-                    lock_run_switch_build_dependency(
+                    verify_run_switch_build_dependency(
                         session,
                         snapshot_plan,
                         phase_index=snapshot_index,
@@ -446,7 +446,7 @@ class CancellationRetryMixin:
                         f"{error.code}: {error.detail}"
                     ) from error
             try:
-                lock_run_switch_build_dependency(
+                verify_run_switch_build_dependency(
                     session,
                     retry_plan,
                     phase_index=current_progress.phase_index,

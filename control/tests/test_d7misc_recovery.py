@@ -47,7 +47,7 @@ from vonk_control.operation_api.providers import (
     _global_list_operations,
 )
 from vonk_control.recipe_builds.cancellation import (
-    lock_availability_build_dependency,
+    verify_availability_build_dependency,
 )
 from vonk_control.recipe_builds.common import RecipeBuildResolution
 from vonk_control.recipe_packages.client import RecipePackageClient
@@ -347,5 +347,5 @@ def test_invalid_availability_dependency_is_pre_effect_input(payload):
 
     session = Mock(spec=Session)
     with pytest.raises(InvalidRequestError):
-        lock_availability_build_dependency(session, payload)
+        verify_availability_build_dependency(session, payload)
     assert session.mock_calls == []
