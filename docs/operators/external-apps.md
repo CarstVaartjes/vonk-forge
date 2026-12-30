@@ -96,7 +96,14 @@ PREFERRED_VOICE_VENDOR=openai
 - **Voiceover:** select the `openai` voice provider with `modelId: "tts-1"`,
   `voiceId: "default"`, and `outputFormat: "wav"` when running
   `drama-3-exlr8-kindlingai-tessera-single` as `tts-1` (OpenChatCut reuses
-  `IMAGE_BASE_URL` as the OpenAI TTS base URL).
+  `IMAGE_BASE_URL` as the OpenAI TTS base URL). To use a cloned voice, upload a
+  WAV sample with `POST /v1/audio/voices` using the same client key (a standard
+  inference key works; `--jobs` is not required), then set `voiceId` to the
+  returned voice id; the Controller persists it under that key and injects it as
+  an inline voice reference when `POST /v1/audio/speech` is forwarded through
+  the gateway, so no state is provisioned on a Spark. Each key lists, uses and
+  deletes only its own voices, and a cloned voice named like a built-in voice
+  does not shadow the built-in voice for other keys.
 
 ---
 

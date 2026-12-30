@@ -135,11 +135,35 @@ A recipe whose API block has `mode: audio_speech` publishes
 `/v1/audio/speech` and `/v1/audio/voices`, and the custom `vonk_audio_speech`
 key, whose `voices` is the typed list of voice names the recipe serves. A
 recipe with `mode: audio_transcription` publishes `/v1/audio/transcriptions`.
-`GET /v1/audio/voices` is served by the Controller from those published facts
-(optionally narrowed with `?model=<alias>`), never by passing through to an
-engine, and uses the caller's `/v1/model/info` (`model_info_routes`) grant and
-model scope. The voice list is therefore the recipe's accepted API fact, not an
-engine-specific upload or discovery surface.
+`GET /v1/audio/voices` merges those published facts with the caller key's
+cloned voices (optionally narrowed with `?model=<alias>`), never by passing
+through to an engine, and uses the caller's `/v1/model/info` (`model_info_routes`)
+grant and model scope. Any managed client API key, including a standard
+inference key without `--jobs`, may list, use and delete its own cloned voices;
+unauthenticated requests get `401` without reading voice metadata. Each key sees
+only its own clones, and a stored voice is returned as one typed contract
+(`id`, `object`, `name`, `transcript`, `audio_sha256`, `audio_content_type`,
+`audio_bytes`, `created_at`). `POST /v1/audio/voices` accepts explicit JSON or
+multipart fields (`name`, optional `transcript`, and a base64 WAV `audio` in
+JSON or a multipart WAV `file`, at most 10 MiB) and stores the content-addressed
+WAV in the Controller's durable state volume with its SQL metadata; uploading
+existing name replaces that voice and removes its replaced unreferenced blob.
+`DELETE /v1/audio/voices/{voice_id}` accepts the voice id or name, removes its
+database row immediately and removes the content-addressed blob when no other
+voice references it; there is no per-Spark voice state to clean up.
+`POST /v1/audio/speech` authenticates the caller key, loads a caller-owned
+stored voice's WAV and transcript from Controller storage, and injects the
+inline reference (`references`, `ref_audio` as a `data:audio/wav;base64,...`
+URI, and `ref_text` when a transcript is set) into the request forwarded through
+the Controller-only `:8087` relay to LiteLLM. It never connects from
+`control-api` to a Spark directly and never uploads voice state to an engine,
+so voices survive engine restarts and Spark moves. An arbitrary voice name the
+caller does not own (for example `alloy`) is forwarded unchanged to LiteLLM's
+built-in voice, so one key's cloned name cannot shadow another key's built-in
+voice; another key's generated `voice_*` id is a `404`. Both internal and
+browser edges route voice writes and speech through the Controller; the browser
+edge admits voice uploads to 16 MiB while speech stays at the 1 MiB document
+bound.
 
 ## Realtime routes
 A recipe whose API block has `mode: realtime` (a live voice or streaming

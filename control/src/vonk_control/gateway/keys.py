@@ -93,7 +93,7 @@ class JobKeyForbiddenError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class VerifiedJobKey:
-    """A verified client key authorized to submit and follow its own jobs."""
+    """A verified LiteLLM client key and its stable per-key identity."""
 
     name: str
     client_id: str
@@ -101,11 +101,17 @@ class VerifiedJobKey:
     models: tuple[str, ...]
     expires_at: datetime | None
 
+    @property
+    def key_id(self) -> str:
+        """The stable per-key owner id used for client-owned resources."""
+        return self.client_id
+
 
 @dataclass(frozen=True, slots=True)
 class _CachedJobKey:
     verified: VerifiedJobKey
     cached_at: float
+    jobs: bool = False
 
 
 def _safe_routes(routes: list[str]) -> bool:
@@ -524,13 +530,24 @@ class GatewayKeyService:
             )[0]
             self._verified_cache.pop(oldest, None)
 
-    def verify_job_key(self, secret: str) -> VerifiedJobKey:
-        """Verify a client bearer key for app-job routes, using its SHA-256 hash.
+    def verify_client_key(self, secret: str) -> VerifiedJobKey:
+        """Verify any managed client bearer key, with or without the jobs right.
 
         The plaintext secret is never placed in any URL, query parameter or log.
         A verified key is remembered for five minutes so gateway restarts do not
         interrupt active apps; ``revoke`` and ``roll`` evict it immediately.
         """
+        verified, _jobs = self._verify_client_key(secret)
+        return verified
+
+    def verify_job_key(self, secret: str) -> VerifiedJobKey:
+        """Verify a client bearer key authorized to submit and follow its own jobs."""
+        verified, jobs = self._verify_client_key(secret)
+        if not jobs:
+            raise JobKeyForbiddenError("client key does not have the jobs right")
+        return verified
+
+    def _verify_client_key(self, secret: str) -> tuple[VerifiedJobKey, bool]:
         if not secret or _KEY_PATTERN.fullmatch(secret) is None:
             raise JobKeyUnauthorizedError("invalid client key")
         key_hash = hashlib.sha256(secret.encode("utf-8")).hexdigest()
@@ -550,7 +567,7 @@ class GatewayKeyService:
                 with self._verified_cache_lock:
                     self._verified_cache.pop(key_hash, None)
                 raise JobKeyUnauthorizedError("client key expired")
-            return cached.verified
+            return cached.verified, cached.jobs
 
         info = self._gateway_key_info(key_hash)
         if info is None:
@@ -569,15 +586,20 @@ class GatewayKeyService:
             with self._verified_cache_lock:
                 self._verified_cache.pop(key_hash, None)
             raise JobKeyUnauthorizedError("client key expired")
-        if not _has_jobs_right(info.metadata):
-            raise JobKeyForbiddenError("client key does not have the jobs right")
-        assert info.metadata is not None
-        assert info.metadata.job_client_id is not None
+        jobs = _has_jobs_right(info.metadata)
         assert info.key_alias is not None
+        if jobs:
+            assert info.metadata is not None
+            assert info.metadata.job_client_id is not None
+            key_id = info.metadata.job_client_id
+        else:
+            # Standard inference keys have no job client id; the managed key
+            # alias is their stable identity (rolling keeps the alias).
+            key_id = hashlib.sha256(info.key_alias.encode("utf-8")).hexdigest()
         verified = VerifiedJobKey(
             name=info.key_alias,
-            client_id=info.metadata.job_client_id,
-            actor=f"{_JOB_ACTOR_PREFIX}{info.metadata.job_client_id}",
+            client_id=key_id,
+            actor=f"{_JOB_ACTOR_PREFIX}{key_id}",
             models=tuple(info.models),
             expires_at=expires_at,
         )
@@ -586,9 +608,9 @@ class GatewayKeyService:
                 store_mono = self._monotonic()
                 self._prune_job_key_cache_locked(store_mono, self._now_utc())
                 self._verified_cache[key_hash] = _CachedJobKey(
-                    verified=verified, cached_at=store_mono
+                    verified=verified, cached_at=store_mono, jobs=jobs
                 )
-        return verified
+        return verified, jobs
 
     def list_keys(self) -> GatewayKeyList | UnknownError:
         return _observe_gateway(self._gateway_list_keys, attempts=3)
