@@ -266,6 +266,7 @@ class FleetProfileService:
                     admission_state=AdmissionState.PENDING,
                     progress=FleetProfileApplicationProgress(
                         operation_kind=operation_kind,
+                        admission_pending=True,
                         admission_attempt=0,
                         intended_profile=intended,
                         completed_steps=0,
