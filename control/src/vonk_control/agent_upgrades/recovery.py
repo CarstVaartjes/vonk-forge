@@ -377,7 +377,7 @@ class RecoveryMixin:
             for operation in operations:
                 attempt = current_attempt(session, operation, refresh=True)
                 if not guard_operation(session, operation, attempt):
-                    continue
+                    raise StaleDataError("agent upgrade operation changed concurrently")
                 session.refresh(operation)
                 if attempt is not None:
                     session.refresh(attempt)
