@@ -114,6 +114,10 @@ _BUILDER_ADMISSION_CODES = frozenset(
 )
 
 
+class _BuilderAttemptAborted(Exception):
+    """Sentinel that unwinds ``node_capacity_admission`` without bumping."""
+
+
 @dataclass(frozen=True, slots=True)
 class RecipeImageAvailabilityProduction:
     """Concrete production services and their independently owned scheduler."""
@@ -696,72 +700,62 @@ class _ImageAvailabilitySteps:
                     builder_node_id = assigned
                     selected_candidate = None
                     continue
-                locked = session.scalar(
-                    select(AgentNode).where(AgentNode.node_id == candidate_id)
-                )
-                if locked is None:
-                    skipped[candidate_id] = (
-                        RecipeImageCode.BUILDER_BUSY,
-                        "another change to this Spark is in progress",
-                    )
-                    attempted_candidates.add(candidate_id)
-                    selected_candidate = next(
-                        (
-                            other_id
-                            for other_id in candidate_ids
-                            if other_id != candidate_id
-                            and other_id not in attempted_candidates
-                        ),
-                        None,
-                    )
-                    continue
-                current_jobs = tuple(
-                    session.scalars(
-                        select(Job).where(
-                            Job.state.in_(
-                                job_states.words(
-                                    LifecycleState.QUEUED,
-                                    LifecycleState.RUNNING,
-                                    LifecycleState.BACKOFF,
-                                )
-                            ),
-                            Job.kind.in_(
-                                {"recipe.build.v1", "recipe.image.availability.v2"}
-                            ),
-                        )
-                    )
-                )
-                if work_for(candidate_id, current_jobs) > 0 and not pulls_prebuilt:
-                    skipped[candidate_id] = (
-                        RecipeImageCode.BUILDER_OCCUPIED,
-                        "already building or preparing another image",
-                    )
-                    attempted_candidates.add(candidate_id)
-                    selected_candidate = next(
-                        (
-                            other_id
-                            for other_id in candidate_ids
-                            if other_id != candidate_id
-                            and other_id not in attempted_candidates
-                            and work_for(other_id, current_jobs) == 0
-                        ),
-                        None,
-                    )
-                    continue
+                abort_result: BuildUnsettled | None = None
+                skip_reason: tuple[str, str] | None = None
+                skip_unoccupied = False
+                current_jobs: tuple[Job, ...] = ()
                 try:
                     with node_capacity_admission(
                         session, (candidate_id,), holder="image-availability"
                     ):
+                        locked = session.scalar(
+                            select(AgentNode).where(AgentNode.node_id == candidate_id)
+                        )
+                        if locked is None:
+                            skip_reason = (
+                                RecipeImageCode.BUILDER_BUSY,
+                                "another change to this Spark is in progress",
+                            )
+                            raise _BuilderAttemptAborted
+                        current_jobs = tuple(
+                            session.scalars(
+                                select(Job).where(
+                                    Job.state.in_(
+                                        job_states.words(
+                                            LifecycleState.QUEUED,
+                                            LifecycleState.RUNNING,
+                                            LifecycleState.BACKOFF,
+                                        )
+                                    ),
+                                    Job.kind.in_(
+                                        {
+                                            "recipe.build.v1",
+                                            "recipe.image.availability.v2",
+                                        }
+                                    ),
+                                )
+                            )
+                        )
+                        if (
+                            work_for(candidate_id, current_jobs) > 0
+                            and not pulls_prebuilt
+                        ):
+                            skip_reason = (
+                                RecipeImageCode.BUILDER_OCCUPIED,
+                                "already building or preparing another image",
+                            )
+                            skip_unoccupied = True
+                            raise _BuilderAttemptAborted
                         selected_plan = self.recipe_builds.persist_plan_in_session(
                             session, prepared, now=self.clock()
                         )
                         if selected_plan is None:
-                            session.rollback()
-                            return BuildUnsettled(
+                            abort_result = BuildUnsettled(
                                 RecipeImageCode.BUILD_UNAVAILABLE,
                                 "selected Recipe build plan is unavailable",
                                 reason=WaitReason.OBSERVATION_UNAVAILABLE,
                             )
+                            raise _BuilderAttemptAborted
                         build_input_sha256 = selected_plan.build_input_sha256
                         verify_build_dependency(
                             session,
@@ -780,6 +774,28 @@ class _ImageAvailabilitySteps:
                             PREBUILT_PULL_KEY: pulls_prebuilt,
                         }
                         parent.updated_at = self.clock()
+                except _BuilderAttemptAborted:
+                    session.rollback()
+                    selected_plan = None
+                    if abort_result is not None:
+                        return abort_result
+                    assert skip_reason is not None
+                    skipped[candidate_id] = skip_reason
+                    attempted_candidates.add(candidate_id)
+                    selected_candidate = next(
+                        (
+                            other_id
+                            for other_id in candidate_ids
+                            if other_id != candidate_id
+                            and other_id not in attempted_candidates
+                            and (
+                                not skip_unoccupied
+                                or work_for(other_id, current_jobs) == 0
+                            )
+                        ),
+                        None,
+                    )
+                    continue
                 except AdmissionLockBusy as error:
                     session.rollback()
                     skipped[candidate_id] = (

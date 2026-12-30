@@ -54,6 +54,7 @@ from vonk_control.models.fleet import (
     AgentIssuedCertificateRevocation,
     AgentNode,
     AgentNodeProfile,
+    NodeCapacity,
 )
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
@@ -353,6 +354,9 @@ def test_grant_is_single_use_and_immediately_issues_authorized_certificate(
         assert node.inventory_snapshot is None
         assert profile.lifecycle == "ready"
         assert profile.labels == {}
+        capacity = session.get(NodeCapacity, NODE_ID)
+        assert capacity is not None
+        assert capacity.version == 0
 
 
 def test_identity_free_grant_binds_node_from_submitted_csr(service) -> None:
@@ -410,6 +414,9 @@ def test_reenrollment_replaces_existing_active_identity_and_replay_is_idempotent
         assert active.revoked_at is None
         assert active.generation == 2
         assert session.get(AgentNodeProfile, NODE_ID) is not None
+        capacity = session.get(NodeCapacity, NODE_ID)
+        assert capacity is not None
+        assert capacity.version == 0
 
 
 def test_unbound_reenrollment_recreates_identity_after_controller_reset(

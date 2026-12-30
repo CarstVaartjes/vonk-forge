@@ -373,6 +373,117 @@ def cross_clock_freshness(patch: str, root: Path = ROOT) -> list[str]:
     return found
 
 
+_NEW_LOCK_SCOPE = "control/src/vonk_control/"
+_NEW_LOCK_ALLOWED_EXACT = frozenset(
+    {
+        "control/src/vonk_control/db/startup.py",
+        "control/src/vonk_control/exact_integer_adoption.py",
+        "control/src/vonk_control/pki/local_ca.py",
+    }
+)
+_NEW_LOCK_ALLOWED_PREFIXES = (
+    "control/src/vonk_control/enrollment/",
+    "control/src/vonk_control/security/",
+)
+_NEW_LOCK_FORBIDDEN = re.compile(
+    r"\bFOR\s+(?:NO\s+KEY\s+)?UPDATE\b|\bFOR\s+SHARE\b"
+    r"|\bLOCK\s+TABLE\b|\bpg_(?:try_)?advisory\w*\b",
+    re.IGNORECASE,
+)
+
+
+def _call_skips_locked(call: ast.Call) -> bool:
+    for keyword in call.keywords:
+        if keyword.arg == "skip_locked":
+            return (
+                isinstance(keyword.value, ast.Constant) and keyword.value.value is True
+            )
+        if keyword.arg == "with_for_update" and isinstance(keyword.value, ast.Dict):
+            return any(
+                isinstance(key, ast.Constant)
+                and key.value == "skip_locked"
+                and isinstance(value, ast.Constant)
+                and value.value is True
+                for key, value in zip(
+                    keyword.value.keys, keyword.value.values, strict=True
+                )
+            )
+    return False
+
+
+def new_sql_locks(patch: str, root: Path = ROOT) -> list[str]:
+    """``path:line`` of each added SQL lock outside approved L12 categories.
+
+    Allowed categories:
+    - ``skip_locked`` work claims (checked on the exact AST call node)
+    - startup migrations / schema adoption (``db/startup.py``, ``exact_integer_adoption.py``)
+    - enrollment and security edges (``enrollment/``, ``security/``, ``pki/local_ca.py``)
+    """
+    found: set[tuple[str, int]] = set()
+    for path, numbers in added_lines(patch).items():
+        if (
+            not path.startswith(_NEW_LOCK_SCOPE)
+            or Path(path).suffix != ".py"
+            or path in _NEW_LOCK_ALLOWED_EXACT
+            or path.startswith(_NEW_LOCK_ALLOWED_PREFIXES)
+            or not numbers
+        ):
+            continue
+        file = root / path
+        if not file.is_file():
+            continue
+        source = file.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        docstrings: set[int] = set()
+        for node in ast.walk(tree):
+            if (
+                isinstance(
+                    node,
+                    (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef),
+                )
+                and node.body
+                and isinstance(node.body[0], ast.Expr)
+                and isinstance(node.body[0].value, ast.Constant)
+                and isinstance(node.body[0].value.value, str)
+            ):
+                docstrings.add(id(node.body[0].value))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and (
+                    node.func.attr == "with_for_update"
+                    or (
+                        node.func.attr == "get"
+                        and any(
+                            keyword.arg == "with_for_update"
+                            for keyword in node.keywords
+                        )
+                    )
+                )
+            ):
+                if _span(node) & numbers and not _call_skips_locked(node):
+                    found.add((path, node.lineno))
+            elif (
+                isinstance(node, (ast.Constant, ast.JoinedStr))
+                and id(node) not in docstrings
+            ):
+                text = (
+                    node.value
+                    if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                    else ast.unparse(node)
+                    if isinstance(node, ast.JoinedStr)
+                    else ""
+                )
+                if (
+                    text
+                    and (_span(node) & numbers)
+                    and _NEW_LOCK_FORBIDDEN.search(text)
+                ):
+                    found.add((path, node.lineno))
+    return [f"{path}:{number}" for path, number in sorted(found)]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("patch", help="unified diff file")
@@ -419,8 +530,24 @@ def main() -> int:
             " never an agent observed_at against a Controller timestamp",
             file=sys.stderr,
         )
+    sql_locks = new_sql_locks(patch)
+    for site in sql_locks:
+        print(
+            f"{site}: new SQL row/table/advisory lock outside approved categories"
+            " (skip_locked claims, startup migrations, enrollment/security edges);"
+            " use conditional UPDATE or node_capacity CAS instead",
+            file=sys.stderr,
+        )
     return (
-        1 if found or waits or case_limits or digests or test_git or cross_clock else 0
+        1
+        if found
+        or waits
+        or case_limits
+        or digests
+        or test_git
+        or cross_clock
+        or sql_locks
+        else 0
     )
 
 

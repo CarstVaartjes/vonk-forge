@@ -709,11 +709,12 @@ def test_background_reconcilers_never_take_admission_locks_or_node_rows() -> Non
     )
 
 
-# L12 whole-tree SQL lock boundary (owner-approved lock plan L11-L12).
+# L12 whole-tree SQL lock boundaries (owner-approved lock plan L11-L12).
 # Admission uses per-node ``node_capacity`` compare-and-swap (pure UPDATE);
 # neither ``admission_locking.py`` nor ``node_capacity.py`` may hold row, table,
-# or advisory locks. New lock sites anywhere in ``control/src/vonk_control``
-# fail this guard.
+# or advisory locks. Newly added row/table/advisory locks anywhere else are
+# refused by ``tools/added_line_guards.py::new_sql_locks`` (no frozen row-lock
+# baseline here).
 ADVISORY_LOCK_OWNERS = frozenset(
     {
         "db/startup.py",
@@ -732,73 +733,19 @@ SECURITY_AND_ENROLLMENT_LOCK_OWNERS = frozenset(
 )
 SKIP_LOCKED_CLAIM_OWNERS = frozenset(
     {
+        "agent_jobs/claim.py",
+        "agent_jobs/claim_reconcile.py",
         "agent_jobs/retry.py",
         "agent_jobs/waits.py",
+        "catalog/entities.py",
+        "distributed_recovery/common.py",
         "installations/covered_claims.py",
         "installations/installed_bytes.py",
         "jobs/queue.py",
-        "reservations/owners.py",
-        "terminal_history_collection.py",
-    }
-)
-# In flight under #3247 (L10 conditional updates); remove each entry as #3247 lands.
-PENDING_L10_LOCK_OWNERS = frozenset(
-    {
-        "agent_upgrades/recovery.py",
-        "artifact_jobs/lifecycle.py",
-        "recipe_update_batches/cancellation.py",
         "recipe_update_batches/execution.py",
+        "reservations/owners.py",
         "telemetry/maintenance.py",
-    }
-)
-# Remaining reviewed non-admission row-lock owners (outside L11's admission CAS).
-# Shrink this set as follow-ups convert them to conditional updates.
-NON_ADMISSION_ROW_LOCK_OWNERS = frozenset(
-    {
-        "agent_api/artifacts.py",
-        "agent_contacts.py",
-        "agent_jobs/claim.py",
-        "agent_jobs/claim_authority.py",
-        "agent_jobs/claim_notes.py",
-        "agent_jobs/claim_reconcile.py",
-        "agent_jobs/identity.py",
-        "agent_jobs/predicates.py",
-        "agent_jobs/results.py",
-        "agent_jobs/supersession.py",
-        "agent_upgrades/dispatch.py",
-        "catalog/entities.py",
-        "catalog/service.py",
-        "distributed_recovery/common.py",
-        "evidence_repeats.py",
-        "fleet_profiles/capacity.py",
-        "fleet_profiles/deletion.py",
-        "fleet_profiles/port_promises.py",
-        "fleet_profiles/queue_application.py",
-        "fleet_profiles/run_switch_adapter.py",
-        "fleet_profiles/saved_profiles.py",
-        "lifecycle_preflight.py",
-        "model_cache/removal_reconcile.py",
-        "prebuilt_images.py",
-        "recipe_builds/common.py",
-        "recipe_builds/persistence.py",
-        "recipe_image_availability/requests.py",
-        "recipe_operations/action_plans.py",
-        "recipe_operations/build_cancellation.py",
-        "recipe_operations/cancellation.py",
-        "recipe_operations/installation_preparation.py",
-        "recipe_operations/intent.py",
-        "recipe_operations/job_run_completion.py",
-        "recipe_operations/observation_helpers.py",
-        "recipe_operations/operation_worker.py",
-        "recipe_operations/profile_job_run_stop.py",
-        "recipe_operations/projection.py",
-        "recipe_operations/result_consumption.py",
-        "recipe_operations/retry.py",
-        "recipe_operations/stop_dispatch.py",
-        "recipe_operations/uninstall.py",
-        "recipe_routes/candidate.py",
-        "run_switch_journal_repair/discovery.py",
-        "worker/liveness.py",
+        "terminal_history_collection.py",
     }
 )
 _RAW_ADVISORY_SQL = re.compile(r"\bpg_(try_)?advisory\w*\b", re.IGNORECASE)
@@ -874,7 +821,7 @@ def test_admission_and_capacity_modules_are_lock_free() -> None:
 def test_whole_tree_sql_locks_stay_at_reviewed_owners() -> None:
     advisory_found: set[str] = set()
     table_found: set[str] = set()
-    row_found: set[str] = set()
+    skip_locked_found: set[str] = set()
     for path in sorted(SRC.rglob("*.py")):
         rel = path.relative_to(SRC).as_posix()
         kinds = _sql_lock_kinds(path.read_text(encoding="utf-8"))
@@ -882,20 +829,12 @@ def test_whole_tree_sql_locks_stay_at_reviewed_owners() -> None:
             advisory_found.add(rel)
         if "table_lock" in kinds:
             table_found.add(rel)
-        if "for_update" in kinds:
-            row_found.add(rel)
-        if "skip_locked" in kinds and "for_update" not in kinds:
-            assert rel in (
-                SKIP_LOCKED_CLAIM_OWNERS
-                | PENDING_L10_LOCK_OWNERS
-                | SECURITY_AND_ENROLLMENT_LOCK_OWNERS
-            ), f"unreviewed skip_locked claim in {rel}"
+        if "skip_locked" in kinds:
+            skip_locked_found.add(rel)
     assert advisory_found <= ADVISORY_LOCK_OWNERS
     assert table_found <= TABLE_LOCK_OWNERS
-    assert row_found <= (
-        SECURITY_AND_ENROLLMENT_LOCK_OWNERS
-        | PENDING_L10_LOCK_OWNERS
-        | NON_ADMISSION_ROW_LOCK_OWNERS
+    assert skip_locked_found <= (
+        SKIP_LOCKED_CLAIM_OWNERS | SECURITY_AND_ENROLLMENT_LOCK_OWNERS
     )
     assert _sql_lock_kinds(
         "s.execute(text('SELECT pg_try_advisory_xact_lock(1)'))"

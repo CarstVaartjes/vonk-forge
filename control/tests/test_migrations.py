@@ -1212,3 +1212,46 @@ def test_postgres_reconciliation_recreates_a_missing_repeated_evidence_sequence(
         verify_schema_is_current(connection)
     with postgres_engine.connect() as connection:
         assert connection.scalar(text("SELECT nextval('repeated_evidence_sequence')"))
+
+
+def test_reconcile_schema_creates_and_backfills_node_capacity(tmp_path: Path) -> None:
+    """Startup reconciliation adds ``node_capacity`` and seeds version 0 for existing Sparks."""
+
+    url = f"sqlite:///{tmp_path / 'node-capacity.sqlite'}"
+    engine = create_engine(url)
+    try:
+        Base.metadata.create_all(engine)
+        with engine.begin() as connection:
+            connection.execute(text("DROP TABLE node_capacity"))
+            connection.execute(
+                text(
+                    "INSERT INTO agent_nodes (node_id, state, workload_intent_ordinal) "
+                    "VALUES ('spk_a', 'active', 0), ('spk_b', 'active', 0)"
+                )
+            )
+        with engine.begin() as connection:
+            verify_schema_is_current(connection, channel="dev")
+        with engine.connect() as connection:
+            assert "node_capacity" in inspect(connection).get_table_names()
+            rows = dict(
+                connection.execute(
+                    text("SELECT node_id, version FROM node_capacity ORDER BY node_id")
+                ).all()
+            )
+            assert rows == {"spk_a": 0, "spk_b": 0}
+        # Idempotent re-run preserves bumped versions.
+        with engine.begin() as connection:
+            connection.execute(
+                text("UPDATE node_capacity SET version = 7 WHERE node_id = 'spk_a'")
+            )
+        with engine.begin() as connection:
+            verify_schema_is_current(connection, channel="dev")
+        with engine.connect() as connection:
+            rows = dict(
+                connection.execute(
+                    text("SELECT node_id, version FROM node_capacity ORDER BY node_id")
+                ).all()
+            )
+            assert rows == {"spk_a": 7, "spk_b": 0}
+    finally:
+        engine.dispose()

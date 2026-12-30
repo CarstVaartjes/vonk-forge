@@ -182,7 +182,8 @@ def node_capacity_admission(
 
     Nested calls inside the same transaction inherit already-captured versions
     and add any newly declared nodes; only the outermost scope performs the CAS
-    bump so each target node is bumped once right before commit.
+    bump so each target node is bumped once right before commit. If the
+    transaction was rolled back or replaced before exit, no bump is emitted.
     """
 
     state = _scope_for_transaction(session)
@@ -193,6 +194,11 @@ def node_capacity_admission(
     if holder and not state["holder"]:
         state["holder"] = holder
         label_transaction(session, holder)
+    # Capture the live transaction after autobegin-triggering reads/labeling so
+    # nested scopes entered in the same transaction share this scope instead of
+    # seeing ``tx=None`` and self-conflicting.
+    if state["tx"] is None:
+        state["tx"] = session.get_transaction()
     state["depth"] += 1
     try:
         yield versions
@@ -205,7 +211,13 @@ def node_capacity_admission(
         state["depth"] -= 1
         if state["depth"] == 0:
             to_bump = dict(versions)
+            scope_tx = state["tx"]
             scope_holder: str | None = state["holder"]
             session.info.pop(_SESSION_SCOPE_KEY, None)
-            if to_bump:
+            if (
+                to_bump
+                and scope_tx is not None
+                and session.get_transaction() is scope_tx
+                and scope_tx.is_active
+            ):
                 bump_node_capacity(session, to_bump, holder=scope_holder)
