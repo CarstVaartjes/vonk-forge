@@ -16,7 +16,7 @@ from datetime import datetime
 from threading import Event, Thread
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from vonk_agent_protocol.lifecycle_vocabulary import (
     AgentResultState,
@@ -28,6 +28,7 @@ from vonk_agent_protocol.state_machines import RunState
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.artifact_jobs import states as ajs
 from vonk_control.artifact_jobs.contracts import ArtifactJobResponse, ArtifactJobView
+from vonk_control.artifact_jobs.evidence import ArtifactJobResultEvidence
 from vonk_control.distributed_recovery.common import _settle_unrecoverable
 from vonk_control.lifecycle.artifact_job import ArtifactJobAdapter
 from vonk_control.lifecycle.types import Effect, Lifecycle, State
@@ -363,11 +364,11 @@ def test_typed_lease_expiry_does_not_claim_absence_without_exact_stop_receipt(
         assert job.operation_id is not None
         job.state = "failed"
         job.status_reason = "artifact job agent lease expired"
-        job.result_evidence = {
-            "failure_kind": "agent-lease-expired",
-            "recoverable": True,
-            "late_results_accepted": False,
-        }
+        job.result_evidence = ArtifactJobResultEvidence(
+            failure_kind="agent-lease-expired",
+            recoverable=True,
+            late_results_accepted=False,
+        )
         parent = session.get(Job, job.operation_id)
         assert parent is not None
         parent.state = "failed"
@@ -598,9 +599,11 @@ def test_damaged_terminal_projection_cannot_veto_current_fenced_stop_receipt(tmp
         )
     )
     with sessions.begin() as session:
-        prior = session.get(ArtifactJob, submitted.id)
-        assert prior is not None
-        prior.result_evidence = {"damaged": True}
+        session.execute(
+            update(ArtifactJob)
+            .where(ArtifactJob.id == submitted.id)
+            .values(result_evidence={"damaged": True})
+        )
 
     def submit_fresh_job():
         return submitted_artifact_job(service, run_id, request_suffix=992)

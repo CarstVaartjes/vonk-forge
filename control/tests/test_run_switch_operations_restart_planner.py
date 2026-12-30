@@ -1337,6 +1337,7 @@ def test_plan_reuses_inventory_when_a_new_sample_lands_between_read_points(
         for rank in session.scalars(select(RunNode).where(RunNode.run_id == run_id)):
             rank.state = LifecycleState.RUNNING
         set_inventory_identity(node, binary_digest="a" * 64)
+        assert isinstance(snapshot.capabilities, list)
         snapshot.capabilities = [*snapshot.capabilities, "recipe.build.v1"]
         if during_builder:
             _reopen_build_attempt(build, now=NOW)

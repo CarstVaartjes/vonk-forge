@@ -370,7 +370,7 @@ def test_an_unrenderable_run_node_event_is_a_cursor_hole_not_a_refusal(
         storage=[],
         preflight=[],
         collector_errors=[],
-    ).model_dump(mode="json")
+    )
     with sessions.begin() as session:
         rank = session.scalar(select(RunNode).where(RunNode.run_id == run_id))
         assert rank is not None

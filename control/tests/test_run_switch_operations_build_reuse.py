@@ -359,6 +359,7 @@ def test_first_profile_preparation_preview_replans_a_missing_build_archive(
             )
         )
         assert snapshot is not None
+        assert isinstance(snapshot.capabilities, list)
         snapshot.capabilities = [*snapshot.capabilities, "recipe.build.v1"]
         if session.get(RecipeSourceBundle, build.source_bundle_sha256) is None:
             session.add(
@@ -460,6 +461,7 @@ def test_editorial_successor_reuses_an_identity_matched_build(tmp_path: Path) ->
             )
         )
         assert snapshot is not None
+        assert isinstance(snapshot.capabilities, list)
         snapshot.capabilities = [*snapshot.capabilities, "recipe.build.v1"]
         if session.get(RecipeSourceBundle, build.source_bundle_sha256) is None:
             session.add(
@@ -988,6 +990,7 @@ def test_republished_source_bundle_builds_a_new_image_for_the_same_revision(
             )
         )
         assert snapshot is not None
+        assert isinstance(snapshot.capabilities, list)
         snapshot.capabilities = [*snapshot.capabilities, "recipe.build.v1"]
         revision = session.get(CatalogDocumentRevision, old_build.recipe_revision_id)
         assert revision is not None
@@ -1048,6 +1051,7 @@ def test_a_spark_whose_agent_cannot_pull_images_asks_for_an_upgrade(
             )
         )
         assert snapshot is not None
+        assert isinstance(snapshot.capabilities, list)
         snapshot.capabilities = [
             item for item in snapshot.capabilities if item != "recipe.image.pull.v1"
         ]

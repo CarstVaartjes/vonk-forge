@@ -46,7 +46,11 @@ def test_build_completed_during_lookup_is_available(
             )
         )
         assert snapshot is not None
-        snapshot.capabilities = [*snapshot.capabilities, AgentOperation.RECIPE_BUILD]
+        assert isinstance(snapshot.capabilities, list)
+        snapshot.capabilities = [
+            *snapshot.capabilities,
+            AgentOperation.RECIPE_BUILD.value,
+        ]
         proposed = RecipeBuildPlan(
             build_id=build.id,
             recipe_revision_id=revision.id,

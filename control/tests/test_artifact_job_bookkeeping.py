@@ -6,7 +6,7 @@ import hashlib
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from vonk_agent_protocol.lifecycle_vocabulary import AgentResultState
 from vonk_agent_protocol.recipe_jobs import (
@@ -117,9 +117,11 @@ def test_damaged_contract_rebuilds_or_ends_without_holding_fresh_request(
     )
     submitted = submitted_artifact_job(service, run_id, request_suffix=350)
     with sessions.begin() as session:
-        row = session.get(ArtifactJob, submitted.id)
-        assert row is not None
-        row.compiled_contract = {"damaged": True}
+        session.execute(
+            update(ArtifactJob)
+            .where(ArtifactJob.id == submitted.id)
+            .values(compiled_contract={"damaged": True})
+        )
     content = b"png"
     digest = hashlib.sha256(content).hexdigest()
     service.put_output(
@@ -200,9 +202,11 @@ def test_missing_manifest_ends_finalize_without_holding_fresh_request(tmp_path):
         **artifact_create_request(run_id, "00000000-0000-4000-8000-000000000370"),
     )
     with sessions.begin() as session:
-        row = session.get(ArtifactJob, created.id)
-        assert row is not None
-        row.input_manifest = {"damaged": True}
+        session.execute(
+            update(ArtifactJob)
+            .where(ArtifactJob.id == created.id)
+            .values(input_manifest={"damaged": True})
+        )
     ended = service.finalize(created.id)
     assert ended.state in artifact_job_states.ENDED
     assert ended.operation_id is None
@@ -218,9 +222,11 @@ def test_replayed_create_reuses_content_after_compiled_metadata_damage(tmp_path)
     request = artifact_create_request(run_id, "00000000-0000-4000-8000-000000000400")
     created = create_artifact_job(service, **request)
     with sessions.begin() as session:
-        row = session.get(ArtifactJob, created.id)
-        assert row is not None
-        row.compiled_contract = {"damaged": True}
+        session.execute(
+            update(ArtifactJob)
+            .where(ArtifactJob.id == created.id)
+            .values(compiled_contract={"damaged": True})
+        )
     replayed = create_artifact_job(service, **request)
     assert replayed.id == created.id
     assert replayed.compiled_contract == created.compiled_contract

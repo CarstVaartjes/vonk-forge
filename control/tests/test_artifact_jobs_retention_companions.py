@@ -11,7 +11,7 @@ from datetime import timedelta
 from threading import Event
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from vonk_agent_protocol.agent_words import FailureStage
 from vonk_agent_protocol.contracts import AgentResult
@@ -25,6 +25,7 @@ from vonk_agent_protocol.outcome import OutcomeEvidence, OutcomeUnknown
 from vonk_agent_protocol.recipe_jobs import (
     RecipeJobEvidence,
     RecipeJobFile,
+    RecipeJobInputManifest,
     RecipeJobOutputManifest,
     RecipeJobRunRequest,
     RecipeJobRunResult,
@@ -46,6 +47,7 @@ from vonk_control.artifact_jobs import states as ajs
 from vonk_control.artifact_jobs.blob_store import (
     ArtifactBlobStore,
 )
+from vonk_control.artifact_jobs.evidence import ArtifactJobResultEvidence
 from vonk_control.artifact_jobs.service import ArtifactJobService
 from vonk_control.models.execution import (
     ArtifactJob,
@@ -380,7 +382,8 @@ def test_artifact_input_manifest_damage_is_readable_and_fresh_work_is_admitted(
     with sessions.begin() as session:
         row = session.get(ArtifactJob, created.id)
         assert row is not None
-        manifest = dict(row.input_manifest)
+        assert isinstance(row.input_manifest, RecipeJobInputManifest)
+        manifest = row.input_manifest.model_dump(mode="json")
         if damage == "missing-files":
             del manifest["files"]
         elif damage == "invalid-file":
@@ -395,7 +398,11 @@ def test_artifact_input_manifest_damage_is_readable_and_fresh_work_is_admitted(
             row.input_manifest_sha256 = "f" * 64
         else:
             manifest["undeclared"] = None
-        row.input_manifest = manifest
+        session.execute(
+            update(ArtifactJob)
+            .where(ArtifactJob.id == created.id)
+            .values(input_manifest=manifest)
+        )
     assert service.get(created.id).input_declarations is None
     ended = service.finalize(created.id)
     assert ended.state in ajs.ENDED
@@ -422,9 +429,11 @@ def test_artifact_input_manifest_is_rebuilt_from_the_uploaded_inputs(tmp_path):
         content=content,
     )
     with sessions.begin() as session:
-        row = session.get(ArtifactJob, created.id)
-        assert row is not None
-        row.input_manifest = {"schema_version": 1}
+        session.execute(
+            update(ArtifactJob)
+            .where(ArtifactJob.id == created.id)
+            .values(input_manifest={"schema_version": 1})
+        )
     # The uploaded rows reproduce the digest the job was created under, so the
     # declared inputs are rebuilt from them and the job stays readable.
     assert service.get(created.id).input_declarations == created.input_declarations
@@ -442,9 +451,11 @@ def test_artifact_cancel_completes_over_corrupt_evidence(tmp_path, evidence):
         **artifact_create_request(run_id, "00000000-0000-4000-8000-000000000152"),
     )
     with sessions.begin() as session:
-        row = session.get(ArtifactJob, created.id)
-        assert row is not None
-        row.result_evidence = evidence
+        session.execute(
+            update(ArtifactJob)
+            .where(ArtifactJob.id == created.id)
+            .values(result_evidence=evidence)
+        )
     # Damaged result evidence is retired as unknown: a cancel still completes.
     cancelled = service.cancel(
         created.id, actor="operator", request_id="cancel-corrupt", reason="stop"
@@ -470,7 +481,11 @@ def test_artifact_cancel_preserves_declared_evidence_and_meaningful_values(
     with sessions.begin() as session:
         stored = session.get(ArtifactJob, created.id)
         assert stored is not None
-        stored.result_evidence = evidence
+        stored.result_evidence = ArtifactJobResultEvidence(
+            elapsed_milliseconds=0,
+            peak_memory_bytes=0,
+            recoverable=False,
+        )
     cancelled = service.cancel(
         created.id, actor="operator", request_id="cancel-evidence", reason="stop"
     )

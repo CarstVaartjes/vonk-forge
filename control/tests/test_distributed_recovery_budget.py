@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any
 
 import pytest
 from sqlalchemy import select
@@ -512,10 +511,6 @@ def test_one_shot_recovery_reports_why_replay_is_unsafe(tmp_path):
         assert "submit a new authorized run" in (run.route_error or "")
 
 
-def _guard_diagnostics() -> dict[str, Any]:
-    return guard_diagnostics(NOW.isoformat()).model_dump(mode="json")
-
-
 @pytest.mark.parametrize(
     ("guard_stopped", "fragmented"),
     [(True, False), (True, True), (False, False)],
@@ -548,7 +543,7 @@ def test_a_guard_stopped_rank_is_settled_not_relaunched(
         node.observed_run_generation = run.run_generation
         node.observation_observed_at = NOW
         node.observation_failure_diagnostics = (
-            _guard_diagnostics() if guard_stopped else None
+            guard_diagnostics(NOW.isoformat()) if guard_stopped else None
         )
         generation = run.run_generation
         starts = len(

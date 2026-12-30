@@ -109,6 +109,7 @@ def test_every_caddyfile_has_a_v1_only_internal_inference_edge() -> None:
             MODEL_LIST_MATCH,
             [{"path": ["/v1/images/*"]}],
             [{"path": ["/v1/videos", "/v1/videos/*"]}],
+            [{"path": ["/v1/jobs", "/v1/jobs/*"]}],
             [
                 {
                     "method": ["POST", "DELETE"],
@@ -125,9 +126,9 @@ def test_every_caddyfile_has_a_v1_only_internal_inference_edge() -> None:
         switching = json.dumps(routes[0], sort_keys=True)
         assert '"Retry-After": ["5"]' in switching
         assert '"status_code": 503' in switching
-        for index in range(1, 5):
+        for index in range(1, 6):
             assert _reverse_proxy_dials(routes[index]) == ["control-api:8000"]
-        _assert_litellm_route_proxies_directly(routes[5])
+        _assert_litellm_route_proxies_directly(routes[6])
         assert routes[-1]["handle"] == [
             {"handler": "static_response", "status_code": 404}
         ]

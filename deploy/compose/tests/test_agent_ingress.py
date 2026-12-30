@@ -233,10 +233,10 @@ def _proxies_with_preceding_handlers(
 def _assert_browser_sanitizer_precedes_each_upstream(value: object) -> None:
     expected_deletes = ["Forwarded", "X-Forwarded-*", "X-Vonk-Agent-*"]
     # LiteLLM: /v1/*, the large-body key check inside it, and /litellm/*.
-    # Controller: /v1/models + /v1/model/info, /v1/images/*, /v1/videos*, voices, and fallback.
+    # Controller: /v1/models + /v1/model/info, /v1/images/*, /v1/videos*, /v1/jobs*, voices, and fallback.
     expected_upstreams = {
         "litellm:4000": 3,
-        "control-api:8000": 5,
+        "control-api:8000": 6,
     }
     assert isinstance(value, list)
     proxies = _proxies_with_preceding_handlers(value, [])
