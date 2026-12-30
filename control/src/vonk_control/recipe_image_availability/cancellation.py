@@ -28,8 +28,8 @@ from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_builds.cancellation import (
     BuildConsumerError,
     current_build_consumers,
-    lock_build_dependency,
     request_build_cancellation,
+    verify_build_dependency,
 )
 from vonk_control.recipe_image_availability.contracts import (
     OPERATION_KIND,
@@ -506,6 +506,14 @@ def _model_child_cancellation_pending(
     return child.state != LifecycleState.CANCELLED, changed
 
 
+class _BuildConsumerAppeared(Exception):
+    """A consumer committed while cancellation was recording its fence."""
+
+
+class _BuildConsumerUnreadable(Exception):
+    """Consumer ownership became unreadable while recording the fence."""
+
+
 def _build_child_cancellation_pending(
     self: RecipeImageAvailabilityService,
     operation_id: str,
@@ -556,7 +564,7 @@ def _build_child_cancellation_pending(
         recipe_revision_id = payload.recipe_revision_id
         build_input_sha256 = payload.build_input_sha256
         try:
-            locked = lock_build_dependency(
+            verified = verify_build_dependency(
                 session,
                 recipe_revision_id=recipe_revision_id,
                 builder_node_id=build.builder_node_id,
@@ -566,9 +574,9 @@ def _build_child_cancellation_pending(
                 build_id=build.id,
                 allow_cancelling=True,
             )
-            if locked is None:
+            if verified is None:
                 return True
-            consumers = current_build_consumers(session, locked)
+            consumers = current_build_consumers(session, verified)
         except BuildConsumerError:
             # Unknown ownership cannot authorize releasing an issued build.
             return True
@@ -596,7 +604,7 @@ def _build_child_cancellation_pending(
         child_payload = read_row_column(child, "payload")
         if (
             not isinstance(child_payload, RecipeBuildParent)
-            or child_payload.owner_id != locked.id
+            or child_payload.owner_id != verified.id
         ):
             return True
         request_build_cancellation(
@@ -612,11 +620,24 @@ def _build_child_cancellation_pending(
             reason=cancellation.reason,
             now=now,
         )
-        child.version += 1
+        # Fence the cancellation intent with the Job version CAS before relying
+        # on it, then re-observe consumers.  A consumer that committed before
+        # this observation wins: the fence is rolled back with the transaction.
+        session.flush()
+        try:
+            observed = current_build_consumers(session, verified)
+        except BuildConsumerError as error:
+            raise _BuildConsumerUnreadable from error
+        if observed:
+            raise _BuildConsumerAppeared
         return True
 
     try:
         outcome = transition(self._sessions, cancel_build_child)
+    except _BuildConsumerAppeared:
+        return False
+    except _BuildConsumerUnreadable:
+        return True
     except DBAPIError as error:
         if getattr(error.orig, "sqlstate", None) == "55P03":
             return True

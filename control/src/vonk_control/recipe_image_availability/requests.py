@@ -46,7 +46,7 @@ from vonk_control.operations.blockers import (
 from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_builds.cancellation import (
     BuildConsumerError,
-    lock_availability_build_dependency,
+    verify_availability_build_dependency,
 )
 from vonk_control.recipe_image_availability.contracts import (
     _PREPARATION_RECHECK_QUIET,
@@ -675,6 +675,10 @@ def _start_request_once(
             now=now,
             current_operation_id=operation.id,
         )
+        # Re-check the cancellation fence after every accepted write: a concurrent
+        # build cancellation that committed while this transaction was open must
+        # not be joined silently.  Publication takes no RecipeBuild row lock.
+        self._lock_build_consumer(session, payload)
         return self._view(operation)
 
     try:
@@ -697,7 +701,7 @@ def _start_request_once(
 
 def _lock_build_consumer(session: Session, payload: AvailabilityJobPayload) -> None:
     try:
-        lock_availability_build_dependency(session, payload.model_dump(mode="json"))
+        verify_availability_build_dependency(session, payload.model_dump(mode="json"))
     except BuildConsumerError as error:
         raise RecipeImageAvailabilityUnknown(
             error.code,

@@ -23,7 +23,7 @@ from vonk_control.runtime_image_preparation.storage import FilesystemRuntimeImag
 
 from .test_build_cancellation_recovery import _active_claims, _issue, _settle_cleanup
 from .test_build_consumer_ownership import _availability
-from .test_run_switch_build_fencing import _direct_parent, _snapshot
+from .test_run_switch_build_fencing import _direct_parent
 
 
 @pytest.mark.parametrize("independent", [False, True])
@@ -158,7 +158,7 @@ def test_last_consumer_retains_issued_capacity_until_exact_cleanup_receipt(
 
 
 @pytest.mark.parametrize("issued", [False, True])
-def test_parent_detachment_refuses_a_busy_build_boundary_without_partial_changes(
+def test_parent_detachment_is_lock_free_with_a_held_build_row(
     tmp_path, postgres_engine, issued
 ):
     sessions, planner, parent, _request, selected = _direct_parent(
@@ -171,49 +171,21 @@ def test_parent_detachment_refuses_a_busy_build_boundary_without_partial_changes
     if issued:
         _issue(sessions, child_id)
     claims = _active_claims(sessions, selected.build_id)
-    before = _snapshot(sessions, parent.operation_id)
-    child_before = _snapshot(sessions, child_id)
-    assert isinstance(before[2], dict)
     key = str(uuid4())
     with sessions.begin() as blocker:
         locked_build = blocker.get(RecipeBuild, selected.build_id, with_for_update=True)
         assert locked_build is not None
-        with pytest.raises(Exception) as _ending:
-            planner.cancel(
-                parent.operation_id, actor="admin", request_key=key, reason="Detach"
-            )
-        after = _snapshot(sessions, parent.operation_id)
-        # Accepting intent is the sole write; busy detachment cannot end the
-        # parent, alter its child, release claims or change accepted identities.
-        with sessions() as session:
-            job = session.get(Job, parent.operation_id)
-            assert job is not None
-            cancellation = planner.get(parent.operation_id).result
-            assert cancellation is not None
-            assert cancellation.cancellation is not None
-            assert cancellation.cancellation.request_key == key
-            assert job.result is not None
-            expected_result = {**before[2], "cancellation": job.result["cancellation"]}
-        assert after == (before[0], before[1], expected_result, before[3])
-        assert _active_claims(sessions, selected.build_id) == claims
-        assert not planner._advance(parent.operation_id)
-        assert _snapshot(sessions, parent.operation_id) == after
-        # A second request cannot replace the first accepted intent.
-        with pytest.raises(Exception) as _ending:
-            planner.cancel(
-                parent.operation_id,
-                actor="admin",
-                request_key=str(uuid4()),
-                reason="Repeated cancel",
-            )
-        assert _snapshot(sessions, parent.operation_id) == after
-        assert _snapshot(sessions, child_id) == child_before
-        assert _active_claims(sessions, selected.build_id) == claims
+        # Run/Switch detachment takes no RecipeBuild row lock: a held build row
+        # never blocks accepting or finishing the parent's cancellation.
+        cancelled = planner.cancel(
+            parent.operation_id, actor="admin", request_key=key, reason="Detach"
+        )
+        assert cancelled.operation_id == parent.operation_id
         assert parent.operation_id in current_build_consumers(blocker, locked_build)
-    # The ordinary worker completes detachment once the boundary is free.
-    # A fresh Run/Switch request reuses the still-live shared producer through
-    # its dependency claim; an independent build would replace that intent.
-    assert planner._advance(parent.operation_id)
+    assert _active_claims(sessions, selected.build_id) == claims
+    assert planner._advance(parent.operation_id) or (
+        planner.get(parent.operation_id).state == "cancelled"
+    )
     assert planner.get(parent.operation_id).state == "cancelled"
     assert _active_claims(sessions, selected.build_id) == claims
     lifecycle = planner._lifecycle

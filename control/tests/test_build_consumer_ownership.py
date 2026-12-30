@@ -12,7 +12,6 @@ from vonk_forge_contracts import RecipeDefinition
 import vonk_control.recipe_image_availability.cancellation as availability_module
 import vonk_control.recipe_image_availability.requests as availability_requests
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
-from vonk_control.fleet_profiles import queue_application as profile_module
 from vonk_control.jobs.documents import AvailabilityRuntime
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.fleet import AgentNode, FleetProfileApplication, User
@@ -20,7 +19,7 @@ from vonk_control.models.jobs import Job
 from vonk_control.models.telemetry import NodeInventorySnapshot
 from vonk_control.recipe_builds.cancellation import (
     BuildConsumerError,
-    lock_build_dependency,
+    verify_build_dependency,
 )
 from vonk_control.recipe_image_availability.contracts import (
     RecipeImageAvailabilityError,
@@ -324,7 +323,7 @@ def test_profile_protects_its_build_before_the_execution_child_exists(
         assert _active_claims(sessions, plan.build_id) == claims
 
 
-def test_profile_acceptance_joins_the_build_cancellation_boundary(
+def test_profile_acceptance_is_lock_free_with_a_held_build_row(
     tmp_path, postgres_engine
 ):
     sessions, _profiles, _planner, profile, api, headers, _nodes, _ = _capacity_profile(
@@ -339,107 +338,79 @@ def test_profile_acceptance_joins_the_build_cancellation_boundary(
         response = api.post(
             f"/api/profile/{profile.number}/load", headers=headers, json=body
         )
-        # A busy build boundary is a wait, not a refusal: the load is accepted,
-        # parked with its reason, and retried once the boundary is free.
+        # Consumer publication takes no RecipeBuild row lock: a held build row
+        # is not a busy boundary.  Cancellation re-observation owns the race.
         assert response.status_code == 202, response.text
-        assert "build.consumer_busy" in response.text
+        assert "build.consumer_busy" not in response.text
     response = api.post(
         f"/api/profile/{profile.number}/load", headers=headers, json=body
     )
     assert response.status_code == 202, response.text
 
 
-def test_profile_holds_build_dependency_until_its_acceptance_commits(
-    tmp_path, postgres_engine, monkeypatch
+def test_build_dependency_check_is_lock_free_with_a_held_build_row(
+    tmp_path, postgres_engine
 ):
-    sessions, _profiles, _planner, profile, api, headers, _nodes, _ = _capacity_profile(
+    sessions, _builds, operations, _storage, _now, _node, revision, plan = _services(
         tmp_path, postgres_engine
     )
-    review = api.post(f"/api/profile/{profile.number}/preview", headers=headers).json()
-    assert review["allowed"], review
-    with sessions() as session:
-        build = session.scalar(select(RecipeBuild))
-        assert build is not None
-        identity = {
-            "recipe_revision_id": build.recipe_revision_id,
-            "builder_node_id": build.builder_node_id,
-            "build_input_sha256": build.build_input_sha256,
-            "build_id": build.id,
-        }
-    reached = threading.Event()
-    resume = threading.Event()
-    original = profile_module.reserve_profile_disk
-
-    def hold_acceptance(*args, **kwargs):
-        original(*args, **kwargs)
-        reached.set()
-        assert resume.wait(10), "profile acceptance barrier was not released"
-
-    monkeypatch.setattr(profile_module, "reserve_profile_disk", hold_acceptance)
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        acceptance = pool.submit(
-            api.post,
-            f"/api/profile/{profile.number}/load",
-            headers=headers,
-            json={
-                "request_key": str(uuid.uuid4()),
-            },
-        )
-        try:
-            assert reached.wait(10), "profile acceptance did not reach the barrier"
-            with sessions.begin() as session, pytest.raises(BuildConsumerError):
-                lock_build_dependency(
-                    session,
-                    recipe_revision_id=identity["recipe_revision_id"],
-                    builder_node_id=identity["builder_node_id"],
-                    build_input_sha256=identity["build_input_sha256"],
-                    build_id=identity["build_id"],
-                )
-        finally:
-            resume.set()
-        response = acceptance.result(timeout=10)
-    assert response.status_code == 202, response.text
-    with sessions.begin() as session:
-        assert (
-            lock_build_dependency(
-                session,
-                recipe_revision_id=identity["recipe_revision_id"],
-                builder_node_id=identity["builder_node_id"],
-                build_input_sha256=identity["build_input_sha256"],
-                build_id=identity["build_id"],
+    operations.build(
+        plan,
+        build_input_sha256=plan.build_input_sha256,
+        actor="operator",
+        request_id=str(uuid.uuid4()),
+    )
+    with sessions.begin() as blocker:
+        held = blocker.get(RecipeBuild, plan.build_id, with_for_update=True)
+        assert held is not None
+        with sessions.begin() as checking:
+            verified = verify_build_dependency(
+                checking,
+                recipe_revision_id=revision.id,
+                builder_node_id=plan.builder_node_id,
+                build_input_sha256=plan.build_input_sha256,
+                build_id=plan.build_id,
             )
-            is not None
-        )
+            assert verified is not None
+            assert verified.id == plan.build_id
 
 
 @pytest.mark.usefixtures("damaged_json_rows")
-def test_availability_acceptance_cannot_pass_a_busy_build_cancellation_boundary(
-    tmp_path, postgres_engine, monkeypatch
+def test_availability_acceptance_is_lock_free_with_a_held_build_row(
+    tmp_path,
+    postgres_engine,
 ):
-    monkeypatch.setattr(availability_requests, "REQUEST_OBSERVATION_BUDGET_SECONDS", 0)
     sessions, _builds, _operations, storage, now, _node, revision, plan = _services(
         tmp_path, postgres_engine
     )
     availability = _availability(sessions, storage, now, revision, plan)
     request_id = str(uuid.uuid4())
     with sessions.begin() as blocker:
-        blocker.scalar(
-            select(RecipeBuild).where(RecipeBuild.id == plan.build_id).with_for_update()
+        assert (
+            blocker.scalar(
+                select(RecipeBuild)
+                .where(RecipeBuild.id == plan.build_id)
+                .with_for_update()
+            )
+            is not None
         )
-        with pytest.raises(RecipeImageAvailabilityUnknown):
-            availability.start(revision.id, actor="operator", request_id=request_id)
+        admitted = availability.start(
+            revision.id, actor="operator", request_id=request_id
+        )
+        assert admitted.request_id == request_id
     with sessions() as session:
         assert (
-            session.scalar(select(Job.id).where(Job.request_id == request_id)) is None
+            session.scalar(select(Job.id).where(Job.request_id == request_id))
+            == admitted.id
         )
-    admitted = availability.start(revision.id, actor="operator", request_id=request_id)
-    assert admitted.request_id == request_id
 
 
 @pytest.mark.usefixtures("damaged_json_rows")
-def test_new_availability_consumer_committing_before_cancellation_keeps_shared_build(
+def test_concurrent_consumer_commit_during_cancel_reobservation_is_respected(
     tmp_path, postgres_engine, monkeypatch
 ):
+    """A consumer committed before cancel re-observation keeps the shared build."""
+
     sessions, _builds, operations, storage, now, _node, revision, plan = _services(
         tmp_path, postgres_engine
     )
@@ -479,44 +450,50 @@ def test_new_availability_consumer_committing_before_cancellation_keeps_shared_b
     )
     availability._release_cancelled_claim(claim)
 
-    locked = threading.Event()
+    reached = threading.Event()
     resume = threading.Event()
-    original_lock = availability._lock_build_consumer
+    original_observe = availability_module.current_build_consumers
+    calls = []
 
-    def hold_accepted_consumer(session, payload):
-        original_lock(session, payload)
-        locked.set()
-        assert resume.wait(10), "new consumer acceptance barrier was not released"
+    def paused_observation(session, current_build):
+        calls.append(current_build.id)
+        if len(calls) == 2:
+            # The cancellation fence is written but not yet committed: a
+            # concurrent consumer may still publish and commit.
+            reached.set()
+            assert resume.wait(10), "consumer publication barrier was not released"
+        return original_observe(session, current_build)
 
-    monkeypatch.setattr(availability, "_lock_build_consumer", hold_accepted_consumer)
+    monkeypatch.setattr(
+        availability_module, "current_build_consumers", paused_observation
+    )
     request_id = str(uuid.uuid4())
     with ThreadPoolExecutor(max_workers=1) as pool:
-        acceptance = pool.submit(
-            availability.start,
-            revision.id,
-            actor="operator",
-            request_id=request_id,
-        )
+        reconciliation = pool.submit(availability.reconcile_cancellations)
         try:
-            assert locked.wait(10), "new consumer did not lock the shared build"
-            # The accepted-request transaction owns the build row. Cancellation
-            # must remain durable and pending instead of cancelling its child.
-            availability.reconcile_cancellations()
-            assert availability.get(first.id).state == LifecycleState.OBSERVING
+            assert reached.wait(10), "cancellation did not reach re-observation"
+            second = availability.start(
+                revision.id, actor="operator", request_id=request_id
+            )
         finally:
             resume.set()
-        second = acceptance.result(timeout=10)
+        reconciliation.result(timeout=10)
 
     assert second.state == "queued"
+    with sessions() as session:
+        child = session.get(Job, build.id)
+        assert child is not None
+        assert child.result is None
+        assert child.state != LifecycleState.CANCELLED.value
+        accepted = session.scalar(select(Job).where(Job.request_id == request_id))
+        assert accepted is not None
+        assert accepted.state == "queued"
     availability.reconcile_cancellations()
     assert availability.get(first.id).state == "cancelled"
     with sessions() as session:
         child = session.get(Job, build.id)
         assert child is not None
         assert child.result is None
-        accepted = session.scalar(select(Job).where(Job.request_id == request_id))
-        assert accepted is not None
-        assert accepted.state == "queued"
 
 
 @pytest.mark.parametrize("linked", [True, False])
@@ -565,34 +542,21 @@ def test_new_availability_consumer_cannot_join_after_cancellation_fences_shared_
         request_id=str(uuid.uuid4()),
         reason="cancel the final preparation consumer",
     )
-
-    fenced = threading.Event()
-    resume = threading.Event()
-    original_request = availability_module.request_build_cancellation
-
-    def hold_cancelled_child(job, **kwargs):
-        original_request(job, **kwargs)
-        fenced.set()
-        assert resume.wait(10), "build cancellation barrier was not released"
-
-    monkeypatch.setattr(
-        availability_module, "request_build_cancellation", hold_cancelled_child
-    )
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        reconciliation = pool.submit(availability.reconcile_cancellations)
-        try:
-            assert fenced.wait(10), "last-consumer cancellation did not fence the build"
-            blocked_request_id = str(uuid.uuid4())
-            with pytest.raises(RecipeImageAvailabilityUnknown):
-                availability.start(
-                    revision.id,
-                    actor="operator",
-                    request_id=blocked_request_id,
-                )
-        finally:
-            resume.set()
-        reconciliation.result(timeout=10)
-
+    # The reconciler commits the cancellation fence on the build child; a new
+    # consumer must observe it and wait instead of joining the cancelling build.
+    availability.reconcile_cancellations()
+    with sessions() as session:
+        child = session.get(Job, build.id)
+        assert child is not None
+        assert child.result is not None
+        assert child.result["cancel_requested"] is True
+    blocked_request_id = str(uuid.uuid4())
+    with pytest.raises(RecipeImageAvailabilityUnknown):
+        availability.start(
+            revision.id,
+            actor="operator",
+            request_id=blocked_request_id,
+        )
     retry_request_id = str(uuid.uuid4())
     with pytest.raises(RecipeImageAvailabilityUnknown):
         availability.start(
@@ -601,10 +565,6 @@ def test_new_availability_consumer_cannot_join_after_cancellation_fences_shared_
             request_id=retry_request_id,
         )
     with sessions() as session:
-        child = session.get(Job, build.id)
-        assert child is not None
-        assert child.result is not None
-        assert child.result["cancel_requested"] is True
         assert (
             session.scalar(
                 select(Job.id).where(
@@ -629,7 +589,7 @@ def test_existing_build_identity_mismatch_cannot_be_treated_as_an_unbound_consum
         tmp_path, postgres_engine
     )
     with sessions.begin() as session, pytest.raises(BuildConsumerError):
-        lock_build_dependency(
+        verify_build_dependency(
             session,
             recipe_revision_id=revision.id,
             builder_node_id=plan.builder_node_id,

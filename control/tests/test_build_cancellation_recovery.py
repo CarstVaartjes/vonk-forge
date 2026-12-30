@@ -503,7 +503,7 @@ def test_cancellation_observes_consumer_uncertainty_then_releases_for_fresh_buil
         request_id=str(uuid.uuid4()),
         reason="cancel",
     )
-    assert len(attempts) == 2
+    assert len(attempts) == 3
     assert ended.state == LifecycleState.CANCELLED
     assert not _active_claims(sessions, plan.build_id)
 

@@ -30,7 +30,7 @@ from vonk_control.models.jobs import Job
 from vonk_control.models.telemetry import NodeInventorySnapshot
 from vonk_control.preparation_contract import RuntimeImageIdentity
 from vonk_control.recipe_builds.cancellation import (
-    lock_build_dependency,
+    verify_build_dependency,
 )
 from vonk_control.recipe_builds.common import RecipeBuildPlan
 from vonk_control.recipe_builds.service import RecipeBuildService
@@ -573,7 +573,7 @@ def test_editorial_successor_reuses_an_identity_matched_build(tmp_path: Path) ->
         assert reused is not None
         assert reused.recipe_revision_id != successor_id
         assert (
-            lock_build_dependency(
+            verify_build_dependency(
                 session,
                 recipe_revision_id=successor_id,
                 builder_node_id=reused.builder_node_id,
