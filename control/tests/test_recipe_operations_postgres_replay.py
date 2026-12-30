@@ -61,6 +61,7 @@ from vonk_control.recipe_image_availability.service import (
 from vonk_control.recipe_operations import persistence
 from vonk_control.recipe_operations.errors import (
     RecipeOperationConflict,
+    RecipeRetryLater,
 )
 from vonk_control.runs.admission import RunAdmissionBusy
 from vonk_control.runtime_image_preparation.preparation import (
@@ -118,8 +119,7 @@ def test_postgres_duplicate_stop_request_returns_same_operation(
     def at_fence(_connection, _cursor, statement, _parameters, _context, _many):
         if (
             getattr(role, "value", None) == "second"
-            and "FROM recipe_runs" in statement
-            and "FOR UPDATE" in statement
+            and "UPDATE recipe_runs SET version=recipe_runs.version" in statement
             and not second_at_fence.is_set()
         ):
             second_at_fence.set()
@@ -157,18 +157,14 @@ def test_postgres_duplicate_stop_request_returns_same_operation(
         )
 
 
-@pytest.mark.parametrize("release_on_wait", [True, False], ids=["released", "deadline"])
-def test_postgres_duplicate_stop_waiting_on_dispatch_replays(
+def test_postgres_duplicate_stop_yields_while_dispatch_holds_run(
     tmp_path: Path,
     postgres_engine,
     monkeypatch: pytest.MonkeyPatch,
-    release_on_wait: bool,
 ) -> None:
-    # Dispatch already owns the accepted parent and run. Re-taking the request
-    # creation key here makes its own duplicate spend every try-lock attempt
-    # before it can read that receipt. Hold dispatch until the duplicate waits
-    # on its run, then let the committed receipt answer both callers.
-
+    # Dispatch already owns the accepted parent and run. With optimistic run
+    # fencing a duplicate returns a retryable conflict instead of queuing
+    # behind dispatch's lock; once dispatch commits, the same request replays.
     Base.metadata.drop_all(postgres_engine)
     sessions, service, _queue, mapping_id, build_id, nodes = setup_services(
         tmp_path, engine=postgres_engine
@@ -184,27 +180,15 @@ def test_postgres_duplicate_stop_waiting_on_dispatch_replays(
     plan = service.preview_stop(run.owner_id)
     request_key = "e" * 35 + "d"
     role = threading.local()
-    backend_pids: dict[str, int] = {}
     dispatch_locked = threading.Event()
-    duplicate_progress = threading.Event()
     release_dispatch = threading.Event()
     acquire = persistence.acquire_admission_keys
 
     def held_dispatch(session, keys, *, holder=None):
         acquire(session, keys, holder=holder)
         if getattr(role, "value", None) == "first":
-            backend_pids["first"] = _postgres_backend_pid(session.connection())
             dispatch_locked.set()
             assert release_dispatch.wait(timeout=10)
-
-    def before_lock(connection, _cursor, statement, _parameters, _context, _many):
-        if (
-            getattr(role, "value", None) == "second"
-            and "FROM recipe_runs" in statement
-            and "FOR UPDATE" in statement
-        ):
-            backend_pids["second"] = _postgres_backend_pid(connection)
-            duplicate_progress.set()
 
     def stop(label: str) -> str:
         role.value = label
@@ -216,36 +200,27 @@ def test_postgres_duplicate_stop_waiting_on_dispatch_replays(
         ).id
 
     monkeypatch.setattr(persistence, "acquire_admission_keys", held_dispatch)
-    event.listen(postgres_engine, "before_cursor_execute", before_lock)
     pool = ThreadPoolExecutor(max_workers=2)
     try:
         first = pool.submit(stop, "first")
         assert dispatch_locked.wait(timeout=10)
         second = pool.submit(stop, "second")
-        second.add_done_callback(lambda _future: duplicate_progress.set())
-        assert duplicate_progress.wait(timeout=10)
-        if second.done():
-            # Surface an early refusal as its actual error, not a sync timeout.
-            second.result()
-            pytest.fail("duplicate Stop returned before dispatch released its run")
-        _wait_for_postgres_block(
-            postgres_engine,
-            blocked_pid=backend_pids["second"],
-            blocker_pid=backend_pids["first"],
+        completed, _ = wait((second,), timeout=10)
+        assert second in completed, (
+            "duplicate Stop queued behind the dispatch-held run row instead of "
+            "returning a bounded optimistic conflict"
         )
-        if release_on_wait:
-            release_dispatch.set()
-        # At the SQL lock deadline the duplicate must still return the receipt,
-        # while dispatch remains held. It neither cancels nor fails that Stop.
-        second_id = second.result(timeout=10)
+        with pytest.raises(RecipeRetryLater) as caught:
+            second.result()
+        assert caught.value.typed_reason == WaitReason.SCOPE_CHANGED
         release_dispatch.set()
         first_id = first.result(timeout=10)
+        replay_id = stop("replay")
     finally:
         release_dispatch.set()
         pool.shutdown(wait=True)
-        event.remove(postgres_engine, "before_cursor_execute", before_lock)
 
-    assert second_id == first_id
+    assert replay_id == first_id
     with sessions() as session:
         assert [
             job.id
@@ -262,12 +237,12 @@ def test_postgres_duplicate_stop_waiting_on_dispatch_replays(
         ) == len(nodes)
 
 
-def test_postgres_duplicate_stop_waiting_on_withdrawal_claim_replays(
+def test_postgres_duplicate_stop_rechecks_after_withdrawal_claim_conflict(
     tmp_path: Path, postgres_engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The first Stop holds the run lock in its withdrawal-claim transaction
-    # (route WITHDRAWN, review stage advanced, not yet committed) while the
-    # duplicate arrives; the duplicate must replay, never be refused.
+    # The first Stop holds the run through its withdrawal-claim transaction
+    # while the duplicate reads the run before its optimistic claim. The claim
+    # loses its version fence and the bounded retry replays the same Stop.
     Base.metadata.drop_all(postgres_engine)
     sessions, service, _queue, mapping_id, build_id, nodes = setup_services(
         tmp_path, engine=postgres_engine
@@ -283,29 +258,27 @@ def test_postgres_duplicate_stop_waiting_on_withdrawal_claim_replays(
     plan = service.preview_stop(run.owner_id)
     request_key = "e" * 35 + "a"
     role = threading.local()
-    backend_pids: dict[str, int] = {}
     first_claimed = threading.Event()
     second_lock_started = threading.Event()
     release_first = threading.Event()
+    release_second = threading.Event()
     withdrawal_publication = routes._withdrawal_publication
 
     def held_withdrawal_publication(session, withdrawal, hold):
         publication = withdrawal_publication(session, withdrawal, hold)
         if getattr(role, "value", None) == "first" and not first_claimed.is_set():
-            backend_pids["first"] = _postgres_backend_pid(session.connection())
             first_claimed.set()
             assert release_first.wait(timeout=10)
         return publication
 
-    def before_lock(connection, _cursor, statement, _parameters, _context, _many):
+    def before_update(_connection, _cursor, statement, _parameters, _context, _many):
         if (
             getattr(role, "value", None) == "second"
-            and "FROM recipe_runs" in statement
-            and "FOR UPDATE" in statement
+            and "UPDATE recipe_runs SET version=recipe_runs.version" in statement
             and not second_lock_started.is_set()
         ):
-            backend_pids["second"] = _postgres_backend_pid(connection)
             second_lock_started.set()
+            assert release_second.wait(timeout=10)
 
     def stop(label: str) -> str:
         role.value = label
@@ -317,25 +290,22 @@ def test_postgres_duplicate_stop_waiting_on_withdrawal_claim_replays(
         ).id
 
     monkeypatch.setattr(routes, "_withdrawal_publication", held_withdrawal_publication)
-    event.listen(postgres_engine, "before_cursor_execute", before_lock)
+    event.listen(postgres_engine, "before_cursor_execute", before_update)
     pool = ThreadPoolExecutor(max_workers=2)
     try:
         first = pool.submit(stop, "first")
         assert first_claimed.wait(timeout=10)
         second = pool.submit(stop, "second")
         assert second_lock_started.wait(timeout=10)
-        _wait_for_postgres_block(
-            postgres_engine,
-            blocked_pid=backend_pids["second"],
-            blocker_pid=backend_pids["first"],
-        )
         release_first.set()
         first_id = first.result(timeout=10)
+        release_second.set()
         second_id = second.result(timeout=10)
     finally:
         release_first.set()
+        release_second.set()
         pool.shutdown(wait=True)
-        event.remove(postgres_engine, "before_cursor_execute", before_lock)
+        event.remove(postgres_engine, "before_cursor_execute", before_update)
 
     assert second_id == first_id
     with sessions() as session:
@@ -345,13 +315,12 @@ def test_postgres_duplicate_stop_waiting_on_withdrawal_claim_replays(
         ] == [first_id]
 
 
-def test_postgres_pending_stop_reconciler_waits_for_dispatch_of_accepted_stop(
+def test_postgres_pending_stop_reconciler_yields_while_dispatch_holds_job(
     tmp_path: Path, postgres_engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The reconciler ends an overdue accepted Stop holding only its Job lock.
-    # While the Stop is being dispatched it must wait for that dispatch and
-    # then leave the dispatched Stop alone: never fail a Stop whose children
-    # are being queued, which would leave work without a live parent.
+    # The reconciler must never queue on the accepted Stop Job that dispatch
+    # holds. Its optimistic transition yields, leaving the in-flight Stop to
+    # dispatch and finish without a failed parent or duplicated children.
     Base.metadata.drop_all(postgres_engine)
     sessions, service, _queue, mapping_id, build_id, nodes = setup_services(
         tmp_path, engine=postgres_engine
@@ -372,9 +341,7 @@ def test_postgres_pending_stop_reconciler_waits_for_dispatch_of_accepted_stop(
         "reconciler": NOW + timedelta(seconds=SUPERSEDED_CANCELLATION_SECONDS + 1),
     }
     service._clock = lambda: clocks.get(getattr(role, "value", ""), NOW)
-    backend_pids: dict[str, int] = {}
     dispatch_paused = threading.Event()
-    reconciler_waits = threading.Event()
     release_dispatch = threading.Event()
     dispatch = service._dispatch_stop_after_withdrawal
 
@@ -382,26 +349,14 @@ def test_postgres_pending_stop_reconciler_waits_for_dispatch_of_accepted_stop(
         role.value = "dispatch"
         return dispatch(*args, **kwargs)
 
-    def sync_point(connection, _cursor, statement, _parameters, _context, _many):
-        label = getattr(role, "value", None)
+    def sync_point(_connection, _cursor, statement, _parameters, _context, _many):
         if (
-            label == "dispatch"
-            and "FROM recipe_runs" in statement
-            and "FOR UPDATE" in statement
+            getattr(role, "value", None) == "dispatch"
+            and "UPDATE recipe_runs SET version=recipe_runs.version" in statement
             and not dispatch_paused.is_set()
         ):
-            backend_pids["dispatch"] = _postgres_backend_pid(connection)
             dispatch_paused.set()
             assert release_dispatch.wait(timeout=10)
-        elif (
-            label == "reconciler"
-            and "FROM jobs" in statement
-            and "FOR UPDATE" in statement
-            and "NOWAIT" not in statement
-            and not reconciler_waits.is_set()
-        ):
-            backend_pids["reconciler"] = _postgres_backend_pid(connection)
-            reconciler_waits.set()
 
     def stop() -> str:
         role.value = "first"
@@ -423,15 +378,14 @@ def test_postgres_pending_stop_reconciler_waits_for_dispatch_of_accepted_stop(
         stopped = pool.submit(stop)
         assert dispatch_paused.wait(timeout=10)
         reconciled = pool.submit(reconcile)
-        assert reconciler_waits.wait(timeout=10)
-        _wait_for_postgres_block(
-            postgres_engine,
-            blocked_pid=backend_pids["reconciler"],
-            blocker_pid=backend_pids["dispatch"],
+        completed, _ = wait((reconciled,), timeout=10)
+        assert reconciled in completed, (
+            "pending Stop reconciler queued on dispatch's Job row instead of "
+            "yielding through its optimistic transition"
         )
+        reconciled.result(timeout=10)
         release_dispatch.set()
         stop_id = stopped.result(timeout=10)
-        reconciled.result(timeout=10)
     finally:
         release_dispatch.set()
         pool.shutdown(wait=True)

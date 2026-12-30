@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
@@ -48,6 +50,10 @@ from vonk_control.recipe_operations.impact_plans import (
 )
 from vonk_control.recipe_operations.intent import _active_owned_workload_jobs
 from vonk_control.recipe_operations.observation_helpers import _active_recipe_revision
+from vonk_control.recipe_operations.optimistic_writes import (
+    claim_versioned,
+    is_optimistic_conflict,
+)
 from vonk_control.recipe_operations.progress import (
     _lower_hex_digest,
     _primary_model_identity,
@@ -74,18 +80,26 @@ class ActionPlansMixin:
         profile_target_node_ids: Sequence[str] | None = None,
         reviewed_route_state: str | None = None,
     ) -> StopPlan:
-        # Lock order is run, then installation (this function locks the run
-        # first). Uninstall locks installation, then its runs; the two can
-        # deadlock. Every Stop path (service acceptance, the one-shot JobRun
+        # Stop fences the run row through its optimistic version, then locks
+        # the installation: the old run lock was a blocker for concurrent run
+        # writers. Every Stop path (service acceptance, the one-shot JobRun
         # Stop, the dispatch after acceptance) and uninstall convert admission
         # contention into RunAdmissionBusy; each caller retries or defers it.
         # The recovery Stop runs inside transition() and re-plans on its own.
         run_statement = select(RecipeRun).where(RecipeRun.id == run_id)
-        if lock:
-            run_statement = run_statement.with_for_update(of=RecipeRun)
         run = session.scalar(run_statement)
         if run is None:
             raise RecipeRequestInvalid("recipe run does not exist")
+        if lock:
+            try:
+                claim_versioned(session, run)
+            except (StaleDataError, OperationalError) as error:
+                if not is_optimistic_conflict(error):
+                    raise
+                raise RecipeRetryLater(
+                    "recipe run changed while planning its stop",
+                    reason=WaitReason.SCOPE_CHANGED,
+                ) from error
         installation_statement = select(RecipeInstallation).where(
             RecipeInstallation.id == run.installation_id
         )
@@ -292,8 +306,6 @@ class ActionPlansMixin:
             .order_by(RecipeRun.id)
             .limit(_MAX_ACTIVE_RUNS)
         )
-        if lock:
-            active_statement = active_statement.with_for_update(of=RecipeRun)
         active_runs = tuple(session.scalars(active_statement))
 
         operation_statement = (
@@ -311,8 +323,6 @@ class ActionPlansMixin:
             .order_by(Job.id)
             .limit(1)
         )
-        if lock:
-            operation_statement = operation_statement.with_for_update(of=Job)
         active_operation = session.scalar(operation_statement) is not None
         if active_operation:
             active_reconciliation = session.scalar(

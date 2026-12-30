@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
 from sqlalchemy import or_, select, true
+from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.contracts import validate_result_for_operation
@@ -29,6 +31,7 @@ from vonk_control.models.execution import (
 )
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
+from vonk_control.optimistic import Applied, Stale, transition
 from vonk_control.recipe_operations.errors import RecipeOperationConflict
 from vonk_control.recipe_operations.intent import (
     _intent_is_current,
@@ -48,6 +51,55 @@ from vonk_control.waits.persisted import schedule_wait
 
 if TYPE_CHECKING:
     from vonk_control.recipe_operations.service import RecipeOperationService
+
+
+def _retire_owner_update(
+    session: Session,
+    *,
+    job: Job,
+    reason: str,
+    now: datetime,
+    interval: timedelta,
+    completed: bool,
+) -> bool:
+    stored = session.get(Job, job.id)
+    if (
+        stored is None
+        or stored.state
+        not in job_states.words(LifecycleState.FAILED, LifecycleState.CANCELLED)
+        or read_row_column(stored, "result") != read_row_column(job, "result")
+    ):
+        return False
+    stored.status_reason = (
+        f"operator retired; {reason}"
+        + (
+            ""
+            if completed
+            else f"; next reconciliation at {(now + interval).isoformat()}"
+        )
+    )[:1024]
+    if completed:
+        stored.result = serialize_json_value(
+            _validated_result(
+                stored.kind,
+                {
+                    **(
+                        serialize_json_value(
+                            _recorded_result_document(
+                                stored.kind,
+                                read_row_column(stored, "result"),
+                                subject=stored.id,
+                            )
+                        )
+                        or {}
+                    ),
+                    "recovery": "retry creates a new operation",
+                },
+            )
+        )
+    schedule_wait(stored, None if completed else now + interval)
+    stored.updated_at = now
+    return completed
 
 
 class RetirementMixin:
@@ -160,45 +212,21 @@ class RetirementMixin:
                 # One unavailable or invalid owner never starves unrelated
                 # cleanup. The normal admission path retains its blockers.
                 reason = f"exact cleanup blocked: {redact_text(str(error))}"
-            with service._sessions.begin() as session:
-                stored = session.get(Job, job.id, with_for_update=True)
-                if (
-                    stored is not None
-                    and stored.state
-                    in job_states.words(LifecycleState.FAILED, LifecycleState.CANCELLED)
-                    and read_row_column(stored, "result")
-                    == read_row_column(job, "result")
-                ):
-                    stored.status_reason = (
-                        f"operator retired; {reason}"
-                        + (
-                            ""
-                            if completed
-                            else f"; next reconciliation at {(now + interval).isoformat()}"
-                        )
-                    )[:1024]
-                    if completed:
-                        progressed = True
-                        stored.result = serialize_json_value(
-                            _validated_result(
-                                stored.kind,
-                                {
-                                    **(
-                                        serialize_json_value(
-                                            _recorded_result_document(
-                                                stored.kind,
-                                                read_row_column(stored, "result"),
-                                                subject=stored.id,
-                                            )
-                                        )
-                                        or {}
-                                    ),
-                                    "recovery": "retry creates a new operation",
-                                },
-                            )
-                        )
-                    schedule_wait(stored, None if completed else now + interval)
-                    stored.updated_at = now
+            retirement = transition(
+                service._sessions,
+                partial(
+                    _retire_owner_update,
+                    job=job,
+                    reason=reason,
+                    now=now,
+                    interval=interval,
+                    completed=completed,
+                ),
+            )
+            if isinstance(retirement, Applied) and retirement.value:
+                progressed = True
+            elif isinstance(retirement, Stale):
+                continue
         return progressed
 
     def _retirement_cleanup(

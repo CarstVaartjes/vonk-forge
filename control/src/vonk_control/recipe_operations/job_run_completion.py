@@ -38,6 +38,7 @@ from vonk_control.models.execution import ArtifactJob, RunNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
 from vonk_control.offline_stops import deferred_stop_nodes
+from vonk_control.recipe_operations.optimistic_writes import best_effort_optimistic
 from vonk_control.recipe_operations.progress import _parent_execution_mode
 from vonk_control.recipe_operations.rank_authority import _profile_jobrun_parent
 from vonk_control.runs.states import transition_rank
@@ -136,7 +137,7 @@ class JobRunCompletionMixin:
                     "profile JobRun Stop result does not prove absence",
                 )
             artifact = session.get(ArtifactJob, target.artifact_job_id)
-            source_job = session.get(Job, target.source_job_id, with_for_update=True)
+            source_job = session.get(Job, target.source_job_id)
             source_operation = session.get(
                 AgentOperation, target.source_operation_id, with_for_update=True
             )
@@ -183,8 +184,13 @@ class JobRunCompletionMixin:
             if artifact.id in whole:
                 ArtifactJobAdapter(session).confirm_stopped(artifact, reason, now)
                 if not job_states.means(source_job.state, *TERMINAL_LIFECYCLE_STATES):
-                    RecipeOperationAdapter().cancelled(
-                        source_job, now, reason=reason, keep=False
+                    best_effort_optimistic(
+                        session,
+                        lambda source_job=source_job: (
+                            RecipeOperationAdapter().cancelled(
+                                source_job, now, reason=reason, keep=False
+                            )
+                        ),
                     )
             if source_operation.state in aos.LIVE:
                 AgentOperationAdapter(session).record_outcome(

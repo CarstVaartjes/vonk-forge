@@ -131,9 +131,7 @@ class StopAcceptanceMixin:
                 parents.append(candidate)
         if len(parents) != 1:
             raise RecipeRetryLater("accepted profile Stop child is ambiguous")
-        parent = session.get(
-            Job, parents[0].id, with_for_update=True, populate_existing=True
-        )
+        parent = session.get(Job, parents[0].id, populate_existing=True)
         if parent is None:
             raise RecipeRetryLater("accepted profile Stop child is unavailable")
         try:

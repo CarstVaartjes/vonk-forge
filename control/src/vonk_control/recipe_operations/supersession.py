@@ -202,7 +202,7 @@ class SupersessionMixin:
                     "workload intent was superseded",
                     reason=InvalidRequestReason.SUPERSEDED,
                 )
-            for job in _active_owned_workload_jobs(session, kind, owner_id, lock=True):
+            for job in _active_owned_workload_jobs(session, kind, owner_id):
                 previous_ordinal = _parent_intent(job)
                 if tuple(sorted(job.targets)) != scope:
                     # The job's Sparks and the owner's rows disagree: the job is
@@ -220,7 +220,7 @@ class SupersessionMixin:
                     or previous_ordinal >= workload_intent_ordinal
                 ):
                     continue
-                children = _unissued_workload_children(session, job, lock=True)
+                children = _unissued_workload_children(session, job)
                 if children is None:
                     continue
                 RecipeOperationAdapter().cancelled(

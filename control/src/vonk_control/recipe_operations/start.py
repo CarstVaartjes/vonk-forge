@@ -47,6 +47,7 @@ from vonk_control.recipe_operations.observation_helpers import (
     run_takes_jobs,
     wait_for_installation_upkeep,
 )
+from vonk_control.recipe_operations.optimistic_writes import claim_versioned
 from vonk_control.recipe_operations.progress import (
     _canonical_distributed_readiness,
     _role_phases,
@@ -415,9 +416,10 @@ class StartMixin:
         run on the same Spark never fences it; the run's own Stop cancels it.
         """
         service = typing_cast("RecipeOperationService", self)
-        run = session.get(RecipeRun, run_id, with_for_update=True)
+        run = session.get(RecipeRun, run_id)
         if run is None or run.state != RunState.RUNNING:
             raise RecipeRetryLater("recipe run observation is not accepting jobs")
+        claim_versioned(session, run)
         if not run_takes_jobs(session, run):
             # An accepted Stop of this run waits on its jobs' cancellation
             # with the run still RUNNING: a job admitted now would escape it.

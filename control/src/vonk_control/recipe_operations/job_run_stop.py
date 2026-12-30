@@ -64,6 +64,7 @@ from vonk_control.recipe_operations.observation_helpers import (
     _active_recipe_revision,
     _run_is_one_shot,
 )
+from vonk_control.recipe_operations.optimistic_writes import claim_versioned
 from vonk_control.recipe_operations.profile_job_run_stop import (
     _exact_jobrun_sources,
     _jobrun_effect_may_remain,
@@ -195,8 +196,9 @@ class JobRunStopMixin:
                     if not _one_shot_stop_awaits_continuation(pending_job):
                         # A completed or dispatched Stop is an immediate replay.
                         return service._view(pending_job, session=session)
+                    claim_versioned(session, pending_job)
                     workload_intent_ordinal = bound
-                run = session.get(RecipeRun, run_id, with_for_update=True)
+                run = session.get(RecipeRun, run_id)
                 # The run passed this check before the lock: the reviewed Stop names
                 # a run whose records moved on, which the owner re-plans.
                 if run is None or not _run_is_one_shot(session, run):
@@ -204,6 +206,7 @@ class JobRunStopMixin:
                         "logical recipe run changed while stopping",
                         reason=InvalidRequestReason.SUPERSEDED,
                     )
+                claim_versioned(session, run)
                 # Stop is declarative: it stops the run as it is now, so a plan
                 # that moved on since the caller's preview is re-planned, never
                 # refused; only a run that cannot be stopped is.

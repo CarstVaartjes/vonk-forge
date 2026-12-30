@@ -9,11 +9,14 @@ from typing import TYPE_CHECKING
 from typing import cast as typing_cast
 
 from sqlalchemy import or_, select, true
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.lifecycle_vocabulary import (
     InvalidRequestReason,
     LifecycleState,
+    WaitReason,
 )
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control import agent_operation_states
@@ -34,6 +37,7 @@ from vonk_control.recipe_operations.constants import _WORKLOAD_INTENT_KINDS
 from vonk_control.recipe_operations.errors import (
     RecipeOperationConflict,
     RecipeRequestInvalid,
+    RecipeRetryLater,
 )
 from vonk_control.recipe_operations.intent import _cancel_reason
 from vonk_control.recipe_operations.interfaces import RecipeOperationView
@@ -41,6 +45,10 @@ from vonk_control.recipe_operations.lifecycle_contract import (
     RecipeOperationCancellationResult,
 )
 from vonk_control.recipe_operations.observation_helpers import _aware
+from vonk_control.recipe_operations.optimistic_writes import (
+    claim_versioned,
+    is_optimistic_conflict,
+)
 from vonk_control.recipe_operations.progress import _cancel_requested, _parent_intent
 from vonk_control.recipe_operations.results import (
     _recorded_result,
@@ -84,165 +92,178 @@ class CancellationMixin:
                 reason=cancellation_reason,
             )
             return service.get(operation_id)
-        with service._sessions.begin() as session:
-            job = session.get(Job, operation_id, with_for_update=True)
-            if job is None or not job.kind.startswith("recipe."):
-                raise RecipeRequestInvalid("recipe operation is not cancellable")
-            bound_ordinal = _parent_intent(job)
-            superseded = False
-            if job.kind in _WORKLOAD_INTENT_KINDS and type(bound_ordinal) is int:
-                nodes = tuple(
-                    session.scalars(
-                        select(AgentNode)
-                        .where(AgentNode.node_id.in_(job.targets))
-                        .order_by(AgentNode.node_id)
+        try:
+            with service._sessions.begin() as session:
+                job = session.get(Job, operation_id)
+                if job is None or not job.kind.startswith("recipe."):
+                    raise RecipeRequestInvalid("recipe operation is not cancellable")
+                claim_versioned(session, job)
+                bound_ordinal = _parent_intent(job)
+                superseded = False
+                if job.kind in _WORKLOAD_INTENT_KINDS and type(bound_ordinal) is int:
+                    nodes = tuple(
+                        session.scalars(
+                            select(AgentNode)
+                            .where(AgentNode.node_id.in_(job.targets))
+                            .order_by(AgentNode.node_id)
+                        )
+                    )
+                    superseded = (
+                        len(nodes) == len(job.targets)
+                        and tuple(node.node_id for node in nodes)
+                        == tuple(sorted(set(job.targets)))
+                        and any(
+                            node.workload_intent_ordinal > bound_ordinal
+                            for node in nodes
+                        )
+                    )
+                already_invalidated = superseded and (
+                    job.state
+                    in {LifecycleState.CANCELLED.value, LifecycleState.FAILED.value}
+                    or (
+                        job.state in job_states.words(LifecycleState.OBSERVING)
+                        and _cancel_requested(job)
                     )
                 )
-                superseded = (
-                    len(nodes) == len(job.targets)
-                    and tuple(node.node_id for node in nodes)
-                    == tuple(sorted(set(job.targets)))
-                    and any(
-                        node.workload_intent_ordinal > bound_ordinal for node in nodes
+                if already_invalidated:
+                    if not 1 <= len(actor) <= 256:
+                        raise RecipeRequestInvalid(
+                            "cancellation request identity is invalid"
+                        )
+                    reused = session.scalar(
+                        select(Job.id)
+                        .where(
+                            Job.id != job.id,
+                            or_(
+                                Job.request_id == request_id,
+                                Job.result["cancel_request_id"].as_string()
+                                == request_id,
+                            ),
+                        )
+                        .limit(1)
                     )
-                )
-            already_invalidated = superseded and (
-                job.state
-                in {LifecycleState.CANCELLED.value, LifecycleState.FAILED.value}
-                or (
-                    job.state in job_states.words(LifecycleState.OBSERVING)
-                    and _cancel_requested(job)
-                )
-            )
-            if already_invalidated:
-                if not 1 <= len(actor) <= 256:
-                    raise RecipeRequestInvalid(
-                        "cancellation request identity is invalid"
+                    if reused is not None:
+                        raise RecipeRequestInvalid(
+                            "cancellation request key was already used differently",
+                            reason=InvalidRequestReason.CONFLICT,
+                        )
+                    try:
+                        if str(uuid.UUID(request_id)) != request_id:
+                            raise InvalidValue("noncanonical cancellation request key")
+                    except ValueError as error:
+                        raise RecipeRequestInvalid(
+                            "cancellation request identity is invalid"
+                        ) from error
+                    logging.getLogger(__name__).info(
+                        "ignored cancellation of superseded recipe operation %s", job.id
                     )
-                reused = session.scalar(
-                    select(Job.id)
-                    .where(
-                        Job.id != job.id,
-                        or_(
-                            Job.request_id == request_id,
-                            Job.result["cancel_request_id"].as_string() == request_id,
-                        ),
+                    return service._view(job)
+                if job.state == LifecycleState.CANCELLED.value:
+                    previous = _recorded_result(
+                        job.kind, read_row_column(job, "result"), subject=job.id
                     )
-                    .limit(1)
-                )
-                if reused is not None:
+                    if isinstance(previous, RecipeOperationCancellationResult) and (
+                        previous.cancel_request_id == request_id
+                        and previous.reason == cancellation_reason
+                        and previous.cancel_actor == actor
+                    ):
+                        return service._view(job)
                     raise RecipeRequestInvalid(
                         "cancellation request key was already used differently",
                         reason=InvalidRequestReason.CONFLICT,
                     )
-                try:
-                    if str(uuid.UUID(request_id)) != request_id:
-                        raise InvalidValue("noncanonical cancellation request key")
-                except ValueError as error:
-                    raise RecipeRequestInvalid(
-                        "cancellation request identity is invalid"
-                    ) from error
-                logging.getLogger(__name__).info(
-                    "ignored cancellation of superseded recipe operation %s", job.id
-                )
-                return service._view(job)
-            if job.state == LifecycleState.CANCELLED.value:
+                if job.state not in job_states.LIVE:
+                    # A cancel always completes (rule 4): a parent that mirrors an
+                    # order's wait (the Stop of a one-shot job in doubt, a legacy
+                    # parked order) accepts it, and the orders end it.
+                    raise RecipeRequestInvalid("recipe operation is not cancellable")
                 previous = _recorded_result(
                     job.kind, read_row_column(job, "result"), subject=job.id
                 )
-                if isinstance(previous, RecipeOperationCancellationResult) and (
-                    previous.cancel_request_id == request_id
-                    and previous.reason == cancellation_reason
-                    and previous.cancel_actor == actor
-                ):
-                    return service._view(job)
-                raise RecipeRequestInvalid(
-                    "cancellation request key was already used differently",
-                    reason=InvalidRequestReason.CONFLICT,
-                )
-            if job.state not in job_states.LIVE:
-                # A cancel always completes (rule 4): a parent that mirrors an
-                # order's wait (the Stop of a one-shot job in doubt, a legacy
-                # parked order) accepts it, and the orders end it.
-                raise RecipeRequestInvalid("recipe operation is not cancellable")
-            previous = _recorded_result(
-                job.kind, read_row_column(job, "result"), subject=job.id
-            )
-            if isinstance(previous, RecipeOperationCancellationResult):
-                if (
-                    previous.cancel_request_id == request_id
-                    and previous.reason == cancellation_reason
-                    and previous.cancel_actor == actor
-                ):
-                    return service._view(job)
-                raise RecipeRequestInvalid(
-                    "cancellation request key was already used differently",
-                    reason=InvalidRequestReason.CONFLICT,
-                )
-            children = tuple(
-                session.scalars(
-                    select(AgentOperation)
-                    .where(AgentOperation.parent_job_id == job.id)
-                    .with_for_update(of=AgentOperation)
-                )
-            )
-            for child in children:
-                if (
-                    child.state == LifecycleState.QUEUED.value
-                    and child.current_attempt == 0
-                ):
-                    AgentOperationAdapter(session).record_outcome(
-                        child, None, job, Outcome.CANCELLED, now
+                if isinstance(previous, RecipeOperationCancellationResult):
+                    if (
+                        previous.cancel_request_id == request_id
+                        and previous.reason == cancellation_reason
+                        and previous.cancel_actor == actor
+                    ):
+                        return service._view(job)
+                    raise RecipeRequestInvalid(
+                        "cancellation request key was already used differently",
+                        reason=InvalidRequestReason.CONFLICT,
                     )
-            if any(child.state in agent_operation_states.LIVE for child in children):
+                children = tuple(
+                    session.scalars(
+                        select(AgentOperation)
+                        .where(AgentOperation.parent_job_id == job.id)
+                        .with_for_update(of=AgentOperation)
+                    )
+                )
+                for child in children:
+                    if (
+                        child.state == LifecycleState.QUEUED.value
+                        and child.current_attempt == 0
+                    ):
+                        AgentOperationAdapter(session).record_outcome(
+                            child, None, job, Outcome.CANCELLED, now
+                        )
+                if any(
+                    child.state in agent_operation_states.LIVE for child in children
+                ):
+                    job.result = serialize_json_value(
+                        _validated_result(
+                            job.kind,
+                            {
+                                **(
+                                    json.loads(canonical_message(previous))
+                                    if previous is not None
+                                    else {}
+                                ),
+                                "cancel_requested": True,
+                                "cancel_request_id": request_id,
+                                "cancel_actor": actor,
+                                "cancel_requested_at": _aware(now).isoformat(),
+                                "reason": cancellation_reason,
+                            },
+                        )
+                    )
+                    job.status_reason = cancellation_reason
+                    job.updated_at = now
+                    return service._view(job)
+                RecipeOperationAdapter().cancelled(
+                    job, now, reason=cancellation_reason, keep=False
+                )
                 job.result = serialize_json_value(
                     _validated_result(
                         job.kind,
                         {
                             **(
-                                json.loads(canonical_message(previous))
-                                if previous is not None
-                                else {}
+                                serialize_json_value(
+                                    _recorded_result_document(
+                                        job.kind,
+                                        read_row_column(job, "result"),
+                                        subject=job.id,
+                                    )
+                                )
+                                or {}
                             ),
+                            LifecycleState.CANCELLED.value: True,
                             "cancel_requested": True,
                             "cancel_request_id": request_id,
                             "cancel_actor": actor,
                             "cancel_requested_at": _aware(now).isoformat(),
                             "reason": cancellation_reason,
+                            "recovery": "retry creates a new operation",
                         },
                     )
                 )
-                job.status_reason = cancellation_reason
                 job.updated_at = now
-                return service._view(job)
-            RecipeOperationAdapter().cancelled(
-                job, now, reason=cancellation_reason, keep=False
-            )
-            job.result = serialize_json_value(
-                _validated_result(
-                    job.kind,
-                    {
-                        **(
-                            serialize_json_value(
-                                _recorded_result_document(
-                                    job.kind,
-                                    read_row_column(job, "result"),
-                                    subject=job.id,
-                                )
-                            )
-                            or {}
-                        ),
-                        LifecycleState.CANCELLED.value: True,
-                        "cancel_requested": True,
-                        "cancel_request_id": request_id,
-                        "cancel_actor": actor,
-                        "cancel_requested_at": _aware(now).isoformat(),
-                        "reason": cancellation_reason,
-                        "recovery": "retry creates a new operation",
-                    },
-                )
-            )
-            job.updated_at = now
+        except (StaleDataError, OperationalError) as error:
+            if not is_optimistic_conflict(error):
+                raise
+            raise RecipeRetryLater(
+                "recipe operation changed while cancelling; retry later",
+                reason=WaitReason.SCOPE_CHANGED,
+            ) from error
         return service.get(operation_id)
 
     def reconcile_cancelled_builds(self, job_id: str | None = None) -> bool:

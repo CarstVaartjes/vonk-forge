@@ -10,6 +10,7 @@ from typing import cast as typing_cast
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.build_import import RecipeBuildCleanupRequest
@@ -40,6 +41,7 @@ from vonk_control.recipe_operations.errors import (
     RecipeRequestInvalid,
 )
 from vonk_control.recipe_operations.observation_helpers import _aware
+from vonk_control.recipe_operations.optimistic_writes import claim_versioned
 from vonk_control.recipe_operations.progress import (
     _parent_force_rebuild,
     _parent_identity,
@@ -100,6 +102,11 @@ class BuildCancellationMixin:
                 reason=reason,
                 only_if_unneeded=only_if_unneeded,
             )
+        except StaleDataError as error:
+            raise RecipeBuildOwnershipBusy(
+                f"{RecipeBuildCode.CONSUMER_BUSY}: build ownership is changing; retry cancellation",
+                reason=WaitReason.OBSERVATION_UNAVAILABLE,
+            ) from error
         except DBAPIError as error:
             if getattr(error.orig, "sqlstate", None) not in {
                 "55P03",
@@ -130,13 +137,14 @@ class BuildCancellationMixin:
         service = typing_cast("RecipeOperationService", self)
         now = service._clock()
         with service._sessions.begin() as session:
-            job = session.get(Job, job_id, with_for_update={"nowait": True})
+            job = session.get(Job, job_id)
             if job is None or job.state == LifecycleState.CANCELLED.value:
                 return False
             if job.state not in job_states.LIVE:
                 # A cancel always completes: a build that already ended has
                 # nothing left to cancel.
                 return False
+            claim_versioned(session, job)
             build_id = _parent_identity(job, "owner_id")
             build = (
                 session.get(RecipeBuild, build_id, with_for_update={"nowait": True})
@@ -237,7 +245,7 @@ class BuildCancellationMixin:
         now = service._clock()
         with service._sessions.begin() as session:
             node = session.get(AgentNode, node_id, with_for_update={"nowait": True})
-            job = session.get(Job, job_id, with_for_update={"nowait": True})
+            job = session.get(Job, job_id)
             if node is None or job is None or job.targets != [node_id]:
                 retire_as_unknown(
                     "recipe.build-cancel",
@@ -250,6 +258,7 @@ class BuildCancellationMixin:
                 return False
             if job.state not in job_states.LIVE:
                 return False
+            claim_versioned(session, job)
             children = tuple(
                 session.scalars(
                     select(AgentOperation)

@@ -185,7 +185,6 @@ def _active_owned_workload_jobs(
     kind: str,
     owner_id: str,
     *,
-    lock: bool = False,
     include_waiting_cancellation: bool = False,
 ) -> tuple[Job, ...]:
     owner_kind = (
@@ -208,8 +207,6 @@ def _active_owned_workload_jobs(
         )
         .order_by(Job.id)
     )
-    if lock:
-        statement = statement.with_for_update(of=Job)
     return tuple(session.scalars(statement))
 
 

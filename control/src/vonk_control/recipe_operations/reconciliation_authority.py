@@ -308,11 +308,6 @@ class ReconciliationAuthorityMixin:
                 ),
             ),
             AdmissionRowLock(
-                "reconcile-jobs",
-                Job,
-                select(Job).where(Job.id.in_(job_ids)),
-            ),
-            AdmissionRowLock(
                 "reconcile-agent-operations",
                 AgentOperation,
                 select(AgentOperation).where(AgentOperation.parent_job_id.in_(job_ids)),

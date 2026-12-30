@@ -81,6 +81,7 @@ from vonk_control.recipe_operations.observation_helpers import (
     _start_endpoint,
     record_build_evidence,
 )
+from vonk_control.recipe_operations.optimistic_writes import claim_versioned
 from vonk_control.recipe_operations.progress import (
     _current_phase_index,
     _parent_force_rebuild,
@@ -120,7 +121,7 @@ class ProjectionMixin:
     ) -> bool:
         service = typing_cast("RecipeOperationService", self)
         cleanup_queued = False
-        locked_job = session.get(Job, job.id, with_for_update=True)
+        locked_job = session.get(Job, job.id)
         if locked_job is None:
             # Nothing owns this result any more: it is recorded as residue and
             # the order that carried it stays settled.
@@ -131,6 +132,7 @@ class ProjectionMixin:
                 "the operation row disappeared before its result was projected",
             )
             return False
+        claim_versioned(session, locked_job)
         job = locked_job
         # Lock acquisition can outlive a retained recovery deadline. Every
         # phase/terminal transition uses a fresh time sampled inside the lock.
@@ -153,6 +155,13 @@ class ProjectionMixin:
             )
             owner_id = ""
             unproven[node_id] = "the operation payload names no owner"
+        elif job.kind in {
+            WireAgentOperation.RECIPE_START.value,
+            WireAgentOperation.RECIPE_STOP.value,
+        }:
+            run = session.get(RecipeRun, owner_id)
+            if run is not None:
+                claim_versioned(session, run)
         if unproven:
             pass
         elif job.kind == WireAgentOperation.RECIPE_BUILD_CLEANUP.value:

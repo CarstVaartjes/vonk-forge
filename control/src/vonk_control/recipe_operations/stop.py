@@ -12,6 +12,7 @@ from typing import cast as typing_cast
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentOperation as WireAgentOperation
 from vonk_agent_protocol.agent_words import Disposition
@@ -53,6 +54,10 @@ from vonk_control.recipe_operations.intent import _bound_workload_intent
 from vonk_control.recipe_operations.interfaces import (
     RecipeOperationView,
     UndispatchedStopView,
+)
+from vonk_control.recipe_operations.optimistic_writes import (
+    claim_versioned,
+    is_optimistic_conflict,
 )
 from vonk_control.recipe_routes.shared import (
     RecipeRouteError,
@@ -251,9 +256,18 @@ class StopMixin:
         assert type(workload_intent_ordinal) is int
 
         def claim_withdrawal(session: Session) -> None:
-            parent = session.get(Job, accepted.id, with_for_update=True)
+            parent = session.get(Job, accepted.id)
             if parent is None:
                 raise RecipeRetryLater("accepted Stop disappeared")
+            try:
+                claim_versioned(session, parent)
+            except (StaleDataError, OperationalError) as error:
+                if not is_optimistic_conflict(error):
+                    raise
+                raise RecipeRetryLater(
+                    "accepted Stop changed while withdrawing its route",
+                    reason=WaitReason.SCOPE_CHANGED,
+                ) from error
             document, _admitted = service._check_service_stop(session, parent)
             review = document.service_stop_review
             assert review is not None
@@ -324,9 +338,10 @@ class StopMixin:
         try:
             with service._sessions.begin() as session:
                 set_admission_timeout(session)
-                parent = session.get(Job, parent_id, with_for_update=True)
+                parent = session.get(Job, parent_id)
                 if parent is None:
                     raise RecipeRetryLater("accepted Stop disappeared")
+                claim_versioned(session, parent)
                 service._check_service_stop(session, parent)
                 parent.status_reason = (
                     f"accepted exact Stop deferred: {redact_text(str(error))}; next reconciliation at {(now + timedelta(seconds=5)).isoformat()}"
@@ -341,6 +356,8 @@ class StopMixin:
                 parent.updated_at = now
                 session.flush()
                 return UndispatchedStopView.of(service._view(parent, session=session))
+        except StaleDataError as contention:
+            raise RunAdmissionBusy("stop admission is busy") from contention
         except OperationalError as contention:
             if not is_admission_contention(contention):
                 raise
@@ -470,7 +487,7 @@ class StopMixin:
         # The accepted Stop stops its own run as the run is now: its current
         # generation, route, plan, reservations and the Controller's derived
         # digests never refuse it. Only its targets and requester decide.
-        run = session.get(RecipeRun, document.owner_id, with_for_update=True)
+        run = session.get(RecipeRun, document.owner_id)
         if run is None:
             raise RecipeRequestInvalid(
                 "accepted Stop run disappeared",
