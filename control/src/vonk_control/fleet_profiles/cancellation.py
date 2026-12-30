@@ -23,11 +23,9 @@ from vonk_agent_protocol.state_machines import (
     DesiredAssignmentState,
     ObservedAssignmentState,
 )
-from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.categorized_errors import MissingRecord
 from vonk_control.fleet_profile_contract.applications import (
     FleetProfileApplicationCancellationIntent,
-    FleetProfileApplicationProgress,
     FleetProfileIntendedConfiguration,
 )
 from vonk_control.fleet_profile_contract.review import FleetProfileApplicationView
@@ -70,6 +68,11 @@ from vonk_control.lifecycle.evidence import (
     retire_as_unknown,
 )
 from vonk_control.lifecycle.fleet_profile import FleetProfileAdapter
+from vonk_control.lifecycle.fleet_profile_state import (
+    AdmissionState,
+    CancellationState,
+    transition_application,
+)
 from vonk_control.lifecycle.types import Effect as _LifecycleEffect
 from vonk_control.models.fleet import (
     AgentNode,
@@ -80,7 +83,6 @@ from vonk_control.models.fleet import (
 from vonk_control.operations.blockers import OperationBlocker, make_blocker
 from vonk_control.optimistic import Stale, transition
 from vonk_control.settings import PROFILE_STALL_WINDOW_SECONDS
-from vonk_control.strict_json import read_stored_model
 from vonk_control.waits.contract import typed_wait_reason
 from vonk_control.waits.persisted import read_wait, schedule_wait
 from vonk_control.waits.stall_window import stall_deadline
@@ -267,14 +269,16 @@ class FleetProfileService:
                     cause=ProfileCancellationCause.OPERATOR.value,
                     workload_intent_ordinal=cancel_ordinal,
                 )
-                progress_data = progress.model_dump(mode="json")
-                progress_data["cancellation"] = cancellation.model_dump(mode="json")
-                row.progress = read_stored_model(
-                    FleetProfileApplicationProgress,
-                    canonical_message(progress_data),
-                    strict=True,
-                    from_json=True,
-                ).model_dump(mode="json")
+                progress = progress.model_copy(update={"cancellation": cancellation})
+                transition_application(
+                    row,
+                    progress,
+                    state=row.state,
+                    admission=AdmissionState.NONE
+                    if row.admission_state == AdmissionState.PENDING.value
+                    else None,
+                    cancellation=CancellationState.OBSERVING,
+                )
                 # Nothing fenced or issued: the application only waits (for
                 # preparation, build capacity or its turn), so the core cancels it
                 # at once and leaves the running workload alone.  Otherwise the
@@ -320,13 +324,12 @@ class FleetProfileService:
         adapter = self._switch_adapter
         if adapter is None:
             return False
-        progress = FleetProfileApplication.progress
-        cancellation = progress["cancellation"]
-        cancellation_state = cancellation["state"].as_string()
         observation_due = FleetProfileApplication.next_action_at
         eligible = (
             FleetProfileApplication.state.in_(fleet_profile_states.LIVE)
-            & cancellation_state.in_(fleet_profile_states.CANCEL_IN_FLIGHT)
+            & FleetProfileApplication.cancellation_state.in_(
+                fleet_profile_states.CANCEL_IN_FLIGHT
+            )
             & (observation_due.is_(None) | (observation_due <= now))
         )
         with self._sessions() as session:

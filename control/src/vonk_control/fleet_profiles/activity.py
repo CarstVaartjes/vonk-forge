@@ -7,9 +7,6 @@ from typing import cast as _typing_cast
 
 from sqlalchemy import case
 
-from vonk_control.fleet_profile_contract.applications import (
-    FleetProfileApplicationCancellationIntent,
-)
 from vonk_control.fleet_profiles import states as fleet_profile_states
 from vonk_control.fleet_profiles.dependencies import _PROFILE_ACTIVITY_ACTIVE_STATES
 from vonk_control.models.fleet import FleetProfileApplication
@@ -28,14 +25,10 @@ def _profile_activity_pending(state, cancellation_state):
     return active & cancellation_state.in_(fleet_profile_states.CANCEL_IN_FLIGHT)
 
 
-def _profile_activity_state(
-    state: str, cancellation: FleetProfileApplicationCancellationIntent | None
-) -> str:
-    """Project an active application from its durable cancellation owner."""
+def _profile_activity_state(state: str, cancellation_state: str | None) -> str:
+    """Project an active application from its cancellation column."""
 
-    if _profile_activity_pending(
-        state, cancellation.state if cancellation is not None else None
-    ):
+    if _profile_activity_pending(state, cancellation_state):
         return fleet_profile_states.OBSERVING
     return state
 
@@ -47,9 +40,7 @@ def _profile_activity_state_expression():
                 Any,
                 _profile_activity_pending(
                     FleetProfileApplication.state,
-                    FleetProfileApplication.progress["cancellation"][
-                        "state"
-                    ].as_string(),
+                    FleetProfileApplication.cancellation_state,
                 ),
             ),
             fleet_profile_states.OBSERVING,

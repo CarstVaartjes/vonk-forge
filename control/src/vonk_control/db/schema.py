@@ -39,6 +39,9 @@ from vonk_control.db.schema_helpers import (
     _schema_difference_key,
     _unhandled_differences,
 )
+from vonk_control.fleet_profile_substate_adoption import (
+    adopt_profile_application_substates,
+)
 from vonk_control.model_primitives import Base
 from vonk_control.models.evidence import REPEATED_EVIDENCE_SEQUENCE
 
@@ -109,6 +112,7 @@ def reconcile_schema(connection: Connection, channel: str = "stable") -> None:
     # Add missing columns. A scalar default is used only to backfill an
     # otherwise-required column; callable defaults are not safe bulk values.
     inspector = inspect(connection)
+    added_profile_application_columns: set[str] = set()
     for difference in differences:
         if difference[0] != "add_column":
             continue
@@ -130,6 +134,8 @@ def reconcile_schema(connection: Connection, channel: str = "stable") -> None:
         # crashes for the supervisor to restart. No half-booted Controller.
         ops.add_column(table_name, column)
         _LOGGER.info("Added column %s.%s", table_name, model_column.name)
+        if table_name == "fleet_profile_applications":
+            added_profile_application_columns.add(model_column.name)
         if (
             not model_column.nullable
             and model_column.server_default is None
@@ -151,6 +157,11 @@ def reconcile_schema(connection: Connection, channel: str = "stable") -> None:
                     model_column.name,
                     error,
                 )
+
+    if added_profile_application_columns:
+        adopt_profile_application_substates(
+            connection, added_profile_application_columns
+        )
 
     # Change types/defaults/nullability before constraint installation. A
     # PostgreSQL cast failure is scoped to that column and does not poison startup.

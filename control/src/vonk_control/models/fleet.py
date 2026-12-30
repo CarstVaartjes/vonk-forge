@@ -40,6 +40,12 @@ from vonk_agent_protocol.state_machines import (
 )
 from vonk_control.fleet_profile_contract.vocabulary import RecipeSelector
 from vonk_control.lifecycle.evidence import Residue
+from vonk_control.lifecycle.fleet_profile_state import (
+    ADMISSION_STATE_WORDS,
+    CANCELLATION_STATE_WORDS,
+    AdmissionState,
+    CancellationState,
+)
 from vonk_control.model_primitives import (
     Base,
     CertificateGenerationStorage,
@@ -310,6 +316,18 @@ class FleetProfileApplication(Base):
             name="ck_fleet_profile_applications_state",
         ),
         CheckConstraint(
+            "admission_state IN ("
+            + ", ".join(f"'{word}'" for word in ADMISSION_STATE_WORDS)
+            + ")",
+            name="ck_fleet_profile_applications_admission_state",
+        ),
+        CheckConstraint(
+            "cancellation_state IN ("
+            + ", ".join(f"'{word}'" for word in CANCELLATION_STATE_WORDS)
+            + ")",
+            name="ck_fleet_profile_applications_cancellation_state",
+        ),
+        CheckConstraint(
             _lower_hex("profile_digest", 64),
             name="ck_fleet_profile_applications_profile_digest",
         ),
@@ -340,6 +358,18 @@ class FleetProfileApplication(Base):
     profile_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     plan_digest: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     state: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    admission_state: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default=AdmissionState.NONE.value,
+        index=True,
+    )
+    cancellation_state: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default=CancellationState.NONE.value,
+        index=True,
+    )
     plan: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False)
     current_step: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     current_operation_id: Mapped[str | None] = mapped_column(String(36), index=True)

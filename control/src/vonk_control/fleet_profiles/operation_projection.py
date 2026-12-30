@@ -293,7 +293,7 @@ def _operation_item(
         warn_unreadable_once("profile application", row.id)
         return _unreadable_operation_item(row)
     cancellation = _application_cancellation_view(row, plan, typed_progress)
-    state = _profile_activity_state(row.state, typed_progress.cancellation)
+    state = _profile_activity_state(row.state, row.cancellation_state)
     next_attempt = None
     if state == LifecycleState.BACKOFF.value:
         # The Controller retries this by itself: it is waiting, not failed.

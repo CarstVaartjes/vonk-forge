@@ -55,6 +55,10 @@ from vonk_control.fleet_profiles.projection_support import (
 )
 from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.evidence import Residue
+from vonk_control.lifecycle.fleet_profile_state import (
+    AdmissionState,
+    transition_application,
+)
 from vonk_control.models.fleet import FleetProfile, FleetProfileApplication
 from vonk_control.operations.blockers import OperationBlocker, make_blocker
 from vonk_control.optimistic import Stale, transition
@@ -430,11 +434,16 @@ class FleetProfileService:
                 return
             if not damaged:
                 # Damaged progress is kept as the evidence of what was stored.
-                row.progress = _progress_with_blockers(
+                retired_progress = _progress_with_blockers(
                     progress,
                     progress.blockers if evidence is None else [evidence],
-                    admission_pending=False,
-                ).model_dump(mode="json")
+                )
+                transition_application(
+                    row,
+                    retired_progress,
+                    state=row.state,
+                    admission=AdmissionState.NONE,
+                )
             if state == ProfileCancellationCause.SUPERSEDED.value:
                 assert code is not None
                 self._lifecycle.supersede(row, reason, now, code=code, session=session)

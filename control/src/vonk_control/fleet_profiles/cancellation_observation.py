@@ -32,7 +32,11 @@ from vonk_control.fleet_profiles.persistence import (
 )
 from vonk_control.fleet_profiles.projection_support import _aware
 from vonk_control.lifecycle.evidence import Residue
-from vonk_control.lifecycle.fleet_profile import cancellation_state, doc_state
+from vonk_control.lifecycle.fleet_profile import doc_state
+from vonk_control.lifecycle.fleet_profile_state import (
+    CancellationState,
+    transition_application,
+)
 from vonk_control.lifecycle.types import Effect as _LifecycleEffect
 from vonk_control.lifecycle.types import State as _LifecycleState
 from vonk_control.models.fleet import FleetProfileApplication
@@ -135,24 +139,21 @@ class FleetProfileService:
             )
             if effects:
                 operation_ids = sorted(effect.operation_id for effect in effects)
-                progress_data = progress.model_dump(mode="json")
-                cancellation_data = dict(progress_data["cancellation"])
-                cancellation_data.update(
-                    {
-                        "pending_operation_ids": operation_ids,
-                        "observation_deadline_at": min(
-                            effect.observation_deadline for effect in effects
-                        ).isoformat(),
+                assert progress.cancellation is not None
+                schedule_wait(row, min(effect.observe_due_at for effect in effects))
+                updated_progress = progress.model_copy(
+                    update={
+                        "cancellation": progress.cancellation.model_copy(
+                            update={
+                                "pending_operation_ids": operation_ids,
+                                "observation_deadline_at": min(
+                                    effect.observation_deadline for effect in effects
+                                ),
+                            }
+                        )
                     }
                 )
-                schedule_wait(row, min(effect.observe_due_at for effect in effects))
-                progress_data["cancellation"] = cancellation_data
-                row.progress = read_stored_model(
-                    FleetProfileApplicationProgress,
-                    canonical_message(progress_data),
-                    strict=True,
-                    from_json=True,
-                ).model_dump(mode="json")
+                transition_application(row, updated_progress, state=row.state)
                 row.status_reason = (
                     "Cancellation is waiting for adopted assignment effects: "
                     + ", ".join(operation_ids)
@@ -241,22 +242,19 @@ class FleetProfileService:
             if effects:
                 deadline = min(effect.observation_deadline for effect in effects)
                 operation_ids = sorted(effect.operation_id for effect in effects)
-                progress_data = progress.model_dump(mode="json")
-                cancellation_data = dict(progress_data["cancellation"])
-                cancellation_data.update(
-                    {
-                        "pending_operation_ids": operation_ids,
-                        "observation_deadline_at": deadline.isoformat(),
+                assert progress.cancellation is not None
+                schedule_wait(row, min(effect.observe_due_at for effect in effects))
+                updated_progress = progress.model_copy(
+                    update={
+                        "cancellation": progress.cancellation.model_copy(
+                            update={
+                                "pending_operation_ids": operation_ids,
+                                "observation_deadline_at": deadline,
+                            }
+                        )
                     }
                 )
-                schedule_wait(row, min(effect.observe_due_at for effect in effects))
-                progress_data["cancellation"] = cancellation_data
-                row.progress = read_stored_model(
-                    FleetProfileApplicationProgress,
-                    canonical_message(progress_data),
-                    strict=True,
-                    from_json=True,
-                ).model_dump(mode="json")
+                transition_application(row, updated_progress, state=row.state)
                 owner = (
                     "waiting for issued agent cancellation receipts"
                     if now < deadline
@@ -333,7 +331,6 @@ class FleetProfileService:
             cancellation.observation_deadline_at = None
             if not residue:
                 cancellation.pending_operation_ids = []
-        cancellation_state(progress, LifecycleState.CANCELLED)
         document = progress.switch_adapter
         if document is not None and document.state not in {
             LifecycleState.SUCCEEDED.value,
@@ -343,7 +340,12 @@ class FleetProfileService:
             doc_state(document, LifecycleState.CANCELLED)
             # Retain pending child identities even at cancellation expiry: a
             # terminal parent does not establish the child's physical effect.
-        row.progress = progress.model_dump(mode="json")
+        transition_application(
+            row,
+            progress,
+            state=row.state,
+            cancellation=CancellationState.CANCELLED,
+        )
         row.current_operation_id = None
         row.result = {
             "changed": bool(progress.completed_steps or progress.step_results),

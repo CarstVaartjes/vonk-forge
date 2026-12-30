@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from typing import cast as _typing_cast
 
-from sqlalchemy import func, select, true
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -72,6 +72,7 @@ from vonk_control.fleet_profiles.projection_support import _aware
 from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.lifecycle.fleet_profile import FleetProfileAdapter
+from vonk_control.lifecycle.fleet_profile_state import AdmissionState
 from vonk_control.lifecycle.types import Effect as _LifecycleEffect
 from vonk_control.lifecycle.types import State as _LifecycleState
 from vonk_control.models.fleet import FleetProfileApplication, FleetProfileSelection
@@ -228,14 +229,6 @@ class FleetProfileService:
         fallback = (
             pending_admission_observed or cancellation_observed or recovery_deferred
         )
-        cancellation_state = func.coalesce(
-            FleetProfileApplication.progress["cancellation"]["state"].as_string(),
-            "",
-        )
-        admission_pending = func.coalesce(
-            FleetProfileApplication.progress["admission_pending"].as_boolean(),
-            False,
-        )
         with self._sessions() as session:
             eligible = (
                 select(FleetProfileApplication)
@@ -246,8 +239,11 @@ class FleetProfileService:
                 )
                 .where(
                     FleetProfileApplication.state.in_(fleet_profile_states.IN_FLIGHT),
-                    cancellation_state.not_in(fleet_profile_states.CANCEL_IN_FLIGHT),
-                    admission_pending.is_(False),
+                    FleetProfileApplication.cancellation_state.not_in(
+                        fleet_profile_states.CANCEL_IN_FLIGHT
+                    ),
+                    FleetProfileApplication.admission_state
+                    != AdmissionState.PENDING.value,
                 )
             )
             if self._ordinary_cursor is None:

@@ -64,7 +64,6 @@ from vonk_control.fleet_profile_contract.switch_state import (
     FleetProfileSwitchChildState,
 )
 from vonk_control.fleet_profile_contract.vocabulary import (
-    FleetProfileCancellationState,
     FleetProfileOperationState,
 )
 from vonk_control.fleet_profiles import states as fleet_profile_states
@@ -72,6 +71,11 @@ from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.adapter import Dispatch
 from vonk_control.lifecycle.composite import aggregate
 from vonk_control.lifecycle.core import STOP_BUDGET, transition
+from vonk_control.lifecycle.fleet_profile_state import (
+    AdmissionState,
+    CancellationState,
+    transition_application,
+)
 from vonk_control.lifecycle.reconciler import Settled
 from vonk_control.lifecycle.reconciler import settle as settle_event
 from vonk_control.lifecycle.run_switch import RunSwitchAdapter
@@ -149,16 +153,6 @@ def doc_state(
     """
 
     document.state = state
-
-
-def cancellation_state(
-    progress: FleetProfileApplicationProgress, state: FleetProfileCancellationState
-) -> None:
-    """The only writer of a cancellation's ``state`` (a record of the cancel the
-    application's own state follows: ``observing`` until it ends, then ``cancelled``)."""
-
-    if progress.cancellation is not None:
-        progress.cancellation.state = state
 
 
 class FleetProfileAdapter:
@@ -435,6 +429,10 @@ class FleetProfileAdapter:
         visible: str | None = None,
         supersession: tuple[str, str | None] | None = None,
         session: Session | None = None,
+        progress: FleetProfileApplicationProgress | None = None,
+        admission_state: AdmissionState | None = None,
+        cancellation_state: CancellationState | None = None,
+        reset: bool = False,
     ) -> None:
         """Project a core decision onto the stored application; the only such writer.
 
@@ -457,16 +455,25 @@ class FleetProfileAdapter:
             )
         if visible is not None and not after.terminal:
             state = visible
+        if progress is None:
+            progress = _progress(application)
         if supersession is not None and after.state is State.CANCELLED:
             # The one writer of ``superseded``: a cancelled intent a successor
             # (or a later intent) took over, with its typed reason.
             code, successor = supersession
             state = SUPERSEDED
-            document = dict(application.progress or {})
-            document["supersede_code"] = code
-            document["superseded_by"] = successor
-            application.progress = document
-        progress = _progress(application)
+            if progress is not None:
+                progress = progress.model_copy(
+                    update={
+                        "supersede_code": code,
+                        "superseded_by": successor,
+                    }
+                )
+            else:
+                document = dict(application.progress or {})
+                document["supersede_code"] = code
+                document["superseded_by"] = successor
+                application.progress = document
         lifecycle_wait(
             application,
             identity=application.id,
@@ -482,8 +489,36 @@ class FleetProfileAdapter:
             if progress and progress.blockers
             else None,
         )
-        application.state = state
-        progress = _progress(application)
+        if (
+            admission_state is None
+            and state != LifecycleState.QUEUED.value
+            and (
+                application.admission_state == AdmissionState.PENDING.value
+                or (progress is not None and progress.admission_pending)
+            )
+        ):
+            # A core decision that leaves queued ends an admission wait that
+            # was still pending (superseded, cancel, failure).
+            admission_state = AdmissionState.NONE
+        if (
+            cancellation_state is None
+            and state
+            in fleet_profile_states.words(
+                LifecycleState.SUPERSEDED,
+                LifecycleState.CANCELLED,
+                LifecycleState.FAILED,
+            )
+            and application.cancellation_state == CancellationState.OBSERVING.value
+        ):
+            cancellation_state = CancellationState.CANCELLED
+        progress = transition_application(
+            application,
+            progress,
+            state=state,
+            admission=admission_state,
+            cancellation=cancellation_state,
+            reset=reset,
+        )
         if after.terminal and terminal_reason is not KEEP:
             reason = terminal_reason
         if reason is not KEEP:
@@ -585,12 +620,25 @@ class FleetProfileAdapter:
     # ------------------------------------------- the application's own events
 
     @staticmethod
-    def new_application(*, state: str, **fields: Any) -> FleetProfileApplication:
+    def new_application(
+        *,
+        state: str,
+        admission_state: AdmissionState = AdmissionState.NONE,
+        cancellation_state: CancellationState = CancellationState.NONE,
+        **fields: Any,
+    ) -> FleetProfileApplication:
         """A new application: ``queued`` (or ``succeeded`` when there is nothing to do)."""
 
-        return initialize_wait(
-            FleetProfileApplication(state=state, **fields), WaitOwnerKind.FLEET_PROFILE
+        application = FleetProfileApplication(state=state, **fields)
+        progress = transition_application(
+            application,
+            _progress(application),
+            state=state,
+            admission=admission_state,
+            cancellation=cancellation_state,
         )
+        del progress
+        return initialize_wait(application, WaitOwnerKind.FLEET_PROFILE)
 
     def reset(
         self,
@@ -599,14 +647,31 @@ class FleetProfileAdapter:
         *,
         steps: bool,
         session: Session | None = None,
+        progress: FleetProfileApplicationProgress | None = None,
+        admission_state: AdmissionState | None = AdmissionState.ADMITTED,
+        cancellation_state: CancellationState | None = CancellationState.NONE,
     ) -> None:
         """A retained receipt starts a new attempt: ``queued``, or ``succeeded`` if
         there is nothing to do.  Not a transition of the old attempt: its row is
         rewritten for the new one."""
 
-        before = self.lifecycle(application, _progress(application), now)
+        before = self.lifecycle(
+            application,
+            progress if progress is not None else _progress(application),
+            now,
+        )
         after = replace(before, state=State.QUEUED if steps else State.SUCCEEDED)
-        self.apply(application, after, now, reason=None, session=session)
+        self.apply(
+            application,
+            after,
+            now,
+            reason=None,
+            session=session,
+            progress=progress,
+            admission_state=admission_state,
+            cancellation_state=cancellation_state,
+            reset=True,
+        )
 
     def reopen(
         self,
@@ -873,6 +938,5 @@ __all__ = [
     "KEEP",
     "KIND",
     "FleetProfileAdapter",
-    "cancellation_state",
     "doc_state",
 ]
