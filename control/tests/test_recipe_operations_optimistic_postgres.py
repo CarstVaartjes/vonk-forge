@@ -571,26 +571,6 @@ def test_profile_jobrun_stop_prerequisite_maps_a_held_order_lock_to_a_wait(
         assert stored_run is not None
         stored_run.plan = {**(stored_run.plan or {}), "execution_mode": "one-shot-jobs"}
         session.add(
-            ArtifactJob(
-                id=artifact_id,
-                run_id=run.owner_id,
-                operation_id=source_job_id,
-                request_id=str(uuid.uuid4()),
-                interface="artifact-job",
-                parameters={},
-                output_limits={},
-                compiled_contract={},
-                contract_sha256="c" * 64,
-                state=LifecycleState.RUNNING.value,
-                input_manifest={},
-                input_manifest_sha256="d" * 64,
-                timeout_seconds=60,
-                actor="test",
-                created_at=NOW,
-                updated_at=NOW,
-            )
-        )
-        session.add(
             Job(
                 id=source_job_id,
                 request_id=str(uuid.uuid4()),
@@ -612,6 +592,26 @@ def test_profile_jobrun_stop_prerequisite_maps_a_held_order_lock_to_a_wait(
             )
         )
         session.flush()
+        session.add(
+            ArtifactJob(
+                id=artifact_id,
+                run_id=run.owner_id,
+                operation_id=source_job_id,
+                request_id=str(uuid.uuid4()),
+                interface="artifact-job",
+                parameters={},
+                output_limits={},
+                compiled_contract={},
+                contract_sha256="c" * 64,
+                state=LifecycleState.RUNNING.value,
+                input_manifest={},
+                input_manifest_sha256="d" * 64,
+                timeout_seconds=60,
+                actor="test",
+                created_at=NOW,
+                updated_at=NOW,
+            )
+        )
         session.add(
             AgentOperation(
                 id=source_operation_id,

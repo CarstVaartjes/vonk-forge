@@ -254,6 +254,7 @@ def test_one_shot_deadlock_inside_the_transaction_is_retried_then_admitted(
 
     session = SimpleNamespace(
         get=lambda *_a, **_k: SimpleNamespace(id="run-1", state="running"),
+        get_bind=lambda: SimpleNamespace(dialect=SimpleNamespace(name="sqlite")),
         scalar=deadlocked_prerequisite,
     )
 
