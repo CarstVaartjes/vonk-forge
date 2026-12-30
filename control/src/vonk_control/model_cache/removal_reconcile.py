@@ -8,7 +8,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any, cast, get_args
 
 from pydantic import ValidationError
-from sqlalchemy import and_, false, or_, select, true
+from sqlalchemy import and_, delete, false, or_, select, true, update
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import Disposition
@@ -20,12 +20,12 @@ from vonk_control.artifact_jobs.lifecycle import (
     ArtifactLifecycleError,
     check_removal_fence_nowait,
     dead_removal_identities,
-    open_gate,
     release_dead_removal_nowait,
     reserve_removal,
     supersede_removal_nowait,
 )
 from vonk_control.categorized_errors import InvalidValue
+from vonk_control.conditional_update import conditional_update
 from vonk_control.lifecycle.evidence import Residue
 from vonk_control.lifecycle.types import Effect, Outcome, Reported
 from vonk_control.logging import log_event, redact_text
@@ -284,7 +284,6 @@ class RemovalReconcileMixin:
                     gate = session.get(
                         ArtifactLifecycleGate,
                         (identity.kind, identity.sha256),
-                        with_for_update={"nowait": True},
                     )
                     if gate is None or gate.removal_owner_id in {None, request_id}:
                         return "continue"
@@ -350,7 +349,55 @@ class RemovalReconcileMixin:
                     # Missing, wrong-kind, damaged or now-terminal owners cannot
                     # execute this exact identity after its lock was acquired.
                     if gate.removal_authority_expires_at is None:
-                        open_gate(session, gate, cache._clock())
+                        now = cache._clock()
+                        expected_gate = (
+                            ArtifactLifecycleGate.artifact_kind == identity.kind,
+                            ArtifactLifecycleGate.artifact_sha256 == identity.sha256,
+                            ArtifactLifecycleGate.removal_owner_kind
+                            == gate.removal_owner_kind,
+                            ArtifactLifecycleGate.removal_owner_id
+                            == gate.removal_owner_id,
+                            ArtifactLifecycleGate.removal_fence == gate.removal_fence,
+                            ArtifactLifecycleGate.removal_authority_expires_at.is_(
+                                None
+                            ),
+                        )
+                        if (
+                            gate.wait_evidence is None
+                            and gate.next_action_at is None
+                            and conditional_update(
+                                session,
+                                delete(ArtifactLifecycleGate).where(
+                                    *expected_gate,
+                                    ArtifactLifecycleGate.wait_evidence.is_(None),
+                                    ArtifactLifecycleGate.next_action_at.is_(None),
+                                ),
+                            )
+                        ):
+                            session.expunge(gate)
+                            return "continue"
+                        if conditional_update(
+                            session,
+                            update(ArtifactLifecycleGate)
+                            .where(*expected_gate)
+                            .values(
+                                removal_owner_kind=None,
+                                removal_owner_id=None,
+                                removal_fence=None,
+                                removal_authority_expires_at=None,
+                                updated_at=now,
+                            ),
+                        ):
+                            session.expire(
+                                gate,
+                                [
+                                    "removal_owner_kind",
+                                    "removal_owner_id",
+                                    "removal_fence",
+                                    "removal_authority_expires_at",
+                                    "updated_at",
+                                ],
+                            )
                     else:
                         release_dead_removal_nowait(
                             session,

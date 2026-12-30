@@ -35,7 +35,6 @@ from vonk_agent_protocol.reason_codes.images import PrebuiltImageCode
 from vonk_agent_protocol.reason_codes.recipes import RecipeBuildCode
 from vonk_agent_protocol.state_machines import (
     NodeIdentityState,
-    ReservationState,
     RunState,
 )
 from vonk_agent_protocol.wire_model import canonical_message
@@ -52,7 +51,7 @@ from vonk_control.inventory.items import inventory_items
 from vonk_control.inventory.repository import InventorySnapshotView
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.catalog import CatalogDocumentRevision
-from vonk_control.models.execution import RecipeRun, ResourceReservation, RunNode
+from vonk_control.models.execution import RecipeRun, RunNode
 from vonk_control.models.fleet import AgentNode
 from vonk_control.recipe_operations.runtime_specs import (
     RecipeRuntimeSpecError,
@@ -680,18 +679,6 @@ def _available_build_memory(
         if build is not None and request_id is not None
         else ()
     )
-    if lock:
-        session.scalars(
-            select(ResourceReservation)
-            .where(
-                ResourceReservation.node_id == snapshot.node_id,
-                ResourceReservation.state.in_(
-                    (ReservationState.ACTIVE, ReservationState.PROMISED)
-                ),
-            )
-            .order_by(ResourceReservation.id)
-            .with_for_update(nowait=True)
-        ).all()
     floor = memory_reserve_floor(
         session, snapshot.node_id, memory_pool=snapshot.memory_pool, kind="host-memory"
     )
