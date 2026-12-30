@@ -148,7 +148,11 @@ class InventoryMixin:
                 "unique_bytes": unique_bytes,
                 "artifacts": artifacts,
                 "protected": bool(row.protected),
-                "protected_reasons": list(row.protected_reasons or ()),
+                "protected_reasons": (
+                    list(row.protected_reasons)
+                    if isinstance(row.protected_reasons, list)
+                    else []
+                ),
                 "update_available": model_update,
                 "created_at": _iso(row.created_at) or "",
                 "updated_at": _iso(row.updated_at) or "",
@@ -197,7 +201,7 @@ class InventoryMixin:
         # those references so removal of the last reference makes a set
         # evictable without retaining an old flag.
         cache = cast("ModelCacheService", self)
-        reasons: set[str] = set()
+        reasons: set[CacheReferenceReason] = set()
         if row.model_content_sha256 is not None:
             cache_model_digests = cache._cache_model_content_digests(row)
             installations = session.scalars(

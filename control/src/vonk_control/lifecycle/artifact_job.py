@@ -518,8 +518,13 @@ class ArtifactJobAdapter:
             text = self._default_reason(after, target)
         if target == "succeeded":
             text = None
-        merged = dump_result_evidence(
-            self._evidence(job, after, target, evidence, agent_reported=agent_reported)
+        merged_evidence = self._evidence(
+            job, after, target, evidence, agent_reported=agent_reported
+        )
+        merged = (
+            merged_evidence
+            if dump_result_evidence(merged_evidence) is not None
+            else None
         )
         terminal = target in TERMINAL_STATES
         changed = False
@@ -744,12 +749,13 @@ class ArtifactJobAdapter:
             evidence = ArtifactJobResultEvidence()
         elif not evidence.scope_unproven:
             return False
-        job.result_evidence = dump_result_evidence(
-            evidence.merged(
-                ArtifactJobResultEvidence(
-                    active_scope_may_remain=False, residue_resolved_by="exact-stop"
-                )
+        resolved = evidence.merged(
+            ArtifactJobResultEvidence(
+                active_scope_may_remain=False, residue_resolved_by="exact-stop"
             )
+        )
+        job.result_evidence = (
+            resolved if dump_result_evidence(resolved) is not None else None
         )
         job.updated_at = now
         return True

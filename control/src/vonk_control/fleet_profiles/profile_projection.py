@@ -391,7 +391,7 @@ class FleetProfileService:
             installation_policy=_INSTALLATION_POLICY_ADAPTER.validate_python(
                 row.installation_policy, strict=True
             ),
-            labels=dict(row.labels),
+            labels=dict(row.labels) if isinstance(row.labels, dict) else {},
             favorite=row.favorite,
             definition=profile_definition,
             assignments=assignments,

@@ -274,7 +274,7 @@ def _first_claimable_id(session: Session, node_id: str, now: datetime) -> str | 
         statement.with_only_columns(
             StoredOperation.id,
             StoredOperation.kind,
-            StoredOperation.payload["build_id"].as_string(),
+            StoredOperation.build_id,
         ).limit(None)
     )
     return next(

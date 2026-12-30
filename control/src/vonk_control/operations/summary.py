@@ -76,9 +76,7 @@ def workload_aliases(
     return dict(
         session.execute(
             select(AgentOperation.id, RecipeRun.alias)
-            .join(
-                RecipeRun, RecipeRun.id == AgentOperation.payload["run_id"].as_string()
-            )
+            .join(RecipeRun, RecipeRun.id == AgentOperation.run_id)
             .where(AgentOperation.id.in_([operation.id for operation in operations]))
         ).all()
     )

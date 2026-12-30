@@ -1,6 +1,5 @@
 import base64
 import hashlib
-import json
 import logging
 import threading
 import time
@@ -1554,9 +1553,8 @@ def test_postgres_newer_grant_fences_paused_issuer_and_reconciles_late_effect(
             )
             assert ended is not None
             assert ended.state == EnrollmentRecordState.ENDED
-            late_serial = CertificateIssuanceBinding.model_validate_json(
-                json.dumps(ended.provider_request)
-            ).serial
+            assert isinstance(ended.provider_request, CertificateIssuanceBinding)
+            late_serial = ended.provider_request.serial
             assert late_serial != issued.serial
             assert session.get(AgentCertificate, late_serial) is None
             assert session.get(AgentCertificate, issued.serial) is not None

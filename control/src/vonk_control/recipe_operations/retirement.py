@@ -143,7 +143,7 @@ class RetirementMixin:
                         ),
                         _JsonFlagIsTrue(Job.result, LifecycleState.CANCELLED.value),
                         _JsonFlagIsTrue(Job.result, "cancel_requested"),
-                        Job.result["recovery"].as_string().is_(None),
+                        Job.result_recovery.is_(None),
                         or_(Job.next_action_at.is_(None), Job.next_action_at <= now),
                     )
                     .order_by(Job.updated_at, Job.id)

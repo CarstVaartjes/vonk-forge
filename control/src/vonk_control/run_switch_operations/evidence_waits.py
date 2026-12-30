@@ -67,7 +67,7 @@ def wake_evidence_waits(
     sees it again.
     """
 
-    awaited_node = Job.result["awaited_inventory"]["node_id"].as_string()
+    awaited_node = Job.awaited_inventory_node_id
     with sessions() as session:
         candidates = tuple(
             session.scalars(

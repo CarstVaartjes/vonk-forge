@@ -262,6 +262,10 @@ class BuildSelectionMixin:
             or freshness.state != "fresh"
         ):
             return freshness, False
-        if snapshot is None or "recipe.build.v1" not in snapshot.capabilities:
+        if (
+            snapshot is None
+            or not isinstance(snapshot.capabilities, list)
+            or "recipe.build.v1" not in snapshot.capabilities
+        ):
             return freshness, False
         return freshness, True

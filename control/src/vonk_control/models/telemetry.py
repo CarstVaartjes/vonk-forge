@@ -29,6 +29,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from vonk_agent_protocol.gpu_clock import GpuClockObservation
 from vonk_agent_protocol.inventory import (
+    Capability,
     GpuHealth,
     HostSettings,
     InstallationBytes,
@@ -184,7 +185,12 @@ class NodeInventorySnapshot(NodeSnapshot):
         String(256), nullable=False, default="unknown", server_default="unknown"
     )
     artifact_store_read_only: Mapped[bool] = mapped_column(Boolean, nullable=True)
-    capabilities: Mapped[list[str]] = mapped_column(JSON, nullable=True)
+    capabilities: Mapped[list[Capability] | Residue | None] = mapped_column(
+        ContractJSON[list[Capability]](
+            "node_inventory_snapshots", "capabilities", none_as_null=True
+        ),
+        nullable=True,
+    )
 
 
 class NodeInventoryItemsSnapshot(NodeSnapshot):

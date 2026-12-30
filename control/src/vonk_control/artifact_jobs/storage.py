@@ -57,7 +57,10 @@ from vonk_control.artifact_jobs.evidence import (
     read_result_evidence,
 )
 from vonk_control.categorized_errors import InvalidValue, MissingRecord
-from vonk_control.compiled_artifact_contract import CompiledArtifactContract
+from vonk_control.compiled_artifact_contract import (
+    ArtifactOutputLimits,
+    CompiledArtifactContract,
+)
 from vonk_control.lifecycle.agent_operation import (
     AgentOperationAdapter,
     retry_scheduled,
@@ -497,7 +500,7 @@ class ArtifactJobService:
             rebuild=rebuild,
         )
         if repair and not isinstance(manifest, Residue):
-            job.input_manifest = manifest.model_dump(mode="json")
+            job.input_manifest = manifest
             job.input_manifest_sha256 = recipe_job_manifest_sha256(
                 tuple(manifest.files)
             )
@@ -514,16 +517,22 @@ class ArtifactJobService:
         accepted = self._accepted_request(session, job)
         if accepted is not None:
             if repair:
-                job.output_limits = accepted.output_limits.to_mapping()
+                job.output_limits = ArtifactOutputLimits.model_validate(
+                    accepted.output_limits.to_mapping()
+                )
             return accepted.output_limits
         limits = read_or_rebuild(
             kind="artifact-job.output-limits",
             subject=job.id,
-            read=lambda: RecipeJobOutputLimits.parse(job.output_limits),
+            read=lambda: RecipeJobOutputLimits.parse(
+                job.output_limits.model_dump(mode="json")
+                if isinstance(job.output_limits, ArtifactOutputLimits)
+                else job.output_limits
+            ),
             rebuild=rebuild,
         )
         if repair and not isinstance(limits, Residue):
-            job.output_limits = limits.to_mapping()
+            job.output_limits = ArtifactOutputLimits.model_validate(limits.to_mapping())
         return limits
 
     def _available_inputs(self, session: Session, job: ArtifactJob) -> bool:

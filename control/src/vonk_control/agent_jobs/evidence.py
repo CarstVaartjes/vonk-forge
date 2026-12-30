@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import String, cast, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentFailureResult, AgentOperation
@@ -277,12 +277,8 @@ def _exact_service_stop_receipt_covers_start(
                         StoredOperation.workload_intent_ordinal
                         > source.workload_intent_ordinal,
                         StoredOperation.workload_intent_ordinal <= current_ordinal,
-                        StoredOperation.payload["run_id"].as_string() == run.id,
-                        cast(
-                            StoredOperation.payload["run_generation"].as_string(),
-                            String,
-                        )
-                        == str(start.run_generation),
+                        StoredOperation.run_id == run.id,
+                        StoredOperation.run_generation == str(start.run_generation),
                     )
                 ),
             )
