@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.lifecycle_vocabulary import (
@@ -43,6 +44,7 @@ from vonk_control.operations.contract import (
     AvailabilityOperationFailure,
     sanitize_failure_evidence,
 )
+from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_image_availability.contracts import (
     _LOGGER,
     REMOVE_OPERATION_KIND,
@@ -182,11 +184,17 @@ def advance_removals(self: RecipeImageAvailabilityService, *, limit: int = 1) ->
                 if error.code == RecipeImageCode.OPERATION_INVALID:
                     # Preserve damaged intent and fence the executor by ending
                     # the owner. The storage-lock reconciler releases its gates.
-                    with self._sessions.begin() as session:
+                    failure_reason = f"{error.code}: {error.detail}"
+
+                    def fail_damaged(
+                        session: Session,
+                        operation_id: str = operation_id,
+                        failure_reason: str = failure_reason,
+                    ) -> None:
                         damaged = session.scalar(
                             select(Job)
                             .where(Job.id == operation_id)
-                            .with_for_update(skip_locked=True)
+                            .execution_options(populate_existing=True)
                         )
                         if damaged is not None and damaged.state in job_states.words(
                             LifecycleState.QUEUED,
@@ -197,8 +205,11 @@ def advance_removals(self: RecipeImageAvailabilityService, *, limit: int = 1) ->
                                 damaged,
                                 self._clock(),
                                 Disposition.FAIL,
-                                reason=f"{error.code}: {error.detail}",
+                                reason=failure_reason,
                             )
+                            damaged.version += 1
+
+                    transition(self._sessions, fail_damaged)
                     self.reconcile_removal_gates()
                 else:
                     self._record_recipe_removal_failure(
@@ -405,12 +416,11 @@ def _complete_recipe_image_removal(
     reclaimed: int,
     now: datetime,
 ) -> bool:
-    with self._sessions.begin() as session:
+    def complete(session: Session) -> bool:
         operation = session.scalar(
             select(Job)
             .where(Job.id == operation_id, Job.kind == REMOVE_OPERATION_KIND)
             .execution_options(populate_existing=True)
-            .with_for_update(nowait=True)
         )
         if operation is None or operation.state not in job_states.words(
             LifecycleState.QUEUED, LifecycleState.RUNNING, LifecycleState.BACKOFF
@@ -433,7 +443,20 @@ def _complete_recipe_image_removal(
         updated_owner = owner.model_copy(update={"checkpoint": updated_checkpoint})
         operation.payload = serialize_json_value(updated_owner)
         self._lifecycle.advance_removal(operation, now)
+        operation.version += 1
         return True
+
+    outcome = transition(self._sessions, complete)
+    if isinstance(outcome, Stale):
+        self._record_recipe_removal_failure(
+            operation_id,
+            code=ArtifactLifecycleCode.REFERENCE_BUSY,
+            detail="recipe removal changed concurrently; retrying",
+            cause=Disposition.WAIT,
+            retry_after_seconds=5,
+        )
+        return False
+    return outcome.value
 
 
 def _advance_recipe_model_child(
@@ -568,12 +591,11 @@ def _complete_recipe_model_child(
     reclaimed_bytes: int,
     now: datetime,
 ) -> bool:
-    with self._sessions.begin() as session:
+    def complete(session: Session) -> bool:
         operation = session.scalar(
             select(Job)
             .where(Job.id == operation_id, Job.kind == REMOVE_OPERATION_KIND)
             .execution_options(populate_existing=True)
-            .with_for_update(nowait=True)
         )
         if operation is None or operation.state not in job_states.words(
             LifecycleState.QUEUED, LifecycleState.RUNNING, LifecycleState.BACKOFF
@@ -599,7 +621,20 @@ def _complete_recipe_model_child(
         updated_owner = owner.model_copy(update={"checkpoint": updated_checkpoint})
         operation.payload = serialize_json_value(updated_owner)
         self._lifecycle.advance_removal(operation, now)
+        operation.version += 1
         return True
+
+    outcome = transition(self._sessions, complete)
+    if isinstance(outcome, Stale):
+        self._record_recipe_removal_failure(
+            operation_id,
+            code=ArtifactLifecycleCode.REFERENCE_BUSY,
+            detail="recipe removal changed concurrently; retrying",
+            cause=Disposition.WAIT,
+            retry_after_seconds=5,
+        )
+        return False
+    return outcome.value
 
 
 def _record_recipe_removal_failure(
@@ -615,73 +650,79 @@ def _record_recipe_removal_failure(
     cause ends the removal with its evidence, an unconfirmed step spends one."""
     now = self._clock()
     now = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
+
+    def record(session: Session) -> tuple[bool, bool]:
+        operation = session.scalar(
+            select(Job)
+            .where(Job.id == operation_id, Job.kind == REMOVE_OPERATION_KIND)
+            .execution_options(populate_existing=True)
+        )
+        if operation is None or operation.state not in job_states.words(
+            LifecycleState.QUEUED,
+            LifecycleState.RUNNING,
+            LifecycleState.BACKOFF,
+        ):
+            return False, False
+        try:
+            owner = self._read_removal_owner(operation)
+        except RecipeImageAvailabilityError as error:
+            # A changed unreadable plan has no executable byte scope.
+            # Ending this exact owner fences it; the next storage-lock
+            # reconciliation releases gates without guessing effects.
+            self._lifecycle.fail(operation, now, Disposition.FAIL, reason=error.detail)
+            operation.version += 1
+            return True, False
+        checkpoint = owner.checkpoint
+        safe = sanitize_failure_evidence({"code": code, "detail": detail})
+        reason = safe.get("detail", "recipe removal did not complete")
+        # The core's bounded backoff decides when and whether; the owner's
+        # delay is only the floor (one retry clock, one count).
+        decided = self._lifecycle.plan_failure(
+            operation,
+            now,
+            cause,
+            retry_after=now + timedelta(seconds=retry_after_seconds),
+        )
+        retryable = not decided.terminal
+        retry_time: str | None = None
+        delay: int | None = None
+        if retryable:
+            due = decided.next_action_at or now
+            delay = max(0, int((due - now).total_seconds() + 0.999))
+            retry_time = _iso(due)
+        failure = read_stored_model(
+            AvailabilityOperationFailure,
+            {
+                "code": safe.get("code", RecipeImageCode.REMOVAL_FAILED),
+                "detail": reason,
+                "recovery_actions": [],
+                "retryable": retryable,
+                "retry_time": retry_time,
+                "retry_after_seconds": delay,
+            },
+        )
+        updated_checkpoint = checkpoint.model_copy(
+            update={"retry_attempts": decided.retry_count, "failure": failure}
+        )
+        operation.payload = serialize_json_value(
+            owner.model_copy(update={"checkpoint": updated_checkpoint})
+        )
+        self._lifecycle.commit(operation, decided, now, reason=failure.detail)
+        operation.status_reason = failure.detail
+        operation.version += 1
+        return True, not retryable
+
     try:
-        with self._sessions.begin() as session:
-            operation = session.scalar(
-                select(Job)
-                .where(Job.id == operation_id, Job.kind == REMOVE_OPERATION_KIND)
-                .execution_options(populate_existing=True)
-                .with_for_update(nowait=True)
-            )
-            if operation is None or operation.state not in job_states.words(
-                LifecycleState.QUEUED,
-                LifecycleState.RUNNING,
-                LifecycleState.BACKOFF,
-            ):
-                return False
-            try:
-                owner = self._read_removal_owner(operation)
-            except RecipeImageAvailabilityError as error:
-                # A changed unreadable plan has no executable byte scope.
-                # Ending this exact owner fences it; the next storage-lock
-                # reconciliation releases gates without guessing effects.
-                self._lifecycle.fail(
-                    operation, now, Disposition.FAIL, reason=error.detail
-                )
-                return True
-            checkpoint = owner.checkpoint
-            safe = sanitize_failure_evidence({"code": code, "detail": detail})
-            reason = safe.get("detail", "recipe removal did not complete")
-            # The core's bounded backoff decides when and whether; the owner's
-            # delay is only the floor (one retry clock, one count).
-            decided = self._lifecycle.plan_failure(
-                operation,
-                now,
-                cause,
-                retry_after=now + timedelta(seconds=retry_after_seconds),
-            )
-            retryable = not decided.terminal
-            retry_time: str | None = None
-            delay: int | None = None
-            if retryable:
-                due = decided.next_action_at or now
-                delay = max(0, int((due - now).total_seconds() + 0.999))
-                retry_time = _iso(due)
-            failure = read_stored_model(
-                AvailabilityOperationFailure,
-                {
-                    "code": safe.get("code", RecipeImageCode.REMOVAL_FAILED),
-                    "detail": reason,
-                    "recovery_actions": [],
-                    "retryable": retryable,
-                    "retry_time": retry_time,
-                    "retry_after_seconds": delay,
-                },
-            )
-            updated_checkpoint = checkpoint.model_copy(
-                update={"retry_attempts": decided.retry_count, "failure": failure}
-            )
-            operation.payload = serialize_json_value(
-                owner.model_copy(update={"checkpoint": updated_checkpoint})
-            )
-            self._lifecycle.commit(operation, decided, now, reason=failure.detail)
-            operation.status_reason = failure.detail
-        # Storage locks are acquired only after the terminal SQL commit. Dead
-        # ownership must not strand a gate until an unrelated worker tick.
-        if not retryable:
-            self.reconcile_removal_gates()
-        return True
+        outcome = transition(self._sessions, record)
     except DBAPIError:
         # Creation time is the durable deadline even when recording a consumed
         # observation contends. Re-observation never resets that anchor.
         return False
+    if isinstance(outcome, Stale):
+        return False
+    wrote, reconcile_gates = outcome.value
+    # Storage locks are acquired only after the terminal SQL commit. Dead
+    # ownership must not strand a gate until an unrelated worker tick.
+    if reconcile_gates:
+        self.reconcile_removal_gates()
+    return wrote

@@ -35,6 +35,7 @@ from vonk_control.operations.contract import (
     AvailabilityOperationFailure,
     AvailabilityRecoveryAction,
 )
+from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_image_availability.contracts import (
     _CLAIM_SCAN_WINDOW,
     _MODEL_WAIT_POLL_SECONDS,
@@ -125,7 +126,7 @@ def claim_pending(
     now = self._clock()
     now = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
     claims: list[RecipeImageAvailabilityClaim] = []
-    with self._sessions.begin() as session:
+    with self._sessions() as session:
         # Publication never changes intent. Accepted requests fence obsolete
         # claims; this scan only observes their durable preparation clocks.
         candidate_ids = list(
@@ -149,7 +150,11 @@ def claim_pending(
                 .limit(max(limit * 8, _CLAIM_SCAN_WINDOW))
             )
         )
-        for operation_id in candidate_ids:
+    for operation_id in candidate_ids:
+
+        def claim_one(
+            session: Session, operation_id: str = operation_id
+        ) -> RecipeImageAvailabilityClaim | None:
             operation = session.scalar(
                 select(Job)
                 .where(
@@ -164,10 +169,10 @@ def claim_pending(
                         )
                     ),
                 )
-                .with_for_update(skip_locked=True)
+                .execution_options(populate_existing=True)
             )
             if operation is None:
-                continue
+                return None
             payload = self._payload(operation)
             if isinstance(payload, Residue):
                 # No readable accepted execution can be dispatched. End and
@@ -178,13 +183,14 @@ def claim_pending(
                 operation.payload = serialize_json_value(
                     AvailabilityUnknownEnd(residue=payload.reason)
                 )
-                continue
+                operation.version += 1
+                return None
             if (
                 operation.state == LifecycleState.OBSERVING.value
                 and self._stored_cancellation(operation) is not None
             ):
                 # Cancellation has its own immutable observation bound.
-                continue
+                return None
             removal_pending = has_pending_removal(
                 session,
                 (
@@ -211,18 +217,18 @@ def claim_pending(
                 )
                 and self._park_for_model(operation, payload, now)
             ):
-                continue
+                return None
             if preparation_progress is Verdict.STALLED:
                 _expire_preparation(self, session, operation, payload)
-                continue
+                return None
             if (
                 operation.state == LifecycleState.RUNNING.value
                 and payload.claim_until is not None
                 and now < payload.claim_until
             ):
-                continue
+                return None
             if not self._retry_due(operation, now):
-                continue
+                return None
             if removal_pending:
                 updated = self._record_blockers(
                     operation,
@@ -239,7 +245,8 @@ def claim_pending(
                     operation, now, now + timedelta(seconds=5), payload=updated
                 )
                 operation.payload = serialize_json_value(updated)
-                continue
+                operation.version += 1
+                return None
             if operation.current_attempt == 0:
                 # Its queue wait ends here: the stall window starts now, before
                 # the core reads the window for this claim.
@@ -260,21 +267,28 @@ def claim_pending(
                     }
                 )
             )
-            claims.append(
-                RecipeImageAvailabilityClaim(
-                    operation_id=operation.id,
-                    recipe_revision_id=str(payload.recipe_revision_id),
-                    build_input_sha256=(
-                        str(payload.build_input_sha256)
-                        if payload.build_input_sha256 is not None
-                        else None
-                    ),
-                    claim_owner=owner_id,
-                    execution_attempt=operation.current_attempt,
-                )
+            operation.version += 1
+            return RecipeImageAvailabilityClaim(
+                operation_id=operation.id,
+                recipe_revision_id=str(payload.recipe_revision_id),
+                build_input_sha256=(
+                    str(payload.build_input_sha256)
+                    if payload.build_input_sha256 is not None
+                    else None
+                ),
+                claim_owner=owner_id,
+                execution_attempt=operation.current_attempt,
             )
-            if len(claims) >= limit:
-                break
+
+        outcome = transition(self._sessions, claim_one)
+        if isinstance(outcome, Stale):
+            continue
+        claim = outcome.value
+        if claim is None:
+            continue
+        claims.append(claim)
+        if len(claims) >= limit:
+            break
     return tuple(claims)
 
 
@@ -371,6 +385,7 @@ def _park_for_model(
     )
     operation.payload = serialize_json_value(updated)
     operation.updated_at = now
+    operation.version += 1
     return True
 
 
@@ -397,6 +412,7 @@ def _cancel_superseded_operation(
         operation.payload = serialize_json_value(
             AvailabilityUnknownEnd(residue=payload.reason)
         )
+        operation.version += 1
         return True
     detail = f"superseded by accepted preparation for {newer_revision_id}"
     failure = AvailabilityOperationFailure(
@@ -417,6 +433,7 @@ def _cancel_superseded_operation(
     )
     operation.payload = serialize_json_value(updated)
     operation.result = None
+    operation.version += 1
     session = object_session(operation)
     if session is None:
         raise RecipeImageAvailabilityUnknown(
@@ -473,7 +490,6 @@ def _cancel_older_preparations(
                 Job.id != current_operation_id,
             )
             .order_by(Job.created_at, Job.id)
-            .with_for_update(of=Job, skip_locked=True)
         )
     )
     current = session.get(Job, current_operation_id) if current_operation_id else None

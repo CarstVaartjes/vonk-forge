@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
@@ -37,6 +38,7 @@ from vonk_control.operations.contract import (
     sanitize_failure_evidence,
 )
 from vonk_control.operations.progress import aggregate_progress
+from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_image_availability.contracts import (
     _INTEGRITY_FAILURE_CODES,
     _LOGGER,
@@ -73,21 +75,37 @@ if TYPE_CHECKING:
 def note_waiting_for_worker(self: RecipeImageAvailabilityService, busy: int) -> None:
     """Say why queued preparations are not running: every worker is busy."""
 
-    with self._sessions.begin() as session:
-        for operation in session.scalars(
-            select(Job)
-            .where(
-                Job.kind == OPERATION_KIND,
-                Job.state == LifecycleState.QUEUED,
-                Job.current_attempt == 0,
+    with self._sessions() as session:
+        operation_ids = tuple(
+            session.scalars(
+                select(Job.id)
+                .where(
+                    Job.kind == OPERATION_KIND,
+                    Job.state == LifecycleState.QUEUED,
+                    Job.current_attempt == 0,
+                )
+                .order_by(Job.created_at, Job.id)
+                .limit(16)
             )
-            .order_by(Job.created_at, Job.id)
-            .limit(16)
-            .with_for_update(skip_locked=True)
-        ):
+        )
+    for operation_id in operation_ids:
+
+        def note(session: Session, operation_id: str = operation_id) -> None:
+            operation = session.scalar(
+                select(Job)
+                .where(
+                    Job.id == operation_id,
+                    Job.kind == OPERATION_KIND,
+                    Job.state == LifecycleState.QUEUED,
+                    Job.current_attempt == 0,
+                )
+                .execution_options(populate_existing=True)
+            )
+            if operation is None:
+                return
             payload = self._payload(operation)
             if isinstance(payload, Residue) or payload.blockers:
-                continue
+                return
             payload = self._record_blockers(
                 operation,
                 payload,
@@ -109,6 +127,9 @@ def note_waiting_for_worker(self: RecipeImageAvailabilityService, busy: int) -> 
                 reason=RecipeImageCode.WAITING_FOR_WORKER,
                 blockers=list(payload.blockers or []),
             )
+            operation.version += 1
+
+        transition(self._sessions, note)
 
 
 def _fail(
@@ -127,16 +148,14 @@ def _fail(
         detail = f"{step.strip()}: {detail}"
     excerpt = _log_excerpt(error)
     settled_build_id = getattr(error, "settled_build_operation_id", None)
-    with self._sessions.begin() as session:
+
+    def decide(session: Session) -> bool:
+        decision_retryable = retryable
+        decision_retry_after = retry_after
+        decision_preserved_retry_time = preserved_retry_time
         operation = self._claim_operation(session, claim)
         if operation is None:
-            _LOGGER.warning(
-                "recipe image preparation %s failed after its claim was lost "
-                "(%s); its next claim will retry",
-                claim.operation_id,
-                _failure_code(error),
-            )
-            return
+            return False
         payload = self._payload(operation)
         if isinstance(payload, Residue):
             self._lifecycle.fail(
@@ -145,8 +164,9 @@ def _fail(
             operation.payload = serialize_json_value(
                 AvailabilityUnknownEnd(residue=payload.reason)
             )
-            return
-        bounded = retryable
+            operation.version += 1
+            return True
+        bounded = decision_retryable
         now = self._clock()
         now = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
         if isinstance(error, BuildUnsettled) and error.dependency_active:
@@ -159,17 +179,19 @@ def _fail(
         )
         if now >= deadline and operation.current_attempt > 0:
             _expire_preparation(self, session, operation, payload)
-            return
+            return True
         # A preparation that stopped progressing ends at its stall deadline
         # (``plan_failure``); restart preserves it, a fresh request starts its own.
         # The core decides the retry (rule 1) on its one bounded, jittered
         # clock; the error's own delay (``Retry-After``) is only the floor.
         floor = (
-            now + timedelta(seconds=retry_after) if retry_after is not None else None
+            now + timedelta(seconds=decision_retry_after)
+            if decision_retry_after is not None
+            else None
         )
-        if isinstance(preserved_retry_time, str):
+        if isinstance(decision_preserved_retry_time, str):
             try:
-                preserved = datetime.fromisoformat(preserved_retry_time)
+                preserved = datetime.fromisoformat(decision_preserved_retry_time)
             except ValueError:
                 preserved = None
             if preserved is not None:
@@ -184,15 +206,17 @@ def _fail(
         decided = self._lifecycle.plan_failure(
             operation, now, verdict, retry_after=floor
         )
-        retryable = not decided.terminal
+        decision_retryable = not decided.terminal
         retry = payload.retry.model_copy(
             update={"automatic_attempts": decided.retry_count}
         )
         if decided.state is State.BACKOFF and decided.next_action_at is not None:
             next_observation = min(decided.next_action_at, deadline)
             decided = replace(decided, next_action_at=next_observation)
-            retry_after = max(0, int((next_observation - now).total_seconds() + 0.999))
-            preserved_retry_time = _iso(next_observation)
+            decision_retry_after = max(
+                0, int((next_observation - now).total_seconds() + 0.999)
+            )
+            decision_preserved_retry_time = _iso(next_observation)
         # A definite end keeps whatever the error itself stated.
         required_bytes = getattr(error, "required_bytes", None)
         free_bytes = getattr(error, "free_bytes", None)
@@ -213,16 +237,16 @@ def _fail(
                     "code": str(code)[:64],
                     "detail": str(detail)[:512],
                     "recovery_actions": list(getattr(error, "recovery_actions", ()))
-                    or _recovery_actions(str(code), retryable=retryable),
-                    "retryable": retryable,
-                    "retry_time": preserved_retry_time
-                    if isinstance(preserved_retry_time, str)
+                    or _recovery_actions(str(code), retryable=decision_retryable),
+                    "retryable": decision_retryable,
+                    "retry_time": decision_preserved_retry_time
+                    if isinstance(decision_preserved_retry_time, str)
                     else (
-                        _iso(now + timedelta(seconds=retry_after))
-                        if retry_after is not None
+                        _iso(now + timedelta(seconds=decision_retry_after))
+                        if decision_retry_after is not None
                         else None
                     ),
-                    "retry_after_seconds": retry_after,
+                    "retry_after_seconds": decision_retry_after,
                     "log_excerpt": excerpt,
                     "build_operation_id": settled_build_id
                     if isinstance(settled_build_id, str)
@@ -248,7 +272,8 @@ def _fail(
             operation.payload = serialize_json_value(
                 AvailabilityUnknownEnd(residue=payload.reason)
             )
-            return
+            operation.version += 1
+            return True
         # This exact live claim owns failure settlement. A leftover reference
         # from an obsolete attempt cannot keep its lease or veto retry.
         payload = payload.model_copy(update={"image_reference_intent": None})
@@ -285,6 +310,17 @@ def _fail(
         )
         operation.payload = serialize_json_value(
             updated if updated is not None else payload
+        )
+        operation.version += 1
+        return True
+
+    outcome = transition(self._sessions, decide)
+    if isinstance(outcome, Stale) or not outcome.value:
+        _LOGGER.warning(
+            "recipe image preparation %s failed after its claim was lost "
+            "(%s); its next claim will retry",
+            claim.operation_id,
+            _failure_code(error),
         )
 
 

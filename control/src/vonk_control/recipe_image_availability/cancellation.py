@@ -109,23 +109,26 @@ def cancel(
             RecipeImageCode.NOT_CANCELLABLE,
             "operation is not a current recipe preparation",
         )
+
+    def request_cancel(session: Session) -> None:
+        job = session.scalar(
+            select(Job)
+            .where(Job.id == operation_id, Job.kind == OPERATION_KIND)
+            .execution_options(populate_existing=True)
+        )
+        if job is None:
+            raise MissingRecord(operation_id)
+        self._request_cancellation(
+            session,
+            job,
+            actor=actor,
+            request_id=request_id,
+            reason=reason,
+            authorize=True,
+        )
+
     try:
-        with self._sessions.begin() as session:
-            job = session.scalar(
-                select(Job)
-                .where(Job.id == operation_id, Job.kind == OPERATION_KIND)
-                .with_for_update(nowait=True)
-            )
-            if job is None:
-                raise MissingRecord(operation_id)
-            self._request_cancellation(
-                session,
-                job,
-                actor=actor,
-                request_id=request_id,
-                reason=reason,
-                authorize=True,
-            )
+        outcome = transition(self._sessions, request_cancel)
     except DBAPIError as error:
         if getattr(error.orig, "sqlstate", None) != "55P03":
             raise
@@ -135,6 +138,13 @@ def cancel(
             retryable=True,
             reason=WaitReason.OBSERVATION_UNAVAILABLE,
         ) from error
+    if isinstance(outcome, Stale):
+        raise RecipeImageAvailabilityUnknown(
+            RecipeImageCode.CANCEL_BUSY,
+            "recipe cancellation is changing; retry with the same request key",
+            retryable=True,
+            reason=WaitReason.OBSERVATION_UNAVAILABLE,
+        )
     return self.get(operation_id)
 
 
@@ -232,6 +242,7 @@ def _request_cancellation(
     # ``cancelled`` at once; anything else is ``cancelling`` until the
     # reconcile pass has released it (or its budget is spent).
     self._lifecycle.request_cancel(job, cancellation_id, normalized_reason, now)
+    job.version += 1
     return cancellation
 
 
@@ -255,14 +266,16 @@ def _cancel_update_child(
 ) -> RecipeImageAvailabilityView | None:
     """Apply an update parent's already-authorized intent to one child."""
 
-    with self._sessions.begin() as session:
+    def cancel_child(
+        session: Session,
+    ) -> tuple[bool, RecipeImageAvailabilityView | None]:
         job = session.scalar(
             select(Job)
             .where(Job.id == operation_id, Job.kind == OPERATION_KIND)
-            .with_for_update(nowait=True)
+            .execution_options(populate_existing=True)
         )
         if job is None:
-            return None
+            return True, None
         current = self._stored_cancellation(job)
         if current is None:
             if job.state not in job_states.words(
@@ -271,7 +284,7 @@ def _cancel_update_child(
                 LifecycleState.BACKOFF,
                 LifecycleState.OBSERVING,
             ):
-                return self._view(job)
+                return True, self._view(job)
             self._request_cancellation(
                 session,
                 job,
@@ -286,7 +299,20 @@ def _cancel_update_child(
         ):
             # A separately accepted child cancellation owns this child.
             # Observe it and let the parent's durable reconciliation wait.
-            return self._view(job)
+            return True, self._view(job)
+        return False, None
+
+    outcome = transition(self._sessions, cancel_child)
+    if isinstance(outcome, Stale):
+        raise RecipeImageAvailabilityUnknown(
+            RecipeImageCode.CANCEL_BUSY,
+            "recipe cancellation is changing; retry with the same request key",
+            retryable=True,
+            reason=WaitReason.OBSERVATION_UNAVAILABLE,
+        )
+    early, view = outcome.value
+    if early:
+        return view
     return self.get(operation_id)
 
 
@@ -501,97 +527,103 @@ def _build_child_cancellation_pending(
         )
     now = self._clock()
     now = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
-    try:
-        with self._sessions.begin() as session:
-            child_query = select(Job).where(Job.kind == "recipe.build.v1")
-            if isinstance(child_operation_id, str):
-                child_query = child_query.where(Job.id == child_operation_id)
-            else:
-                child_query = child_query.where(Job.request_id == request_key)
-            child = session.scalar(child_query)
-            if child is None or child.state not in job_states.words(
-                LifecycleState.QUEUED,
-                LifecycleState.RUNNING,
-                LifecycleState.OBSERVING,
-                LifecycleState.BACKOFF,
-            ):
-                return False
-            child_payload = read_row_column(child, "payload")
-            owner_id = (
-                child_payload.owner_id
-                if isinstance(child_payload, RecipeBuildParent)
-                else None
+
+    def cancel_build_child(session: Session) -> bool:
+        child_query = select(Job).where(Job.kind == "recipe.build.v1")
+        if isinstance(child_operation_id, str):
+            child_query = child_query.where(Job.id == child_operation_id)
+        else:
+            child_query = child_query.where(Job.request_id == request_key)
+        child = session.scalar(child_query.execution_options(populate_existing=True))
+        if child is None or child.state not in job_states.words(
+            LifecycleState.QUEUED,
+            LifecycleState.RUNNING,
+            LifecycleState.OBSERVING,
+            LifecycleState.BACKOFF,
+        ):
+            return False
+        child_payload = read_row_column(child, "payload")
+        owner_id = (
+            child_payload.owner_id
+            if isinstance(child_payload, RecipeBuildParent)
+            else None
+        )
+        if not isinstance(owner_id, str):
+            return True
+        build = session.get(RecipeBuild, owner_id)
+        if build is None:
+            return True
+        recipe_revision_id = payload.recipe_revision_id
+        build_input_sha256 = payload.build_input_sha256
+        try:
+            locked = lock_build_dependency(
+                session,
+                recipe_revision_id=recipe_revision_id,
+                builder_node_id=build.builder_node_id,
+                build_input_sha256=build_input_sha256
+                if isinstance(build_input_sha256, str)
+                else None,
+                build_id=build.id,
+                allow_cancelling=True,
             )
-            if not isinstance(owner_id, str):
+            if locked is None:
                 return True
-            build = session.get(RecipeBuild, owner_id)
-            if build is None:
-                return True
-            recipe_revision_id = payload.recipe_revision_id
-            build_input_sha256 = payload.build_input_sha256
-            try:
-                locked = lock_build_dependency(
-                    session,
-                    recipe_revision_id=recipe_revision_id,
-                    builder_node_id=build.builder_node_id,
-                    build_input_sha256=build_input_sha256
-                    if isinstance(build_input_sha256, str)
-                    else None,
-                    build_id=build.id,
-                    allow_cancelling=True,
-                )
-                if locked is None:
-                    return True
-                consumers = current_build_consumers(session, locked)
-            except BuildConsumerError:
-                # Unknown ownership cannot authorize releasing an issued build.
-                return True
-            if consumers:
-                # Another accepted operation still depends on this exact
-                # build; detaching this parent must leave that work alone.
-                return False
-            child = session.scalar(
-                select(Job)
-                .where(
-                    Job.id == child.id,
-                    Job.state.in_(
-                        job_states.words(
-                            LifecycleState.QUEUED,
-                            LifecycleState.RUNNING,
-                            LifecycleState.OBSERVING,
-                            LifecycleState.BACKOFF,
-                        )
-                    ),
-                )
-                .with_for_update(nowait=True)
-                .execution_options(populate_existing=True)
-            )
-            if child is None:
-                return False
-            child_payload = read_row_column(child, "payload")
-            if (
-                not isinstance(child_payload, RecipeBuildParent)
-                or child_payload.owner_id != locked.id
-            ):
-                return True
-            request_build_cancellation(
-                child,
-                actor=cancellation.cancel_actor,
-                request_id=str(
-                    uuid.uuid5(
-                        uuid.NAMESPACE_URL,
-                        "vonk:recipe-availability-build-cancel:"
-                        f"{operation_id}:{cancellation.cancel_request_id}:{request_key}",
+            consumers = current_build_consumers(session, locked)
+        except BuildConsumerError:
+            # Unknown ownership cannot authorize releasing an issued build.
+            return True
+        if consumers:
+            # Another accepted operation still depends on this exact
+            # build; detaching this parent must leave that work alone.
+            return False
+        child = session.scalar(
+            select(Job)
+            .where(
+                Job.id == child.id,
+                Job.state.in_(
+                    job_states.words(
+                        LifecycleState.QUEUED,
+                        LifecycleState.RUNNING,
+                        LifecycleState.OBSERVING,
+                        LifecycleState.BACKOFF,
                     )
                 ),
-                reason=cancellation.reason,
-                now=now,
             )
+            .execution_options(populate_existing=True)
+        )
+        if child is None:
+            return False
+        child_payload = read_row_column(child, "payload")
+        if (
+            not isinstance(child_payload, RecipeBuildParent)
+            or child_payload.owner_id != locked.id
+        ):
             return True
+        request_build_cancellation(
+            child,
+            actor=cancellation.cancel_actor,
+            request_id=str(
+                uuid.uuid5(
+                    uuid.NAMESPACE_URL,
+                    "vonk:recipe-availability-build-cancel:"
+                    f"{operation_id}:{cancellation.cancel_request_id}:{request_key}",
+                )
+            ),
+            reason=cancellation.reason,
+            now=now,
+        )
+        child.version += 1
+        return True
+
+    try:
+        outcome = transition(self._sessions, cancel_build_child)
     except DBAPIError as error:
         if getattr(error.orig, "sqlstate", None) == "55P03":
             return True
         raise
+    if isinstance(outcome, Stale):
+        return True
+    return outcome.value
 
 
 def cancellation_by_request(

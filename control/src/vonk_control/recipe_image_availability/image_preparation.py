@@ -9,6 +9,7 @@ from datetime import UTC, timedelta
 from typing import TYPE_CHECKING
 
 from sqlalchemy import update
+from sqlalchemy.orm import Session
 from vonk_forge_contracts import RecipeDefinition
 
 from vonk_agent_protocol.lifecycle_vocabulary import (
@@ -29,6 +30,7 @@ from vonk_control.lifecycle.evidence import Residue
 from vonk_control.models.cache import RecipeBuild
 from vonk_control.models.jobs import Job
 from vonk_control.operations.blockers import OperationBlocker, bound_blockers
+from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_image_availability.availability_contract import (
     AvailabilityBuildReceipt,
 )
@@ -124,16 +126,12 @@ def _prepare_claimed_image(
                 recovery_actions=("retry",),
                 reason=WaitReason.OBSERVATION_UNAVAILABLE,
             )
-        with self._sessions.begin() as session:
+
+        def assign_build_input(session: Session) -> bool:
             operation = self._require_claim(session, claim)
             assigned = self._payload(operation)
             if isinstance(assigned, Residue):
-                return BuildUnsettled(
-                    RecipeImageCode.OPERATION_INVALID,
-                    "availability bookkeeping is unknown",
-                    WaitReason.OBSERVATION_UNAVAILABLE,
-                    retryable=True,
-                )
+                return True
             runtime_update = {"build_input_sha256": resolved_input}
             if receipt.builder_node_id is not None:
                 runtime_update["builder_node_id"] = receipt.builder_node_id
@@ -146,6 +144,19 @@ def _prepare_claimed_image(
                         "runtime": assigned_runtime,
                     }
                 )
+            )
+            operation.version += 1
+            return False
+
+        assigned_outcome = transition(self._sessions, assign_build_input)
+        if isinstance(assigned_outcome, Stale):
+            raise _AvailabilityClaimLost
+        if assigned_outcome.value:
+            return BuildUnsettled(
+                RecipeImageCode.OPERATION_INVALID,
+                "availability bookkeeping is unknown",
+                WaitReason.OBSERVATION_UNAVAILABLE,
+                retryable=True,
             )
     self._update_progress(claim, "verify")
     return prepare_runtime_image(
@@ -175,7 +186,8 @@ def _renew_claim(
 ) -> bool:
     now = self._clock()
     now = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
-    with self._sessions.begin() as session:
+
+    def renew(session: Session) -> bool:
         operation = self._claim_operation(
             session,
             claim,
@@ -196,7 +208,13 @@ def _renew_claim(
             )
         )
         operation.updated_at = now
+        operation.version += 1
         return True
+
+    outcome = transition(self._sessions, renew)
+    if isinstance(outcome, Stale):
+        return False
+    return outcome.value
 
 
 def _persist_receipt(
@@ -204,7 +222,7 @@ def _persist_receipt(
     claim: RecipeImageAvailabilityClaim,
     receipt: RuntimeImageReceipt,
 ) -> None:
-    with self._sessions.begin() as session:
+    def persist(session: Session) -> None:
         operation = self._require_claim(session, claim)
         operation_payload = self._payload(operation)
         if isinstance(operation_payload, Residue):
@@ -260,6 +278,11 @@ def _persist_receipt(
             completed_bytes=receipt.image_bytes,
         )
         operation.updated_at = self._clock()
+        operation.version += 1
+
+    outcome = transition(self._sessions, persist)
+    if isinstance(outcome, Stale):
+        raise _AvailabilityClaimLost
 
 
 def _persist_provisional_image_reference(
@@ -281,7 +304,8 @@ def _persist_provisional_image_reference(
         attempt=claim.execution_attempt,
         claim_owner=claim.claim_owner,
     )
-    with self._sessions.begin() as session:
+
+    def reference_intent(session: Session) -> None:
         operation = self._require_claim(
             session,
             claim,
@@ -297,15 +321,18 @@ def _persist_provisional_image_reference(
         payload = self._payload(operation)
         if isinstance(payload, Residue):
             return
+        changed = False
         stored = serialize_json_value(payload)
         if stored != operation.payload:
             operation.payload = stored
             operation.updated_at = now
+            changed = True
         existing = payload.image_reference_intent
         if existing is None:
             payload = payload.model_copy(update={"image_reference_intent": reference})
             operation.payload = serialize_json_value(payload)
             operation.updated_at = now
+            changed = True
         else:
             existing_reference = existing
             if existing_reference != reference:
@@ -328,6 +355,13 @@ def _persist_provisional_image_reference(
                 )
                 operation.payload = serialize_json_value(payload)
                 operation.updated_at = now
+                changed = True
+        if changed:
+            operation.version += 1
+
+    outcome = transition(self._sessions, reference_intent)
+    if isinstance(outcome, Stale):
+        raise _AvailabilityClaimLost
 
 
 def _image_reference_intent_for_claim(
@@ -382,11 +416,14 @@ def _update_progress(
     completed_bytes: int = 0,
     detail: OperationProgress | None = None,
 ) -> None:
-    with self._sessions.begin() as session:
+    def progress(session: Session) -> None:
         operation = self._require_claim(session, claim)
         if detail is not None:
-            completed_bytes = detail.completed_bytes
-            total_bytes = detail.total_bytes
+            total = detail.total_bytes
+            completed = detail.completed_bytes
+        else:
+            total = total_bytes
+            completed = completed_bytes
         payload = self._payload(operation)
         if isinstance(payload, Residue):
             return
@@ -404,8 +441,8 @@ def _update_progress(
         self._set_progress(
             operation,
             phase,
-            total_bytes=total_bytes,
-            completed_bytes=max(previous.completed_bytes, completed_bytes),
+            total_bytes=total,
+            completed_bytes=max(previous.completed_bytes, completed),
             bytes_per_second=detail.bytes_per_second if detail else None,
             smoothed_bytes_per_second=(
                 detail.smoothed_bytes_per_second if detail else None
@@ -413,6 +450,11 @@ def _update_progress(
             eta_seconds=detail.eta_seconds if detail else None,
         )
         operation.updated_at = now
+        operation.version += 1
+
+    outcome = transition(self._sessions, progress)
+    if isinstance(outcome, Stale):
+        raise _AvailabilityClaimLost
 
 
 def _record_blockers(
